@@ -675,7 +675,9 @@ def test_a_merged_note_keeps_the_day_words_and_writer_of_the_newest():
         "text": "Quick cuts",
     }
     assert [row["id"] for row in listed()] == ["t3"]
-    assert taste_rows([])[0]["source"] == "comment 4"
+    [row] = taste_rows([])
+    assert (row["source"], row["at"][:10]) == ("comment 4", "2025-03-01")
+    assert row["changed_at"] > row["at"]
     assert undone("t3")["gone"] == "t3"
     assert {row["id"] for row in listed()} == {"t1", "t2"}
 
@@ -697,9 +699,33 @@ def test_a_merge_that_would_guess_is_refused():
         (["t1", "t1"], "name two or more"),
         (["t1", "t9"], "There is no taste note t9"),
         (["t1", "t2"], "different kinds"),
+        (["t1", "t2", "--kind", "like"], "different kinds"),
         (["t1", "t2", "--kind", "like", "--text", "calm"], "merge t3 too"),
     ]:
         refused = pmag("taste", "merge", *args)
         assert refused.exit_code == 1 and why in refused.stderr
     assert len(listed()) == 3
     assert merged("t1", "t2", "--kind", "like", "--text", "Slow cuts")["kind"] == "like"
+
+
+def test_a_note_replaced_long_ago_still_leads_to_the_newest_after_an_undo():
+    from datetime import datetime, timedelta
+
+    from pocketmagpie import taste
+
+    add("Fast cuts", "like", "pacing")
+    add("Quick cuts", "like", "pacing", "--replaces", "t1")
+    saved = taste._saved()
+    saved.removed_notes[0].at = datetime.now().astimezone() - timedelta(days=31)
+    saved.save(taste._path())
+    add("Slow cuts", "like", "pacing", "--replaces", "t2")
+    undone("t3")
+    assert taste.current_taste("t1") == "t2"
+
+
+def test_the_log_names_merge_and_undo_and_hides_the_words():
+    from pocketmagpie.cli import logged
+
+    line = logged(["taste", "merge", "t1", "t2", "--kind", "like", "--text", "Slow"])
+    assert "taste merge t1 t2" in line and "Slow" not in line
+    assert logged(["taste", "undo", "t3"]).endswith("taste undo t3")

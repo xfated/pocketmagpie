@@ -439,6 +439,9 @@ _KNOWN_IN = {
         "about",
         "unsure",
         "answer",
+        "merge",
+        "removed",
+        "undo",
         "--question",
         "--yes",
         "--no",
@@ -7147,7 +7150,9 @@ def merge_taste_notes(
     ] = None,
     kind: Annotated[
         str | None,
-        typer.Option(help="Needed when the notes are of different kinds."),
+        typer.Option(
+            help="Needed, with --text, when the notes are of different kinds."
+        ),
     ] = None,
     as_json: Json = False,
 ) -> None:

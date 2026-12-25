@@ -12,13 +12,14 @@ Start only when the user asks, or says yes to your offer.
 2. **Two notes that contradict**: never choose. First see whether each holds for something else (taste):
    then nothing is wrong. If they can't both hold, ask the user, with both notes in their own words
    and the `day` of each. Ask about all of them in one message.
-3. **The same thing said twice**: merge it yourself with `pmag taste merge t3 t9`, or with
-   `--text "<one sentence>"` when each says something that the other doesn't. Merge only when a video made by
-   the one note would be the same as a video made by both. "Slow cuts" and "slow cuts on faces" are not the
-   same: keep both. A like and a dislike can say the same, such as liking slow cuts and disliking
-   fast ones: add `--kind`.
+3. **The same thing said twice**: merge it yourself with `pmag taste merge t3 t9`. It keeps the newest note's
+   words; give clearer ones with `--text "<one sentence>"`. Merge only when following the one note would make the
+   same video as following both. "Slow cuts" and "slow cuts on faces" are not the same: keep both. A like
+   and a dislike can say the same, such as liking slow cuts and disliking fast ones: that needs `--text` and
+   `--kind`.
 4. **After the answer**, list the notes again, then `pmag taste remove <id>` the one that no longer holds, or keep
-   what they said as one new note with `pmag taste add --replaces <id> --replaces <id>`.
+   what they said as one new note with `pmag taste add "<what they said>" --kind <kind>
+   --topic <topic> --source "said in the chat" --replaces <id> --replaces <id>`.
 5. **A note under the wrong topic**: `pmag taste edit <id> --topic <topic>`.
 6. A note that looks out of date, or about one video only, is a question for the user too. Never remove a
    note because it seems unimportant.

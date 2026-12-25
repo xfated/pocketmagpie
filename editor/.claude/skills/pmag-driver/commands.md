@@ -1158,7 +1158,7 @@ Make one note of taste notes that say the same. It keeps the day, topic and sour
 
 - `<ids>` (list[str], repeatable, required): Two or more, such as t3 t9.
 - `--text` (str): The one sentence. Without it, the newest note's words.
-- `--kind` (str): Needed when the notes are of different kinds.
+- `--kind` (str): Needed, with --text, when the notes are of different kinds.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste removed
