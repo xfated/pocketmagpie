@@ -151,14 +151,10 @@ def test_the_driver_is_short():
     assert len((SKILLS / "pmag-driver/SKILL.md").read_text()) < 11_000
 
 
-def files_named(text: str) -> set[str]:
-    return set(re.findall(r"`([\w-]+\.md)`|\]\(([\w-]+\.md)\)", text))
-
-
 @pytest.mark.parametrize("folder", skill_folders())
 def test_each_skill_names_every_file_beside_it_and_only_files_that_exist(folder):
     skill = (SKILLS / folder / "SKILL.md").read_text()
-    named = {quoted or linked for quoted, linked in files_named(skill)}
+    named = set(re.findall(r"(?:`|\]\()([\w-]+\.md)[`)]", skill))
     beside = {path.name for path in (SKILLS / folder).glob("*.md")} - {"SKILL.md"}
     kit = {path.name for path in SKILLS.glob("*/*.md")}
     assert beside - named == set()
@@ -328,8 +324,7 @@ def test_the_grading_recipes_are_zones_that_an_edit_takes():
 
 def test_the_making_of_recipes_are_ones_that_an_edit_takes():
     text = (SKILLS / "grade/making-of.md").read_text()
-    section = text.split("## 7. Show how it was made")[1]
-    recipes = re.findall(r"`(\{\".+?\})`", section)
+    recipes = re.findall(r"`(\{\".+?\})`", text)
     beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
     assert len(recipes) >= 4
     for recipe in recipes:

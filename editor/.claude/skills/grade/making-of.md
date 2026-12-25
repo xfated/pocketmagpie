@@ -1,9 +1,6 @@
-# Making of
+# Show how a grade was made
 
-## 7. Show how it was made, only when asked
-
-Do this when the user wants to see the grade build up, the masks or a "making of". It is never
-part of a normal grade. Finish and judge the grade first, then
+This is never part of a normal grade. Finish and judge the grade first, then
 `pmag edit making-of <n> '<json>'` shows it on that clip; `null` takes it off. Three options,
 each off until you ask for it, work alone or together:
 
