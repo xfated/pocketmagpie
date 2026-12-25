@@ -15,6 +15,8 @@ from pocketmagpie.tools import run_tool
 # times of up to 16 pictures come early. So the jump goes to well before the hold.
 PICTURES_READ_EARLIER = 32
 LONGER_THAN_USUAL = 1.5
+GAPS_NEARBY = 32
+LONGEST_USUAL_GAP_SECONDS = 0.1
 # Matroska files state the rate they were set up with, also when pictures are missing.
 STATE_AN_EVEN_RATE = {".mkv", ".webm"}
 ROUNDING_SECONDS = 0.001
@@ -45,32 +47,36 @@ def can_hold_pictures(name: str, video: Video) -> bool:
 
 def held_start(original: Path, start: Seconds) -> HeldStart | None:
     file = original.stat()
-    times, usual = _picture_times(original, file.st_mtime_ns, file.st_size)
+    times = _picture_times(original, file.st_mtime_ns, file.st_size)
     next_one = bisect_right(times, start)
     if not 0 < next_one < len(times):
         return None
     held_since = times[next_one - 1]
+    usual = _usual_gap_near(times, next_one - 1)
     if times[next_one] - held_since <= LONGER_THAN_USUAL * usual:
         return None
     earlier = times[max(0, next_one - 1 - PICTURES_READ_EARLIER)]
     return HeldStart(max(0.0, earlier - ROUNDING_SECONDS), held_since, start, usual)
 
 
+def _usual_gap_near(times: list[Seconds], number: int) -> Seconds:
+    first = max(0, min(number, len(times) - 1 - GAPS_NEARBY))
+    nearby = times[first : first + 1 + GAPS_NEARBY]
+    gaps = sorted(after - before for before, after in pairwise(nearby))
+    return min(gaps[len(gaps) // 4], LONGEST_USUAL_GAP_SECONDS)
+
+
 @cache
-def _picture_times(
-    original: Path, _changed: int, _size: int
-) -> tuple[list[Seconds], Seconds]:
+def _picture_times(original: Path, _changed: int, _size: int) -> list[Seconds]:
     video = read_video(original)
     if video is None or not can_hold_pictures(original.name, video):
-        return [], 0
+        return []
     show = ["-select_streams", "V:0", "-show_entries"]
     show += ["packet=pts_time:format=start_time", "-of", "json"]
     probed = json.loads(run_tool("ffprobe", *show, original, timeout=600))
     file_start = float(probed["format"].get("start_time", 0))
     stated = {float(p["pts_time"]) for p in probed["packets"] if "pts_time" in p}
-    times = sorted(time - file_start for time in stated)
-    gaps = sorted(after - before for before, after in pairwise(times))
-    return times, gaps[len(gaps) // 4] if gaps else 0
+    return sorted(time - file_start for time in stated)
 
 
 def with_held_starts(options: list[str], held: list[HeldStart | None]) -> list[str]:

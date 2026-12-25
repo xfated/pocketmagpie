@@ -107,3 +107,19 @@ def test_each_source_of_a_joined_window_gets_its_own_start():
         graph
         == f"[0:V:0]null[a];[1:V:0]{held.shown_from_the_start(repeated=False)}null[b]"
     )
+
+
+def test_a_slower_part_of_a_clip_holds_no_pictures(tmp_path):
+    sixty_then_thirty_a_second = "if(lt(N,60),N/2,N-30)"
+    clip = tmp_path / "mixed.mp4"
+    timed = f"settb=1/60,setpts='2*({sixty_then_thirty_a_second})'"
+    source = ["-f", "lavfi", "-i", "testsrc=s=320x180:r=60,trim=end_frame=120"]
+    exact = ["-fps_mode", "passthrough", "-enc_time_base", "1/60"]
+    ffmpeg(*source, "-vf", timed, *exact, clip)
+    assert held_pictures.held_start(clip, 2.01) is None
+
+
+def test_a_picture_among_long_holds_counts(tmp_path):
+    three_at_once_then_one_a_second = "if(lt(N,3),N,N*30)"
+    clip = orange_blue_green(tmp_path / "slides.mp4", three_at_once_then_one_a_second)
+    assert held_pictures.held_start(clip, 30.5).held_since == pytest.approx(30)
