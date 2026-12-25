@@ -39,6 +39,7 @@ class Pace(NamedTuple):
 type CutOutOnFrame = Callable[[int], NDArray[np.bool_] | None]
 type Side = Literal["a", "b"]
 type ObjectMatte = Callable[[Side, PointedObject], Path]
+type GreyFirstFrame = Callable[[Side], Path]
 
 
 class Source(NamedTuple):
@@ -71,6 +72,7 @@ class Window(NamedTuple):
     label: str = "matte"
     shots_up_to_here: tuple[Finished, ...] = ()
     objects: ObjectMatte | None = None
+    grey_first_frame: GreyFirstFrame | None = None
 
 
 class Then(State):

@@ -134,7 +134,7 @@ transition or a matte, and `pmag moves <name> --json` those of a move. What `sha
 names is explained in the list, `pmag effects` or `pmag transitions`.
 
 - **Transitions:** cut, dip, burn, dive, drops, front_page, mix, outlines, paper_layers, pass_light, planet, push, reveal (a
-  matte), silk, slide, strips, tear, through, tide, wall, zoom.
+  matte), open_along_lines, silk, slide, strips, tear, through, tide, wall, zoom.
 - **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round
   corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an
   inset only: string (a line that something pulls), subject (a real object) and tones (the bright,
@@ -185,6 +185,7 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 ### The next shot opens inside this one
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
 - **Fly through an object**: the next shot opens inside a balloon, window, screen or arch and the view flies in, or back out into an object of the next shot
+- **Open along lines**: light runs out along real lines of a held shot, such as seams or spokes, the areas between them open onto the next shot and the lines fly off
 - **Iris open**: the next place opens in a circle from a point in this shot, such as a sun, a wheel or a face
 - **Iris to a picture**: a circle grows and holds, so a picture sits in a round window
 - **Through an opening**: the next place shows inside an eye, a window or a clock face, and the view flies in

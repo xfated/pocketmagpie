@@ -151,7 +151,8 @@ The values here are made up. Only the keys are fixed.
   `drops`, `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising
   peak recipe suit only some pairs of shots: read `joins.md` in the effects skill
   before you use one. `through` needs a whole object in one of the two shots: read
-  `recipes/fly-through-an-object.md` there.
+  `recipes/fly-through-an-object.md` there. `open_along_lines` needs a held shot with real lines
+  that run out from a point: read `recipes/open-along-lines.md` there.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings, and what
   `shared_settings` names is explained in the list without a name. A setting
