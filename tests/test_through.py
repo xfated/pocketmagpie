@@ -1,20 +1,27 @@
+import re
+import weakref
 from pathlib import Path
 
 import numpy as np
 import pytest
 from contracts.checks import rgb_frames
 from helpers import fails, pmag, save_fake_cutouts
+from test_steady import build, shaking, shot, traces
+from test_steady import folder as shaking_folder
 from test_transitions import folder, trip, two_shots
+from test_vet import places
 
-from pocketmagpie import recipe_apply
+from pocketmagpie import recipe_apply, render
+from pocketmagpie.assemble import load_revision
 from pocketmagpie.cutouts import Of, cut_out_size
 from pocketmagpie.layers import aperture
 from pocketmagpie.proxies import clips
 from pocketmagpie.state import UserError
+from pocketmagpie.steady import check_ready
 from pocketmagpie.tools import encode_frames
 from pocketmagpie.transitions import Then, Window, graph
 
-__all__ = ["folder", "trip"]
+__all__ = ["folder", "shaking", "shaking_folder", "trip"]
 
 FPS = 30
 WIDTH, HEIGHT = 90, 160
@@ -152,10 +159,10 @@ def test_a_light_tints_the_picture_while_it_is_small_and_not_at_the_end(tmp_path
 
 
 def test_a_larger_frame_opens_the_same_window(tmp_path):
-    small, _ = joined(tmp_path / "small", appears=0)
-    large, _ = joined(tmp_path / "large", size=(360, 640), appears=0)
+    small, _ = joined(tmp_path / "small", size=(360, 640), appears=0)
+    large, _ = joined(tmp_path / "large", size=(720, 1280), appears=0)
     for frame in (4, 8):
-        shrunk = blue(large[frame]).reshape(HEIGHT, 4, WIDTH, 4).mean(axis=(1, 3))
+        shrunk = blue(large[frame]).reshape(640, 2, 360, 2).mean(axis=(1, 3))
         assert np.abs(shrunk - blue(small[frame])).mean() < 0.02
 
 
@@ -202,6 +209,158 @@ def test_a_missing_cut_out_is_named_and_a_saved_one_opens_the_window(
     )
     frames = pmag("frames", "--edit", "--start", 0.4, "--end", 0.6, "--count", 4)
     assert frames
+
+
+THROUGH = {
+    "transition": "through",
+    "length": 0.2,
+    "settings": {"object": {"at": [0.5, 0.5]}},
+}
+OUT_OF_THE_NEXT = THROUGH | {"settings": THROUGH["settings"] | {"way": "out"}}
+
+
+def shaking_shots(join=THROUGH, steadied=()):
+    plan = [shot(1, then=join), shot(2.4, 1.4)]
+    for number in steadied:
+        plan[number] |= {"steady": {"smoothing": 1, "edges": "black"}}
+    build(plan)
+
+
+def asked_cut_out(folder):
+    said = fails("render", "--draft")
+    clip, start, end = re.search(
+        r"cutouts (\S+) --start (\S+) --end (\S+)", said
+    ).groups()
+    return clip, float(start), float(end)
+
+
+def save_the_asked_cut_out(folder):
+    clip, start, end = asked_cut_out(folder)
+    file = next(each for each in clips(folder) if each.clip == clip)
+    width, height = cut_out_size(file.video)
+    shape = disc(y=0.5, radius=0.15, size=(width, height))
+    at = (0.5, 0.5)
+    save_fake_cutouts(
+        folder, clip, start, end, Of.things, at, shape.shape, lambda _: shape
+    )
+
+
+def has_vidstab():
+    try:
+        check_ready()
+    except (UserError, OSError):
+        return False
+    return True
+
+
+needs_vidstab = pytest.mark.skipif(
+    not has_vidstab(), reason="this ffmpeg has no vidstabdetect or vidstabtransform"
+)
+
+
+@needs_vidstab
+def test_a_steadied_shot_is_measured_before_its_object_is_drawn(shaking_folder):
+    shaking_shots(OUT_OF_THE_NEXT, steadied=[1])
+    save_the_asked_cut_out(shaking_folder)
+    for trace in traces(shaking_folder):
+        trace.unlink()
+    assert pmag("render", "--draft")["files"]
+
+
+@needs_vidstab
+def test_a_steadied_shot_cuts_the_object_from_the_joins_own_footage(shaking_folder):
+    shaking_shots()
+    plain = asked_cut_out(shaking_folder)
+    shaking_shots(steadied=[0])
+    assert asked_cut_out(shaking_folder) == plain
+
+
+def test_a_missing_cut_out_says_which_frame_at_is_a_point_on(folder, monkeypatch):
+    two_shots(folder, monkeypatch, THROUGH)
+    assert "object.at is a point on the object at that --start" in fails(
+        "render", "--draft"
+    )
+
+
+def test_new_cut_out_settings_make_a_draft_through_an_object_stale(folder, monkeypatch):
+    two_shots(folder, monkeypatch, THROUGH)
+    save_the_asked_cut_out(folder)
+    before = render.render_inputs(folder, load_revision(folder))
+    vetted_before = {name: each.fingerprint for name, each in places(folder).items()}
+    pmag("set-folder", "cutouts.follow=0.5")
+    assert render.render_inputs(folder, load_revision(folder)) != before
+    after = {name: each.fingerprint for name, each in places(folder).items()}
+    assert after != vetted_before
+
+
+def test_cut_out_settings_leave_a_join_with_no_object_alone(folder, monkeypatch):
+    two_shots(folder, monkeypatch, {"transition": "mix", "length": 0.2})
+    before = render.render_inputs(folder, load_revision(folder))
+    vetted_before = {name: each.fingerprint for name, each in places(folder).items()}
+    pmag("set-folder", "cutouts.follow=0.5")
+    assert render.render_inputs(folder, load_revision(folder)) == before
+    after = {name: each.fingerprint for name, each in places(folder).items()}
+    assert after == vetted_before
+
+
+def drifting(number, missing=()):
+    shape = disc(x=0.4 + number / WIDTH, radius=0.25)
+    if number in missing:
+        shape[:, int(WIDTH * 0.4 + number + WIDTH * 0.25 * 0.65) :] = False
+    return shape
+
+
+def background_of(opening):
+    return [
+        (1 - zoom) * x * WIDTH
+        for zoom, (x, _) in zip(opening.zooms, opening.fixed, strict=True)
+    ]
+
+
+def test_one_bad_frame_of_the_cut_out_does_not_shake_the_background():
+    along = [0.7] * FRAMES
+    kept = {"rim": 0.01, "neck": 0}
+    clean = aperture.opening([drifting(n) for n in range(FRAMES)], along, FPS, **kept)
+    bad = [drifting(n, missing={6}) for n in range(FRAMES)]
+    dirty = aperture.opening(bad, along, FPS, **kept)
+    raw_jump = aperture._middle(drifting(6))[0] - aperture._middle(bad[6])[0]
+    shake = np.abs(np.subtract(background_of(dirty), background_of(clean))).max()
+    assert shake < 0.25 * raw_jump * clean.zooms[6]
+
+
+def test_a_steady_motion_is_followed_exactly_also_at_both_ends():
+    middles = [(3.0 + 2.5 * n, 40.0 - n) for n in range(FRAMES)]
+    assert np.allclose(aperture._smoothed_in_time(middles, FPS), middles)
+
+
+def test_a_cached_join_does_not_work_out_the_opening_again(tmp_path, monkeypatch):
+    first, _ = joined(tmp_path)
+    monkeypatch.setattr(aperture, "opening", None)
+    again, _ = joined(tmp_path)
+    assert (first == again).all()
+
+
+def test_only_the_fields_within_reach_are_held(monkeypatch):
+    held = []
+
+    class Counted(np.ndarray):
+        def __array_finalize__(self, made_from):
+            held.append(weakref.ref(self))
+
+    measured = aperture._signed_distance
+    most = 0
+
+    def counted(shape):
+        nonlocal most
+        field = measured(shape).view(Counted)
+        most = max(most, sum(each() is not None for each in held))
+        return field
+
+    monkeypatch.setattr(aperture, "_signed_distance", counted)
+    frames = 40
+    along = [number / (frames - 1) for number in range(frames)]
+    aperture.opening([disc()] * frames, along, FPS, rim=0.01, neck=0)
+    assert most < 12
 
 
 def test_a_recipe_does_not_bring_the_object_of_an_old_clip():

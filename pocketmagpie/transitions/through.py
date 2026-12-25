@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -11,7 +11,7 @@ from pocketmagpie.keys import (
     EASES_THAT_STAY_LISTED,
     EaseThatStays,
 )
-from pocketmagpie.layers import aperture, cached_layer
+from pocketmagpie.layers import aperture, cached_layer, layer_path
 from pocketmagpie.layers.planes import in_step
 from pocketmagpie.pointed import PointedObject
 from pocketmagpie.state import Seconds, State
@@ -32,6 +32,34 @@ RADIUS_OF_THE_DISC_WITHOUT_A_CLIP = 0.2
 class Light(State):
     colour: Colour = "#a0602c"
     amount: Fraction = 0.6
+
+
+class Geometry(State):
+    zooms: list[float]
+    fixed: list[aperture.Point]
+    boxes: list[aperture.Box]
+
+
+def _window(
+    on: Window, made_from: object, opened: Callable[[], aperture.Opening]
+) -> tuple[Geometry, Path]:
+    cache = on.cache / "mattes"
+    video = layer_path(cache, "through", made_from)
+    saved = video.with_suffix(".json")
+    if video.exists() and saved.exists():
+        return Geometry.load(saved), video
+    opening = opened()
+    cached_layer(
+        "through",
+        made_from,
+        (alpha.tobytes() for alpha in opening.alphas),
+        (on.width, on.height),
+        on.fps,
+        cache,
+    )
+    geometry = Geometry(zooms=opening.zooms, fixed=opening.fixed, boxes=opening.boxes)
+    geometry.save(saved)
+    return geometry, video
 
 
 def _stand_in(on: Window, at: tuple[float, float]) -> list[aperture.Shape]:
@@ -58,7 +86,7 @@ def _stepped(values: Sequence[str], index: str) -> str:
     return between(0, len(values))
 
 
-def _enlarged(on: Window, opening: aperture.Opening) -> str:
+def _enlarged(on: Window, opening: Geometry) -> str:
     # perspective has no `t`, only `on`, which counts its own frames from 1. It reads
     # pixel centres, hence the half pixels.
     corners = []
@@ -125,8 +153,9 @@ def through(
         Field(
             description="The thing the next shot opens inside, such as a balloon, a "
             "window, a screen or an arch: {at, of} as in `pmag cutouts`. It is cut "
-            "out of the join's own footage, so `at` is a point on it in the join's "
-            "first frame: of this shot, or with way out of the next shot."
+            "out of the join's own footage, of this shot or with way out of the next "
+            "one, and `at` is a point on it at the --start of that cut-out command: "
+            "the join's first frame, or its last where the shot plays in reverse."
         ),
     ],
     way: Annotated[
@@ -200,28 +229,21 @@ def through(
     ]
     side: Side = "a" if way == "in" else "b"
     inside: Side = "b" if way == "in" else "a"
-    if on.objects:
-        video = on.objects(side, object)
-        masks, seen = _masks_of(on, video), video.name
-    else:
-        masks, seen = _stand_in(on, object.at), str(object.at)
-    opening = aperture.opening(
-        masks, along, on.fps, rim=rim, neck=neck, appear=appear, x=x, y=y
-    )
+    video = on.objects(side, object) if on.objects else None
+
+    def opened() -> aperture.Opening:
+        masks = _masks_of(on, video) if video else _stand_in(on, object.at)
+        return aperture.opening(
+            masks, along, on.fps, rim=rim, neck=neck, appear=appear, x=x, y=y
+        )
+
     made_from = [
         find("through").version,
-        seen,
+        video.name if video else str(object.at),
         [on.width, on.height, on.fps, on.frames],
-        [along, appear, rim, neck],
+        [along, appear, rim, neck, x, y],
     ]
-    window = cached_layer(
-        "through",
-        made_from,
-        (alpha.tobytes() for alpha in opening.alphas),
-        (on.width, on.height),
-        on.fps,
-        on.cache / "mattes",
-    )
+    opening, window = _window(on, made_from, opened)
     lefts, tops, widths, heights = (
         _each_frame(on, [box[part] for box in opening.boxes]) for part in range(4)
     )

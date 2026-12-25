@@ -1,5 +1,6 @@
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from functools import lru_cache
 from typing import NamedTuple
 
 import cv2
@@ -14,6 +15,7 @@ LEAST_SMOOTHED_PIXELS = 0.7
 
 CORNER_OF_SQUARED_RADIUS = 0.5
 STEADIED_OVER: Seconds = 0.05
+MIDDLES_STEADIED_OVER: Seconds = 0.15
 MOST_OF_THE_FRAME_EDGE = 0.25
 LARGEST_ZOOM = 30.0
 SPARE_PIXELS = 1.0
@@ -58,19 +60,29 @@ def _inner_radius(shape: Shape) -> float:
     return float(cv2.distanceTransform(padded, cv2.DIST_L2, 5).max())
 
 
-def _disc(radius: int) -> NDArray[np.uint8]:
-    side = 2 * radius + 1
+def _distance_to_outside(shape: Shape) -> Field:
     return np.asarray(
-        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side)), np.uint8
+        cv2.distanceTransform(
+            shape.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE
+        ),
+        np.float32,
     )
+
+
+def _eroded(shape: Shape, radius: int) -> Shape:
+    return _distance_to_outside(shape) > radius
+
+
+def _dilated(shape: Shape, radius: int) -> Shape:
+    return _distance_to_outside(~shape) <= radius
 
 
 def _without_what_hangs_on(shape: Shape, neck: float) -> Shape:
     radius = round(neck * _inner_radius(shape))
     if radius < 1:
         return shape
-    core = _largest(cv2.erode(shape.astype(np.uint8), _disc(radius)) > 0)
-    opened = shape & (cv2.dilate(core.astype(np.uint8), _disc(radius)) > 0)
+    core = _largest(_eroded(shape, radius))
+    opened = shape & _dilated(core, radius)
     rest = (shape & ~opened).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(rest)
     corners = stats[:, cv2.CC_STAT_AREA] < CORNER_OF_SQUARED_RADIUS * radius**2
@@ -90,7 +102,8 @@ def _cleaned(mask: Shape, neck: float, at: Seconds) -> Shape:
     if not shape.any():
         raise UserError(
             f"through: the object is not on the picture {at:.2f} s into the join. "
-            "Fix: point object.at at it, use a shot that holds it for the whole "
+            "Fix: point object.at at it as it is at the cut-out command's --start, "
+            "use a shot that holds it for the whole "
             "length, or give the join a shorter length"
         )
     around = np.concatenate((shape[0], shape[-1], shape[:, 0], shape[:, -1]))
@@ -123,19 +136,42 @@ def _moved(field: Field, across: float, down: float) -> Field:
     )
 
 
+def _smoothed_in_time(middles: list[Point], fps: float) -> list[Point]:
+    """A weighted line through the neighbours, so a steady motion doesn't lag."""
+    if len(middles) < 2:
+        return middles
+    sigma = MIDDLES_STEADIED_OVER * fps
+    points = np.array(middles)
+    smoothed = []
+    for number in range(len(points)):
+        away = np.arange(len(points)) - number
+        weights = np.exp(-0.5 * (away / sigma) ** 2)
+        total, first, second = (float(weights @ away**power) for power in (0, 1, 2))
+        of_each = weights * (second - first * away) / (total * second - first**2)
+        x, y = of_each @ points
+        smoothed.append((float(x), float(y)))
+    return smoothed
+
+
+def _reach(fps: float) -> int:
+    return round(2 * STEADIED_OVER * fps)
+
+
 def _steadied(
-    fields: list[Field], middles: list[Point], number: int, fps: float
+    field: Callable[[int], Field], middles: list[Point], number: int, fps: float
 ) -> Field:
     sigma = STEADIED_OVER * fps
-    reach = round(2 * sigma)
+    reach = _reach(fps)
     here = middles[number]
-    total = np.zeros_like(fields[number])
+    total: Field | None = None
     weights = 0.0
-    for other in range(max(0, number - reach), min(len(fields), number + reach + 1)):
+    for other in range(max(0, number - reach), min(len(middles), number + reach + 1)):
         weight = math.exp(-0.5 * ((other - number) / sigma) ** 2)
         there = middles[other]
-        total += weight * _moved(fields[other], here[0] - there[0], here[1] - there[1])
+        moved = weight * _moved(field(other), here[0] - there[0], here[1] - there[1])
+        total = moved if total is None else total + moved
         weights += weight
+    assert total is not None
     return total / weights
 
 
@@ -212,13 +248,16 @@ def opening(
 ) -> Opening:
     height, width = masks[0].shape
     shapes = [_cleaned(mask, neck, number / fps) for number, mask in enumerate(masks)]
-    middles = [_middle(shape) for shape in shapes]
-    fields = [
-        _signed_distance(shape) - rim * 2 * _inner_radius(shape) for shape in shapes
-    ]
+    middles = _smoothed_in_time([_middle(shape) for shape in shapes], fps)
+
+    @lru_cache(maxsize=2 * _reach(fps) + 1)
+    def field(number: int) -> Field:
+        shape = shapes[number]
+        return _signed_distance(shape) - rim * 2 * _inner_radius(shape)
+
     furthest = max(range(len(how_far_in)), key=lambda number: how_far_in[number])
     into = _frame_shaped_inside(
-        _steadied(fields, middles, furthest, fps) >= SPARE_PIXELS
+        _steadied(field, middles, furthest, fps) >= SPARE_PIXELS
     )
     if not into or width / into.width > LARGEST_ZOOM:
         raise UserError(
@@ -242,7 +281,7 @@ def opening(
         source_x = point[0] * width * (1 - 1 / zoom) + (down_across[1] + 0.5) / zoom
         source_y = point[1] * height * (1 - 1 / zoom) + (down_across[0] + 0.5) / zoom
         distance = cv2.remap(
-            _steadied(fields, middles, number, fps),
+            _steadied(field, middles, number, fps),
             (source_x - 0.5).astype(np.float32),
             (source_y - 0.5).astype(np.float32),
             cv2.INTER_LINEAR,

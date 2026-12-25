@@ -198,6 +198,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **({"blend": str(DIFFERENCE_VERSION)} if "difference" in blends else {}),
         **_zone_inputs(folder, cut.clips),
         **_effect_object_inputs(folder, drawn),
+        **_then_object_inputs(folder, cut.clips),
         **_making_of_inputs(cut.clips),
     }
 
@@ -234,6 +235,15 @@ def _effect_object_inputs(folder: Folder, uses: list[effects.Use]) -> dict[str, 
     return {
         "effects/object": str(zones.ZONES_VERSION),
         "effects/object/inputs": cutout_inputs(folder),
+    }
+
+
+def _then_object_inputs(folder: Folder, shown: list[Clip]) -> dict[str, str]:
+    if not any(clip.then.settings.get("object") for clip in shown):
+        return {}
+    return {
+        "then/object": str(zones.ZONES_VERSION),
+        "then/object/inputs": cutout_inputs(folder),
     }
 
 
@@ -2147,6 +2157,13 @@ class Shoot:
         filmed = zones.Filmed.of(self.folder, file, clip)
         shown = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
         if of_the_footage_shown and not clip.freeze:
+            if stabilising:
+                # The trace counts frames from the start of the whole reading, so
+                # frames outside the join are still drawn, from its nearest ones.
+                skipped = span[0] - stabilising.reading.first
+                joined = shown[skipped : skipped + span[1]] or shown
+                low, high = min(joined), max(joined)
+                shown = [min(max(each, low), high) for each in shown]
             filmed = filmed._replace(
                 in_=min(shown) / filmed.rate, out=(max(shown) + 1) / filmed.rate
             )
@@ -2274,21 +2291,36 @@ class Shoot:
     ) -> Path:
         file = self.files[shot.clip.file]
         playback, _ = self._playback_and_between(number)
-        chain = self._object_matte(
-            shot.clip,
-            file,
-            playback,
-            (shot.offset, frames),
-            shot.stabilising,
-            SoftObject.model_validate({**pointed.model_dump(), "soft": 0}),
-            of_the_footage_shown=True,
-        )
+        span = (shot.offset, frames)
+        try:
+            chain = self._object_matte(
+                shot.clip,
+                file,
+                playback,
+                span,
+                shot.stabilising,
+                SoftObject.model_validate({**pointed.model_dump(), "soft": 0}),
+                of_the_footage_shown=True,
+            )
+        except UserError as refusal:
+            raise type(refusal)(
+                f"{refusal}. For through, object.at is a point on the object at that "
+                "--start"
+            ) from refusal
         made = short_fingerprint([chain, frames], 24)
         output = self.cache / "mattes" / f"object-{made}.mkv"
         if output.exists():
             return output
         refuse_links(output)
         output.parent.mkdir(parents=True, exist_ok=True)
+        if shot.stabilising:
+            footage = shot.clip.out - shot.clip.in_
+            seek = compose.seek(
+                playback, span, self.style.fps, footage, shot.stabilising
+            )
+            fed = compose.Fed(shot.clip.in_, file, seek, shot.clip.speed)
+            path, start, _ = _source_of(self.folder, fed, self.final).played
+            _measure(self.folder, shot.stabilising, path, start)
         run_tool(
             "ffmpeg",
             *("-filter_complex", f"{chain}[matte]", "-map", "[matte]"),

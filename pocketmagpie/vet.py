@@ -380,8 +380,10 @@ def fingerprint_of(reel: Reel, place: Place) -> str:
     if place.removable:
         kind, number = place.removable
         removed = measured(getattr(cut, kind)[number])
+    with_settings = [*(use.settings for use in uses)]
+    with_settings += [clip.then.settings for _, clip in joins]
     cut_out = any(zone.object for zone in zoned) or any(
-        use.settings.get("object") for use in uses
+        each.get("object") for each in with_settings
     )
     slid = None
     if place.off_by is not None:
