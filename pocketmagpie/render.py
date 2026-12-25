@@ -4,7 +4,6 @@ import math
 import os
 import re
 import wave
-from bisect import bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -17,7 +16,7 @@ from contextlib import (
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime
-from functools import cache, partial
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from threading import Event
@@ -33,6 +32,7 @@ from pocketmagpie import (
     compose,
     effects,
     health,
+    held_pictures,
     insets,
     making_of,
     mattes,
@@ -322,7 +322,6 @@ def _place(folder: Folder, final: bool) -> Path:
 
 
 LONGEST_TRIAL_SECONDS = 15
-SECONDS_READ_AFTER_A_START = 2
 
 
 def _silence(into: Path) -> Path:
@@ -593,7 +592,7 @@ def _stabilising(
         )
     trace = steady.trace_path(
         folder.state / "cache",
-        file.id if direct else path.name,
+        _name_of_original(file) if direct else path.name,
         start,
         reading,
         speed,
@@ -2706,6 +2705,12 @@ def _segment(
     return _make_fed_segment(folder, fed, options, versions, final, timeout, make)
 
 
+def _name_of_original(file: File) -> str:
+    assert file.video
+    can_hold = held_pictures.can_hold_pictures(file.path, file.video)
+    return f"{file.id}-held" if can_hold else file.id
+
+
 class _Source(NamedTuple):
     played: tuple[Path, str, Speed]
     name: list[str]
@@ -2723,7 +2728,8 @@ def _source_of(folder: Folder, fed: compose.Fed, final: bool) -> _Source:
     start = _start(fed.in_, fed.file, fed.offset, direct)
     # Originals can be renamed.
     return _Source(
-        (path, start, fed.speed), [fed.file.id if direct else path.name, start]
+        (path, start, fed.speed),
+        [_name_of_original(fed.file) if direct else path.name, start],
     )
 
 
@@ -2961,39 +2967,17 @@ def _play[Made](
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
 ) -> Made:
-    making = any(timing.MAKING_FILTER in option for option in options)
     seeking: list[str | Path] = []
+    held = []
     for path, start, _ in sources:
-        # A made copy has an even frame rate. minterpolate would make pictures from the
-        # keyframe on, which can take minutes.
-        is_original = not path.is_relative_to(folder.state)
-        keeps_earlier = (
-            is_original and not making and starts_in_a_held_picture(path, float(start))
-        )
-        earlier = ["-noaccurate_seek"] if keeps_earlier else []
-        seeking += [*decoder(), *earlier, "-ss", start, "-i", path]
+        is_copy = path.is_relative_to(folder.state)
+        held_start = None if is_copy else held_pictures.held_start(path, float(start))
+        jump_to = f"{held_start.jump_to:.6f}" if held_start else start
+        seeking += [*decoder(), "-ss", jump_to, "-i", path]
+        held.append(held_start)
+    making = any(timing.MAKING_FILTER in option for option in options)
     with _turn_at_making_pictures(folder) if making else nullcontext():
-        return _play_or_from_the_start(folder, make, seeking, sources, options)
-
-
-# ffmpeg drops the pictures from before a jump, also one that is still held then. With
-# -noaccurate_seek it gives them times below 0, and the fps filter picks the last of them.
-@cache
-def starts_in_a_held_picture(path: Path, start: Seconds) -> bool:
-    last_read = start + SECONDS_READ_AFTER_A_START
-    show = ["-select_streams", "V:0", "-read_intervals", f"{start:.6f}%{last_read:.6f}"]
-    show += ["-show_entries", "packet=pts_time:format=start_time", "-of", "json"]
-    probed = json.loads(run_tool("ffprobe", *show, path))
-    # ffmpeg jumps from the start of the file, and ffprobe from 0.
-    moment = start + float(probed["format"].get("start_time", 0))
-    times = sorted({float(p["pts_time"]) for p in probed["packets"] if "pts_time" in p})
-    next_one = bisect_right(times, moment)
-    if next_one == 0 or moment >= last_read:
-        return False
-    if next_one == len(times):
-        return True
-    shortest = min(after - before for before, after in pairwise(times))
-    return times[next_one] - times[next_one - 1] > 1.5 * shortest
+        return _play_or_from_the_start(folder, make, seeking, sources, options, held)
 
 
 def _play_or_from_the_start[Made](
@@ -3002,9 +2986,11 @@ def _play_or_from_the_start[Made](
     seeking: list[str | Path],
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
+    held: list[held_pictures.HeldStart | None],
 ) -> Made:
     try:
-        return make(*seeking, *with_long_filters_in_files(folder, options))
+        shown = held_pictures.with_held_starts(options, held)
+        return make(*seeking, *with_long_filters_in_files(folder, shown))
     except ToolError:
         # The last picture can stay for seconds, as in a recording of a screen. A
         # jump into that finds no frame, so play each file from its start.
