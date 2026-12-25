@@ -147,12 +147,13 @@ gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
 Read [songs-and-sounds.md](songs-and-sounds.md) before you take, find, make, cut, join or
 describe a song or sound, or use lyrics or hits.
 
-## The "made with PocketMagpie" sign-off
+## The end card
 
-An optional short card after the video, off until the user says yes. When `answered` in
-`pmag signoff --json` is false, ask once, near the first finished video. In one pass, never
+An optional "made with PocketMagpie" card after the video, off until the user says yes. When
+`answered` in `pmag signoff --json` is false, ask once, near the first finished video. In one pass, never
 ask before delivery. Never turn it on without a yes.
-Read [sign-off.md](sign-off.md) before you ask, or when the user brings it up.
+Read [end-card.md](end-card.md) before you ask, or when the user brings it up or asks for a
+watermark.
 
 ## The hidden magpie
 
