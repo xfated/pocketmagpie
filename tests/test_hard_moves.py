@@ -418,7 +418,7 @@ def test_a_drawn_move_says_it_changed_after_the_edit_did(folder, monkeypatch):
 
     pmag("edit", "grade", "--contrast", 0.2)
 
-    assert "it was drawn before, but it, the shots under it, or the look" in refused()
+    assert "an earlier one was drawn, but the move, the shots under it" in refused()
 
 
 def test_a_new_move_beside_an_unchanged_one_is_not_called_changed(folder, monkeypatch):
@@ -430,6 +430,16 @@ def test_a_new_move_beside_an_unchanged_one_is_not_called_changed(folder, monkey
     refusal = refused()
     assert "effect flat with mask" in refusal
     assert "changed since" not in refusal
+
+
+def test_a_changed_move_beside_one_like_it_is_called_changed(folder, monkeypatch):
+    unchanged = white_box(1.1, 1.3)
+    shots(folder, monkeypatch, effects=[white_box(0.1, 0.3), unchanged])
+    run_the_printed_commands(refused())
+
+    shots(folder, monkeypatch, effects=[white_box(0.1, 0.3, x=0.4), unchanged])
+
+    assert "changed since" in refused()
 
 
 def test_a_new_move_like_one_that_was_drawn_again_is_not_called_changed(

@@ -251,6 +251,18 @@ def test_a_making_of_that_can_show_nothing_is_refused_with_a_fix(two_shots):
     assert load_revision(two_shots).clips[0].making_of is None
 
 
+def test_a_label_style_is_checked_on_the_labels_that_are_shown(two_shots):
+    pmag("edit", "grade", "--clip", 1, "--warmth", 0.2)
+    timing = {"gap": 0.05, "in_time": 0, "out_time": 0}
+    word_by_word = {"piece": "word", "one_at_a_time": True, **timing}
+    sample = {"start": 0.1, "labels": {"style": word_by_word}}
+
+    said = fails("edit", "making-of", 1, json.dumps(sample | {"steps": True}))
+    assert "labels.style: one_at_a_time has nothing to swap" in said
+
+    pmag("edit", "making-of", 1, json.dumps(sample))
+
+
 def test_an_edit_that_leaves_no_room_for_the_last_step_is_refused(two_shots):
     pmag("edit", "grade", "--clip", 1, "--warmth", 0.2)
     zone = {"grade": GREYED, "shape": a_shape()}

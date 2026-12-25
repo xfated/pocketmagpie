@@ -722,7 +722,7 @@ def text(
         Field(
             description="Arrive at this size, 1 is its own. Each piece scales round "
             "its own middle: above 1 words or letters run into each other, below 1 "
-            "the gaps between them open. piece all scales the title as one."
+            "the gaps between them open. With piece all the title scales as one."
         ),
     ] = 1,
     to_scale: Annotated[

@@ -473,7 +473,7 @@ def edit_sheet(
     wanted = [int(frame) for frame in frames]
     most_columns, box = whole_grid(size.width, size.height)
     columns = min(most_columns, len(wanted))
-    moves = shown_by(folder, cut, wanted)
+    shown_moves = shown_by(folder, cut, wanted)
     step = render_step(folder, final=False)
     with (
         cancellable(step.stamps),
@@ -491,7 +491,7 @@ def edit_sheet(
     )
     name = f"edit-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn}.jpg"
     file = write_sheet(folder, name, picture)
-    note_drawn(folder, moves, file)
+    note_drawn(folder, shown_moves, file)
     return FrameSheet(
         file=file,
         length=total,
