@@ -111,12 +111,12 @@ run `pmag vet --json` until `left` is 0.
    commas between), or `bad`. Say what you or the viewer saw and not what was meant. A place changes its look
    with the edit, and then it comes back. Fix a bad one, or do the same job another way, and
    vet it again. The user never sees a draft with a place that is bad or not vetted.
-3. `pmag watch --draft --json` (where `pmag watch` can’t run, look for them in the frames of the whole
-   draft, and skip step 4) lists the stretches of the draft that are black or frozen for
+3. `pmag watch --draft --json` lists the stretches of the draft that are black or frozen for
    half a second or more, with `at` and `until` in seconds of the reel. It costs no tokens.
    A freeze or a fade to black that the edit asks for is listed too, and so can be a photo or a
    very still tripod shot: look before you fix one.
-   It does not judge anything else.
+   It does not judge anything else. When `pmag watch` isn’t available on this machine, look for
+   them in the frames of the whole draft, and skip step 4.
 4. `pmag watch --draft --story --json` lets the video model watch the draft cold, without the
    brief or the pitch. For each part of about 6 s it gives `what_happens`, `who`, `mood` and
    timed `events`, in seconds of the reel. It costs no tokens but takes about 11 s a part
