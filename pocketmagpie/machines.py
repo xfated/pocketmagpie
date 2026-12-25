@@ -4,6 +4,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
+from contextvars import ContextVar
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple, Self
@@ -90,6 +91,61 @@ class Approval(Record):
 
 class Job(Record):
     step: str
+
+
+class Pieces(State):
+    step: str
+    done: int
+    total: int
+
+
+def _pieces_path(step: Step) -> Path:
+    # A file in stamps is not noted in the activity log.
+    return step.stamps / "render-pieces.json"
+
+
+def pieces_made(step: Step) -> Pieces | None:
+    path = _pieces_path(step)
+    if not path.exists():
+        return None
+    found = Pieces.load(path)
+    return found if found.step == step.name else None
+
+
+class PieceCount:
+    def __init__(self, step: Step, videos: int) -> None:
+        self._step = step
+        self._videos_left = videos
+        self._done = self._total = 0
+        self._lock = threading.Lock()
+
+    def next_video(self, pieces: int) -> None:
+        with self._lock:
+            self._total = self._done + pieces * self._videos_left
+            self._videos_left -= 1
+            self._save()
+
+    def one_made(self) -> None:
+        with self._lock:
+            self._done += 1
+            self._save()
+
+    def _save(self) -> None:
+        found = Pieces(step=self._step.name, done=self._done, total=self._total)
+        found.save(_pieces_path(self._step))
+
+
+counted: ContextVar[PieceCount | None] = ContextVar("pieces", default=None)
+
+
+@contextmanager
+def counting_pieces(step: Step, videos: int) -> Iterator[None]:
+    reset = counted.set(PieceCount(step, videos))
+    try:
+        yield
+    finally:
+        counted.reset(reset)
+        _pieces_path(step).unlink(missing_ok=True)
 
 
 def approvals(folder: Folder) -> list[Approval]:

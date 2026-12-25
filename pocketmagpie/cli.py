@@ -1203,7 +1203,11 @@ def status(as_json: Json = False) -> None:
     for job in result.jobs:
         if job.state in ("queued", "running", "failed"):
             reason = f" ({job.reason})" if job.reason else ""
-            say(f"  Last {job.step}: {job.state}{reason}")
+            found = result.pieces
+            made = ""
+            if found and found.step == job.step and job.state == "running":
+                made = f", {found.done} of {found.total} pieces"
+            say(f"  Last {job.step}: {job.state}{made}{reason}")
     if result.vetting:
         say("  pmag vet is drawing sheets of the draft.")
     for request in result.approvals:

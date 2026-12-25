@@ -33,6 +33,7 @@ from pocketmagpie import (
     effects,
     health,
     insets,
+    machines,
     making_of,
     mattes,
     moves,
@@ -65,7 +66,13 @@ from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key
 from pocketmagpie.layers import paint
-from pocketmagpie.machines import cancellable, job, render_holder, turn_at_rendering
+from pocketmagpie.machines import (
+    cancellable,
+    counting_pieces,
+    job,
+    render_holder,
+    turn_at_rendering,
+)
 from pocketmagpie.pointed import PointedObject, SoftObject, ZoneOutline
 from pocketmagpie.presets import (
     MAX_EDGE,
@@ -393,11 +400,12 @@ def _rendered_now(
         names = cut.settings.formats or found.defaults.formats
         check_formats(found, names)
         inputs = render_inputs(folder, cut)
-        for name in names:
-            path, warning = render_cut(folder, cut, name, check, final=final)
-            paths.append(path)
-            warnings += warning
-            warnings += _keep_recipe(folder, cut, name, path, final, inputs)
+        with counting_pieces(step, len(names)):
+            for name in names:
+                path, warning = render_cut(folder, cut, name, check, final=final)
+                paths.append(path)
+                warnings += warning
+                warnings += _keep_recipe(folder, cut, name, path, final, inputs)
         warnings += [
             each.text
             for each in soft_zooms(
@@ -473,8 +481,13 @@ def render_cut(
     reel = _mix_reel(folder, cut, song, files, style.fps)
     length = reel.length
     voices = mix.voices(cut, reel, warnings)
+    count = machines.counted.get()
+    one_made = count.one_made if count else _not_counted
+    if count:
+        count.next_video(reel_plan.piece_count())
     in_turn = reel_plan.reads_finished_shots()
-    with nullcontext() if in_turn else _segments_in_parallel(folder) as make:
+    drawing = _segments_in_turn if in_turn else _segments_in_parallel
+    with drawing(folder, one_made) as make:
         segments = _segments_of_the_reel(reel_plan, make)
     card_frames = 0
     if found.signoff.end_card and not trial:
@@ -667,6 +680,10 @@ class _ReelPlan(NamedTuple):
             )
             for each in shown
         )
+
+    def piece_count(self) -> int:
+        shots = range(len(self.shoot.cut.clips))
+        return sum(len(self.pieces_of_shot(n)) for n in shots) + len(self.windows)
 
     def shots_up_to(self, number: int) -> tuple[transitions.Finished, ...]:
         finished = []
@@ -1055,8 +1072,38 @@ def _memory_for(need: int) -> AbstractContextManager[None]:
     return budget.holding(need) if budget else nullcontext()
 
 
+def _not_counted() -> None:
+    pass
+
+
 @contextmanager
-def _segments_in_parallel(folder: Folder) -> Iterator[SegmentMaker]:
+def _segments_in_turn(
+    folder: Folder, one_made: Callable[[], None]
+) -> Iterator[SegmentMaker]:
+    def make(
+        folder: Folder,
+        made: str,
+        sources: list[tuple[Path, str, Speed]],
+        options: list[str],
+        timeout: float,
+        need: int = 0,
+    ) -> Path:
+        output = _make_segment(folder, made, sources, options, timeout, need)
+        one_made()
+        return output
+
+    yield make
+
+
+def _count_if_made(one_made: Callable[[], None], rendering: Future[Path]) -> None:
+    if not rendering.cancelled() and not rendering.exception():
+        one_made()
+
+
+@contextmanager
+def _segments_in_parallel(
+    folder: Folder, one_made: Callable[[], None] = _not_counted
+) -> Iterator[SegmentMaker]:
     settings = folder_settings(folder).health
     started: dict[Path, Future[Path]] = {}
     stopped = tools.stop.get() or Event()
@@ -1086,6 +1133,7 @@ def _segments_in_parallel(folder: Folder) -> Iterator[SegmentMaker]:
                     timeout,
                     need,
                 )
+            started[output].add_done_callback(partial(_count_if_made, one_made))
             return output
 
         try:
