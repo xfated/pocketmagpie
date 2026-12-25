@@ -39,7 +39,7 @@ do each step; this one says what changes:
   study-clips says.
 - Have one plan made by the `planner`, match it to the tools and write it as one pitch (pitch,
   sections 1 to 3). Choose it with `pmag pitch choose <id>`.
-- Say in one line what the video is about, and go on.
+- Say in one line what the video is for and what its star is, and go on.
 
 ## 3. Build, then improve it in rounds
 

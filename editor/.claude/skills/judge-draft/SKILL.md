@@ -9,8 +9,9 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 
 ## The plan first
 
-Read the pitch's plan again (`pmag plan show <id>`) and go through it move by move on the sheets
-below. Where a transition of the draft is plainer than the plan's, such as a blur, a fade or a plain cut
+Read the pitch's plan again (`pmag plan show <id>`). Its second line is the goal: does the draft reach it, is the
+star what a stranger remembers, and is there a moment where they would ask how it was done? If not, that
+comes first. Then go through the plan move by move on the sheets below. Where a transition of the draft is plainer than the plan's, such as a blur, a fade or a plain cut
 that the plan doesn't have, make the planned one. For every other move: is it there, does it show what
 turns into what, and would a stranger get it? A move
 that is missing or can't be understood comes before everything below. When a check below disagrees

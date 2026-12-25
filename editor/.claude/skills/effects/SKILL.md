@@ -12,11 +12,13 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 
 ## How to choose
 
-- Start from the plan, one move at a time: what turns into what, and what carries the eye? Look up only
-  what the plan needs. The lists below don't add ideas to it, and what they say an effect is for is a
-  use that worked, not a limit.
-- When nothing here makes a move, build it from **The parts** and look at it. Never swap it for a blur, a
-  fade or a plain cut because that is easier.
+- The plan's goal comes first: what the video is for, and its star. Look at the picture menu once (`menu.md`):
+  something there may make the star bigger.
+- Then go through the plan one move at a time: what turns into what, and what carries the eye? What the
+  lists below say an effect is for is a use that worked, not a limit.
+- Make the plan's special moments as they are described, from **The parts** when no recipe does it, and look at
+  them. Never swap one for a blur, a fade or a plain cut because that is easier. For the rest, ready
+  transitions are fine.
 - Put sounds only where they belong (see **When a sound belongs**). `"align": "peak"` on
   a whoosh, a riser, a whoomp or any kit sound lands its `peak` on `at`.
 - Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a
@@ -67,6 +69,7 @@ moments got a sound and ask how they sound.
 
 | For | Read |
 |---|---|
+| which moves could make the video's star bigger, in pictures | `menu.md` |
 | any sound: the kit of 320 effects, the kinds you can make, recordings, copying a reference's sounds | `sounds.md` |
 | anything with a cut-out, an `object` or a `subject` matte | `cut-outs.md` |
 | the joins of 1 to 3 seconds | `joins.md` |
@@ -203,7 +206,7 @@ Read `cut-outs.md` first.
 - **Things light up one by one**: each object glares and settles. Good right before **Flying light**
 - **Glint on an object**: a bar of light that crosses only the object
 - **Trace**: a line along the edge of a real thing. Leaves an outline that can become a line, a frame or the next shape
-- **Skyline light**: a glowing line runs along the top edge of a building or hill, then goes out. Leaves movement along that edge, and its end for the next line or shot to pick up
+- **Skyline light**: a glowing line runs along the top edge of a building or hill, then goes out, or its lines become the frames of the next three shots
 - **Call-out that follows**: a dot, a leader line and a name that stay with a moving thing
 - **Sticker from the footage**: a thing out of a clip as a picture of its own
 

@@ -86,6 +86,9 @@
 !/docs/site/photos/*.jpg
 !/docs/site/planet/still.webp
 
+# The editor kit's picture menu of effects, drawn from the website's stills above
+!/editor/.claude/skills/effects/menu/*.jpg
+
 # Subtitles. Some drones write the location into them
 *.[sS][rR][tT]
 
