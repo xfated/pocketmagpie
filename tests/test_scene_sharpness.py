@@ -122,6 +122,11 @@ def test_its_own_soft_flash_and_shadow_do_not_count(folder):
     assert measured() == plain
 
 
+def test_a_printed_inset_is_measured_where_its_paper_lies(folder):
+    lay(SOFTLY_FILMED, print={})
+    assert measured()["clip"] == SHARP
+
+
 def test_two_sharp_pictures_need_nothing(folder):
     lay(OTHER_SHARP)
     found = measured()

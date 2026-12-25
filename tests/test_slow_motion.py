@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import pytest
 from helpers import disc_clip, pmag, song_and_lengths
+from test_inset_tones import BRIGHT
 from test_insets import CUT_OUT_SHAPE, cached_cutout
 from typer.testing import CliRunner
 
@@ -76,6 +77,14 @@ def test_no_pictures_are_made_for_a_slow_inset_that_shows_one_flat_colour(
     assert options_used
     assert timing.MAKING_FILTER not in " ".join(options_used)
     assert not (folder.state / "cache/between").exists()
+
+
+def test_a_slow_flat_inset_cut_by_its_tones_has_its_pictures_made_once(folder):
+    drafted(
+        shot(),
+        insets=[full_frame_inset(speed=0.5, fill="white", matte=BRIGHT)],
+    )
+    assert len(list((folder.state / "cache/between").glob("*.mkv"))) == 1
 
 
 def moves_evenly(edges, expected_step):

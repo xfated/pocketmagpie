@@ -1238,8 +1238,10 @@ def _with_pictures_between(
     folder: Folder, layer: compose.Layer, fps: float
 ) -> compose.Layer:
     inset = layer.inset
-    no_picture_to_make_once = inset.steady or inset.paint or inset.fill
-    if no_picture_to_make_once or not layer.playback.making_run_up:
+    if inset.steady or inset.paint or not layer.playback.making_run_up:
+        return layer
+    cut_by_its_picture = inset.matte and mattes.made_from_the_picture(inset.matte.matte)
+    if inset.fill and not cut_by_its_picture:
         return layer
     playback, between = _pictures_made_once(
         folder,
