@@ -73,7 +73,6 @@ def cut_one_shot(folder, start, end):
     head.save(edits / "head.json")
 
 
-@pytest.mark.hardware
 @pytest.mark.parametrize("final", [False, True], ids=["draft", "final"])
 def test_a_gif_shot_keeps_its_colours(folder, monkeypatch, final):
     monkeypatch.setattr("pocketmagpie.presets.HARDWARE", False)
