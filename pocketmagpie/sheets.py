@@ -1,6 +1,7 @@
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from functools import partial
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
@@ -262,12 +263,13 @@ def frame_sheet(
         (proxy, _moment(frame, fps), f"{time:.2f}s")
         for frame, time in zip(frames, times, strict=True)
     ]
-    path = (
-        folder.artifacts
-        / "sheets"
-        / f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}.jpg"
+    drawn_from = short_fingerprint(
+        [proxy.stem, times, columns, box, SHEET_PIXELS, CAPTION_PIXELS]
     )
-    replace_file(path, _jpg(_sheet(moments, columns, box)))
+    name = f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn_from}.jpg"
+    path = folder.artifacts / "sheets" / name
+    if path.is_symlink() or not path.is_file():
+        replace_file(path, _jpg(_sheet(moments, columns, box)))
     if counts_as_checked:
         record_looks(folder, [look_at(file.id, times, 1 / fps, reaches_end)])
     seconds = [
@@ -2077,15 +2079,24 @@ def _sheet(
     box: tuple[int, int],
     sheet_width: int = SHEET_PIXELS,
 ) -> Picture:
+    captions = [f"{place}  {caption}" for place, (*_, caption) in enumerate(moments, 1)]
     return _cells(
-        [
-            (f"{place + 1}  {caption}", _thumbnail(video, time, box))
-            for place, (video, time, caption) in enumerate(moments)
-        ],
+        list(zip(captions, _thumbnails(moments, box), strict=True)),
         columns,
         box,
         sheet_width=sheet_width,
     )
+
+
+def _thumbnails(
+    moments: list[tuple[Path, float, str]], box: tuple[int, int]
+) -> list[Picture]:
+    draws = [
+        partial(copy_context().run, _thumbnail, video, time, box)
+        for video, time, _ in moments
+    ]
+    with ThreadPoolExecutor() as threads:
+        return list(threads.map(lambda draw: draw(), draws))
 
 
 def _cells(
