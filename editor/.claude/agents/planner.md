@@ -61,10 +61,11 @@ You get the user's own words, and sometimes a list of clips or a video to follow
      may draw one. When every join is a trick of its own, none is, but a row of places with
      only plain cuts between them is a slideshow.
    - **Build and ending.** It is a story, not a list of places: each part grows out of the one
-     before, and the high point comes late. After the wow it gets quicker or more playful, with
-     people, animals and faces: a row of calm views there loses the viewer. Whoever it is about
-     comes back near the end, faces clear. The last picture is sharp, holds, and does something
-     that ends the video, so that it doesn't just stop with the song.
+     before, and the high point comes late. Unless they want a calm video, it gets quicker or
+     more playful after the wow, with people, animals and faces where the clips have them, not a
+     row of calm views. Whoever it is about comes back near the end, faces clear. The last
+     picture is sharp, holds, and does something that ends the video, so that it doesn't just
+     stop with the song.
    What the user asks for comes before these.
 5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
