@@ -54,24 +54,14 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 
 ## When a sound belongs
 
-Decide this for the whole reel before you look for any sound.
+The plan, the brief and the taste notes decide which moments get a sound, and none can be right. Each one
+goes with something that the viewer sees. If the clip's own sound is good, keep that.
 
-1. Read the brief, the mood and what the shots keep of their own sound. A calm, tender or
-   sad reel, a voice that tells the story, or a song that carries it, often needs no added
-   effect. None is a good answer: say so in one line and why.
-2. Go through the edit and list only the moments that ask for a sound: a move or change the
-   viewer notices, text or a graphic that arrives, a thing seen to happen whose own sound is
-   missing or weak. If the clip's own sound is good, keep that and add nothing.
-3. Choose the few that matter most. Leave plain cuts silent, and don't put the same sound on
-   every change. Two or three well-placed sounds usually beat ten.
-4. For each, name the moment, the job and how strong it should be. A sound with no job, or
-   one that only fills a gap, goes.
-5. A transition's whoosh or swish stays under the song: felt with the cut, not heard over it.
-   The volumes in the recipes are starting points. In `pmag sound-levels --json`, `louder` above
-   0 means that it is over the reel's usual level: go lower, and lower still where the song is
-   quiet. `problem` says `loud` only when it is far over.
-6. Tell the user which moments got a sound and which you left silent on purpose. You can't
-   hear them, so ask how they sound.
+A transition's whoosh or swish stays under the song: felt with the cut, not heard over it.
+The volumes in the recipes are starting points. In `pmag sound-levels --json`, `louder` above
+0 means that it is over the reel's usual level: go lower, and lower still where the song is
+quiet. `problem` says `loud` only when it is far over. You can't hear them, so tell the user which
+moments got a sound and ask how they sound.
 
 ## Read before you use them
 
@@ -149,7 +139,7 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Same-framing swap**: two shots with the same framing swap on the beats, such as day and night
 
 ### The next shot opens inside this one
-**Iris to a picture**, **Window tiles**, **Grid cells that follow** and all from **Snap-in** to **Drawn on a blank page** are only for a user who asks for it or for something creative, because they easily look forced. The others open the whole next shot and are for any video.
+**Iris to a picture**, **Window tiles**, **Grid cells that follow** and all from **Snap-in** to **Drawn on a blank page** put a part of the next scene into this one. The others open the whole next shot.
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
 - **Fly through an object**: the next shot opens inside a balloon, window, screen or arch and the view flies in, or back out into an object of the next shot
 - **Open along lines**: light runs out along real lines of a held shot, such as seams or spokes, the areas between them open onto the next shot and the lines fly off
@@ -172,7 +162,7 @@ For flying into a real object, or out into one, use the first. The others are an
 - **Full painting**: pencil, then paint, then the whole picture turns real. For the opening of a reel or chapter
 
 ### Joins that need the right two shots
-Showpieces of 1 to 3 seconds. Those that put a piece of one scene into another are only for a user who asks for it or for something creative. Read `joins.md` before you pick one, and check the **Needs** in its file.
+Showpieces of 1 to 3 seconds. Read `joins.md` before you pick one, and check the **Needs** in its file.
 - **Silk threads**: a line of the shot is drawn out into swaying threads. From and into rows of many colours
 - **Raindrops**: puddles open the next shot. Into or out of rain, mist, lakes or wet streets
 - **Tiny planet**: the shot curls into a small world and unrolls. From and into wide views with a level horizon
@@ -202,7 +192,7 @@ Read `cut-outs.md` first.
 - **Title behind branches or steel**: big words in the sky behind a bridge, trees or masts. From a clear sky
 - **Title inside a window**: words behind a mirror, a shop window or a car window
 - **Bars close behind the subject**: cinema bars shut while the subject stays in front. They can open again in a later shot
-- **New places behind a person**: strips of other shots replace the background while the person stays. Only for a user who asks for it or for something creative. Leaves them in a new place
+- **New places behind a person**: strips of other shots replace the background while the person stays. Leaves them in a new place
 - **Cut-out on a colour**: the subject alone on a flat colour. Leaves a plain colour that the next shot can start from
 - **Silhouette flash**: the subject as a white shape for an instant before it is seen
 - **Vanish on the beat**: someone is gone while the scene plays on. Leaves the empty place

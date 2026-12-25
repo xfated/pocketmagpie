@@ -20,9 +20,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
    their number alone. Many clips take minutes, so give the command a timeout of 10 minutes.
    What the video model wrote (`seen`) can be wrong, the pictures are right.
    `rough` names up to three dark, soft (blurred, foggy or plain) or shaky stretches of a clip,
-   also of clips left out. One can give what clean shots don't: speed, mystery, mood, a change of
-   texture, a way into the next shot. Another is a plain mistake, such as a covered lens. Meant or
-   not, ask only whether it adds something to this video. Judge by eye with
+   also of clips left out. Some add something to a video and others are mistakes. Judge by eye with
    `pmag frames <clip> --start <s> --end <s> --count 6 --glance --json`: a short stretch can fall
    between the stills.
    A clip with `must_use` has to be in the video.
@@ -36,13 +34,9 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 3. Decide what kind of video they want, from their own words, the `mood` in the brief and any
    video they named.
 4. Plan it as you would cut it yourself, led by what these clips offer and what the song does.
-   When the song has `lyrics`, sung or spoken, read them before you choose a picture:
-   what are they about, who says them to whom, and how do they feel? The video should feel made
-   for this song. Find the line that matters most and give it the picture that means the same,
-   such as two friends together on a line about friends. Don't act out every word. If the user
-   asked for another mood than the song's, keep their energy and let the words choose the
-   moments. A model wrote the words down, so ignore what makes no sense. They go on screen only
-   when the user asks.
+   When the song has `lyrics`, sung or spoken, read them before you choose a picture, so that the
+   video feels made for this song. A model wrote the words down, so ignore what makes no sense. They
+   go on screen only when the user asks.
 5. Write the plan in plain words, second by second: what is on screen, which part of which clip
    (seconds in the clip), what happens in the picture, and exactly how it turns into the next
    shot, clearly enough that someone who can't ask you anything can build it as you see it. Give

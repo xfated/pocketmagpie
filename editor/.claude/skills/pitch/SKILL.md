@@ -29,7 +29,7 @@ list holds, so the plan is made by someone who hasn't seen it.
     different video;
   - when the user asked you to get creative, or the brief's `mood` says so: the
     section "The usual edit, named first" of the get-creative skill, copied whole.
-- Never name an effect, a transition, a rule of craft or an idea of your own to the planner. Before
+- Never name an effect, a transition, a rule of your own or an idea of your own to the planner. Before
   the plan is saved, don't read the effects skill, `pmag effects`, `pmag transitions` or
   `pmag fits` either.
 
@@ -45,7 +45,7 @@ into most of what a plan can ask for.
   idea: what turns into what, and what carries the eye. Put what is missing in `needs`, precisely
   enough to be built. Never swap a planned move for a plain cut or a stock transition because
   that is easier.
-- Where an effect's advice, the craft skill or a check disagrees with the plan, the plan wins,
+- Where an effect's advice or a check disagrees with the plan, the plan wins,
   unless the picture is really broken. The brief, the taste notes and the user's words,
   their comments too, win over the plan.
 - The plan was made from stills. Check its times on close stills, and move them where the clip
@@ -60,21 +60,21 @@ into most of what a plan can ask for.
 
 A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
 
-- One line: the idea, and its mode (craft).
+- One line: the idea.
 - How it opens and how it ends, and which clips carry it.
 - How it follows the reference, if there is one: `from_reference` (follow-reference).
 - What carries the video from start to end, in `idea` (up to 600 characters). The `link` of a
   shot (up to 120 characters) says what the move before leaves for it.
 - Pacing: for each change of the song in the reel, its time and what the picture does there
   (`shape`, up to 600 characters).
-- The look (craft, "Look"): the colours as filmed, or the colour of the light and of the
+- The look: the colours as filmed, or the colour of the light and of the
   shadows, how dark, and what is lit. Then the transitions and effects, by their names in the tools.
 - How titles, labels and pictures move, when the plan leaves that open: one motion style
   (motion-styles), named in `look`.
 - Motifs, only where the plan brings a technique back: each with its sound, if one belongs, and
   where it returns, and one accent colour (`motifs` and `accent`). One that is a saved technique
   (`pmag technique list --json`) names it in `technique`.
-- Natural sound: which shots keep their own sound, in the shot's `sound` (craft). Take it
+- Natural sound: which shots keep their own sound, in the shot's `sound`. Take it
   from the brief, the notes, the moments tagged `sound` and
   `pmag sound-timeline --all --json`, using only kinds that were seen, or unchecked ones you
   checked on stills. Consider it in every pitch, and say why when a pitch
@@ -118,14 +118,14 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
 ```
 
 - `start`, `end` and `still` are seconds in the clip. Left out, `still` is the middle.
-- `link` says what ties the shot to the one before (craft, "Linking shots") and where the eye
+- `link` says what ties the shot to the one before and where the eye
   goes across the cut. Leave it out where nothing ties them.
 - `plain_runs` in the answer lists the shots of each run joined only by plain cuts. Compare each
   run with the plan: a move that got lost on the way goes back in now. A run that the plan wants
   stays.
   The tool of a join goes in the `tools` of the shot it leads into.
 - `sound` is the clip's own sound the shot keeps and how it sits with the song. Say here when
-  it starts before the picture or carries on after it (craft, "J and L cuts"), and why. Left
+  it starts before the picture or carries on after it, and why. Left
   out, the shot is silent under the song. A photo has no sound.
 - `tools` are names from `pmag effects` and `pmag transitions`. Anything else is a need:
   put it in `needs` with the numbers of the shots that need it, from 1.
@@ -141,19 +141,6 @@ storyboard sheet and gives the pitch an id. A JSON that starts with `-` goes aft
   pitch, a chosen pitch stays chosen, and the earlier ones stay as history.
 - Read the `file` it gives once, and check that each still shows what its line says. If one
   doesn't, revise the pitch with the corrected shot.
-
-## Does a stranger get it
-
-Someone who scrolls onto this video knows nothing about the user or the pitch. Read each
-storyboard as that person, with only the pictures, the words on screen and the song:
-
-- The opening makes them want the rest. It may keep what the video is about for later.
-- The idea comes back in the middle, so that part isn't a row of nice shots about nothing.
-- The ending gives them something for staying: an answer, a turn, the opening seen again with
-  a new meaning, or the strongest moment held.
-
-When the idea lives only in the pitch, show it more plainly in the shots themselves or in a few
-words on screen, or choose a simpler idea.
 
 ## The storyboard
 

@@ -92,7 +92,7 @@ run `pmag vet --json` until `left` is 0.
    question of every sheet: what is the worst thing here, from 0 to 10? A 6 or more that
    the plan doesn't ask for is `bad`. Look for:
    - a cut: the eye has to jump, because the main subject is at another place on the screen before
-     and after it (craft, "Keep the eye in one place"), two frames so alike that it looks like a
+     and after it, two frames so alike that it looks like a
      jump, a flash of a wrong shot, a subject cut off. A late landing does not show in stills:
      judge it by `off_hit`, and by `off_by` only where the song has no hit nearby, because a late
      cut can still sit on a small step;
@@ -133,7 +133,6 @@ run `pmag vet --json` until `left` is 0.
   `on_screen`, and on the sheets the picture turns there. A shot held through a change on
   purpose is fine when the pitch says so.
 - Each shot follows from the one before, as its `link` in the pitch says when it has one.
-- A thread that the plan has (craft) can be followed on the sheet of shots alone.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
   pace. An entry with `people: false` is usually scenery (mist, water, a tilt), which may
@@ -155,8 +154,8 @@ run `pmag vet --json` until `left` is 0.
 - The look the pitch chose is there in every shot on the sheet of shots, as strong as it was
   meant, and no shot is too dark or falls out of it. When the pitch changes the colours and
   the video still looks like it came from a phone, grade again (grade, "The look").
-- It meets the standard (craft): imagine it posted now, as it is. Name what looks like a
-  template, dated, unfinished, boring, forced or silly, and fix it.
+- The user can post it as it is. Name what looks unfinished or broken, and what goes against the
+  taste notes, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check
   that a caption which stays can be read over its busiest shot.
 - No shot repeats by mistake.
@@ -176,7 +175,7 @@ small change the user asked for.
 
 - Look at each fault it reports on the frames. Fix it, or write why it stays.
 - **Repair a main move before you give it up.** Try another way to make the same move first (effects). When
-  none works, or when the move itself looks forced or silly, invent another one for these two shots that
+  none works, invent another one for these two shots that
   you can make well, and tell the user. A plain cut there is no fix.
 - Leave alone what it says works.
 - After the fixes, start one new `reviewer`, which hasn't heard of the first. Fix what is still broken, then

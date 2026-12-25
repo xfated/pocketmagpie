@@ -92,11 +92,11 @@ def test_a_saved_request_says_it_is_only_here_and_how_to_send_it(monkeypatch):
 
 def test_the_preview_shows_title_and_body_and_sends_nothing(github):
     what = "Slide @octocat's title in like #12 " + "and hold it " * 9
-    request(what, "The opening", "--skill", "craft")
+    request(what, "The opening", "--skill", "judge-draft")
     shown = pmag("send-request", 1).stdout
     assert f"\n    Tool request: {what[:69]}…\n" in shown
     assert "\n    Slide @octocat's title in like #12" in shown
-    assert "A change to the `craft` editor skill." in shown
+    assert "A change to the `judge-draft` editor skill." in shown
     assert "public" in shown and "as octo" in shown
     assert "pmag send-request 1 --yes" in shown
     assert not github.calls("issue") and not github.pages

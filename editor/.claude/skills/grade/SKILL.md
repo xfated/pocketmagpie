@@ -166,7 +166,7 @@ An example, for sun through mist from the top right over a dark wood and a river
 
 ## 5. The look
 
-Correcting is half of the job. The other half is the look the pitch chose (craft, "Look"), on the
+Correcting is half of the job. The other half is the look the pitch chose, on the
 whole reel, over shots that each had their verdict (section 1) and already match. One look over
 ungraded shots makes the odd ones stand out more. Skip this section when the pitch keeps the
 colours as filmed. Before the first draft:

@@ -75,7 +75,7 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
 - **People.** Who must be in it, and who must not.
 - **A great moment.** What counts: laughing, dancing, a toast, a reaction, a view, a
   surprise. Ask for one or two examples the user remembers.
-- **Mode.** From the vibe they named: cinematic, a creative reel, or simple and clean (craft).
+- **Mood.** The vibe, in their own words.
 - **Length, formats and song.** For a new song, `pmag song <file> --json`. For a song used
   before, `pmag songs --json`, then `pmag song --kept <name> --json`. Show the owner
   what `kept.proposed` suggests cutting (pmag-driver's songs-and-sounds.md); cut times are always the full song's.

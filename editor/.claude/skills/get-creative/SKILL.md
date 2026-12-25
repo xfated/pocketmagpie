@@ -5,11 +5,9 @@ description: Move a video away from the usual edit, each time for a reason found
 
 # Get creative
 
-A normal video is clean and catchy (craft). This skill goes further, away from the usual
-edit, and is off until the user asks. Say in one line that it is on, and use it for this
+This skill moves away from the usual edit, and is off until the user asks. Say in one line that it is on, and use it for this
 video: its pitches and any new idea after a comment. Add "get creative" to the brief's
-`mood`, so that a later session sees it. While it is on, a thing from one scene may go into
-another, and two places may look like one. Take it out when they say so, such as "keep it
+`mood`, so that a later session sees it. Take it out when they say so, such as "keep it
 normal", or when a new video starts, unless they ask again.
 
 ## The usual edit, named first
@@ -27,9 +25,9 @@ is only the second most usual one.
 
 ## In the pitch
 
-The brief, the taste notes and the standard (craft) still win. In each pitch, `idea` says what
+The brief and the taste notes still win. In each pitch, `idea` says what
 this video has that another one of its kind could not. The further an idea is from the usual,
-the more it needs the pitch skill's "Does a stranger get it".
+the more plainly the shots or a few words on screen have to show it to a stranger.
 
 ## When a draft or an idea is already there
 

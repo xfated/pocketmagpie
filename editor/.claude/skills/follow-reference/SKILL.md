@@ -52,8 +52,7 @@ Read it again with `pmag reference <name> --json`, every page of it, and look at
   `pmag frames --reference <name> --start <s> --end <s> --count 16`, from about half a second
   before to half a second after. Write down what is seen on both sides, what goes across and how
   long it takes.
-- **Thread:** what comes back from the first shot to the last (craft, "One thread through the
-  whole video"), such as a kind of light, a shape, a frame or the words. Copy how it
+- **Thread:** what comes back from the first shot to the last, such as a kind of light, a shape, a frame or the words. Copy how it
   works, with a thread found in the user's own footage.
 - **Look and shape:** light, colour, what the shots show (people, places, close or wide), its
   opening, its peak and its ending.
