@@ -165,11 +165,15 @@ def made_between(fps: float, picture_size: tuple[int, int]) -> str:
     return MADE_BETWEEN.format(name=f"@of{width}x{height}", fps=fps)
 
 
+def times_too_large_to_make(picture_size: tuple[int, int]) -> int:
+    return math.ceil(math.sqrt(math.prod(picture_size) / LARGEST_PICTURE_TO_MAKE))
+
+
 def _made_within_the_limit(fps: float, picture_size: tuple[int, int]) -> str:
-    if math.prod(picture_size) <= LARGEST_PICTURE_TO_MAKE:
+    times = times_too_large_to_make(picture_size)
+    if times == 1:
         return made_between(fps, picture_size)
     width, height = picture_size
-    times = math.ceil(math.sqrt(width * height / LARGEST_PICTURE_TO_MAKE))
     smaller = width // times // 2 * 2, height // times // 2 * 2
     shrink = f"scale={smaller[0]}:{smaller[1]}:flags=area"
     made = made_between(fps, smaller)

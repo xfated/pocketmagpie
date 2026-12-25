@@ -54,13 +54,13 @@ def cut_to(filters):
 
 def test_pictures_are_made_no_larger_than_the_shot_needs(prepared):
     before, after = prepared(size=(1920, 1080))
-    assert "scale=1920:1080:flags=area," in before
+    assert "scale=1920:1080:flags=lanczos," in before
     assert "pad=1920:1080:0:0," in after
 
 
 def test_pictures_are_never_made_larger_than_the_clip(prepared):
     before, after = prepared(size=(7680, 4320))
-    assert "flags=area" not in before
+    assert "flags=lanczos" not in before
     assert "pad=" not in after
 
 
@@ -72,7 +72,7 @@ def test_only_the_part_that_a_zoom_shows_is_made_and_put_back_in_place(prepared)
 
 def test_the_part_is_cut_before_the_colours_are_converted_and_made_smaller(prepared):
     before, _ = prepared((960, 540), WHOLE, SLOW, (0, 30), frame_move(zoom=2))
-    order = [before.index(each) for each in ("crop=", "zscale=", "flags=area")]
+    order = [before.index(each) for each in ("crop=", "zscale=", "flags=lanczos")]
     assert order == sorted(order)
 
 
@@ -113,7 +113,7 @@ def test_zones_may_blur_so_the_whole_shot_box_is_made(prepared):
 
 def test_a_painted_picture_is_made_whole(prepared):
     before, after = prepared(size=(1920, 1080), whole_picture=True)
-    assert "flags=area" not in before
+    assert "flags=lanczos" not in before
     assert "pad=" not in after
 
 
@@ -130,7 +130,7 @@ def test_a_steadied_shot_is_made_whole(prepared, tmp_path):
         (3840, 2160),
     )
     before, after = prepared(size=(1920, 1080), stabilising=stabilising)
-    assert "flags=area" not in before
+    assert "flags=lanczos" not in before
     assert "pad=" not in after
 
 
@@ -150,7 +150,7 @@ def test_every_piece_of_a_shot_too_large_to_make_is_made_at_one_scale(prepared):
         prepared((3840, 2160), WHOLE, SLOW, span, push, file=eight_k)[1]
         for span in [(0, 1), (60, 30)]
     )
-    assert put_back_on(whole) == put_back_on(zoomed) == (4800, 2700)
+    assert put_back_on(whole) == put_back_on(zoomed) == (3840, 2160)
     for filters in (whole, zoomed):
         assert np.prod(made_size(filters)) <= timing.LARGEST_PICTURE_TO_MAKE
 
@@ -159,8 +159,16 @@ def test_a_followed_shot_is_only_cut_so_that_it_moves_by_the_clips_pixels(prepar
     path = (FollowPoint(0, 0.1, 0), FollowPoint(1, 0.2, 0))
     before, after = prepared((240, 540), (0.1, 0, 0.25, 1), SLOW._replace(follow=path))
     assert cut_to(before)
-    assert "flags=area" not in before
+    assert "flags=lanczos" not in before
     assert put_back_on(after) == (3840, 2160)
+
+
+def test_a_followed_shot_too_large_to_make_is_made_whole(prepared):
+    path = (FollowPoint(0, 0.1, 0), FollowPoint(1, 0.2, 0))
+    following = SLOW._replace(follow=path)
+    huge = a_video_file(width=7680, height=4320)
+    before, _ = prepared((240, 540), (0.1, 0, 0.25, 1), following, file=huge)
+    assert not cut_to(before)
 
 
 def test_pictures_are_never_made_too_small_for_minterpolate(prepared):

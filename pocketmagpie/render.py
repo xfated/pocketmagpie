@@ -2924,8 +2924,9 @@ def _make_fed_segment(
 
 
 def _size_read(folder: Folder, fed: compose.Fed, final: bool) -> tuple[int, int]:
-    original_read = not fed.between and reads_original(fed.file, final)
-    return compose.source_size(folder, fed.file, original_read)
+    if fed.between:
+        return fed.between.size
+    return compose.source_size(folder, fed.file, reads_original(fed.file, final))
 
 
 def _end_card(

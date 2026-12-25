@@ -461,16 +461,14 @@ class Trim(NamedTuple):
 
 
 def _can_be_made(whole: tuple[int, int], eighths: int) -> bool:
-    wide, high = whole
     return (
         all(edge * eighths % (2 * SCALE_STEPS) == 0 for edge in whole)
         and min(whole) * eighths >= SMALLEST_SIDE_TO_MAKE * SCALE_STEPS
-        and wide * high * eighths**2 <= timing.LARGEST_PICTURE_TO_MAKE * SCALE_STEPS**2
+        and eighths <= math.ceil(SCALE_STEPS / timing.times_too_large_to_make(whole))
     )
 
 
 def _eighths_to_make(whole: tuple[int, int], needed: float) -> int | None:
-    # From the whole picture alone, so that every piece of a shot is as sharp.
     possible = [n for n in range(1, SCALE_STEPS + 1) if _can_be_made(whole, n)]
     enough = needed * SCALE_STEPS - ROUNDING_NOISE
     return next((n for n in possible if n >= enough), max(possible, default=None))
@@ -501,7 +499,9 @@ def _trim(whole: tuple[int, int], seen: moves.Extent, needed: float) -> Trim:
         return pixels * eighths // SCALE_STEPS
 
     size = made(len(across)), made(len(down))
-    shrink = f"scale={size[0]}:{size[1]}:flags=area," if eighths < SCALE_STEPS else ""
+    shrink = (
+        f"scale={size[0]}:{size[1]}:flags=lanczos," if eighths < SCALE_STEPS else ""
+    )
     return Trim(
         size,
         # Pixels that are not square make the stored picture narrower or wider than
@@ -528,6 +528,8 @@ def _trimmed_to_what_is_seen(
     needed = max(wanted / has for wanted, has in zip(working, crop, strict=True))
     if playback.follow:
         # The crop moves by whole pixels, which are coarser in a shrunk picture.
+        if timing.times_too_large_to_make(whole) > 1:
+            return Trim(whole)
         needed = 1
     seen = _seen_of_the_picture(
         part, playback, span, fps, pixels(file, part), working, shot_moves

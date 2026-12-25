@@ -107,8 +107,6 @@ def pieces_made(step: Step) -> Pieces | None:
     try:
         found = Pieces.load(path)
     except UserError:
-        if path.exists():
-            raise
         return None
     return found if found.step == step.name else None
 
