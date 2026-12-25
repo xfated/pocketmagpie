@@ -4,7 +4,7 @@ import math
 import os
 import re
 import wave
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import (
@@ -136,7 +136,7 @@ from pocketmagpie.state import (
     short_fingerprint,
     write_atomically,
 )
-from pocketmagpie.steady import Held, HeldPicture, Reading, Stabilising
+from pocketmagpie.steady import Held, HeldPicture, Reading, Stabilising, Steadying
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import (
     ToolError,
@@ -587,6 +587,7 @@ def _stabilising(
     shown: Clip | Inset,
     reading: Reading,
     fps: float,
+    size_to_make: Callable[[tuple[int, int]], tuple[int, int]] = lambda whole: whole,
 ) -> Stabilising:
     assert shown.steady
     speed = shown.speed
@@ -609,6 +610,18 @@ def _stabilising(
             size,
             shown.steady.enlarge,
         )
+    elif making and direct:
+        return _steadied_from_pictures_made_once(
+            folder,
+            file,
+            shown.steady,
+            reading,
+            speed,
+            start,
+            fps,
+            size,
+            size_to_make(size),
+        )
     trace = steady.trace_path(
         folder.state / "cache",
         _name_of_original(file) if direct else path.name,
@@ -622,7 +635,48 @@ def _stabilising(
         size,
     )
     return Stabilising(
-        shown.steady, reading, trace, speed, fps, search, making, held, size
+        shown.steady, reading, trace, speed, fps, search, size, making, held
+    )
+
+
+def _between_video(folder: Folder, made_from: list[object]) -> Path:
+    return folder.state / "cache/between" / f"{short_fingerprint(made_from, 24)}.mkv"
+
+
+def _steadied_from_pictures_made_once(
+    folder: Folder,
+    file: File,
+    how: Steadying,
+    reading: Reading,
+    speed: Speed,
+    start: str,
+    fps: float,
+    whole: tuple[int, int],
+    size: tuple[int, int],
+) -> Stabilising:
+    retime = timing.retime(speed, reading.first, reading.frames, fps)
+    timed = timing.on_reel_frames(retime, fps, making=True, picture_size=size)
+    in_normal_colour, _ = compose.converted(folder, file, True, in_eight_bits=True)
+    filters = (
+        f"{in_normal_colour}scale={size[0]}:{size[1]}:flags=lanczos,{timed}"
+    ).removesuffix(",")
+    video = _between_video(folder, [file.id, start, filters, reading.frames])
+    made_once = timing.PicturesBetween(
+        video,
+        original(folder, file),
+        start,
+        speed,
+        filters,
+        reading.frames,
+        whole,
+        size,
+        full_range=True,
+    )
+    trace = steady.trace_path(
+        folder.state / "cache", video.name, "0", reading, 1, fps, steady.THOROUGH_SEARCH
+    )
+    return Stabilising(
+        how, reading, trace, 1, fps, steady.THOROUGH_SEARCH, size, made_once=made_once
     )
 
 
@@ -1069,6 +1123,7 @@ class MemoryBudget:
                     self._turn.close()
 
 
+_between_locks: defaultdict[Path, Lock] = defaultdict(Lock)
 _budget: ContextVar[MemoryBudget | None] = ContextVar("memory_budget", default=None)
 _needed: ContextVar[int] = ContextVar("memory_needed", default=0)
 
@@ -1212,7 +1267,7 @@ def _pictures_made_once(
     reading: Reading,
     footage: float,
     fps: float,
-) -> tuple[Playback, compose.PicturesBetween]:
+) -> tuple[Playback, timing.PicturesBetween]:
     span = reading.first, reading.frames
     seek = compose.seek(playback, span, fps, footage)
     fed = compose.Fed(in_, file, seek, speed)
@@ -1221,14 +1276,14 @@ def _pictures_made_once(
     picture_size = compose.source_size(folder, file, original=False)
     timed = compose.played(playback, span, fps, run_up, picture_size)
     filters = timed.removesuffix(",")
-    made = short_fingerprint([name, filters, reading.frames], 24)
-    between = compose.PicturesBetween(
-        folder.state / "cache/between" / f"{made}.mkv",
+    between = timing.PicturesBetween(
+        _between_video(folder, [name, filters, reading.frames]),
         path,
         start,
         speed,
         filters,
         reading.frames,
+        picture_size,
         picture_size,
     )
     playback = playback._replace(making_run_up=0, between_starts_at=reading.first)
@@ -1956,7 +2011,17 @@ class Shoot:
             clip,
             self.readings[number],
             self.style.fps,
+            partial(self._size_to_steady, clip),
         )
+
+    def _size_to_steady(self, clip: Clip, whole: tuple[int, int]) -> tuple[int, int]:
+        file, fps = self.files[clip.file], self.style.fps
+        if self._playback(clip, file).follow:
+            return whole
+        part = self._part(clip, file)
+        inner = compose.inner_size(file, part, self._surround(clip).room(self.size))
+        crop = compose.pixels(file, part)
+        return compose.size_to_steady(whole, crop, inner, clip.moves, fps)
 
     def _scene(self, over: Sequence[compose.Placed]) -> compose.Scene:
         return compose.Scene(
@@ -2333,7 +2398,7 @@ class Shoot:
 
     def _playback_and_between(
         self, number: int
-    ) -> tuple[Playback, compose.PicturesBetween | None]:
+    ) -> tuple[Playback, timing.PicturesBetween | None]:
         clip, fps = self.cut.clips[number], self.style.fps
         file, reading = self.files[clip.file], self.readings[number]
         playback = self._playback(clip, file)
@@ -2526,7 +2591,9 @@ class Shoot:
             seek = compose.seek(
                 playback, span, self.style.fps, footage, shot.stabilising
             )
-            fed = compose.Fed(shot.clip.in_, file, seek, shot.clip.speed)
+            fed = compose.Fed(
+                shot.clip.in_, file, seek, shot.clip.speed, shot.stabilising
+            )
             path, start, _ = _source_of(self.folder, fed, self.final).played
             _measure(self.folder, shot.stabilising, path, start)
         run_tool(
@@ -2849,7 +2916,7 @@ def _segment(
     over: Sequence[compose.Fed] = (),
     stabilising: Stabilising | None = None,
     make: SegmentMaker | None = None,
-    between: compose.PicturesBetween | None = None,
+    between: timing.PicturesBetween | None = None,
 ) -> Path:
     shot = compose.Fed(clip.in_, file, skip_seconds, clip.speed, stabilising, between)
     fed = [shot, *over]
@@ -2869,13 +2936,15 @@ class _Source(NamedTuple):
 
 
 def _source_of(folder: Folder, fed: compose.Fed, final: bool) -> _Source:
-    if fed.between:
-        start = f"{fed.offset:.6f}"
-        return _Source((fed.between.video, start, 1), [fed.between.video.name, start])
-    assert fed.file.video
     direct = reads_original(fed.file, final)
     if direct:
         colour.check_lut(folder, fed.file)
+    if fed.stabilising and fed.stabilising.made_once:
+        video = fed.stabilising.made_once.video
+        return _Source((video, "0", 1), [video.name])
+    if fed.between:
+        start = f"{fed.offset:.6f}"
+        return _Source((fed.between.video, start, 1), [fed.between.video.name, start])
     path = original(folder, fed.file) if direct else ready_proxy(folder, fed.file)
     start = _start(fed.in_, fed.file, fed.offset, direct)
     # Originals can be renamed.
@@ -2935,6 +3004,8 @@ def _make_fed_segment(
 
 
 def _size_read(folder: Folder, fed: compose.Fed, final: bool) -> tuple[int, int]:
+    if fed.stabilising and fed.stabilising.made_once:
+        return fed.stabilising.made_once.size
     if fed.between:
         return fed.between.size
     return compose.source_size(folder, fed.file, reads_original(fed.file, final))
@@ -3007,31 +3078,37 @@ def _play_into(
     return output
 
 
-def _make_pictures_between(folder: Folder, between: compose.PicturesBetween) -> None:
-    if between.video.exists():
-        return
-    refuse_links(between.video)
-    between.video.parent.mkdir(parents=True, exist_ok=True)
-    make = partial(
-        run_tool,
-        "ffmpeg",
-        output=between.video,
-        folder=folder.state,
-        timeout=60 + 60 * between.frames,
-        while_working=True,
-    )
-    options = [
-        *("-map", "0:V:0", "-an", "-vf", between.filters),
-        *("-c:v", "ffv1", "-g", "1"),
-        *("-frames:v", str(between.frames)),
-    ]
-    with _memory_for(memory_needed([between.size], [between.filters])):
-        _play(folder, make, [(between.source, between.start, between.speed)], options)
+def _make_pictures_between(folder: Folder, between: timing.PicturesBetween) -> None:
+    with _between_locks[between.video]:
+        if between.video.exists():
+            return
+        refuse_links(between.video)
+        between.video.parent.mkdir(parents=True, exist_ok=True)
+        make = partial(
+            run_tool,
+            "ffmpeg",
+            output=between.video,
+            folder=folder.state,
+            timeout=60 + 60 * between.frames,
+            while_working=True,
+        )
+        # Without a range, ffmpeg 8 squeezes full-range pictures into 220 levels.
+        levels = ["-color_range", "pc"] if between.full_range else []
+        options = [
+            *("-map", "0:V:0", "-an", "-vf", between.filters),
+            *("-c:v", "ffv1", "-g", "1", *levels),
+            *("-frames:v", str(between.frames)),
+        ]
+        played = [(between.source, between.start, between.speed)]
+        with _memory_for(memory_needed([between.source_size], [between.filters])):
+            _play(folder, make, played, options)
 
 
 def _measure(
     folder: Folder, stabilising: Stabilising, source: Path, start: str
 ) -> None:
+    if stabilising.made_once:
+        _make_pictures_between(folder, stabilising.made_once)
     if stabilising.trace.exists():
         return
     steady.check_ready()
@@ -3044,7 +3121,7 @@ def _measure(
             *("-vf", stabilising.measuring_filters(result)),
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
-        with _memory_for(memory_needed(_measured_sizes(stabilising), options)):
+        with _memory_for(memory_needed([stabilising.picture_size], options)):
             _play(
                 folder,
                 partial(
@@ -3056,10 +3133,6 @@ def _measure(
                 [(source, start, stabilising.speed)],
                 options,
             )
-
-
-def _measured_sizes(stabilising: Stabilising) -> list[tuple[int, int]]:
-    return [stabilising.picture_size] if stabilising.picture_size else []
 
 
 def _measure_against_held(
@@ -3179,10 +3252,10 @@ def _play_or_from_the_start[Made](
 def _trimmed(option: str, starts: list[float]) -> str:
     def trim(found: re.Match[str]) -> str:
         start = starts[int(found["source"] or 0)]
-        return f"{found.group()}trim=start={start:.6f},setpts=PTS-STARTPTS,"
+        return f"{found.group()},trim=start={start:.6f},setpts=PTS-STARTPTS"
 
-    from_its_source = r"\[(?P<source>\d+):V:0\][^;]*?:start_time=0,"
-    only_one_source = r"^(?P<source>)[^;\[]*?:start_time=0,"
+    from_its_source = r"\[(?P<source>\d+):V:0\][^;]*?:start_time=0(?=,|$)"
+    only_one_source = r"^(?P<source>)[^;\[]*?:start_time=0(?=,|$)"
     labelled = re.search(from_its_source, option)
     return re.sub(from_its_source if labelled else only_one_source, trim, option)
 

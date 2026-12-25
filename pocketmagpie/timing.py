@@ -1,6 +1,7 @@
 import math
 import re
 from itertools import pairwise
+from pathlib import Path
 from typing import NamedTuple
 
 from pocketmagpie.keys import Key, joined_smoothly, piece_in_force, value_at
@@ -26,6 +27,18 @@ class Playback(NamedTuple):
     making_run_up: int = 0
     frames_before_in: int = 0
     between_starts_at: int | None = None
+
+
+class PicturesBetween(NamedTuple):
+    video: Path
+    source: Path
+    start: str
+    speed: Speed
+    filters: str
+    frames: int
+    source_size: tuple[int, int]
+    size: tuple[int, int]
+    full_range: bool = False
 
 
 # On ten real clips with every second picture taken out, this came as close to the missing

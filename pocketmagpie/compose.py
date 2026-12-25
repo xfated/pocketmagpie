@@ -81,6 +81,9 @@ MARGIN_PIXELS = 64
 # minterpolate refuses a picture with a side under this.
 SMALLEST_SIDE_TO_MAKE = 32
 SCALE_STEPS = 8
+# Steadying enlarges the picture and moves it by parts of a pixel. On two real 4K clips in a
+# Full HD reel, 3/4 of their size kept 92 to 100% of the sharpness, and half of it 73 to 91%.
+SPARE_SIZE_TO_STEADY = 1.4
 NEARLY_THE_WHOLE_PICTURE = 0.9
 # Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
 # the old background.
@@ -94,16 +97,6 @@ class CarryingShot(NamedTuple):
     seen: range
 
 
-class PicturesBetween(NamedTuple):
-    video: Path
-    source: Path
-    start: str
-    speed: Speed
-    filters: str
-    frames: int
-    size: tuple[int, int]
-
-
 class Layer(NamedTuple):
     inset: Inset
     file: File
@@ -113,7 +106,7 @@ class Layer(NamedTuple):
     stabilising: Stabilising | None = None
     number: int = 0
     carried_by: CarryingShot | None = None
-    between: PicturesBetween | None = None
+    between: timing.PicturesBetween | None = None
 
     @property
     def shot(self) -> int | None:
@@ -468,6 +461,20 @@ def _can_be_made(whole: tuple[int, int], eighths: int) -> bool:
     )
 
 
+def size_to_steady(
+    whole: tuple[int, int],
+    crop: tuple[float, float],
+    inner: list[int],
+    shot_moves: Sequence[moves.Use],
+    fps: float,
+) -> tuple[int, int]:
+    working = moves.stage(shot_moves, crop, inner, fps, 0)[0] if shot_moves else inner
+    needed = max(wanted / has for wanted, has in zip(working, crop, strict=True))
+    eighths = _eighths_to_make(whole, needed * SPARE_SIZE_TO_STEADY) or SCALE_STEPS
+    wide, high = (edge * eighths // SCALE_STEPS for edge in whole)
+    return wide, high
+
+
 def _eighths_to_make(whole: tuple[int, int], needed: float) -> int | None:
     possible = [n for n in range(1, SCALE_STEPS + 1) if _can_be_made(whole, n)]
     enough = needed * SCALE_STEPS - ROUNDING_NOISE
@@ -601,7 +608,7 @@ def geometry(
     if plate:
         cropping = plate.crop(wide, high, x, y)
     if stabilising:
-        whole = source_size(folder, file, reads_original(file, final))
+        whole = stabilising.picture_size
         scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
         mask_cropping = stabilised(stabilising, first, scaled) + cropping
     working, moving = tuple(inner), ""
@@ -715,6 +722,8 @@ def prepare(
         prepared, convert = converted(
             folder, file, final, in_eight_bits=making or stabilising is not None
         )
+        if stabilising and stabilising.made_once:
+            making, prepared = False, ""
         picture_size = source_size(folder, file, reads_original(file, final))
         trim = Trim(picture_size)
         if making and not stabilising and not whole_picture:
@@ -724,7 +733,7 @@ def prepare(
                 file, part, picture_size, working, playback, span, fps, moves_shown
             )
         if stabilising:
-            timed = played(playback, stabilising.span, fps, picture_size=picture_size)
+            timed = stabilising.timed()
         else:
             run_up = timing.run_up(playback, first)
             timed = played(playback, span, fps, run_up, trim.size)
@@ -1258,7 +1267,7 @@ def _cut_out_matte(
     )
     framed = _framed_like_the_picture(file, framing, scene.frame, size)
     if stabilising:
-        whole = source_size(scene.folder, file, reads_original(file, scene.final))
+        whole = stabilising.picture_size
         scaled = f"scale={whole[0]}:{whole[1]}:flags=bilinear,"
         framed = stabilised(stabilising, 0, scaled) + framed
         if run_up := -stabilising.reading.first:
@@ -1957,7 +1966,7 @@ class Fed(NamedTuple):
     offset: float
     speed: Speed
     stabilising: Stabilising | None = None
-    between: PicturesBetween | None = None
+    between: timing.PicturesBetween | None = None
 
 
 def fed(on: Placed, fps: float) -> Fed:

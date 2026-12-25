@@ -125,9 +125,8 @@ def test_a_steadied_shot_is_made_whole(prepared, tmp_path):
         0.5,
         30,
         "",
-        True,
-        None,
         (3840, 2160),
+        making=True,
     )
     before, after = prepared(size=(1920, 1080), stabilising=stabilising)
     assert "flags=lanczos" not in before
@@ -207,3 +206,16 @@ def test_a_clip_with_wide_pixels_shows_the_same_part_as_made_whole(tmp_path):
         return np.frombuffer(raw, np.uint8).reshape(-1, height, width).astype(int)
 
     assert np.abs(pictures(False) - pictures(True)).mean() < 4
+
+
+@pytest.mark.parametrize(
+    ("inner", "uses", "made"),
+    [
+        ([1080, 1920], (), (1620, 2880)),
+        ([720, 1280], (), (1080, 1920)),
+        ([1080, 1920], (frame_move(zoom=1.5),), (2160, 3840)),
+        ([2160, 3840], (), (2160, 3840)),
+    ],
+)
+def test_a_steadied_shot_is_made_with_room_for_being_enlarged(inner, uses, made):
+    assert compose.size_to_steady((2160, 3840), (2160, 3840), inner, uses, 30) == made

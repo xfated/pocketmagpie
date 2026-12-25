@@ -22,6 +22,7 @@ TRANSFORM_FILTER = "vidstabtransform"
 # These two together were 14 times faster and left the same shake at 4K, but 4 to 7 times
 # more at 1280 and below, on synthetic shaking.
 FAST_SEARCH = ":accuracy=9:stepsize=32"
+THOROUGH_SEARCH = ""
 FULL_HD_LONG_EDGE = 1920
 OPTIMAL_ZOOM: dict[Edges, int] = {"black": 0, "zoom": 1, "follow": 2}
 # vidstabtransform and vidstabdetect work only on 8-bit pictures. In a final, ffmpeg would
@@ -96,9 +97,10 @@ class Stabilising:
     speed: Speed
     fps: float
     search: str
+    picture_size: tuple[int, int]
     making: bool = False
     held: HeldPicture | None = None
-    picture_size: tuple[int, int] | None = None
+    made_once: timing.PicturesBetween | None = None
 
     @property
     def retime(self) -> str:
@@ -116,6 +118,8 @@ class Stabilising:
         return 60 + 60 * footage
 
     def timed(self) -> str:
+        if self.made_once:
+            return timing.on_reel_frames("PTS", self.fps, making=False)
         return timing.on_reel_frames(
             self.retime, self.fps, making=self.making, picture_size=self.picture_size
         )
@@ -142,7 +146,7 @@ def check_ready() -> None:
 
 
 def search_options(long_edge: int) -> str:
-    return FAST_SEARCH if long_edge > FULL_HD_LONG_EDGE else ""
+    return FAST_SEARCH if long_edge > FULL_HD_LONG_EDGE else THOROUGH_SEARCH
 
 
 def smoothing_frames(smoothing: Seconds, fps: float) -> int:
