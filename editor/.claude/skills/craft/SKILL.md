@@ -36,8 +36,8 @@ simple or cinematic video, put that boldness into which shots you choose and how
 
 ## Story
 
-- **A hook.** The first moments decide whether anyone keeps watching. Open on a
-  strong or curious image, not on the first clip filmed, and keep the best one for the peak.
+- **A hook.** The first moments decide whether anyone keeps watching. How they do it is yours to
+  invent, such as with a view, words or a wow, as long as it isn't simply the first clip filmed.
 - **A shape.** Build, peak and land. Even 15 seconds has a beginning, a high point and an
   end that feels chosen.
 - **About people.** A reel about a party is about the people at it. Faces and reactions
