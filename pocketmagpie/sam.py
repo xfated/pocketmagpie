@@ -125,7 +125,7 @@ def follow_seed(
 def room_for_the_engine(model: CutoutModel = "small") -> AbstractContextManager[None]:
     # PyTorch starts a thread for each core. That number has to stay: with 2 threads instead
     # of 4, one of 17 cut-outs came out a little different.
-    return room_for(BYTES_NEEDED[model], cores_of_this_machine(), goes_first=True)
+    return room_for(BYTES_NEEDED[model], cores_of_this_machine())
 
 
 def _mattes(
