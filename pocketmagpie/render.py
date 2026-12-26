@@ -934,14 +934,15 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
 def _segments_of_the_reel(
     reel_plan: _ReelPlan, make: SegmentMaker | None
 ) -> list[Path]:
-    parts: list[Callable[[], Path]] = []
+    parts: list[_Part] = []
     for number in range(len(reel_plan.shoot.cut.clips)):
         parts += [
-            partial(reel_plan.shoot.shot, number, *each, make)
+            _Part(partial(reel_plan.shoot.shot, number, *each, make), each.frames)
             for each in reel_plan.pieces_of_shot(number)
         ]
         if number in reel_plan.windows:
-            parts.append(partial(reel_plan.window_segment, number, make))
+            window = partial(reel_plan.window_segment, number, make)
+            parts.append(_Part(window, len(reel_plan.window_frames(number))))
     segments = []
     with (
         _naming_every_missing_cut_out() as going_on_past_cut_outs,
@@ -951,6 +952,11 @@ def _segments_of_the_reel(
             with going_on_past_cut_outs():
                 segments.append(path_of())
     return segments
+
+
+class _Part(NamedTuple):
+    prepare: Callable[[], Path]
+    frames: int
 
 
 class _Prepared(NamedTuple):
@@ -968,7 +974,8 @@ class _Places(NamedTuple):
 # make their cut-outs in the order of the reel.
 @contextmanager
 def _turn_at_cut_outs(
-    earlier: Sequence[Future[_Prepared]],
+    number: int,
+    preparing: Mapping[int, Future[_Prepared]],
     places: _Places,
     budget: MachineBudget,
     folder: Folder,
@@ -976,7 +983,7 @@ def _turn_at_cut_outs(
     places.preparing.release()
     try:
         if cutout_checks.some_judged_good_is_gone(folder):
-            wait(earlier)
+            wait(preparing[earlier] for earlier in range(number))
         with places.cutting_out:
             budget.refuse_if_ending()
             yield
@@ -985,16 +992,17 @@ def _turn_at_cut_outs(
 
 
 def _prepared(
-    part: Callable[[], Path],
-    earlier: Sequence[Future[_Prepared]],
+    prepare: Callable[[], Path],
+    number: int,
+    preparing: Mapping[int, Future[_Prepared]],
     places: _Places,
     budget: MachineBudget,
 ) -> _Prepared:
-    turn = partial(_turn_at_cut_outs, earlier, places, budget)
+    turn = partial(_turn_at_cut_outs, number, preparing, places, budget)
     with places.preparing, made_in_turn(turn) as unjudged:
         budget.refuse_if_ending()
         try:
-            return _Prepared(part(), unjudged)
+            return _Prepared(prepare(), unjudged)
         except CutoutNotReady:
             raise
         except BaseException:
@@ -1016,41 +1024,49 @@ def _segment_noting_unjudged(preparing: Future[_Prepared]) -> Path:
 
 @contextmanager
 def _prepared_at_once(
-    parts: Sequence[Callable[[], Path]],
+    parts: Sequence[_Part],
 ) -> Iterator[list[Callable[[], Path]]]:
     budget = budget_in_use.get()
     if not budget:
-        yield list(parts)
+        yield [each.prepare for each in parts]
         return
     processors = processors_of_this_machine()
     one_is_read_while_the_others_are_cut_out = 1
     cut_outs_at_once = processors // cores_of_this_machine()
     places = _Places(
-        Semaphore(processors),
+        Semaphore(0),
         Semaphore(cut_outs_at_once + one_is_read_while_the_others_are_cut_out),
     )
     with ThreadPoolExecutor(max(1, len(parts))) as threads:
-        preparing: list[Future[_Prepared]] = []
+        preparing: dict[int, Future[_Prepared]] = {}
+        longest_first = sorted(
+            range(len(parts)), key=lambda number: -parts[number].frames
+        )
         try:
-            for part in parts:
-                preparing.append(
-                    threads.submit(
-                        copy_context().run,
-                        _prepared,
-                        part,
-                        [*preparing],
-                        places,
-                        budget,
-                    )
+            for number in longest_first:
+                preparing[number] = threads.submit(
+                    copy_context().run,
+                    _prepared,
+                    parts[number].prepare,
+                    number,
+                    preparing,
+                    places,
+                    budget,
                 )
-            yield [partial(_segment_noting_unjudged, each) for each in preparing]
+            places.preparing.release(processors)
+            yield [
+                partial(_segment_noting_unjudged, preparing[number])
+                for number in range(len(parts))
+            ]
         except BaseException as error:
             if not isinstance(error, Exception) and (stopped := tools.stop.get()):
                 stopped.set()
             budget.close()
+            places.preparing.release(processors)
             threads.shutdown(cancel_futures=True)
+            in_reel_order = [preparing[number] for number in sorted(preparing)]
             if isinstance(error, NotStarted) and (
-                failure := _failure_that_ended(preparing)
+                failure := _failure_that_ended(in_reel_order)
             ):
                 raise failure from None
             raise

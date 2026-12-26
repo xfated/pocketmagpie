@@ -262,6 +262,10 @@ def no_cut_out_gone(monkeypatch):
     monkeypatch.setattr(cutout_checks, "some_judged_good_is_gone", lambda _: False)
 
 
+def prepared_at_once(*parts):
+    return render._prepared_at_once([render._Part(each, 1) for each in parts])
+
+
 def turn_at_cut_outs():
     return cutouts._turn.get()(None)
 
@@ -284,7 +288,7 @@ def test_cut_outs_follow_the_reel_when_a_longer_one_has_to_be_made_again(
             made.append("later")
         return Path("later")
 
-    with render._prepared_at_once([earlier, later]) as prepared:
+    with prepared_at_once(earlier, later) as prepared:
         assert [path_of() for path_of in prepared] == [Path("earlier"), Path("later")]
     assert made == ["earlier", "later"]
 
@@ -304,7 +308,7 @@ def test_cut_outs_to_judge_are_listed_in_the_order_of_the_reel(while_rendering):
 
     with (
         cutouts.made_when_missing() as unjudged,
-        render._prepared_at_once([first, second]) as prepared,
+        prepared_at_once(first, second) as prepared,
     ):
         for path_of in prepared:
             path_of()
@@ -343,7 +347,7 @@ def test_parts_that_wait_for_a_cut_out_leave_their_place_to_others(
         last_ran.set()
         return Path("last")
 
-    with render._prepared_at_once([cuts_out, cuts_out, last]) as prepared:
+    with prepared_at_once(cuts_out, cuts_out, last) as prepared:
         for path_of in prepared:
             path_of()
     assert last_ran_meanwhile == [True, True]
@@ -364,7 +368,7 @@ def test_after_a_failed_shot_no_other_starts_its_cut_out(
 
     with (
         pytest.raises(ValueError, match="can't be drawn"),
-        render._prepared_at_once([fails, cuts_out]) as prepared,
+        prepared_at_once(fails, cuts_out) as prepared,
     ):
         for path_of in prepared:
             path_of()
@@ -388,7 +392,7 @@ def test_a_part_that_waits_for_a_place_does_not_start_after_a_failure(
     parts = [fails, *(partial(slow, number) for number in range(5))]
     with (
         pytest.raises(ValueError, match="can't be drawn"),
-        render._prepared_at_once(parts) as prepared,
+        prepared_at_once(*parts) as prepared,
     ):
         for path_of in prepared:
             path_of()
@@ -420,7 +424,7 @@ def test_two_cut_outs_are_made_at_once(while_rendering, no_cut_out_gone, monkeyp
             both.wait()
         return Path("cut out")
 
-    with render._prepared_at_once([cuts_out, cuts_out]) as prepared:
+    with prepared_at_once(cuts_out, cuts_out) as prepared:
         assert [path_of() for path_of in prepared] == [Path("cut out")] * 2
 
 
@@ -466,7 +470,25 @@ def test_a_failure_ends_the_parts_before_it_and_is_the_error_shown(while_renderi
 
     with (
         pytest.raises(ValueError, match="can't be drawn"),
-        render._prepared_at_once([drawn_later, fails]) as prepared,
+        prepared_at_once(drawn_later, fails) as prepared,
     ):
         for path_of in prepared:
             path_of()
+
+
+def test_the_longest_parts_are_prepared_first(while_rendering, monkeypatch):
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
+    order = []
+
+    def part(frames):
+        def prepare():
+            order.append(frames)
+            return Path(str(frames))
+
+        return render._Part(prepare, frames)
+
+    parts = [part(frames) for frames in (5, 90, 30)]
+    with render._prepared_at_once(parts) as prepared:
+        segments = [path_of() for path_of in prepared]
+    assert order == [90, 30, 5]
+    assert segments == [Path("5"), Path("90"), Path("30")]
