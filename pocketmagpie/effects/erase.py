@@ -63,7 +63,7 @@ def erase(
     object: Annotated[
         ErasedObject,
         Field(
-            description="{at, of, guess, also, without, soft, grow}: what to take out. It "
+            description="{at, of, guess, also, without, every_frame, soft, grow}: what to take out. It "
             "reads the cut-out that pmag cutouts saved and pmag check-cutout called "
             "good; a render without one prints the command. A shadow or a reflection "
             "stays unless the cut-out holds it (also)."

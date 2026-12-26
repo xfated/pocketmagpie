@@ -32,9 +32,17 @@ class PointedObject(State):
         description="Only for things with cutouts.engine sam: points of the first frame that do not belong to the object. The same --without as `pmag cutouts`.",
     )
 
+    every_frame: bool = Field(
+        default=False,
+        exclude_if=lambda every: not every,
+        description="Only for people, and only off a Mac: search every frame for them instead of following those found on the first, for someone who comes in later. Takes about four times as long. The same --every-frame as `pmag cutouts`.",
+    )
+
     @property
     def target(self) -> Target:
-        return Target(self.of, self.at, self.guess, self.also, self.without)
+        return Target(
+            self.of, self.at, self.guess, self.also, self.without, self.every_frame
+        )
 
 
 class ZoneOutline(State):
