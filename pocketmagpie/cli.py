@@ -4693,9 +4693,12 @@ def flicker_(
 
     A camera and a lamp on 50 or 60 Hz power can be out of step, so that a lamp is dark in
     some pictures. Drafts and finals even this out by themselves in the shots, insets and
-    collage cells where it is found, so nothing needs to be set. Gives lamp (how often a second
+    collage cells where it is found and the picture hardly moves, so nothing needs to be set.
+    Where the camera pans fast or follows something, averaging would show the background several
+    times, so those are left as filmed. Gives lamp (how often a second
     the lamps go dark, 100 or 120, or null when no flicker was found), share (the part of
-    the picture that flickers), looked and pictures (how many pictures of the clip are
+    the picture that flickers), edges_kept (how sharp averaging leaves the picture, 0 to 1),
+    looked and pictures (how many pictures of the clip are
     averaged, or null). Of a long part it looks at five seconds spread over it. looked is
     false for a clip under about 50 pictures a second, where a mean covers so much time that
     moving things show more than once, and for one above 250. Both are left as filmed. A
@@ -4712,6 +4715,11 @@ def flicker_(
         say(f"{clip} has too few or too many pictures a second to look for flicker.")
     elif found.lamp is None:
         say(f"No flicker found in {clip}.")
+    elif found.pictures is None:
+        say(
+            f"Lamps in {clip} go dark {found.lamp:g} times a second, but the picture moves "
+            "too much to even them out: moving things would show several times."
+        )
     else:
         say(
             f"Lamps in {clip} go dark {found.lamp:g} times a second. Each picture "
