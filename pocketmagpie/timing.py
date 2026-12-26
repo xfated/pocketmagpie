@@ -203,6 +203,18 @@ def _made_within_the_limit(fps: float, picture_size: tuple[int, int]) -> str:
     return f"{shrink},{made},scale={width}:{height}:flags=lanczos"
 
 
+# minterpolate bends a picture made between two that are far apart, such as an arm close to
+# the camera, and passes on unchanged a picture that falls exactly on a frame.
+def _filmed_where_enough_are_filmed(fps: float) -> str:
+    closer_than_a_frame = f"lt((PTS-PREV_INPTS)*TB*{fps},1)"
+    on_nearest_frame = f"round(PTS*TB*{fps})/{fps}/TB"
+    first_on_its_frame = "isnan(prev_selected_pts)+gt(pts,prev_selected_pts)"
+    return (
+        f"setpts='if({closer_than_a_frame},{on_nearest_frame},PTS)',"
+        f"select='{first_on_its_frame}'"
+    )
+
+
 def on_reel_frames(
     retimed: str,
     fps: float,
@@ -215,7 +227,10 @@ def on_reel_frames(
         return f"settb=AVTB,setpts={later},fps={fps}:start_time=0,"
     assert picture_size
     made = _made_within_the_limit(fps, picture_size)
-    return f"{HELD_FOR_THE_LAST},setpts={retimed},{made},fps={fps}:start_time=0,"
+    filmed = _filmed_where_enough_are_filmed(fps)
+    return (
+        f"{HELD_FOR_THE_LAST},setpts={retimed},{filmed},{made},fps={fps}:start_time=0,"
+    )
 
 
 def retime(

@@ -1,7 +1,12 @@
+import subprocess
+
+import cv2
+import numpy as np
 import pytest
 
 from pocketmagpie import timing
 from pocketmagpie.keys import Key
+from pocketmagpie.tools import find_tool
 
 
 def ramp(first, last, ease="linear", length=1):
@@ -53,3 +58,40 @@ def test_only_pictures_too_large_for_minterpolate_are_made_smaller():
     assert "scale=3120:2080:flags=area,minterpolate" in made((6240, 4160))
     assert "scale=4096:2160:flags=area,minterpolate" in made((12288, 6480))
     assert ",scale=6240:4160:flags=lanczos," in made((6240, 4160))
+
+
+FPS = 30
+SIDE = 128
+
+
+def pictures_on_the_reel(filmed, speed, frames):
+    retimed = timing.retime(speed, 0, frames, FPS)
+    made = timing.on_reel_frames(retimed, FPS, making=True, picture_size=(SIDE, SIDE))
+    command = [find_tool("ffmpeg"), "-v", "error", "-f", "rawvideo"]
+    command += ["-pix_fmt", "gray", "-s", f"{SIDE}x{SIDE}", "-r", str(FPS), "-i", "-"]
+    command += ["-vf", f"settb=1/15360,{made}null", "-frames:v", str(frames)]
+    command += ["-pix_fmt", "gray", "-f", "rawvideo", "-"]
+    raw = subprocess.run(
+        command, input=filmed.tobytes(), check=True, capture_output=True
+    )
+    return np.frombuffer(raw.stdout, np.uint8).reshape(-1, SIDE, SIDE)
+
+
+def test_the_fast_part_of_a_ramp_shows_filmed_pictures_and_the_slow_part_made_ones():
+    noise = np.random.default_rng(1).integers(0, 255, (SIDE, 1000)).astype(np.uint8)
+    blurred = cv2.GaussianBlur(noise, (0, 0), 3)
+    texture = cv2.normalize(blurred, None, 0, 255, cv2.NORM_MINMAX)
+    filmed = np.stack([texture[:, 6 * n : 6 * n + SIDE] for n in range(120)])
+    speed = [
+        Key(at=0, value=2.6),
+        Key(at=1, value=0.5, ease="hold"),
+        Key(at=2, value=2.6, ease="hold"),
+    ]
+    shown = pictures_on_the_reel(filmed, speed, 70).astype(int)
+    assert len(shown) == 70
+    apart = np.abs(shown[:, None] - filmed[None].astype(int)).mean(axis=(2, 3))
+    is_filmed = apart.min(axis=1) < 1
+    assert is_filmed[:29].all() and is_filmed[62:].all()
+    assert not is_filmed[32:58].all()
+    steps = np.diff(apart.argmin(axis=1)[:29])
+    assert set(steps) <= {2, 3}
