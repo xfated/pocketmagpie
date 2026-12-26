@@ -487,16 +487,16 @@ class AddedTags(NamedTuple):
 def add_tags_of_clips(folder: Folder, new: NewTags) -> AddedTags:
     added: dict[str, list[str]] = {}
     refused: list[RefusedClip] = []
-    changes: list[tuple[File, list[str]]] = []
+    added_by_file: list[tuple[File, list[str]]] = []
     for clip, tags in new.clips.items():
         try:
             asked = _asked_tags(tags)
-            changes.append((_kept(folder, [clip])[clip], asked))
+            added_by_file.append((_kept(folder, [clip])[clip], asked))
             added[clip] = asked
         except UserError as error:
             refused.append(RefusedClip(clip=clip, why=str(error)))
-    if changes:
-        _save_added(folder, changes)
+    if added_by_file:
+        _save_added(folder, added_by_file)
     return AddedTags(added, refused)
 
 

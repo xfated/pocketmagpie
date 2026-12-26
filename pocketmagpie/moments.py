@@ -150,8 +150,8 @@ def add_moment(
     people: str,
     text: str,
 ) -> Moment:
-    checked_one = _checked_moment(folder, clip, start, end, tags, people, text)
-    [made] = _numbered_and_saved(folder, [checked_one])
+    moment = _checked_moment(folder, clip, start, end, tags, people, text)
+    [made] = _numbered_and_saved(folder, [moment])
     return made
 
 

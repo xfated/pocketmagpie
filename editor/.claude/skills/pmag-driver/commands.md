@@ -1078,7 +1078,7 @@ Keep a moment of a clip: its time, tags and what happens. Tags are your own word
 
 ### pmag moments add-many
 
-Keep many moments at once, in the order of the file. A moment that pmag moments add would refuse is left out and named in `refused`, and the others are kept.
+Keep many moments at once, in the order of the file. A moment that pmag moments add would refuse is left out, `refused` gives its clip and why, and the others are kept.
 
 - `<file>` (path, required): JSON such as {"moments": [{"clip": "c014", "start": 1, "end": 2.5, "tags": "laughing,toast", "text": "Glasses clink."}]}. A moment can also have people, as in pmag moments add.
 - `--json` (bool): Print a short JSON result.
@@ -1134,7 +1134,7 @@ Add tags to clips, such as one the video model missed.
 
 ### pmag tags add-many
 
-Add to many clips at once, to each its own tags. A clip that pmag tags add would refuse is left out and named in `refused`, and the others get their tags.
+Add tags to many clips at once, each clip its own. A clip that pmag tags add would refuse is left out and named in `refused`, and the others get their tags.
 
 - `<file>` (path, required): JSON such as {"clips": {"c014": "car,toast", "c015": "sea"}}.
 - `--json` (bool): Print a short JSON result.

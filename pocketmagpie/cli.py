@@ -7084,8 +7084,8 @@ def add_many_moments(
 ) -> None:
     """Keep many moments at once, in the order of the file.
 
-    A moment that pmag moments add would refuse is left out and named in `refused`, and
-    the others are kept.
+    A moment that pmag moments add would refuse is left out, `refused` gives its clip
+    and why, and the others are kept.
     """
     added, refused = add_moments(announced_folder(), NewMoments.load(file).moments)
     if as_json:
@@ -7096,7 +7096,7 @@ def add_many_moments(
             }
         )
         return
-    say(f"Saved {len(added)} moments.")
+    say(f"Moments saved: {len(added)}.")
     _say_refused(refused)
 
 
@@ -7278,7 +7278,7 @@ def add_tags_of_many_clips(
     ],
     as_json: Json = False,
 ) -> None:
-    """Add to many clips at once, to each its own tags.
+    """Add tags to many clips at once, each clip its own.
 
     A clip that pmag tags add would refuse is left out and named in `refused`, and the
     others get their tags.
@@ -7289,7 +7289,7 @@ def add_tags_of_many_clips(
             {"added": added, "refused": [each.model_dump() for each in refused]}
         )
         return
-    say(f"Added tags to {len(added)} clips.")
+    say(f"Clips tagged: {len(added)}.")
     _say_refused(refused)
 
 

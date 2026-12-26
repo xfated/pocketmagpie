@@ -81,10 +81,16 @@ def test_another_workflow_reuses_the_sheets_that_the_first_one_drew(
     ]
 
 
-def test_a_shared_sheet_is_named_after_the_file_that_it_shows(folder):
+def test_a_cached_sheet_is_named_after_its_file_and_the_editors_copy_after_the_clip(
+    folder, monkeypatch
+):
     [shown] = pmag("highlights", "c001")["clips"]
     file = next(each for each in library(folder).files if each.clip == "c001")
     assert Path(shown["file"]).name.startswith(f"{file.id}-")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    [copied] = pmag("highlights", "c001")["clips"]
+    assert "c001-" in Path(copied["file"]).name
+    assert file.id not in Path(copied["file"]).name
 
 
 def test_other_stills_are_drawn_anew(folder):
