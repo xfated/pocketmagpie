@@ -2,6 +2,7 @@ import math
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from functools import cache
 from pathlib import Path
 from threading import Lock
@@ -27,8 +28,29 @@ def smooth(low: float, high: float, at: Any) -> Any:
 _being_made: defaultdict[str, Lock] = defaultdict(Lock)
 
 
+class NotMadeYet(Exception):
+    pass
+
+
+_only_what_is_made: ContextVar[bool] = ContextVar("only_what_is_made", default=False)
+
+
+@contextmanager
+def only_what_is_made() -> Iterator[None]:
+    token = _only_what_is_made.set(True)
+    try:
+        yield
+    finally:
+        _only_what_is_made.reset(token)
+
+
 @contextmanager
 def made_by_one_thread(output: Path) -> Iterator[bool]:
+    if _only_what_is_made.get():
+        if not output.exists():
+            raise NotMadeYet(output.name)
+        yield True
+        return
     with _being_made[str(output)]:
         yield output.exists()
 

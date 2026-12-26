@@ -68,7 +68,12 @@ from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key, moved_in_time
-from pocketmagpie.layers import made_by_one_thread, paint
+from pocketmagpie.layers import (
+    NotMadeYet,
+    made_by_one_thread,
+    only_what_is_made,
+    paint,
+)
 from pocketmagpie.machine_budget import (
     MachineBudget,
     NotStarted,
@@ -1097,7 +1102,12 @@ class Still(NamedTuple):
 
 
 def reel_frames(
-    folder: Folder, cut: Revision, name: str, frames: Sequence[int]
+    folder: Folder,
+    cut: Revision,
+    name: str,
+    frames: Sequence[int],
+    *,
+    shared_with_drafts: bool = False,
 ) -> dict[int, Still]:
     _require_render_tools(cut)
     reel_plan = _reel_plan(folder, cut, name, final=False)
@@ -1112,7 +1122,9 @@ def reel_frames(
                 span = range(piece.first, piece.first + piece.frames)
                 if here := [frame for frame in wanted if frame in span]:
                     with going_on_past_cut_outs():
-                        found |= _stills_of_piece(reel_plan, number, piece, here, make)
+                        found |= _stills_of_piece(
+                            reel_plan, number, piece, here, make, shared_with_drafts
+                        )
             if number in reel_plan.windows:
                 span = reel_plan.window_frames(number)
                 if here := [frame for frame in wanted if frame in span]:
@@ -1122,15 +1134,45 @@ def reel_frames(
     return found
 
 
+# On four cloud processors, an ffmpeg for one still of a draft took as long as 10 to 45
+# frames of a whole shot, and the next draft uses a whole shot again.
+FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL = 45
+
+
+def _only_if_drawn(
+    _make_what_it_reads: Callable[[], None], folder: Folder, made: str, *_: object
+) -> Path:
+    segment = _segment_file(folder, made)
+    if not segment.exists():
+        raise NotMadeYet(segment.name)
+    return segment
+
+
+def _is_drawn(reel_plan: _ReelPlan, number: int, piece: _Piece) -> bool:
+    with only_what_is_made():
+        try:
+            reel_plan.shoot.shot(number, *piece, _only_if_drawn)
+        except (NotMadeYet, CutoutNotReady):
+            return False
+    return True
+
+
 def _stills_of_piece(
     reel_plan: _ReelPlan,
     number: int,
     piece: _Piece,
     wanted: list[int],
     make: SegmentMaker,
+    shared_with_drafts: bool,
 ) -> dict[int, Still]:
     shoot = reel_plan.shoot
-    if reel_plan.in_pieces(number):
+    whole_is_as_quick = (
+        piece.frames <= len(wanted) * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
+    )
+    if reel_plan.in_pieces(number) or (
+        shared_with_drafts
+        and (whole_is_as_quick or _is_drawn(reel_plan, number, piece))
+    ):
         video = shoot.shot(number, *piece, make)
         return {frame: Still(video, frame - piece.first) for frame in wanted}
     found = {}

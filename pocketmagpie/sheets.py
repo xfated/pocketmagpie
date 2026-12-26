@@ -493,7 +493,7 @@ def edit_sheet(
         render_lock(folder, step, EDIT_STILLS_HOLD_THE_RENDER_LOCK),
         made_when_missing() as unjudged,
     ):
-        stills = reel_frames(folder, cut, size.format, wanted)
+        stills = reel_frames(folder, cut, size.format, wanted, shared_with_drafts=True)
         moments = [
             (stills[frame].video, _moment(stills[frame].frame, fps), f"{time:.2f}s")
             for frame, time in zip(wanted, times, strict=True)

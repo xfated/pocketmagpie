@@ -295,3 +295,33 @@ def test_a_time_between_two_frames_stays_between_them():
     moved = render.moved_to_piece(use, FIRST_FRAME, 3600 * FPS, FPS)
     [key] = moved.settings["opacity"]
     assert key["at"] == pytest.approx(3600 + 0.25 / FPS, abs=1e-5)
+
+
+def stills(count):
+    return pmag("frames", "--edit", "--count", count)
+
+
+def test_stills_of_a_drafted_edit_come_from_its_shots(folder, monkeypatch):
+    monkeypatch.setattr(render, "FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL", 0)
+    drawn_layer = effect("rain", 0.1, 1.5)
+    pmag("build", json.dumps(reel(effects_=[drawn_layer, *whole_reel_looks(1.7)])))
+    pmag("render", "--draft")
+    kept = segments(folder)
+    stills(3)
+    assert segments(folder) == kept
+
+
+def test_a_draft_uses_the_shots_drawn_for_a_close_look(folder):
+    pmag("build", json.dumps(reel(effects_=whole_reel_looks(1.7))))
+    stills(6)
+    kept = segments(folder)
+    assert sorted(map(frames_in, kept)) == [15, 18, 18]
+    pmag("render", "--draft")
+    assert segments(folder) == kept
+
+
+def test_a_still_of_a_long_shot_does_not_draw_all_of_it(folder, monkeypatch):
+    monkeypatch.setattr(render, "FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL", 5)
+    pmag("build", json.dumps(reel(effects_=[effect("rain", 0.1, 1.5)])))
+    stills(3)
+    assert max(map(frames_in, segments(folder))) < 15
