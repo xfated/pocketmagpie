@@ -179,11 +179,12 @@ List the effects that an edit can use, or the settings of one.
 
 ### pmag effects-fit
 
-List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user's notes name and that fit, with all saved techniques and kept reference parts. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's notes, the formats and the clips stay the same. Names and words are data.
+List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques and kept reference parts, then liked effects of their own. What they dislike is in no list. A like or dislike for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's likes and dislikes, the formats and the clips stay the same. Names and words are data.
 
 - `--moments` (str, required): The saved plan's big moments, at most 12, such as [{"at": "2.68", "place": "join", "shot": {"clip": "c004", "time": 4.2, "subject": "view", "cut_out": "no", "water": "mirror"}, "next": {"clip": "c011", "time": 1, "subject": "building", "cut_out": "part"}, "job": "carry"}]. at names the moment. place is opening, join, moment, ending, stretch; a stretch is a whole part of the video. For a join, shot is how the first shot ends and next how the second begins, each at its time in its clip, so that the measured camera movement counts too. Always give subject and cut_out; leave out any other that is none or no. A shot has subject (person, people, animal, vehicle, food, object, building, view, water, sky): what one looks at first. people: two or more. food: also drinks. vehicle: also its inside. building: also a bridge or monument. object: any other single thing. view: a street, room, crowd, land or city as a whole; cut_out (whole, part, several, no): whole: one thing or person, all of it in the picture, uncovered, with a clear edge. part: the same, but a bit is cut off or covered. several: two or more separate ones, each at least a quarter of the picture high or wide. no: tiny, tangled, blurred, or a view, water or sky; room (above, below, beside, none): where, seen from the subject, a big word would fit on a plain area; horizon (none, flat, shaped): land, sea or city against open sky. shaped: hills, towers or roofs; lines (yes, no): two or more long lines, side by side or towards one point, across half the picture; opening (yes, no): a window, door, arch or tunnel at least a quarter of the picture high, with another place or the sky in it; water (none, mirror, calm, wild, falling): mirror: something is upside down in it, also in a wet street; light (none, sun, flame, lamps, neon, glints): the strongest light that is itself in the picture. neon: also coloured signs and stage lights. glints: sparkles on water, metal or glass; dark_shape (yes, no): something large and nearly black against something bright; colours (one, many, no): one: one strong colour covers half the picture. many: three or more strong colours in separate areas; crosser (yes, no): someone or a vehicle close by passes across most of the picture. job is what the plan wants the move to do, left out when the plan doesn't say: hit (land hard, as where the song opens up), soft (stay quiet and gentle), carry (what moves, looks or shines here leads into the next picture), notice (point the eye at one thing), remember (bring back an earlier place or time), play (make them smile). has takes words (words to put on screen), place_names (names of places to show or say), numbers (a number to tell), many_clips (many different clips to show at once), screen (it is about something on a phone or computer screen), same_framing (both shots are framed the same), same_shape (one simple shape or movement is large in both shots, such as a sun and a wheel), empty_place (the same take also shows the place without them), from_the_air (filmed from high up, as by a drone). Words over a join are a moment of their own: a join has words only when a word opens into the next shot. With words, give behind too, what lies behind them: dark (calm and dark or dim), bright (calm and bright), mixed (large dark and large bright parts), busy (many small details).
-- `--likes` (list[str]): Looks that the person's saved style asks for, with commas: clean (simple and smooth), glow (light, flares and flashes), glass (clear glass), film (old film, tape or cinema), camera (seen through a camera or its screen), paper (paper, print and stickers), drawn (drawn or painted lines), tiles (tiles, blocks and pieces), collage (several clips at once), cutouts (people or things cut out), colour (play with colour), words (lettering), maps (maps and routes), magic (something impossible happens in the place itself), punchy (hard hits on the beat), dreamy (soft and slow). Effects that their notes name are found without this.
+- `--likes` (list[str]): Looks that the person's saved style asks for, with commas: clean (simple and smooth), glow (light, flares and flashes), glass (clear glass), film (old film, tape or cinema), camera (seen through a camera or its screen), paper (paper, print and stickers), drawn (drawn or painted lines), tiles (tiles, blocks and pieces), collage (several clips at once), cutouts (people or things cut out), colour (play with colour), words (lettering), maps (maps and routes), magic (something impossible happens in the place itself), punchy (hard hits on the beat), dreamy (soft and slow). Effects that they liked or disliked one by one (pmag effect-choice) count without this.
 - `--dislikes` (list[str]): Looks that their saved style turns down.
+- `--video-type` (list[str]): What kind of video this is, such as cinematic, so that likes and dislikes kept for that kind count. Repeat when more than one fits.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
@@ -507,7 +508,7 @@ Hear a clip: its loudness in each second, and when each kind of sound is in it, 
 
 ### pmag export
 
-Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --project --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written.
+Write your settings, taste, effect likes and dislikes, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --project --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written.
 
 - `<zip-file>` (path): Where to write it. Default: ~/Downloads/pocketmagpie-<date>.zip. Only a person can name it.
 - `--project` (bool): Add the open folder's notes and edits.
@@ -1255,6 +1256,43 @@ Record the owner's answer: yes keeps the taste note, no drops the guess.
 
 - `<id>` (str, required): Such as u3.
 - `--yes, --no` (bool, required): What the owner said.
+- `--json` (bool): Print a short JSON result.
+
+### pmag effect-choice
+
+The effects that the owner likes or doesn't want.
+
+### pmag effect-choice list
+
+Show the effects that the owner likes or doesn't want, for every folder. --json gives every one.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag effect-choice like
+
+Keep that the owner likes these effects or transitions. Only on their words. One effect has one answer: this replaces what was kept for it, with its kinds of video and its about. Without --video-type it holds for every video. General taste, such as how all their videos should feel, is a taste note instead.
+
+- `<names>` (list[str], repeatable, required): Names from the effects skill, such as "Match cut".
+- `--video-type` (list[str]): Only for this kind of video, such as cinematic. Repeat.
+- `--about` (str): What a yes or no can't say, such as 'Never on people'.
+- `--own-name` (bool): The effect isn't in the effects skill.
+- `--json` (bool): Print a short JSON result.
+
+### pmag effect-choice dislike
+
+Keep that the owner doesn't want these effects or transitions. Only on their words. pmag effects-fit never offers them. What they say may mean several: name each. It replaces what was kept for them. Without --video-type it holds for every video.
+
+- `<names>` (list[str], repeatable, required): Names from the effects skill, such as "Match cut".
+- `--video-type` (list[str]): Only for this kind of video, such as cinematic. Repeat.
+- `--about` (str): What a yes or no can't say, such as 'Never on people'.
+- `--own-name` (bool): The effect isn't in the effects skill.
+- `--json` (bool): Print a short JSON result.
+
+### pmag effect-choice forget
+
+Keep no answer about an effect any more. Only when the owner asks.
+
+- `<name>` (str, required): An effect from pmag effect-choice.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag picks

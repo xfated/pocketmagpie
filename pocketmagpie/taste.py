@@ -143,22 +143,22 @@ def _checked_source(source: str | None) -> str | None:
 def _checked_type_count(video_types: list[str]) -> list[str]:
     if len(video_types) > MAX_VIDEO_TYPES:
         raise UserError(
-            f"A taste note has at most {MAX_VIDEO_TYPES} video types. Fix: name fewer "
-            "with --video-type, or none when it holds for every video"
+            f"There are at most {MAX_VIDEO_TYPES} video types. Fix: name fewer with "
+            "--video-type, or none when it holds for every video"
         )
     return video_types
 
 
-def _type_set(video_types: list[str]) -> set[str]:
+def type_set(video_types: list[str]) -> set[str]:
     return {each.casefold() for each in video_types}
 
 
-def _checked_video_types(video_types: Sequence[str]) -> list[str]:
+def checked_video_types(video_types: Sequence[str]) -> list[str]:
     checked = [
         checked_text(each, VIDEO_TYPE_LENGTH, "A video type", minimum=1)
         for each in video_types
     ]
-    if len(_type_set(checked)) < len(checked):
+    if len(type_set(checked)) < len(checked):
         raise UserError("A video type is named twice. Fix: give each --video-type once")
     return _checked_type_count(checked)
 
@@ -174,7 +174,7 @@ def _all_video_types(notes: list[Taste]) -> list[str]:
 
 
 def _set_video_types(note: Taste, video_types: list[str], now: datetime) -> None:
-    if _type_set(note.video_types) == _type_set(video_types):
+    if type_set(note.video_types) == type_set(video_types):
         return
     note.video_types = video_types
     note.said_at = note.changed_at = now
@@ -257,7 +257,7 @@ def add_taste(
     checked_topic = _one_topic(topic)
     kept = checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
     checked_source = _checked_source(source)
-    given_types = _checked_video_types(video_types)
+    given_types = checked_video_types(video_types)
     gone = list(dict.fromkeys(replaces))
     with _lock():
         saved = _saved()
@@ -310,7 +310,7 @@ def merge_tastes(
     if len(merged_ids) < 2:
         raise UserError("One note can't be merged. Fix: name two or more")
     checked_kind = None if kind is None else _one_kind(kind)
-    given_types = _checked_video_types(video_types)
+    given_types = checked_video_types(video_types)
     with _lock():
         saved = _saved()
         notes = [_found(saved, id) for id in merged_ids]
@@ -367,7 +367,7 @@ def edit_taste(
     checked_kind = None if kind is None else _one_kind(kind)
     checked_topic = None if topic is None else _one_topic(topic)
     checked_source = _checked_source(source)
-    checked_types = None if video_types is None else _checked_video_types(video_types)
+    checked_types = None if video_types is None else checked_video_types(video_types)
     with _lock():
         saved = _saved()
         note = _found(saved, id)

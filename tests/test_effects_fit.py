@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import (
     analyse,
+    effect_choices,
     effect_recipes,
     effects_fit,
     reference_parts,
@@ -82,8 +83,12 @@ def names(rows):
     return [row["name"] for row in rows]
 
 
-def note(name, kind="like"):
-    add_taste(kind, name, "effects")
+def like(name):
+    effect_choices.choose([name], True)
+
+
+def dislike(name):
+    effect_choices.choose([name], False)
 
 
 def test_every_recipe_has_an_entry_and_no_entry_is_without_a_recipe():
@@ -297,8 +302,8 @@ def test_effects_for_another_video_shape_are_left_out(planned, index, formats, f
             "only for the wide format",
             "only for the upright format",
         }
-    note("Tide")
-    note("Clones")
+    like("Tide")
+    like("Clones")
     assert set(names(fit()["loved"])) == fitting
 
 
@@ -363,9 +368,9 @@ def test_a_liked_look_comes_first_only_where_it_can_work(planned, index):
     assert found[0]["why"] == ["they like glow"]
 
 
-def test_an_effect_that_a_note_names_stays_even_with_a_disliked_look(planned, index):
+def test_a_liked_effect_stays_even_with_a_disliked_look(planned, index):
     index(Tide={"looks": ["paper"]})
-    note("Tide")
+    like("Tide")
     assert names(fit(dislikes="paper")["loved"]) == ["Tide"]
 
 
@@ -374,7 +379,7 @@ def test_loved_come_first_and_at_least_3_others(planned, index, liked, others):
     entries = list(effect_recipes.recipes())[:20]
     index(**{name: {} for name in entries})
     for name in entries[:liked]:
-        note(name)
+        like(name)
     found = fit()
     assert sorted(names(found["loved"])) == sorted(entries[:liked])
     assert len(found["effects"]) == others
@@ -388,14 +393,14 @@ def test_loved_effects_leave_the_transitions_their_places(planned, index):
         **{name: {"places": ["join"]} for name in recipes[4:14]},
     )
     for name in recipes[:4]:
-        note(name)
+        like(name)
     assert len(fit(moment("1"), join("2"))["transitions"]) == 6
 
 
 def test_a_loved_helper_is_listed_but_only_where_it_fits(planned, index):
     index(Tide={"bold": 1}, Clones={"needs": {"shot": {"water": ["wild"]}}})
-    note("Tide")
-    note("Clones")
+    like("Tide")
+    like("Clones")
     found = fit()
     assert names(found["loved"]) == ["Tide"]
     assert found["nothing_for"] == []
@@ -403,8 +408,8 @@ def test_a_loved_helper_is_listed_but_only_where_it_fits(planned, index):
 
 def test_loved_effects_stand_at_their_best_moment_the_best_match_first(planned, index):
     index(Tide={}, Clones={"asks": {"shot": {"water": ["calm"]}}})
-    note("Tide")
-    note("Clones")
+    like("Tide")
+    like("Clones")
     found = fit(moment("1"), moment("2", water="calm"))["loved"]
     assert [(row["name"], row["at"]) for row in found] == [
         ("Clones", "2"),
@@ -415,7 +420,7 @@ def test_loved_effects_stand_at_their_best_moment_the_best_match_first(planned, 
 def test_saved_techniques_follow_the_loved_recipes_and_take_no_place(planned, index):
     recipes = list(effect_recipes.recipes())[:12]
     index(**{name: {} for name in recipes})
-    note(recipes[0])
+    like(recipes[0])
     keep_technique("slow_door")
     reference_parts.folder().mkdir(parents=True)
     reference_parts.Part(
@@ -448,10 +453,10 @@ def keep_technique(name):
     ).save(techniques.folder() / f"{name}.json")
 
 
-def test_a_disliked_effect_is_left_out_even_if_liked(planned, index):
+def test_a_disliked_effect_is_left_out_even_if_liked_before(planned, index):
     index(Tide={}, Clones={})
-    note("Tide")
-    note("Never Tide again", "dislike")
+    like("Tide")
+    dislike("Tide")
     found = fit()
     assert found["loved"] == []
     assert names(found["effects"]) == ["Clones"]
@@ -489,7 +494,7 @@ def test_what_a_moment_has_counts_as_much_as_a_need(planned, index):
 
 def test_a_moment_that_a_loved_effect_also_fits_has_something(planned, index):
     index(Tide={})
-    note("Tide")
+    like("Tide")
     found = fit(moment("1"), moment("2"))
     assert len(found["loved"]) == 1
     assert found["nothing_for"] == []
@@ -513,8 +518,7 @@ def test_without_json_the_rows_are_printed(planned, index):
 def test_a_long_answer_comes_in_pages(planned, index):
     recipes = list(effect_recipes.recipes())
     index(**{name: {"plain": "word " * 60} for name in recipes})
-    for start in range(0, len(recipes), 8):
-        add_taste("like", ", ".join(recipes[start : start + 8]), "effects")
+    effect_choices.choose(recipes, True)
     pages = every_page("effects-fit", "--moments", json.dumps([moment()]))
     assert len(pages) > 1
     assert sum(len(page["loved"]) for page in pages) == len(recipes)
@@ -704,7 +708,7 @@ def test_a_text_style_says_which_other_titles_it_fits(planned, index):
 
 def test_a_loved_text_style_is_not_measured_against_effects(planned, index):
     index(Neon=NEON, Slam={"jobs": ["hit"]})
-    note("Neon")
+    effect_choices.choose(["Neon"], True, is_own_name=True)
     found = fit(titled("dark", at="1"), titled("dark", at="2") | {"job": "hit"})
     assert found["loved"][0]["also_at"] == ["2"]
 
@@ -738,27 +742,16 @@ def test_without_json_a_row_says_where_else_it_fits(planned, index):
     assert "also at 2" in printed
 
 
-def test_a_note_names_an_effect_by_its_whole_longest_name_with_its_capital(
-    planned, index
-):
-    index(Clones={}, Clones_of_light={}, Counter={}, Tide={})
-    note("Clones of light at dusk, and Counters or a tide")
-    assert names(fit()["loved"]) == ["Clones of light"]
-
-
 def test_every_recipe_file_starts_with_the_name_that_the_list_gives():
     for name in effect_recipes.recipes():
         file = KIT / effect_recipes.recipe_row(name, "")["recipe"]
         assert file.read_text().startswith(f"**{name}**"), name
 
 
-def test_a_dislike_for_some_kinds_of_video_drops_no_effect(planned, index):
+def test_a_taste_note_that_names_an_effect_changes_no_list(planned, index):
     index(Tide={}, Clones={})
-    add_taste("dislike", "Never Tide", "effects", video_types=["cinematic"])
-    assert sorted(names(fit()["effects"])) == ["Clones", "Tide"]
-
-
-def test_a_like_for_some_kinds_of_video_still_counts(planned, index):
-    index(Tide={}, Clones={})
-    add_taste("like", "Tide", "effects", video_types=["cinematic"])
-    assert names(fit()["loved"]) == ["Tide"]
+    add_taste("like", "Tide", "effects")
+    add_taste("dislike", "Never Clones", "effects")
+    found = fit()
+    assert found["loved"] == []
+    assert sorted(names(found["effects"])) == ["Clones", "Tide"]
