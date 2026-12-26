@@ -1,4 +1,5 @@
-from scripts.effect_speed import Cost, Sample, samples_for, too_heavy
+from pocketmagpie.effects import EFFECTS
+from scripts.effect_speed import Cost, Sample, _moved, samples_for, too_heavy
 
 PLAIN = Cost(processor_seconds=10, memory_gb=1)
 
@@ -21,7 +22,8 @@ def test_an_example_with_a_reason_has_a_higher_limit_of_its_own():
 
 def test_every_example_of_a_changed_effect_is_measured():
     changed = ["pocketmagpie/effects/grid.py", "README.md"]
-    assert samples_for(changed) == [Sample("grid", number) for number in range(3)]
+    usual = [Sample("grid", number) for number in range(3)]
+    assert samples_for(changed) == [*usual, Sample("grid", moving=True)]
 
 
 def test_a_change_to_shared_code_measures_every_effect_once():
@@ -35,3 +37,15 @@ def test_a_change_to_shared_code_measures_every_effect_once():
 
 def test_a_change_elsewhere_measures_nothing():
     assert samples_for(["pocketmagpie/cli.py", "tests/effects/test_grid.py"]) == []
+
+
+def test_every_setting_that_can_move_does_and_the_others_stay():
+    settings = _moved(EFFECTS["vignette"], {"amount": 0.6})
+    assert set(settings) == {"amount", "x", "y", "size", "softness", "colour"}
+    assert [key["value"] for key in settings["amount"]] == [0.6, 0.45]
+    assert [key["value"] for key in settings["colour"]] == ["#ff0000", "#0000ff"]
+
+
+def test_the_moved_settings_are_valid():
+    for tool in EFFECTS.values():
+        tool.settings.model_validate(_moved(tool, tool.examples[0]))
