@@ -40,7 +40,7 @@ REMOVE_FLICKER = (
     "Evens out lamps and LEDs that flicker, by taking the mean of neighbouring "
     "pictures of the clip. auto looks for it and evens only footage that flickers; off "
     "leaves it as it was filmed; a number is the seconds of the clip that each mean covers, at "
-    "least two pictures. "
+    "least 2 and at most 63 pictures. "
     "Things that move fast get softer."
 )
 type RemoveFlicker = Annotated[

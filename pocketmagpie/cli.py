@@ -4694,8 +4694,8 @@ def flicker_(
     false for a clip under about 50 pictures a second, where a mean covers so much time that
     moving things show more than once, and for one above 250. Both are left as filmed. A
     shot's or inset's `remove_flicker` in pmag build changes this: auto (the default), off,
-    or the seconds of the clip that each mean covers, 0.01 to 0.25, such as 0.1 for flicker
-    that you see in a clip of 30 pictures a second. Averaging makes fast things softer. Black
+    or the seconds of the clip that each mean covers, 0.01 to 0.25 and at most 63 pictures,
+    such as 0.1 for flicker that you see in a clip of 30 pictures a second. Averaging makes fast things softer. Black
     bands of an LED screen that are in every picture stay.
     """
     found = clip_flicker(announced_folder(), clip, start, end)
