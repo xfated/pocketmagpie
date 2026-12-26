@@ -60,7 +60,7 @@ run `pmag vet --json` until `left` is 0.
    - `optional_notes`: counts that may be just what the video wants, in the same form: no look of
      its own, a run of plain cuts, cuts between beats, song hits in a row with no cut and nothing landing, an even
      pace, a clip that keeps coming back, unused moments,
-     many kinds of transition, one kind with different lengths or angles. They need no answer and
+     many kinds of transition, one kind that comes back often, one kind with different lengths or angles. They need no answer and
      no reason, but a cut between beats (`off_beat_cuts`) stays only when it is meant. A run of plain cuts can show that a move of the plan got lost: then put it back;
    - for the edit itself, `pmag build --outline` gives each part with its
      time, and `pmag build --show <parts>` the ones you need (build-edit);
