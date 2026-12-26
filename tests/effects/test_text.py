@@ -2219,3 +2219,92 @@ def test_a_page_without_the_new_settings_has_no_blur_and_no_trail(chrome, drawn)
     assert page.eval_on_selector("#text", "(t) => t.style.filter") == "none"
     assert transform_at(page, 0.5) == "translate(-22.5px, 0px) scale(1) rotate(3.75deg)"
     page.close()
+
+
+NEON = {"neon": "#ff0000", "neon_edge": 0.05, "neon_start": 1}
+
+
+def neon_look(page, frame):
+    seek(page, frame / FPS)
+    glow = page.eval_on_selector("#where", "(box) => getComputedStyle(box).filter")
+    return colour_of_text(page), glow
+
+
+def test_neon_blinks_twice_and_then_stays_lit(chrome, drawn):
+    page = opened(chrome, **NEON, delay=0.1)
+    dark = "rgb(77, 0, 0)"
+    lit = "rgb(255, 255, 255)"
+    looks = [neon_look(page, frame) for frame in range(60)]
+    is_lit = [colour == lit for colour, _ in looks]
+    assert looks[0][0] == dark and "rgba(255, 0, 0, 0)" in looks[0][1]
+    assert is_lit.index(True) == 20
+    assert not any(is_lit[24:33]) and all(is_lit[33:])
+    brighter = [colour not in (dark, lit) for colour, _ in looks]
+    assert brighter.index(True) == 9
+    assert len(set(looks[33:])) == 1 and "rgb(255, 0, 0)" in looks[33][1]
+    page.close()
+
+
+def test_neon_without_a_start_is_lit_from_its_delay(chrome, drawn):
+    page = opened(chrome, **NEON | {"neon_start": 0}, delay=0.1)
+    looks = [neon_look(page, frame) for frame in (2, 3, 59)]
+    assert looks[0] != looks[1] == looks[2]
+    page.close()
+
+
+def test_neon_with_a_short_start_blinks_faster(chrome, drawn):
+    page = opened(chrome, **NEON | {"neon_start": 0.5})
+    is_lit = [neon_look(page, n)[0] == "rgb(255, 255, 255)" for n in range(30)]
+    assert is_lit.index(True) == 9 and all(is_lit[15:])
+    page.close()
+
+
+def test_tilted_neon_keeps_its_glow(chrome, drawn):
+    settings = {**SOLID, **NEON, "neon_start": 0, "tilt_y": 18}
+    bare = extent(inked(shown(chrome, **settings, neon_glow=0)))
+    glowing = extent(inked(shown(chrome, **settings)))
+    assert glowing[1] < bare[1] and glowing[3] > bare[3]
+
+
+def test_the_neon_edge_and_glow_grow_with_their_settings(chrome, drawn):
+    def edge_and_reach(**settings):
+        page = opened(chrome, **NEON | {"neon_start": 0} | settings)
+        seek(page, 0)
+        edge = page.eval_on_selector(
+            "#text", "(box) => parseFloat(getComputedStyle(box).webkitTextStrokeWidth)"
+        )
+        glow = page.eval_on_selector("#where", "(box) => box.style.filter")
+        page.close()
+        return edge, float(glow.split("px")[-2].split()[-1])
+
+    edge, reach = edge_and_reach()
+    assert edge == pytest.approx(2 * 0.05 * 0.2 * 640, abs=1)
+    assert edge_and_reach(neon_edge=0.1)[0] == pytest.approx(2 * edge, abs=1)
+    assert edge_and_reach(neon_glow=2)[1] == pytest.approx(2 * reach, rel=0.01)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"glass": True},
+        {"colour_to": "white"},
+        {"outline": 0.02},
+        {"shadow": 0.5},
+        {"depth": 0.1},
+        {"fill": False, "outline": 0.02},
+    ],
+)
+def test_neon_refuses_what_draws_the_letters_otherwise(drawn, change):
+    with pytest.raises(UserError, match=f"neon draws its own.*{next(iter(change))}"):
+        effects.check("text", {**WORDS, **NEON, **change})
+
+
+def test_neon_that_never_stays_lit_is_refused(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=31)
+    make(on, **NEON)
+    with pytest.raises(UserError, match=r"1\.10 s.*for 1\.00 s"):
+        make(on, **NEON, delay=0.1)
+    with pytest.raises(UserError, match=r"for 0\.80 s"):
+        make(on, **NEON, out_time=0.2)
+    with pytest.raises(UserError, match=r"for 0\.70 s"):
+        make(on, **NEON, out_time=0.2, delay=0.1)

@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal, NamedTuple, Self, get_args
 
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
-from pocketmagpie import effects_menu
+from pocketmagpie import effect_recipes
 from pocketmagpie.analyse import saved_movements
 from pocketmagpie.chat import KIT
 from pocketmagpie.edit import wrong_fields
@@ -37,6 +37,7 @@ Has = Literal[
     "many_clips",
     "screen",
     "same_framing",
+    "same_shape",
     "empty_place",
     "from_the_air",
 ]
@@ -47,6 +48,7 @@ HAS: dict[Has, str] = {
     "many_clips": "many different clips to show at once",
     "screen": "it is about something on a phone or computer screen",
     "same_framing": "both shots are framed the same",
+    "same_shape": "one simple shape or movement is large in both shots, such as a sun and a wheel",
     "empty_place": "the same take also shows the place without them",
     "from_the_air": "filmed from high up, as by a drone",
 }
@@ -95,7 +97,7 @@ SECONDS_FROM_THE_CUT = 0.25
 ONE_INSTANT = 0.001
 LONGEST_UNMEASURED_END: Seconds = 1
 ROUNDED_TIME: Seconds = 0.01
-INDEX = f"{effects_menu.EFFECTS_SKILL}/effects-index.json"
+INDEX = f"{effect_recipes.EFFECTS_SKILL}/effects-index.json"
 CAMERA_OF_MOVE: dict[Move, Camera] = {
     "static": "still",
     "pan_left": "sideways",
@@ -376,7 +378,7 @@ def _row(
         "plain": entry.plain,
         "why": match.why + (only_for if has_both_shapes else []),
         "bold": entry.bold,
-        "recipe": effects_menu.recipe_row(name, entry.plain)["recipe"],
+        "recipe": effect_recipes.recipe_row(name, entry.plain)["recipe"],
     }
 
 
@@ -419,11 +421,11 @@ def fit(
     moments = _checked_moments(given)
     liked_looks = _checked_looks(likes, "--likes")
     disliked_looks = _checked_looks(dislikes, "--dislikes")
-    seed = effects_menu.plan_seed(folder)
+    seed = effect_recipes.plan_seed(folder)
     shapes = _shapes_of_the_video(folder)
     entries = index()
-    loved_names = effects_menu.liked(entries)
-    unwanted = effects_menu.disliked(entries)
+    loved_names = effect_recipes.liked(entries)
+    unwanted = effect_recipes.disliked(entries)
 
     offered = [
         name
@@ -545,7 +547,7 @@ def fit(
 
     best_first = dict(sorted(loved.items(), key=lambda each: -each[1].score))
     return {
-        "loved": rows(best_first) + effects_menu.saved_rows(),
+        "loved": rows(best_first) + effect_recipes.saved_rows(),
         **{kind: rows(in_the_plans_order(found)) for kind, found in chosen.items()},
         "nothing_for": [
             moment.at

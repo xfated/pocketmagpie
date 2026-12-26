@@ -159,6 +159,14 @@ def test_an_ffmpeg_that_aborts_is_run_once_more(tmp_path, monkeypatch, saved):
     assert (output.read_bytes() if output else printed).endswith(b"whole\n")
 
 
+def test_the_second_run_finds_no_file_that_the_first_one_wrote(tmp_path, monkeypatch):
+    ffmpeg_that_aborts(tmp_path, monkeypatch, times=1)
+    beside = tmp_path / "pictures.rgb"
+    beside.write_bytes(b"half")
+    run_tool("ffmpeg", also_writes=beside)
+    assert not beside.exists()
+
+
 def test_an_ffmpeg_that_aborts_twice_fails(tmp_path, monkeypatch):
     runs = ffmpeg_that_aborts(tmp_path, monkeypatch, times=9)
     with pytest.raises(ToolError, match="ffmpeg failed"):

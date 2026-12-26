@@ -10,7 +10,8 @@ import pytest
 from helpers import disc_clip, every_page, fails, ffmpeg, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import analyse, effects_fit, effects_menu, techniques
+from pocketmagpie import analyse, effect_recipes, effects_fit, techniques
+from pocketmagpie.chat import KIT
 from pocketmagpie.cli import app
 from pocketmagpie.motion import STEP_SECONDS, MotionStep
 from pocketmagpie.scan import library, scan
@@ -80,7 +81,7 @@ def note(name, kind="like"):
 
 
 def test_every_recipe_has_an_entry_and_no_entry_is_without_a_recipe():
-    assert set(effects_fit.index()) == set(effects_menu.recipes())
+    assert set(effects_fit.index()) == set(effect_recipes.recipes())
 
 
 def test_the_index_asks_only_for_what_a_shot_can_have():
@@ -120,7 +121,7 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
             "plain": "About Tide",
             "why": ["next: water wild", "shot: light sun", "has words"],
             "bold": 2,
-            "recipe": effects_menu.recipe_row("Tide", "")["recipe"],
+            "recipe": effect_recipes.recipe_row("Tide", "")["recipe"],
             "also_at": [],
         }
     ]
@@ -364,7 +365,7 @@ def test_an_effect_that_a_note_names_stays_even_with_a_disliked_look(planned, in
 
 @pytest.mark.parametrize("liked, others", [(0, 6), (2, 4), (5, 3), (10, 3)])
 def test_loved_come_first_and_at_least_3_others(planned, index, liked, others):
-    entries = list(effects_menu.recipes())[:20]
+    entries = list(effect_recipes.recipes())[:20]
     index(**{name: {} for name in entries})
     for name in entries[:liked]:
         note(name)
@@ -375,7 +376,7 @@ def test_loved_come_first_and_at_least_3_others(planned, index, liked, others):
 
 
 def test_loved_effects_leave_the_transitions_their_places(planned, index):
-    recipes = list(effects_menu.recipes())
+    recipes = list(effect_recipes.recipes())
     index(
         **{name: {} for name in recipes[:4]},
         **{name: {"places": ["join"]} for name in recipes[4:14]},
@@ -406,13 +407,13 @@ def test_loved_effects_stand_at_their_best_moment_the_best_match_first(planned, 
 
 
 def test_saved_techniques_follow_the_loved_recipes_and_take_no_place(planned, index):
-    recipes = list(effects_menu.recipes())[:12]
+    recipes = list(effect_recipes.recipes())[:12]
     index(**{name: {} for name in recipes})
     note(recipes[0])
     keep_technique("slow_door")
     found = fit()
     assert names(found["loved"]) == [recipes[0], "slow_door"]
-    assert found["loved"][1] == effects_menu.saved_rows()[0]
+    assert found["loved"][1] == effect_recipes.saved_rows()[0]
     assert len(found["effects"]) == effects_fit.SHOWN_OF_A_KIND - 1
 
 
@@ -493,7 +494,7 @@ def test_without_json_the_rows_are_printed(planned, index):
 
 
 def test_a_long_answer_comes_in_pages(planned, index):
-    recipes = list(effects_menu.recipes())
+    recipes = list(effect_recipes.recipes())
     index(**{name: {"plain": "word " * 60} for name in recipes})
     for start in range(0, len(recipes), 8):
         add_taste("like", ", ".join(recipes[start : start + 8]), "effects")
@@ -629,7 +630,7 @@ def test_every_text_recipe_of_the_index_needs_words_or_numbers():
 
 
 def test_the_guide_lists_text_recipes_in_the_group_that_the_index_gives():
-    guide = (effects_fit.KIT / effects_menu.EFFECTS_SKILL / "SKILL.md").read_text()
+    guide = (KIT / effect_recipes.EFFECTS_SKILL / "SKILL.md").read_text()
     for heading, kind in (
         ("### Text styles", "text style"),
         ("### Text animations", "text animation"),
@@ -639,7 +640,7 @@ def test_the_guide_lists_text_recipes_in_the_group_that_the_index_gives():
             name for name, each in effects_fit.index().items() if each.kind == kind
         }
         assert {
-            name for name in effects_menu.recipes() if f"**{name}**:" in listed
+            name for name in effect_recipes.recipes() if f"**{name}**:" in listed
         } == (in_the_index)
 
 
@@ -718,3 +719,17 @@ def test_without_json_a_row_says_where_else_it_fits(planned, index):
     given = json.dumps([with_job("hit", at="1"), with_job("hit", at="2")])
     printed = CliRunner().invoke(app, ["effects-fit", "--moments", given]).output
     assert "also at 2" in printed
+
+
+def test_a_note_names_an_effect_by_its_whole_longest_name_with_its_capital(
+    planned, index
+):
+    index(Clones={}, Clones_of_light={}, Counter={}, Tide={})
+    note("Clones of light at dusk, and Counters or a tide")
+    assert names(fit()["loved"]) == ["Clones of light"]
+
+
+def test_every_recipe_file_starts_with_the_name_that_the_list_gives():
+    for name in effect_recipes.recipes():
+        file = KIT / effect_recipes.recipe_row(name, "")["recipe"]
+        assert file.read_text().startswith(f"**{name}**"), name

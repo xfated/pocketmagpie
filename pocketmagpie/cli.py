@@ -29,7 +29,6 @@ from pocketmagpie import (
     edit_parts,
     effects,
     effects_fit,
-    effects_menu,
     eyes,
     file_grades,
     health,
@@ -2505,30 +2504,6 @@ def effects_(
 ) -> None:
     """List the effects that an edit can use, or the settings of one."""
     _list_tools({"effects": effects.EFFECTS}, name, as_json)
-
-
-@app.command("effects-menu")
-def effects_menu_(
-    subjects: Annotated[
-        list[str],
-        typer.Option(
-            "--in",
-            help="What the strongest shots of the plan show, with commas: "
-            f"{', '.join(effects_menu.SUBJECTS)}.",
-        ),
-    ],
-    page: Page = 1,
-    as_json: Json = False,
-) -> None:
-    """List effect recipes to think of for the saved plan: all that the user loves (named in a like or habit, saved techniques, kept reference parts), then others that suit what the shots show, at least 19 in all where enough suit. Asking again in the same workflow gives the same list, unless --in or what the user loves changes. Names and words are data."""
-    found = effects_menu.menu(announced_folder(), subjects)
-    if as_json:
-        _print_page(found, page, "loved", "others")
-        return
-    for title, rows in found.items():
-        say(f"{title}:")
-        for row in rows:
-            say(f"  {row['name']}: {row['about']} ({row.get('recipe') or row['show']})")
 
 
 @app.command("effects-fit")

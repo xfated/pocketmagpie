@@ -1,7 +1,12 @@
+import subprocess
+
+import cv2
+import numpy as np
 import pytest
 
 from pocketmagpie import timing
 from pocketmagpie.keys import Key
+from pocketmagpie.tools import find_tool
 
 
 def ramp(first, last, ease="linear", length=1):
@@ -53,3 +58,72 @@ def test_only_pictures_too_large_for_minterpolate_are_made_smaller():
     assert "scale=3120:2080:flags=area,minterpolate" in made((6240, 4160))
     assert "scale=4096:2160:flags=area,minterpolate" in made((12288, 6480))
     assert ",scale=6240:4160:flags=lanczos," in made((6240, 4160))
+
+
+FPS = 30
+SIDE = 128
+
+
+def pictures_on_the_reel(filmed, speed, frames, ticks=15360):
+    retimed = timing.retime(speed, 0, frames, FPS)
+    made = timing.on_reel_frames(retimed, FPS, making=True, picture_size=(SIDE, SIDE))
+    command = [find_tool("ffmpeg"), "-v", "error", "-f", "rawvideo"]
+    command += ["-pix_fmt", "gray", "-s", f"{SIDE}x{SIDE}", "-r", str(FPS), "-i", "-"]
+    command += ["-vf", f"settb=1/{ticks},{made}null", "-frames:v", str(frames)]
+    command += ["-pix_fmt", "gray", "-f", "rawvideo", "-"]
+    raw = subprocess.run(
+        command, input=filmed.tobytes(), check=True, capture_output=True
+    )
+    return np.frombuffer(raw.stdout, np.uint8).reshape(-1, SIDE, SIDE)
+
+
+def moving_texture(pictures):
+    noise = np.random.default_rng(1).integers(0, 255, (SIDE, 1000)).astype(np.uint8)
+    blurred = cv2.GaussianBlur(noise, (0, 0), 3)
+    texture = cv2.normalize(blurred, None, 0, 255, cv2.NORM_MINMAX)
+    return np.stack([texture[:, 6 * n : 6 * n + SIDE] for n in range(pictures)])
+
+
+def distance_to_each_filmed(shown, filmed):
+    return np.abs(shown[:, None].astype(int) - filmed[None]).mean(axis=(2, 3))
+
+
+@pytest.mark.parametrize("ticks", [600, 15360])
+def test_the_fast_part_of_a_ramp_shows_filmed_pictures_and_the_slow_part_made_ones(
+    ticks,
+):
+    filmed = moving_texture(120)
+    speed = [
+        Key(at=0, value=2.6),
+        Key(at=1, value=0.5, ease="hold"),
+        Key(at=2, value=2.6, ease="hold"),
+    ]
+    shown = pictures_on_the_reel(filmed, speed, 70, ticks)
+    assert len(shown) == 70
+    apart = distance_to_each_filmed(shown, filmed)
+    is_filmed = apart.min(axis=1) < 1
+    assert is_filmed[:29].all() and is_filmed[62:].all()
+    assert not is_filmed[32:58].all()
+    due = [timing.clip_time(speed, n / FPS) * FPS for n in range(29)]
+    assert np.abs(apart.argmin(axis=1)[:29] - due).max() < 0.7
+
+
+def test_a_ramp_back_to_normal_speed_moves_evenly():
+    filmed = moving_texture(80)
+    speed = [
+        Key(at=0, value=0.5),
+        Key(at=1.0333, value=0.5),
+        Key(at=1.0667, value=1),
+    ]
+    shown = pictures_on_the_reel(filmed, speed, 70)[36:]
+    changes = np.abs(np.diff(shown.astype(int), axis=0)).mean(axis=(1, 2))
+    assert changes.max() < 1.3 * changes.min()
+
+
+def test_a_fast_shot_that_brakes_at_once_never_lags_behind():
+    filmed = moving_texture(120)
+    speed = [Key(at=0, value=8), Key(at=0.31, value=0.5, ease="hold")]
+    shown = pictures_on_the_reel(filmed, speed, 30)
+    nearest = distance_to_each_filmed(shown, filmed).argmin(axis=1)
+    due = np.array([timing.clip_time(speed, n / FPS) * FPS for n in range(30)])
+    assert np.abs(nearest - due).max() < 1
