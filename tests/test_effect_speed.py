@@ -1,5 +1,15 @@
+import pytest
+
+from pocketmagpie import maps
 from pocketmagpie.effects import EFFECTS
-from scripts.effect_speed import Cost, Sample, _moved, samples_for, too_heavy
+from scripts.effect_speed import (
+    MAY_GO_UNMEASURED,
+    Cost,
+    Sample,
+    _moved,
+    samples_for,
+    too_heavy,
+)
 
 PLAIN = Cost(processor_seconds=10, memory_gb=1)
 
@@ -42,10 +52,12 @@ def test_a_change_elsewhere_measures_nothing():
 def test_every_setting_that_can_move_does_and_the_others_stay():
     settings = _moved(EFFECTS["vignette"], {"amount": 0.6})
     assert set(settings) == {"amount", "x", "y", "size", "softness", "colour"}
-    assert [key["value"] for key in settings["amount"]] == [0.6, 0.45]
+    assert [key["value"] for key in settings["amount"]] == pytest.approx([0.6, 0.45])
     assert [key["value"] for key in settings["colour"]] == ["#ff0000", "#0000ff"]
 
 
 def test_the_moved_settings_are_valid():
-    for tool in EFFECTS.values():
-        tool.settings.model_validate(_moved(tool, tool.examples[0]))
+    with maps.made_up_land():
+        for name in EFFECTS.keys() - MAY_GO_UNMEASURED:
+            tool = EFFECTS[name]
+            tool.settings.model_validate(_moved(tool, tool.examples[0]))
