@@ -28,7 +28,7 @@ from pocketmagpie.cutouts import (
     smooth_edged,
     unpack,
 )
-from pocketmagpie.mattes.edge import crossing, shown_up_to
+from pocketmagpie.mattes.edge import _edge_since, crossing, shown_up_to
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan
 from pocketmagpie.state import CutoutsSettings, UserError, open_folder
@@ -854,3 +854,20 @@ def test_an_edge_that_crosses_goes_on_before_and_after_its_saved_pictures():
     steps = np.diff(shares)
     assert 0 < min(shares) and max(shares) < 1
     assert (np.sign(steps) == np.sign(steps[1])).all()
+
+
+def test_a_thing_that_leaves_the_picture_does_not_jump_back_past_the_saved_ones():
+    before, after = boxed(460, 60), boxed(560, 60)
+    lefts = [
+        columns[0] if len(columns := np.flatnonzero(shown.any(axis=0))) else 640
+        for shown in (between(before, after, share) for share in (1, 1.3, 1.6, 1.9))
+    ]
+    assert lefts == pytest.approx([560, 590, 620, 640], abs=1)
+
+
+def test_an_arm_that_folds_in_last_does_not_pull_the_edge_into_the_body():
+    edges = np.full((3, 100), 0.7, np.float32)
+    edges[1], edges[2] = 0.67, 0.64
+    edges[1, 40:50] = 0.9
+    arm = _edge_since(edges, 2.9)[40:50]
+    assert arm == pytest.approx(0.64 - 0.03 * 0.9, abs=0.001)
