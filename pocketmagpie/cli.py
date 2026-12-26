@@ -4687,12 +4687,13 @@ def flicker_(
     collage cells where it is found, so nothing needs to be set. Gives lamp (how often a second
     the lamps go dark, 100 or 120, or null when no flicker was found), share (the part of
     the picture that flickers), looked and pictures (how many pictures of the clip are
-    averaged, or null). looked is false for a clip under about 50 pictures a second: a
-    mean there covers so much time that moving things show more than once, so it is left
-    as filmed. A shot's or inset's `remove_flicker` in pmag build changes this: auto (the
-    default), off, or the seconds of the clip that each mean covers, 0.01 to 0.25, such as
-    0.1 for flicker that you see in a clip of 30 pictures a second. Averaging makes fast
-    things softer. Black bands of an LED screen that are in every picture stay.
+    averaged, or null). Of a long part it looks at five seconds spread over it. looked is
+    false for a clip under about 50 pictures a second: a mean there covers so much time that
+    moving things show more than once, so it is left as filmed. A shot's or inset's
+    `remove_flicker` in pmag build changes this: auto (the default), off, or the seconds of
+    the clip that each mean covers, 0.01 to 0.25, such as 0.1 for flicker that you see in a
+    clip of 30 pictures a second. Averaging makes fast things softer. Black bands
+    of an LED screen that are in every picture stay.
     """
     found = clip_flicker(announced_folder(), clip, start, end)
     if as_json:

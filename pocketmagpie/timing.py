@@ -19,9 +19,9 @@ class FollowPoint(NamedTuple):
 type FollowPath = tuple[FollowPoint, ...]
 
 
-# The filter's name marks the pictures it holds, for the memory they need.
 MEAN_FILTER = "tmix@mean"
 PICTURES_IN_MEAN = re.compile(MEAN_FILTER + r"=frames=(\d+)")
+ROUNDING_PICTURES = 0.001
 
 
 class MeanOfPictures(NamedTuple):
@@ -39,12 +39,12 @@ class MeanOfPictures(NamedTuple):
         return max(0.0, min(self._reach, self.shot_in + offset))
 
     def filters(self, offset: Seconds) -> str:
-        others = self.pictures - 1
         late = self._reach + self.lead(offset)
+        before_the_shot = int(late * self.clip_fps + ROUNDING_PICTURES)
         return (
-            f"tpad=stop={others}:stop_mode=clone,"
-            f"{MEAN_FILTER}=frames={self.pictures},trim=start_frame={others},"
-            f"setpts='max(0,PTS-{late:.9f}/TB)',{self.colour_labels}"
+            f"tpad=stop={self.pictures - 1}:stop_mode=clone,"
+            f"{MEAN_FILTER}=frames={self.pictures},trim=start_frame={before_the_shot},"
+            f"setpts='max(0,round(PTS-{late:.9f}/TB))',{self.colour_labels}"
         )
 
 

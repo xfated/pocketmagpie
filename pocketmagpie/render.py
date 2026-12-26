@@ -610,8 +610,10 @@ def _stabilising(
         run_up = timing.run_up(_making(shown, file, fps), reading.first)
         reading = reading._replace(first=reading.first - run_up)
     offset = timing.clip_time(speed, reading.first / fps)
-    mean_filters = mean.filters(offset) if mean else ""
-    offset -= mean.lead(offset) if mean else 0
+    mean_filters = ""
+    if mean:
+        mean_filters = mean.filters(offset)
+        offset -= mean.lead(offset)
     start = _start(shown.in_, file, offset, direct)
     size = compose.source_size(folder, file, direct)
     search = steady.search_options(max(size))

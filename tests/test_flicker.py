@@ -20,6 +20,7 @@ WIDTH, HEIGHT, CLIP_FPS, REEL_FPS = 180, 320, 60, 30
 LAMP_ROWS = slice(20, 100)
 BLOCK_ROWS = slice(180, 260)
 PIXELS_A_PICTURE = 1
+MISSING_PICTURES = (40, 70)
 
 
 HLG = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
@@ -38,6 +39,17 @@ def lamp_clip(path, lamp=100, labels=NORMAL, pixels="yuv420p", fps=CLIP_FPS):
     ffmpeg(*("-f", "lavfi", "-i", source, "-t", 2, "-crf", 10), path)
 
 
+def brightening_clip_with_a_gap(path):
+    source = f"color=s={WIDTH}x{HEIGHT}:r={CLIP_FPS},format=gray,geq=lum='16+2*N'"
+    source += f",format=yuv420p,{NORMAL}"
+    missing = "select='not(between(n,{},{}))'".format(*MISSING_PICTURES)
+    ffmpeg(
+        *("-f", "lavfi", "-i", source, "-frames:v", 100, "-vf", missing),
+        *("-fps_mode", "vfr", "-video_track_timescale", 600, "-crf", 4),
+        path,
+    )
+
+
 @pytest.fixture(scope="module")
 def lamps(shared_template, tmp_path_factory):
     def build(made):
@@ -45,6 +57,7 @@ def lamps(shared_template, tmp_path_factory):
         lamp_clip(made / "b-in-step.mp4", lamp=120)
         lamp_clip(made / "c-hdr.mp4", labels=HLG, pixels="yuv420p10le")
         lamp_clip(made / "d-slow-motion.mp4", lamp=120, fps=240)
+        brightening_clip_with_a_gap(made / "e-brightening.mov")
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
@@ -75,7 +88,7 @@ def shot(until=1, **more):
     return {"clip": "c001", "in": 0.3, "until": until, **more}
 
 
-def drafted(*clips, kind="draft", **more):
+def rendered(*clips, kind="draft", **more):
     pmag("build", json.dumps({"clips": list(clips), **more}))
     [video] = pmag("render", f"--{kind}")["files"]
     raw = run_tool(
@@ -96,24 +109,24 @@ def block_edges(frames):
 
 @pytest.mark.parametrize("kind", ["draft", "final"])
 def test_a_flickering_lamp_is_even_from_the_first_frame_to_the_last(folder, kind):
-    filmed = drafted(shot(remove_flicker="off"), kind=kind)
-    even = drafted(shot(), kind=kind)
+    filmed = rendered(shot(remove_flicker="off"), kind=kind)
+    even = rendered(shot(), kind=kind)
     assert pulsing(filmed) > 30
     assert pulsing(even) < 3
     assert len(even) == len(filmed) == REEL_FPS
 
 
 def test_an_evened_hdr_final_keeps_its_colours(folder):
-    filmed = drafted(shot(clip="c003", remove_flicker="off"), kind="final")
-    even = drafted(shot(clip="c003"), kind="final")
+    filmed = rendered(shot(clip="c003", remove_flicker="off"), kind="final")
+    even = rendered(shot(clip="c003"), kind="final")
     assert pulsing(even) < 4
     around = np.s_[1:, 110:170]
     assert np.abs(even[around] - filmed[around]).mean() < 1
 
 
 def test_evening_keeps_moving_things_at_their_time(folder):
-    filmed = block_edges(drafted(shot(remove_flicker="off")))
-    even = block_edges(drafted(shot()))
+    filmed = block_edges(rendered(shot(remove_flicker="off")))
+    even = block_edges(rendered(shot()))
     assert np.abs(even[1:] - filmed[1:]).max() <= PIXELS_A_PICTURE
 
 
@@ -128,12 +141,12 @@ def test_evening_keeps_moving_things_at_their_time(folder):
     ids=["reverse", "slow", "fast", "steady"],
 )
 def test_a_lamp_is_even_however_the_shot_is_played(folder, how):
-    assert pulsing(drafted(shot(**how))) < 4
+    assert pulsing(rendered(shot(**how))) < 4
 
 
 def test_a_frozen_lamp_has_no_dark_bands(folder):
     [filmed, even] = [
-        drafted(shot(freeze=True, remove_flicker=how))[5, LAMP_ROWS, 40:140]
+        rendered(shot(freeze=True, remove_flicker=how))[5, LAMP_ROWS, 40:140]
         for how in ("off", "auto")
     ]
     assert filmed.mean(axis=1).std() > 30
@@ -142,7 +155,7 @@ def test_a_frozen_lamp_has_no_dark_bands(folder):
 
 def test_a_shot_that_ends_with_its_clip_keeps_every_frame(folder):
     length = library(folder).files[0].video.duration
-    even = drafted({"clip": "c001", "in": length - 1, "until": 1})
+    even = rendered({"clip": "c001", "in": length - 1, "until": 1})
     assert len(even) == REEL_FPS
     assert pulsing(even) < 3
 
@@ -152,10 +165,10 @@ def test_an_inset_and_a_collage_cell_are_evened_too(folder):
     inset = {"clip": "c001", "in": 0.3, "from": 0, "to": 0.5, "box": box}
     cell = {"clip": "c001", "in": 0.3}
     collage = {"from": 0.5, "to": 1, "columns": 1, "rows": 1, "cells": [cell]}
-    frames = drafted(shot(clip="c002"), insets=[inset], collages=[collage])
+    frames = rendered(shot(clip="c002"), insets=[inset], collages=[collage])
     assert pulsing(frames[:15]) < 3
     assert pulsing(frames[16:]) < 3
-    off = drafted(shot(clip="c002"), insets=[inset | {"remove_flicker": "off"}])
+    off = rendered(shot(clip="c002"), insets=[inset | {"remove_flicker": "off"}])
     assert pulsing(off[:15]) > 30
 
 
@@ -166,22 +179,22 @@ def test_seconds_even_a_shot_that_auto_leaves_and_are_printed_back(folder):
         edge = frames[5, 200:240].mean(axis=0)
         return np.count_nonzero((edge > 60) & (edge < 200))
 
-    filmed = drafted(given)
-    averaged = drafted(given | {"remove_flicker": 0.1})
+    filmed = rendered(given)
+    averaged = rendered(given | {"remove_flicker": 0.1})
     assert grey_beside_the_block(averaged) >= grey_beside_the_block(filmed) + 3
     assert pmag("build")["clips"][0]["remove_flicker"] == 0.1
 
 
 @pytest.mark.parametrize("more", [{}, {"steady": {"smoothing": 1, "edges": "black"}}])
 def test_a_long_mean_moves_from_the_first_frame(folder, more):
-    edges = block_edges(drafted(shot(remove_flicker=0.25, **more)))
+    edges = block_edges(rendered(shot(remove_flicker=0.25, **more)))
     assert np.diff(edges[:8]).min() >= 1
 
 
 def test_a_final_of_slow_motion_loses_flicker_that_its_proxy_never_shows(folder):
     slowed = shot(clip="c004", speed=0.6)
-    assert pulsing(drafted(slowed | {"remove_flicker": "off"}, kind="final")) > 30
-    assert pulsing(drafted(slowed, kind="final")) < 4
+    assert pulsing(rendered(slowed | {"remove_flicker": "off"}, kind="final")) > 30
+    assert pulsing(rendered(slowed, kind="final")) < 4
     found = pmag("flicker", "c004")
     assert (found["lamp"], found["pictures"]) == (120, 2)
 
@@ -194,16 +207,33 @@ def test_a_final_of_slow_motion_loses_flicker_that_its_proxy_never_shows(folder)
 )
 def test_a_slowed_final_keeps_its_brightness(folder, clip, more):
     slowed = shot(clip=clip, speed=0.25, **more)
-    filmed = drafted(slowed | {"remove_flicker": "off"}, kind="final")
-    even = drafted(slowed, kind="final")
+    filmed = rendered(slowed | {"remove_flicker": "off"}, kind="final")
+    even = rendered(slowed, kind="final")
     beside = np.s_[:, 270:310, 40:140]
     assert abs(even[beside].mean() - filmed[beside].mean()) < 1
     assert pulsing(even) < 4
 
 
+@pytest.mark.parametrize("seconds", [0.05, 0.25])
+@pytest.mark.parametrize("start", [0, 0.9], ids=["first picture", "missing pictures"])
+def test_a_final_shows_the_moment_that_was_asked_for(folder, start, seconds):
+    [filmed, even] = [
+        rendered(
+            shot(clip="c005", **{"in": start}, remove_flicker=how), kind="final"
+        ).mean(axis=(1, 2))[:5]
+        for how in ("off", seconds)
+    ]
+    one_picture = 2.4
+    early_pictures_stand_in_for_missing_ones = 3 if start == 0 else 1
+    assert (
+        np.abs(even - filmed).max()
+        < one_picture * early_pictures_stand_in_for_missing_ones
+    )
+
+
 def test_a_frozen_picture_is_the_one_at_its_time(folder):
     [filmed, even] = [
-        block_edges(drafted(shot(freeze=True, remove_flicker=how)))[0]
+        block_edges(rendered(shot(freeze=True, remove_flicker=how)))[0]
         for how in ("off", 0.25)
     ]
     assert abs(even - filmed) <= 1

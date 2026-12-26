@@ -130,7 +130,7 @@ def _colour_labels(movie: Path, _changed: int) -> str:
     kept = [
         f"{name}={tags[tag]}"
         for tag, name in LABELS_LOST.items()
-        if tags.get(tag, "unknown") != "unknown"
+        if tags.get(tag, "unknown") not in ("unknown", "reserved")
     ]
     return f"setparams={':'.join(kept)}," if kept else ""
 
@@ -201,7 +201,7 @@ def _measured(
     return Flicker(lamp=lamp if found else None, share=round(most[lamp], 5))
 
 
-def _whole_seconds_around(
+def _seconds_reused_when_a_cut_moves(
     start: Seconds, end: Seconds, length: Seconds
 ) -> tuple[Seconds, Seconds]:
     last = min(max(math.ceil(end), math.floor(start) + 1), length)
@@ -213,8 +213,9 @@ def flicker_in(
 ) -> Flicker:
     if not _lamps_to_look_for(fps):
         return Flicker(lamp=None, share=0)
-    # Whole seconds, so that a cut moved a little finds what was measured before.
-    first, last = _whole_seconds_around(start, end, moving_video(file).duration)
+    first, last = _seconds_reused_when_a_cut_moves(
+        start, end, moving_video(file).duration
+    )
     made_from = [file.id, first, last, fps, MEASURING_VERSION]
     path = folder.state / "cache/flicker" / f"{short_fingerprint(made_from, 24)}.json"
     if path.exists():
