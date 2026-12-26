@@ -181,6 +181,10 @@ def in_whole_frames(fps: float) -> str:
     return f"settb=1/{fps:.6f},setpts=N"
 
 
+def smoothstep(progress: str) -> str:
+    return f"(st(0,{progress});ld(0)*ld(0)*(3-2*ld(0)))"
+
+
 def cut_frame(frames: int) -> int:
     return frames // 2
 

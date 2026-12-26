@@ -210,5 +210,13 @@
   "Drop-out before a hit": {"places": ["moment"], "looks": ["punchy"], "jobs": ["hit"], "bold": 1, "plain": "The song goes quiet, then comes back with the beat"},
   "Trailer hit": {"places": ["join", "opening"], "looks": ["punchy"], "jobs": ["hit"], "bold": 2, "plain": "A sound builds up and ends in a deep boom, as in a trailer"},
   "Beach bed": {"places": ["stretch"], "needs": {"shot": {"water": ["mirror", "calm", "wild", "falling"]}}, "bold": 1, "plain": "The sound of waves while you see the sea"},
-  "Station announcer": {"places": ["opening"], "has": ["place_names"], "bold": 3, "plain": "A voice announces the trip, as in a station"}
+  "Station announcer": {"places": ["opening"], "has": ["place_names"], "bold": 3, "plain": "A voice announces the trip, as in a station"},
+  "Snap zoom": {"places": ["moment"], "asks": {"shot": {"subject": ["person", "people", "animal", "food", "object"], "camera": ["still"]}}, "looks": ["punchy"], "jobs": ["hit", "notice"], "bold": 2, "plain": "The view jumps to one face or thing on the beat"},
+  "Tug": {"places": ["moment"], "asks": {"shot": {"subject": ["person", "people", "animal", "food", "object", "water"]}}, "looks": ["punchy"], "jobs": ["hit", "notice", "play"], "bold": 2, "plain": "The view is pulled towards something for a moment, then lets go"},
+  "Slow push": {"places": ["moment", "opening", "ending"], "asks": {"shot": {"subject": ["person", "people", "view", "sky", "building"], "camera": ["still", "forward"]}}, "looks": ["clean", "dreamy"], "jobs": ["soft", "notice", "remember"], "bold": 2, "plain": "The view moves slowly closer while you watch"},
+  "Climb along": {"places": ["moment"], "needs": {"shot": {"lines": ["yes"]}}, "asks": {"shot": {"camera": ["still", "forward"]}}, "looks": ["punchy"], "jobs": ["hit", "carry", "notice"], "bold": 2, "plain": "The view races along rails, a road or stairs to where they lead"},
+  "Held picture": {"places": ["moment"], "asks": {"shot": {"subject": ["person", "people", "animal", "water"]}}, "looks": ["punchy"], "jobs": ["hit", "notice", "play"], "bold": 2, "plain": "Everything stops for a breath on the beat, then goes on"},
+  "Over the top": {"places": ["join"], "needs": {"shot": {"horizon": ["flat", "shaped"]}, "next": {"horizon": ["flat", "shaped"]}}, "looks": ["clean", "punchy"], "jobs": ["carry", "play"], "bold": 2, "plain": "The view climbs over this place and drops into the next one"},
+  "Daylight goes out": {"places": ["join"], "asks": {"next": {"light": ["flame", "lamps", "neon"]}}, "looks": ["glow", "dreamy"], "jobs": ["soft", "carry", "remember"], "bold": 2, "plain": "The light fades away here, and the next place lights up out of the dark"},
+  "Soft lift": {"places": ["join"], "asks": {"shot": {"horizon": ["flat", "shaped"]}, "next": {"subject": ["sky", "view"]}}, "looks": ["clean", "dreamy"], "jobs": ["soft", "carry"], "bold": 2, "plain": "This place sinks away as the next one comes down from above"}
 }

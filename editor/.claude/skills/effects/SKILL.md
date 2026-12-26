@@ -89,8 +89,8 @@ look for. Read the files of all the recipes you mean to use in one go.
 transition or a matte, and `pmag moves <name> --json` those of a move. What `shared_settings`
 names is explained in the list, `pmag effects` or `pmag transitions`.
 
-- **Transitions:** cut, dip, burn, dive, drops, front_page, mix, outlines, paper_layers, pass_light, planet, push, reveal (a
-  matte), open_along_lines, silk, slide, strips, tear, through, tide, wall, zoom.
+- **Transitions:** cut, dip, burn, dive, drops, front_page, lift, lights, mix, outlines, over, paper_layers, pass_light,
+  planet, push, reveal (a matte), open_along_lines, silk, slide, strips, tear, through, tide, wall, zoom.
 - **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round
   corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an
   inset only: string (a line that something pulls), subject (a real object) and tones (the bright,
@@ -99,7 +99,7 @@ names is explained in the list, `pmag effects` or `pmag transitions`.
   picture), paper, path (any line), rain, screen, shape, text, trace (the outline of a real thing).
 - **Change the picture:** blur, colour_map, echo, erase, fade, flicker, glitch, glow, grain, halftone, lens,
   mirror, pixelate, rays, rgb_split, step, tape, tone, vignette, zoom_blur.
-- **Moves of the view:** frame (zoom, pan, turn), shake.
+- **Moves of the view:** frame (zoom, pan, turn), lean (towards a spot, never shows the picture's edge), shake.
 - **Most settings take keys**, an effect can have a `mask`, and an inset can have two mattes at once. In a
   chain, the next move starts from what the last one left: the same place, direction and speed.
 - **Layers:** an inset is a clip over the shot in a box that can move, turn, be cut out, filled or
@@ -140,6 +140,9 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Scattered block reveal**: blocks of random sizes pop in until the next shot covers the frame
 - **Same-framing swap**: two shots with the same framing swap on the beats, such as day and night
 - **Match cut**: one simple shape or movement stays in place while the world round it changes. For two shots that share a shape, such as a balloon, sun, wheel or plate
+- **Over the top**: the view climbs, hangs for a moment and drops into the next shot. For two shots with sky at the top, such as a hill and then the sea
+- **Daylight goes out**: the light of this shot dies away and the next one lights up. From day into dusk, night or a dim room
+- **Soft lift**: this place sinks away and the next comes in from above. From the ground into the sky, between calm shots
 
 ### The next shot opens inside this one
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
@@ -290,6 +293,13 @@ A line can travel: end one where the next thing starts.
 - **Speed ramp**: one shot runs fast, slows down on its best moment, and runs fast again. On a jump, a run or a splash
 - **Snap to colour**: black and white turns to full colour at once. For arriving somewhere
 - **Vignette closing in**: like an iris on the last beat of a section. Leaves a dark frame
+
+### Small camera moves inside a shot
+- **Snap zoom**: jumps to a face or a thing on a beat and stands still. In shots from 0.8 s
+- **Tug**: a short pull towards something that happens, such as hands that meet, and back
+- **Slow push**: leans in over the whole shot. For a quiet moment or the last shot
+- **Climb along**: runs along rails, a road or stairs, fastest at the cut
+- **Held picture**: everything stops for 0.2 s on a beat, then goes on. On a jump, a stroke or a splash
 
 ### Light and colour
 - **Halation**: the red-orange fringe of film round bright edges

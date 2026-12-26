@@ -72,7 +72,19 @@ def two_shots(folder, monkeypatch, first, second=None):
 
 
 @pytest.mark.parametrize(
-    "name", ["drops", "planet", "silk", "tide", "outlines", "pass_light", "dive"]
+    "name",
+    [
+        "drops",
+        "planet",
+        "silk",
+        "tide",
+        "outlines",
+        "pass_light",
+        "dive",
+        "over",
+        "lights",
+        "lift",
+    ],
 )
 def test_a_warped_transition_keeps_every_frame_of_the_reel(folder, monkeypatch, name):
     two_shots(folder, monkeypatch, {"transition": "cut"})
@@ -660,10 +672,13 @@ def test_an_eased_dip_keeps_every_frame_of_the_reel(folder, monkeypatch):
     assert len(middles()) == round(1.1 * FPS)
 
 
+@pytest.mark.parametrize("name", ["dip", "over", "lights"])
 @pytest.mark.parametrize("frames", [2, 3])
-def test_a_very_short_dip_keeps_every_frame_of_the_reel(folder, monkeypatch, frames):
-    dip = {"transition": "dip", "length": round(frames / FPS, 6)}
-    two_shots(folder, monkeypatch, dip)
+def test_a_very_short_window_keeps_every_frame_of_the_reel(
+    folder, monkeypatch, frames, name
+):
+    short = {"transition": name, "length": round(frames / FPS, 6)}
+    two_shots(folder, monkeypatch, short)
     assert len(middles()) == round(1.1 * FPS)
 
 
