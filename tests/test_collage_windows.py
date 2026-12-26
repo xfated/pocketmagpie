@@ -340,6 +340,11 @@ def test_a_cell_that_lands_after_the_scale_was_largest_is_drawn(folder):
     assert lit_height(frames, 18) == pytest.approx(80, abs=1)
 
 
+def test_a_scale_in_thirds_keeps_the_cells_whole_width(folder):
+    frames = built_draft([window(WHITE)], scale=5 / 3)
+    assert lit_width(frames, 5) == pytest.approx(150, abs=0.5)
+
+
 def test_the_largest_scale_is_taken_while_the_cell_shows(folder):
     cells = [window(WHITE, box(width=0.25, height=0.25), until=0.2)]
     scale = [{"at": 0.3, "value": 1}, {"at": 0.5, "value": 4}]

@@ -369,21 +369,17 @@ def _whole_expression(length: str) -> str:
     return f"max(2,ceil({length}-{ROUNDING_NOISE:.9f}))"
 
 
-def _never_larger_than_made(length: str, made: int) -> str:
-    # `scale` works out a first size at time 0, before any picture, and `pad` checks its
-    # canvas against it (ffmpeg 6.1 and 9.1).
-    return f"min({max(2, made)},{length})"
-
-
 def _moving_axis(
-    start_at: int, length: int, made: int, frame: int, room: int, scale_now: str
+    start_at: int, length: int, frame: int, room: int, scale_now: str
 ) -> _MovingAxis:
     from_middle = start_at - frame / 2
     there = f"{frame / 2}+({from_middle})*{scale_now}"
     exact = f"{frame / 2}+({from_middle})*ld(1)"
     return _MovingAxis(
-        scaled_length=_never_larger_than_made(
-            _whole_expression(f"{length}*{scale_now}"), made
+        # `scale` works out a first size at time 0, before any picture, and `pad` checks
+        # its canvas against it (ffmpeg 6.1 and 9.1).
+        scaled_length=_whole_expression(
+            f"min({room - 2 * CLEAR_EDGE},{length}*{scale_now})"
         ),
         overlay_at=f"floor({there})-{CLEAR_EDGE}",
         source_per_canvas_pixel=(
@@ -427,9 +423,9 @@ def moving_chain(
     seen_by_perspective = scaled(f"((in-1+{shown.start})/{fps})")
     seen_by_others = scaled(f"(round(t*{fps})/{fps})")
     across, down = (
-        _moving_axis(start_at, length, made_length, frame, room, seen_by_others)
-        for start_at, length, made_length, frame, room in zip(
-            box[:2], box[2:], made_size, (on.width, on.height), canvas, strict=True
+        _moving_axis(start_at, length, frame, room, seen_by_others)
+        for start_at, length, frame, room in zip(
+            box[:2], box[2:], (on.width, on.height), canvas, strict=True
         )
     )
     corners = _perspective_corners((across, down), seen_by_perspective)
