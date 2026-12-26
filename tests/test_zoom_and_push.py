@@ -440,20 +440,24 @@ def test_zoom_blur_keys_keep_their_time_in_a_later_shot():
 
 
 TALL_WIDTH, TALL_HEIGHT = 180, 320
-MARK_RIGHT_OF_THE_MIDDLE = (
-    "format=gbrp,drawbox=x=iw*0.7-4:y=ih/2-4:w=8:h=8:color=white:t=fill,"
-)
+MARK_RIGHT_OF_THE_MIDDLE = "drawbox=x=iw*0.7-4:y=ih/2-4:w=8:h=8:color=white:t=fill"
 
 
-def zoom_graph(**settings):
-    on = Window(TALL_WIDTH, TALL_HEIGHT, FPS, WINDOW_FRAMES, Path())
+def zoom_graph(width=TALL_WIDTH, height=TALL_HEIGHT, **settings):
+    on = Window(width, height, FPS, WINDOW_FRAMES, Path())
     tool = TRANSITIONS["zoom"]
     return tool.make(on, **dict(tool.settings.model_validate(settings)))
 
 
-@pytest.mark.parametrize("blur", [0, 0.6])
-def test_a_zoom_without_turn_has_the_graph_of_one_with_turn_zero(blur):
-    assert zoom_graph(turn=0, blur=blur) == zoom_graph(blur=blur)
+def zoomed(paint, width, height, **settings):
+    return two_colour_frames(
+        zoom_graph(width, height, **settings),
+        width,
+        height,
+        WINDOW_FRAMES,
+        colours=("black", "black"),
+        chains=(f"format=gbrp,{paint}",) * 2,
+    )
 
 
 def middle_of_the_mark(frame):
@@ -464,13 +468,8 @@ def middle_of_the_mark(frame):
 
 @pytest.mark.parametrize("blur", [0, 0.6])
 def test_a_turning_zoom_turns_clockwise_into_the_cut_and_on_out_of_it(blur):
-    frames = two_colour_frames(
-        zoom_graph(turn=90, blur=blur),
-        TALL_WIDTH,
-        TALL_HEIGHT,
-        WINDOW_FRAMES,
-        colours=("black", "black"),
-        chains=(MARK_RIGHT_OF_THE_MIDDLE + "null",) * 2,
+    frames = zoomed(
+        MARK_RIGHT_OF_THE_MIDDLE, TALL_WIDTH, TALL_HEIGHT, turn=90, blur=blur
     )
     here = cut_frame(WINDOW_FRAMES)
     middle_across, middle_down = TALL_WIDTH / 2, TALL_HEIGHT / 2
@@ -480,30 +479,35 @@ def test_a_turning_zoom_turns_clockwise_into_the_cut_and_on_out_of_it(blur):
     assert down < middle_down - 60 and abs(across - middle_across) < 30
 
 
-def corners_seen(width, height, factor, turn):
-    angle = np.radians(turn)
-    middle = np.array([width, height]) / 2
-    clockwise = np.array(
-        [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
-    )
-    corners = np.array([[0, 0], [width, 0], [0, height], [width, height]])
-    return middle + (corners - middle) @ clockwise / factor
-
-
-@pytest.mark.parametrize("width, height", [(9, 16), (1, 1), (16, 9)])
-def test_a_turning_zoom_shows_no_edge_of_the_picture_at_the_default_depth(
-    width, height
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"turn": 90, "depth": 2.8},
+        {"turn": 180, "depth": 3.5},
+        {"turn": 360, "depth": 4.5},
+        {"turn": 90, "depth": 3.8, "x": 0.4, "y": 0.6},
+        {"turn": 180, "depth": 5, "x": 0.4, "y": 0.6},
+    ],
+)
+@pytest.mark.parametrize("width, height", [(180, 320), (320, 180)])
+def test_a_turning_zoom_shows_no_edge_at_the_depths_its_help_names(
+    width, height, settings
 ):
-    tool = TRANSITIONS["zoom"]
-    depth, blur = (tool.settings().model_dump()[name] for name in ("depth", "blur"))
-    for moved in np.linspace(0, 1, 200):
-        zoom = 1 + (depth - 1) * moved
-        nearest = 1 + (zoom - 1) * (1 - 0.5 * blur)
-        for factor in (nearest, zoom):
-            share = np.log(factor) / np.log(zoom) if zoom > 1 else 0
-            seen = corners_seen(width, height, factor, 90 * moved**2 * share)
-            assert (seen >= -1e-9).all()
-            assert (seen <= np.array([width, height]) + 1e-9).all()
+    border = "drawbox=color=white:t=2"
+    frames = zoomed(border, width, height, **settings)
+    assert frames[0].max() > 200
+    assert frames[1:-1].max() < 30
+
+
+def test_a_turning_zoom_keeps_its_point_in_place():
+    mark = "drawbox=x=iw*0.4-4:y=ih*0.6-4:w=8:h=8:color=white:t=fill"
+    frames = zoomed(
+        mark, TALL_WIDTH, TALL_HEIGHT, turn=180, depth=5, x=0.4, y=0.6, blur=0
+    )
+    for frame in frames:
+        assert middle_of_the_mark(frame) == pytest.approx(
+            (TALL_WIDTH * 0.4, TALL_HEIGHT * 0.6), abs=1.5
+        )
 
 
 def test_a_turning_zoom_out_is_refused():

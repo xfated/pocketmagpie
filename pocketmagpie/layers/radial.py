@@ -87,11 +87,10 @@ def radial_zoom(
     by_frame_count = motion("ld(4)")
     # perspective has no `t`, only `on`, which counts its own frames from 1.
     clock = f"st(4,(on-1+{first_frame})/{fps:.6f});"
-    if blur == 0:
-        when = f":enable='{enable}'"
-        return f",{_magnified(clock, by_frame_count, 'ld(1)', when, 'cubic')}"
     blurred = f"*gt({by_time.spread},0)" if isinstance(blur, list) else ""
     when = f":enable='{enable}{blurred}'"
+    if blur == 0:
+        return f",{_magnified(clock, by_frame_count, 'ld(1)', when, 'cubic')}"
     grown = _growing(label, clock, by_frame_count, when)
     if not blurred:
         return grown
@@ -157,14 +156,16 @@ def _corners(head: str, aim: Aim) -> list[tuple[str, str]]:
 def _turned_corners(head: str, aim: Aim) -> list[tuple[str, str]]:
     # ld(5) is the angle in radians. A stage takes the share of it that its factor takes of
     # the zoom's logarithm, so that all stages turn and zoom as one move about one point.
-    turned = f"{head}st(5,({aim.turn})*PI/180*if(gt(ld(1),1),log(ld(3))/log(ld(1)),0));"
+    head_with_angle = (
+        f"{head}st(5,({aim.turn})*PI/180*if(gt(ld(1),1),log(ld(3))/log(ld(1)),0));"
+    )
     corners = []
     for down_edge in ("0.5", "(H+0.5)"):
         for across_edge in ("0.5", "(W+0.5)"):
             across = f"({across_edge}-W*{aim.x})"
             down = f"({down_edge}-H*{aim.y})"
-            x = f"{turned}W*{aim.x}+(cos(ld(5))*{across}+sin(ld(5))*{down})/ld(3)-0.5"
-            y = f"{turned}H*{aim.y}+(cos(ld(5))*{down}-sin(ld(5))*{across})/ld(3)-0.5"
+            x = f"{head_with_angle}W*{aim.x}+(cos(ld(5))*{across}+sin(ld(5))*{down})/ld(3)-0.5"
+            y = f"{head_with_angle}H*{aim.y}+(cos(ld(5))*{down}-sin(ld(5))*{across})/ld(3)-0.5"
             corners.append((x, y))
     return corners
 

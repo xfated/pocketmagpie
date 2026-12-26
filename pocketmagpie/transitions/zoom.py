@@ -9,7 +9,7 @@ from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
 
 
-def _not_out(turn: float, info: ValidationInfo) -> float:
+def _refuse_turn_with_way_out(turn: float, info: ValidationInfo) -> float:
     if turn and info.data.get("way") == "out":
         raise ValueError(
             "turn with way out: a turned shot smaller than the frame is not drawn. "
@@ -80,12 +80,12 @@ def zoom(
             description="Degrees, clockwise, that the picture has turned at the cut: "
             "the shot before turns from 0 to turn as it zooms in, and the next shot "
             "turns on from -turn to 0. For spinning into something round and out of "
-            "the next round thing. The picture's edge stays out of view with x and y "
-            "near 0.5 and enough depth: with the point in the middle and the default blur, "
-            "on 9:16 and 16:9, 2.8 for 90 degrees, 3.5 for 180 and 4.5 for 360. Not with "
-            "way out.",
+            "the next round thing. Too little depth shows the picture's edge. "
+            "On 9:16 and 16:9 with the default blur, x and y 0.5 need 2.8 for 90 degrees, "
+            "3.5 for 180 and 4.5 for 360. 0.1 off the middle needs 3.8 for 90 and 5 for "
+            "180, and more blur or a point further out needs more. Not with way out.",
         ),
-        AfterValidator(_not_out),
+        AfterValidator(_refuse_turn_with_way_out),
     ] = 0,
 ) -> str:
     """Zooms into a point with radial blur, and the next shot comes out of the same point, or out of it with way out. Place it with align."""

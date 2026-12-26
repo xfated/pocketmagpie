@@ -173,6 +173,7 @@ Showpieces of 1 to 3 seconds. Read `joins.md` before you pick one, and check the
 - **Raindrops**: puddles open the next shot. Into or out of rain, mist, lakes or wet streets
 - **Tiny planet**: the shot curls into a small world and unrolls. From and into wide views with a level horizon
 - **Tide**: water rises with the next shot under it. Into water
+- **Rising drink**: a drink is poured and fills the frame from below, with the next shot in it. For bars, cafés and dinners
 - **Glowing outlines**: this shot's outlines turn into those of the next. From and into strong, clean shapes
 - **Passing the light**: this shot's light turns into the next one's, then it melts in. For time going by, with layouts that agree
 - **Reflection dive**: the reflection becomes the next place and the camera rolls into it. From still water
