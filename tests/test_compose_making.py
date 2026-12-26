@@ -219,3 +219,16 @@ def test_a_clip_with_wide_pixels_shows_the_same_part_as_made_whole(tmp_path):
 )
 def test_a_steadied_shot_is_made_with_room_for_being_enlarged(inner, uses, made):
     assert compose.size_to_steady((2160, 3840), (2160, 3840), inner, uses, 30) == made
+
+
+@pytest.mark.parametrize(
+    ("read", "drawn"),
+    [
+        pytest.param((720.0, 1280.0), (1440, 2560), id="a small copy"),
+        pytest.param((2160.0, 3840.0), (2160, 3840), id="the original"),
+        pytest.param((180.0, 320.0), (720, 1280), id="less than is shown"),
+    ],
+)
+def test_a_moving_shot_is_drawn_at_most_twice_as_large_as_it_is_read(read, drawn):
+    crop = compose._pixels_worth_drawing((2160.0, 3840.0), read, [720, 1280])
+    assert crop == drawn
