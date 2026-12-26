@@ -1,8 +1,10 @@
 import math
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import cv2
@@ -21,6 +23,15 @@ def smooth(low: float, high: float, at: Any) -> Any:
     return along * along * (3 - 2 * along)
 
 
+_being_made: defaultdict[Path, Lock] = defaultdict(Lock)
+
+
+@contextmanager
+def made_by_one_thread(output: Path) -> Iterator[bool]:
+    with _being_made[output]:
+        yield output.exists()
+
+
 def cached_layer(
     name: str,
     made_from: object,
@@ -31,11 +42,11 @@ def cached_layer(
     pixels: str = "gray",
 ) -> Path:
     output = layer_path(cache, name, made_from)
-    if output.exists():
-        return output
-    refuse_links(output)
-    cache.mkdir(parents=True, exist_ok=True)
-    encode_frames(frames, size, fps, output, pixels)
+    with made_by_one_thread(output) as is_made:
+        if not is_made:
+            refuse_links(output)
+            cache.mkdir(parents=True, exist_ok=True)
+            encode_frames(frames, size, fps, output, pixels)
     return output
 
 

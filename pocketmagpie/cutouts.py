@@ -2,8 +2,8 @@ import io
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
@@ -1061,6 +1061,31 @@ def made_when_missing() -> Iterator[dict[str, Unjudged]]:
         _unjudged.reset(token)
 
 
+type Turn = Callable[[], AbstractContextManager[None]]
+
+_turn: ContextVar[Turn] = ContextVar("turn_at_cutouts", default=nullcontext)
+
+
+# A cut-out can be taken from a longer one that was made before it, and then its edge
+# differs a little from one made by itself. So the parts of a render that are prepared
+# side by side make their cut-outs in the order of the reel.
+@contextmanager
+def made_in_turn(turn: Turn) -> Iterator[dict[str, Unjudged]]:
+    found: dict[str, Unjudged] = {}
+    in_turn = _turn.set(turn)
+    noted = _unjudged.set(None if _unjudged.get() is None else found)
+    try:
+        yield found
+    finally:
+        _unjudged.reset(noted)
+        _turn.reset(in_turn)
+
+
+def note_unjudged(found: Mapping[str, Unjudged]) -> None:
+    if (unjudged := _unjudged.get()) is not None:
+        unjudged.update(found)
+
+
 def saved_cutouts(
     folder: Folder,
     clip: str,
@@ -1075,9 +1100,10 @@ def saved_cutouts(
     command = cutouts_command(clip, found.start, found.end, target)
     unjudged = _unjudged.get()
     if not found.path.exists():
-        _taken_from_longer(folder, found, target)
-    if not found.path.exists() and unjudged is not None:
-        clip_cutouts(folder, clip, found.start, found.end, target)
+        with _turn.get()():
+            _taken_from_longer(folder, found, target)
+            if not found.path.exists() and unjudged is not None:
+                clip_cutouts(folder, clip, found.start, found.end, target)
     if not found.path.exists():
         point = sam_point(target, folder_settings(folder).cutouts)
         first = ""

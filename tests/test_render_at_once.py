@@ -44,7 +44,7 @@ def queued(budget, count):
 
 
 def test_renders_run_together_while_their_needs_fit():
-    budget, started = render.MemoryBudget(10), []
+    budget, started = render.MachineBudget(10), []
     first = Running(budget, 4, "first", started)
     second = Running(budget, 6, "second", started)
     assert first.inside.wait(SOON_SECONDS)
@@ -54,7 +54,7 @@ def test_renders_run_together_while_their_needs_fit():
 
 
 def test_a_render_waits_until_its_need_fits():
-    budget, started = render.MemoryBudget(10), []
+    budget, started = render.MachineBudget(10), []
     first = Running(budget, 8, "first", started)
     assert first.inside.wait(SOON_SECONDS)
     second = Running(budget, 4, "second", started)
@@ -66,7 +66,7 @@ def test_a_render_waits_until_its_need_fits():
 
 
 def test_a_render_larger_than_the_budget_runs_alone():
-    budget, started = render.MemoryBudget(10), []
+    budget, started = render.MachineBudget(10), []
     large = Running(budget, 100, "large", started)
     assert large.inside.wait(SOON_SECONDS)
     small = Running(budget, 1, "small", started)
@@ -78,7 +78,7 @@ def test_a_render_larger_than_the_budget_runs_alone():
 
 
 def test_a_small_render_does_not_go_ahead_of_one_that_waits():
-    budget, started = render.MemoryBudget(10), []
+    budget, started = render.MachineBudget(10), []
     first = Running(budget, 6, "first", started)
     assert first.inside.wait(SOON_SECONDS)
     large = Running(budget, 6, "large", started)
@@ -94,7 +94,7 @@ def test_a_small_render_does_not_go_ahead_of_one_that_waits():
 
 
 def test_a_waiting_render_ends_when_the_render_is_stopped():
-    budget, stopped = render.MemoryBudget(10), threading.Event()
+    budget, stopped = render.MachineBudget(10), threading.Event()
     stopped.set()
     token = tools.stop.set(stopped)
     try:
@@ -105,7 +105,7 @@ def test_a_waiting_render_ends_when_the_render_is_stopped():
 
 
 def test_a_waiting_render_does_not_start_once_another_has_failed():
-    budget, started = render.MemoryBudget(10), []
+    budget, started = render.MachineBudget(10), []
     first = Running(budget, 10, "first", started)
     assert first.inside.wait(SOON_SECONDS)
     second = Running(budget, 1, "second", started)
@@ -118,7 +118,7 @@ def test_a_waiting_render_does_not_start_once_another_has_failed():
 
 def test_the_shots_of_one_render_take_the_turn_at_making_pictures_together(tmp_path):
     trip_folder = open_folder(tmp_path)
-    budget = render.MemoryBudget(10)
+    budget = render.MachineBudget(10)
     lock = trip_folder.state / "stamps/making-pictures.lock"
     both = threading.Barrier(2, timeout=SOON_SECONDS)
 
@@ -163,7 +163,7 @@ def test_the_renders_that_run_at_once_share_the_memory(monkeypatch, renders, par
 
 def test_nothing_waits_for_memory_of_an_unknown_size(monkeypatch):
     monkeypatch.setattr(health, "total_memory", lambda: None)
-    budget, started = render.MemoryBudget(render.budget_of_this_machine(2)), []
+    budget, started = render.MachineBudget(render.budget_of_this_machine(2)), []
     first = Running(budget, 100 * GIB, "first", started)
     second = Running(budget, 100 * GIB, "second", started)
     assert first.inside.wait(SOON_SECONDS)

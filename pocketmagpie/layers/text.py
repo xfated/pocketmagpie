@@ -5,10 +5,12 @@ import shutil
 import tempfile
 from fractions import Fraction
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from pocketmagpie import fonts as font_set
 from pocketmagpie import text_engine
+from pocketmagpie.layers import made_by_one_thread
 from pocketmagpie.state import UserError, refuse_links, short_fingerprint
 from pocketmagpie.tools import frame_rate, required_tools, run_program, run_tool
 
@@ -138,8 +140,16 @@ def drawn_page(
 ) -> Path:
     made = short_fingerprint([html, text_engine.VERSION], 24)
     output = cache / f"{name}-{made}.mov"
-    if output.exists():
-        return output
+    with made_by_one_thread(output) as is_made:
+        if not is_made:
+            _draw_page(html, beside_the_page, fps, n, output)
+    return output
+
+
+def _draw_page(
+    html: str, beside_the_page: list[Path], fps: float, n: int, output: Path
+) -> None:
+    cache = output.parent
     refuse_links(output)
     cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="work-", dir=cache) as made_in:
@@ -147,10 +157,14 @@ def drawn_page(
         (work / "index.html").write_text(html)
         for file in beside_the_page:
             shutil.copyfile(file, work / file.name)
-        _render(work, frame_rate(fps), cache / "engine")
+        with _one_at_a_time:
+            _render(work, frame_rate(fps), cache / "engine")
         _check(work / "layer.mov", n)
         (work / "layer.mov").replace(output)
-    return output
+
+
+# HyperFrames refuses a second render of the same user.
+_one_at_a_time = Lock()
 
 
 # HyperFrames looks for ffmpeg on the PATH and a few common folders, never in

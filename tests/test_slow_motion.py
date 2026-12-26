@@ -210,7 +210,7 @@ def test_stopping_reaches_the_makers_at_once(folder, monkeypatch):
     monkeypatch.setattr(render, "_count_pictures", interrupted)
     stopping = Event()
     monkeypatch.setattr(tools, "stop", ContextVar("stop", default=stopping))
-    budget = render.MemoryBudget(math.inf)
+    budget = render.MachineBudget(math.inf)
     monkeypatch.setattr(render, "_budget", ContextVar("budget", default=budget))
     with pytest.raises(KeyboardInterrupt):
         make(*used[0])
