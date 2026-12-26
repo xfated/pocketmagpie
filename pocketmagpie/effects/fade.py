@@ -7,9 +7,8 @@ from pocketmagpie.effects.base import (
     Canvas,
     Fraction,
     KeyedColour,
-    covered_frames,
     effect,
-    enabled_on,
+    enabled_while_covered,
     find,
 )
 from pocketmagpie.keys import EASES_THAT_STAY_LISTED, EaseThatStays, Key
@@ -47,7 +46,7 @@ def fade(
         return (
             f"fade=t={way}:st={on.start:.6f}:d={length:.6f}"
             f":color={colour.replace('#', '0x')}"
-            f":{enabled_on(covered_frames(on), on.fps)}"
+            f":{enabled_while_covered(on)}"
         )
     start, end = (0, amount) if way == "out" else (amount, 0)
     keys = [

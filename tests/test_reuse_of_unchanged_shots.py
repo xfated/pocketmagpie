@@ -1,0 +1,287 @@
+import json
+import shutil
+from typing import Any
+
+import numpy as np
+import pytest
+from contracts import checks
+from helpers import build_two_shots, ffmpeg, pmag
+
+from pocketmagpie import effects, keys, maps, render
+from pocketmagpie.proxies import make_proxies
+from pocketmagpie.scan import scan
+from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.tools import run_tool
+
+FPS = 30
+LONG_EDGE = 128
+CUTS = (0.5, 1.1, 1.7)
+SHORTER = 0.1
+WHOLE_REEL_LOOKS = ("tone", "vignette", "zoom_blur")
+
+
+@pytest.fixture(scope="module")
+def trip(shared_template):
+    def build(made):
+        for name, colour in (("a", "red"), ("b", "blue"), ("c", "green")):
+            look = f"testsrc2=s=320x240:r={FPS}:d=3,hue=H={len(colour)}"
+            ffmpeg(
+                "-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", made / f"{name}.mp4"
+            )
+        folder = open_folder(made)
+        scan(folder)
+        FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
+            folder.state / "folder.json"
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(folder)
+            build_two_shots(folder, patch)
+
+    return shared_template("reuse", build)
+
+
+@pytest.fixture
+def folder(tmp_path, trip):
+    return open_folder(shutil.copytree(trip, tmp_path / "Trip"))
+
+
+def segments(folder):
+    return set((folder.state / "cache/segments").glob("*.mp4"))
+
+
+def frames_in(video):
+    raw = run_tool(
+        "ffprobe",
+        *("-v", "error", "-count_frames", "-select_streams", "v:0"),
+        *("-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"),
+        video,
+    )
+    return int(raw.split()[0])
+
+
+def reel(shorter_first_shot=0.0, *, then=None, effects_=(), collages=()):
+    first, second, third = (round(cut - shorter_first_shot, 6) for cut in CUTS)
+    middle = {"clip": "c002", "in": 0.5, "until": second}
+    if then:
+        middle["then"] = then
+    return {
+        "clips": [
+            {"clip": "c001", "in": 1, "until": first},
+            middle,
+            {"clip": "c003", "in": 0.5, "until": third},
+        ],
+        "effects": list(effects_),
+        "collages": list(collages),
+    }
+
+
+def effect(name, start, end, **settings):
+    return {"effect": name, "from": start, "to": end, "settings": settings}
+
+
+def drawn_again(folder, before, after):
+    pmag("build", json.dumps(before))
+    pmag("render", "--draft")
+    kept = segments(folder)
+    pmag("build", json.dumps(after))
+    pmag("render", "--draft")
+    return sorted(frames_in(video) for video in segments(folder) - kept)
+
+
+def whole_reel_looks(end):
+    return [effect(name, 0, end) for name in WHOLE_REEL_LOOKS]
+
+
+def test_shortening_the_first_shot_under_a_look_draws_only_that_shot(folder):
+    again = drawn_again(
+        folder,
+        reel(effects_=whole_reel_looks(1.7)),
+        reel(SHORTER, effects_=whole_reel_looks(1.6)),
+    )
+    assert again == [12]
+
+
+def test_an_effect_added_first_on_one_shot_leaves_the_other_pieces(folder):
+    later = [effect("flat", 0.7, 0.9, opacity=0.5), effect("vignette", 1.2, 1.5)]
+    added = effect("pixelate", 0.1, 0.3)
+    again = drawn_again(folder, reel(effects_=later), reel(effects_=[added, *later]))
+    assert again == [15]
+
+
+def fading_flat(start, end):
+    opacity = [{"at": start, "value": 0}, {"at": end, "value": 1}]
+    return effect("flat", start, end, opacity=opacity)
+
+
+def test_a_keyed_effect_moves_with_its_shot_and_the_shot_is_reused(folder):
+    again = drawn_again(
+        folder,
+        reel(effects_=[fading_flat(1.2, 1.5)]),
+        reel(SHORTER, effects_=[fading_flat(1.1, 1.4)]),
+    )
+    assert again == [12]
+
+
+def test_a_transition_window_after_the_changed_shot_is_reused(folder):
+    mix = {"transition": "mix", "length": 0.2}
+    again = drawn_again(
+        folder,
+        reel(then=mix, effects_=whole_reel_looks(1.7)),
+        reel(SHORTER, then=mix, effects_=whole_reel_looks(1.6)),
+    )
+    assert again == [12]
+
+
+def in_the_third_shot(kind, moved_by):
+    start, end = round(1.2 - moved_by, 6), round(1.5 - moved_by, 6)
+    if kind == "collage":
+        cells = [{"clip": "c001", "in": 0}, {"clip": "c002", "in": 0}]
+        collage = {"from": start, "to": end, "columns": 2, "rows": 1}
+        collage |= {"spacing": 0.05, "cells": cells}
+        return {"collages": [collage]}
+    return {"effects_": [effect(kind, start, end)]}
+
+
+@pytest.mark.parametrize("kind", ["glitch", "rain", "collage"])
+def test_a_shot_that_needs_the_reels_frames_is_drawn_again_when_it_moves(folder, kind):
+    again = drawn_again(
+        folder,
+        reel(**in_the_third_shot(kind, 0)),
+        reel(SHORTER, **in_the_third_shot(kind, SHORTER)),
+    )
+    assert again == [12, 18]
+
+
+DRAWN_FRAMES = 8
+EDGE = 64
+FIRST_FRAME = 1000
+SPANS_AROUND_THE_FIRST_FRAME = {
+    "starts before and runs past": (-30, 60),
+    "starts before and ends in it": (-30, 5),
+    "starts in it": (2, 62),
+}
+EXAMPLES = [
+    (name, number)
+    for name, tool in effects.EFFECTS.items()
+    for number in range(len(tool.examples))
+]
+
+
+@pytest.fixture(autouse=True)
+def land_without_a_download():
+    with maps.made_up_land():
+        yield
+
+
+def seconds(frame):
+    return round(frame / FPS, 6)
+
+
+def use_of(name, settings, span):
+    start, end = (seconds(FIRST_FRAME + frame) for frame in span)
+    there = keys.moved_in_time(settings, lambda time: round(time + start, 6))
+    given = {"effect": name, "from": start, "to": end, "settings": there}
+    return effects.Use.model_validate(given)
+
+
+def drawn_from(use, begins_at, cache):
+    canvas = effects.Canvas(
+        EDGE,
+        EDGE,
+        FPS,
+        use.from_,
+        use.to,
+        cache,
+        begins_at,
+        DRAWN_FRAMES,
+        "effect0",
+    )
+    chain = render.timed(begins_at, [effects.filters(use, canvas)])
+    source = f"testsrc2=s={EDGE}x{EDGE}:r={FPS}"
+    arguments = ["-f", "lavfi", "-i", source, "-vf", f"fps={FPS},format=gbrp,{chain}"]
+    return checks.rgb_frames(arguments, EDGE, EDGE, DRAWN_FRAMES).astype(int)
+
+
+def check_equal_when_moved(use, cache, levels=0):
+    if effects.needs_reel_time(use):
+        return
+    begins_at = render.piece_begins_at(FIRST_FRAME, FPS, [use])
+    assert begins_at == render.PIECES_BEGIN_SECONDS * FPS
+    moved = render.moved_to_piece(use, FIRST_FRAME, begins_at, FPS)
+    at_reel_time = drawn_from(use, FIRST_FRAME, cache)
+    at_moved_time = drawn_from(moved, begins_at, cache)
+    assert np.abs(at_reel_time - at_moved_time).max() <= levels
+
+
+@pytest.mark.parametrize("span", SPANS_AROUND_THE_FIRST_FRAME)
+@pytest.mark.parametrize(("name", "number"), EXAMPLES)
+def test_an_effect_looks_the_same_when_its_piece_is_moved(name, number, span, library):
+    example = effects.EFFECTS[name].examples[number]
+    use = use_of(name, example, SPANS_AROUND_THE_FIRST_FRAME[span])
+    check_equal_when_moved(use, library)
+
+
+A_ROUNDED_KEY = 1
+KEYED = [name for name, tool in effects.EFFECTS.items() if checks.keyed_numbers(tool)]
+
+
+def keyed_across_the_drawn_frames(name: str) -> dict[str, Any]:
+    tool = effects.EFFECTS[name]
+    moving = {}
+    for setting, (low, high) in checks.keyed_numbers(tool).items():
+        if (name, setting) in checks.SKIPPED_SETTINGS:
+            continue
+        values = (low + (high - low) * share for share in (0.25, 0.6))
+        moving[setting] = [
+            {"at": seconds(frame), "value": value, "ease": "cubic-in-out"}
+            for frame, value in zip((31, 37), values, strict=True)
+        ]
+    return tool.examples[0] | moving
+
+
+@pytest.mark.parametrize("name", KEYED)
+def test_a_keyed_effect_looks_the_same_when_its_piece_is_moved(name, library):
+    use = use_of(name, keyed_across_the_drawn_frames(name), (-30, 60))
+    check_equal_when_moved(use, library, A_ROUNDED_KEY)
+
+
+@pytest.mark.parametrize(
+    "joined",
+    [
+        {"mask": {"matte": "wipe"}},
+        {"blend": "difference"},
+        {"object": {"at": [0.5, 0.5]}},
+        {"mask": {"matte": "wipe"}, "object": {"at": [0.5, 0.5]}, "blend": "screen"},
+    ],
+    ids=["mask", "blend", "object", "all"],
+)
+def test_a_masked_or_blended_effect_looks_the_same_when_moved(joined, library):
+    use = use_of("flat", {"opacity": 0.7} | joined, (-30, 60))
+    check_equal_when_moved(use, library)
+
+
+@pytest.mark.parametrize("fps", [30, 60, 30000 / 1001])
+def test_a_piece_begins_an_hour_in_unless_it_needs_the_reels_frames(fps):
+    hour = round(3600 * fps)
+    flat = use_of("flat", {}, (0, 30))
+    rain = use_of("rain", {}, (0, 30))
+    assert render.piece_begins_at(90, fps, [flat]) == hour
+    assert render.piece_begins_at(90, fps, [flat, rain]) == 90
+    assert render.piece_begins_at(hour + 1, fps, [flat]) == hour + 1
+
+
+@pytest.mark.parametrize("fps", [30, 60, 30000 / 1001, 24000 / 1001])
+def test_moved_times_cover_the_same_frames_and_do_not_depend_on_the_place(fps):
+    hour = round(3600 * fps)
+    made = set()
+    for first in (0, 1, 91, 1000, 5003):
+        start, end = (round((first + frame) / fps, 6) for frame in (-0, 25))
+        use = effects.Use.model_validate(
+            {"effect": "flat", "from": start, "to": end, "settings": {}}
+        )
+        moved = render.moved_to_piece(use, first, hour, fps)
+        covered = effects.frames_between(moved.from_, moved.to, fps)
+        assert covered == range(hour, hour + 25)
+        made.add((moved.from_, moved.to))
+    assert len(made) == 1

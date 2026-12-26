@@ -8,9 +8,8 @@ from pocketmagpie.effects.base import (
     KeyedColour,
     KeyedFraction,
     channel_expressions,
-    covered_frames,
     effect,
-    enabled_on,
+    enabled_while_covered,
 )
 from pocketmagpie.keys import UNIT, WIDTH, Key, expression
 
@@ -68,4 +67,4 @@ def flat(
         f"{plane}='{cover};{plane}(X,Y)*(1-ld(1))+{level}*ld(1)'"
         for plane, level in zip("rgb", channel_expressions(colour, on.fps), strict=True)
     )
-    return f"format=gbrp,geq={mixed}:{enabled_on(covered_frames(on), on.fps)}"
+    return f"format=gbrp,geq={mixed}:{enabled_while_covered(on)}"
