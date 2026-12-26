@@ -69,6 +69,30 @@ def test_a_sheet_drawn_before_is_not_drawn_again(folder, monkeypatch):
     assert pmag("highlights") == first
 
 
+def test_another_workflow_reuses_the_sheets_that_the_first_one_drew(
+    folder, monkeypatch
+):
+    first = pmag("highlights")
+    pmag("workflow", "new", "Second")
+    forbid_ffmpeg(monkeypatch)
+    second = pmag("highlights")
+    assert [each["file"] for each in second["clips"]] == [
+        each["file"] for each in first["clips"]
+    ]
+
+
+def test_a_cached_sheet_is_named_after_its_file_and_the_editors_copy_after_the_clip(
+    folder, monkeypatch
+):
+    [shown] = pmag("highlights", "c001")["clips"]
+    file = next(each for each in library(folder).files if each.clip == "c001")
+    assert Path(shown["file"]).name.startswith(f"{file.id}-")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    [copied] = pmag("highlights", "c001")["clips"]
+    assert "c001-" in Path(copied["file"]).name
+    assert file.id not in Path(copied["file"]).name
+
+
 def test_other_stills_are_drawn_anew(folder):
     [few] = pmag("highlights", "c001")["clips"]
     pmag("set-folder", "highlights.fewest_stills=9", "highlights.most_stills=9")
@@ -112,7 +136,7 @@ def test_a_still_that_fails_fails_the_sheet(folder, monkeypatch):
 
     monkeypatch.setattr(sheets, "run_tool", fail)
     assert "ffmpeg broke" in fails("frames", "c001")
-    assert not list((folder.artifacts / "sheets").glob("c001-*"))
+    assert not list((folder.state / "cache/sheets").glob("*.jpg"))
 
 
 def test_a_photo_is_one_still_with_no_length(folder):

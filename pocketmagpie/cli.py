@@ -100,7 +100,10 @@ from pocketmagpie.machines import (
 )
 from pocketmagpie.map_positions import MapPositions, map_positions
 from pocketmagpie.moments import (
+    NewMoments,
+    RefusedClip,
     add_moment,
+    add_moments,
     footage_line,
     moment_rows,
     remove_moments,
@@ -259,10 +262,12 @@ from pocketmagpie.state import (
 from pocketmagpie.state import active_folder as chosen_folder
 from pocketmagpie.stickers import sticker_from_clip
 from pocketmagpie.tags import (
+    NewTags,
     Tag,
     TaggedClip,
     TagGroup,
     add_tags,
+    add_tags_of_clips,
     clips_not_watched,
     find_clips,
     remove_tags,
@@ -331,6 +336,7 @@ _KNOWN = {
     "--skill",
     "set",
     "add",
+    "add-many",
     "remove",
     "list",
     "--start",
@@ -550,15 +556,15 @@ def _usage(group: str) -> str:
         )
     if group == "moments":
         return (
-            "That isn't `moments [list]`, `moments add <clip> ... <text>` or "
-            "`moments remove <id>`. Fix: quote the text, and put -- before text "
+            "That isn't `moments [list]`, `moments add <clip> ... <text>`, "
+            "`moments add-many <file>` or `moments remove <id>`. Fix: quote the text, and put -- before text "
             "that starts with -"
         )
     if group == "tags":
         return (
             "That isn't `tags [list]`, `tags groups`, `tags find <words>`, "
-            "`tags add <tags> <clips>` or `tags remove <tags> <clips>`. Fix: quote the "
-            "text, and put -- before text that starts with -"
+            "`tags add <tags> <clips>`, `tags add-many <file>` or "
+            "`tags remove <tags> <clips>`. Fix: quote the text, and put -- before text that starts with -"
         )
     if group == "taste":
         return (
@@ -7059,6 +7065,41 @@ def add_clip_moment(
         say(f"Saved {made.id} ({clip}, {made.start:g}-{made.end:g} s).")
 
 
+def _say_refused(refused: list[RefusedClip]) -> None:
+    for each in refused:
+        say(f"Not added to {each.clip}: {each.why}")
+
+
+@moments.command("add-many")
+def add_many_moments(
+    file: Annotated[
+        Path,
+        typer.Argument(
+            help='JSON such as {"moments": [{"clip": "c014", "start": 1, "end": 2.5, '
+            '"tags": "laughing,toast", "text": "Glasses clink."}]}. A moment can also '
+            "have people, as in pmag moments add."
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Keep many moments at once, in the order of the file.
+
+    A moment that pmag moments add would refuse is left out, `refused` gives its clip
+    and why, and the others are kept.
+    """
+    added, refused = add_moments(announced_folder(), NewMoments.load(file).moments)
+    if as_json:
+        _print_json(
+            {
+                "added": [moment.id for moment in added],
+                "refused": [each.model_dump() for each in refused],
+            }
+        )
+        return
+    say(f"Moments saved: {len(added)}.")
+    _say_refused(refused)
+
+
 @moments.command("check")
 def check_clip_moments(
     ids: Annotated[
@@ -7225,6 +7266,31 @@ def add_clip_tags(
         _print_json({"added": added, "clips": clips})
     else:
         say(f"Added {', '.join(added)} to {', '.join(clips)}.")
+
+
+@tag_commands.command("add-many")
+def add_tags_of_many_clips(
+    file: Annotated[
+        Path,
+        typer.Argument(
+            help='JSON such as {"clips": {"c014": "car,toast", "c015": "sea"}}.'
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Add tags to many clips at once, each clip its own.
+
+    A clip that pmag tags add would refuse is left out and named in `refused`, and the
+    others get their tags.
+    """
+    added, refused = add_tags_of_clips(announced_folder(), NewTags.load(file))
+    if as_json:
+        _print_json(
+            {"added": added, "refused": [each.model_dump() for each in refused]}
+        )
+        return
+    say(f"Clips tagged: {len(added)}.")
+    _say_refused(refused)
 
 
 @tag_commands.command("remove")

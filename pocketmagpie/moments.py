@@ -4,6 +4,8 @@ from contextlib import suppress
 from datetime import datetime
 from typing import Any, NamedTuple
 
+from pydantic import Field
+
 from pocketmagpie.looks import checked, checker
 from pocketmagpie.notes import brief, checked_text, clip_file
 from pocketmagpie.proxies import clips, kept_clips
@@ -73,7 +75,30 @@ def _named_in_any_brief(folder: Folder) -> list[str]:
     return list(spelled.values())
 
 
-def add_moment(
+class NewMoment(State):
+    clip: str
+    start: Seconds
+    end: Seconds
+    tags: str = Field(description="Comma-separated, such as laughing,toast.")
+    text: str
+    people: str = Field("", description="Comma-separated names from the brief.")
+
+
+class NewMoments(State):
+    moments: list[NewMoment]
+
+
+class RefusedClip(State):
+    clip: str
+    why: str
+
+
+class AddedMoments(NamedTuple):
+    added: list[Moment]
+    refused: list[RefusedClip]
+
+
+def _checked_moment(
     folder: Folder,
     clip: str,
     start: Seconds,
@@ -90,26 +115,57 @@ def add_moment(
             f"A moment is between 0 and {duration:.2f} s, and starts before it ends. "
             "Fix: change --start and --end"
         )
-    kept_tags = checked_tags(tags)
-    kept_text = checked_text(text, MOMENT_LENGTH, "A moment", minimum=1)
-    kept_people = _people(folder, people)
+    return Moment(
+        id="",
+        file=file.id,
+        start=start,
+        end=end,
+        tags=checked_tags(tags),
+        people=_people(folder, people),
+        text=checked_text(text, MOMENT_LENGTH, "A moment", minimum=1),
+        actor=actor(),
+        at=datetime.now().astimezone(),
+    )
+
+
+def _numbered_and_saved(folder: Folder, moments: list[Moment]) -> list[Moment]:
     with locked(folder.state / "stamps/moments.lock"):
         saved = _moments(folder)
-        made = Moment(
-            id=f"m{saved.next_number}",
-            file=file.id,
-            start=start,
-            end=end,
-            tags=kept_tags,
-            people=kept_people,
-            text=kept_text,
-            actor=actor(),
-            at=datetime.now().astimezone(),
-        )
-        saved.moments.append(made)
-        saved.next_number += 1
+        numbered = [
+            moment.model_copy(update={"id": f"m{number}"})
+            for number, moment in enumerate(moments, saved.next_number)
+        ]
+        saved.moments += numbered
+        saved.next_number += len(numbered)
         saved.save(folder.state / "moments.json")
+    return numbered
+
+
+def add_moment(
+    folder: Folder,
+    clip: str,
+    start: Seconds,
+    end: Seconds,
+    tags: str,
+    people: str,
+    text: str,
+) -> Moment:
+    moment = _checked_moment(folder, clip, start, end, tags, people, text)
+    [made] = _numbered_and_saved(folder, [moment])
     return made
+
+
+def add_moments(folder: Folder, new: list[NewMoment]) -> AddedMoments:
+    checked_moments: list[Moment] = []
+    refused: list[RefusedClip] = []
+    for each in new:
+        try:
+            checked_moments.append(_checked_moment(folder, **each.model_dump()))
+        except UserError as error:
+            refused.append(RefusedClip(clip=each.clip, why=str(error)))
+    if checked_moments:
+        checked_moments = _numbered_and_saved(folder, checked_moments)
+    return AddedMoments(checked_moments, refused)
 
 
 def _number(moment: Moment) -> int:

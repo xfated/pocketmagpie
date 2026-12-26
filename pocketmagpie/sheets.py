@@ -277,8 +277,8 @@ def frame_sheet(
     drawn_from = short_fingerprint(
         [proxy.stem, times, columns, box, SHEET_PIXELS, CAPTION_PIXELS]
     )
-    name = f"{clip}-{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn_from}.jpg"
-    path = folder.artifacts / "sheets" / name
+    name = f"{times[0]:.2f}-{times[-1]:.2f}-{len(times)}-{drawn_from}.jpg"
+    path = folder.state / "cache/sheets" / f"{file.id}-{name}"
     if path.is_symlink() or not path.is_file():
         replace_file(path, _jpg(_sheet(moments, columns, box)))
     if counts_as_checked:
@@ -291,7 +291,7 @@ def frame_sheet(
         if n < len(features.seconds) and n < len(features.tones)
     ]
     return FrameSheet(
-        file=str(share_sheet(folder, path)),
+        file=str(share_sheet(folder, path, f"{clip}-{name}")),
         length=length,
         times=times,
         seconds=seconds,
