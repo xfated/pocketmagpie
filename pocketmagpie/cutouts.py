@@ -1072,13 +1072,13 @@ _turn: ContextVar[Turn] = ContextVar("turn_at_cutouts", default=nullcontext)
 @contextmanager
 def made_in_turn(turn: Turn) -> Iterator[dict[str, Unjudged]]:
     found: dict[str, Unjudged] = {}
-    in_turn = _turn.set(turn)
-    noted = _unjudged.set(None if _unjudged.get() is None else found)
+    turn_token = _turn.set(turn)
+    unjudged_token = _unjudged.set(None if _unjudged.get() is None else found)
     try:
         yield found
     finally:
-        _unjudged.reset(noted)
-        _turn.reset(in_turn)
+        _unjudged.reset(unjudged_token)
+        _turn.reset(turn_token)
 
 
 def note_unjudged(found: Mapping[str, Unjudged]) -> None:
@@ -1101,7 +1101,8 @@ def saved_cutouts(
     unjudged = _unjudged.get()
     if not found.path.exists():
         with _turn.get()():
-            _taken_from_longer(folder, found, target)
+            if not found.path.exists():
+                _taken_from_longer(folder, found, target)
             if not found.path.exists() and unjudged is not None:
                 clip_cutouts(folder, clip, found.start, found.end, target)
     if not found.path.exists():

@@ -118,7 +118,7 @@ def painted_frames(
         chance,
     )
     if paint.kind == "oil":
-        with one_opencv_thread():
+        with one_opencv_thread:
             yield from _in_oil(picture, scene, frames, painted_by, paint, canvas)
         return
     layers = KINDS[paint.kind](scene)

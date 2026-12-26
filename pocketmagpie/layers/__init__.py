@@ -23,12 +23,12 @@ def smooth(low: float, high: float, at: Any) -> Any:
     return along * along * (3 - 2 * along)
 
 
-_being_made: defaultdict[Path, Lock] = defaultdict(Lock)
+_being_made: defaultdict[str, Lock] = defaultdict(Lock)
 
 
 @contextmanager
 def made_by_one_thread(output: Path) -> Iterator[bool]:
-    with _being_made[output]:
+    with _being_made[str(output)]:
         yield output.exists()
 
 
@@ -73,14 +73,27 @@ def cached_still(
 
 # OpenCV's threads wait for each other in a busy loop. On thousands of small pictures that
 # doubled the processor time of an oil painting on 4 processors.
-@contextmanager
-def one_opencv_thread() -> Iterator[None]:
-    before = cv2.getNumThreads()
-    cv2.setNumThreads(1)
-    try:
-        yield
-    finally:
-        cv2.setNumThreads(before)
+class _OneOpenCvThread:
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.users = 0
+        self.threads_before = 0
+
+    def __enter__(self) -> None:
+        with self.lock:
+            if self.users == 0:
+                self.threads_before = cv2.getNumThreads()
+                cv2.setNumThreads(1)
+            self.users += 1
+
+    def __exit__(self, *_: object) -> None:
+        with self.lock:
+            self.users -= 1
+            if self.users == 0:
+                cv2.setNumThreads(self.threads_before)
+
+
+one_opencv_thread = _OneOpenCvThread()
 
 
 def even_up(length: float) -> int:

@@ -157,14 +157,14 @@ def _draw_page(
         (work / "index.html").write_text(html)
         for file in beside_the_page:
             shutil.copyfile(file, work / file.name)
-        with _one_at_a_time:
+        with _one_engine_render:
             _render(work, frame_rate(fps), cache / "engine")
         _check(work / "layer.mov", n)
         (work / "layer.mov").replace(output)
 
 
 # HyperFrames refuses a second render of the same user.
-_one_at_a_time = Lock()
+_one_engine_render = Lock()
 
 
 # HyperFrames looks for ffmpeg on the PATH and a few common folders, never in

@@ -1,15 +1,17 @@
 import math
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
+import cv2
 import pytest
 from helpers import build_two_shots
 from test_health import LINUX_FILES, MAC_SYSCTL, Look
 from test_render import folder, trip  # noqa: F401
 
 from pocketmagpie import cutouts, health, render, timing, tools
-from pocketmagpie.layers import cached_layer
+from pocketmagpie.layers import cached_layer, one_opencv_thread
 from pocketmagpie.state import is_locked, open_folder
 
 GIB = 1024**3
@@ -233,6 +235,10 @@ def budget_in_use():
     render._budget.reset(reset)
 
 
+def turn_at_cut_outs():
+    return cutouts._turn.get()()
+
+
 def test_cut_outs_of_parts_prepared_at_once_are_made_in_the_order_of_the_reel(
     budget_in_use,
 ):
@@ -241,13 +247,13 @@ def test_cut_outs_of_parts_prepared_at_once_are_made_in_the_order_of_the_reel(
 
     def earlier():
         assert later_asks.wait(SOON_SECONDS)
-        with cutouts._turn.get()():
+        with turn_at_cut_outs():
             made.append("earlier")
         return Path("earlier")
 
     def later():
         later_asks.set()
-        with cutouts._turn.get()():
+        with turn_at_cut_outs():
             made.append("later")
         return Path("later")
 
@@ -299,15 +305,78 @@ def test_parts_that_wait_for_a_cut_out_leave_their_place_to_others(
 ):
     monkeypatch.setattr(render.os, "cpu_count", lambda: 1)
     last_ran = threading.Event()
+    last_ran_meanwhile = []
 
     def cuts_out():
-        with cutouts._turn.get()():
-            return Path(str(last_ran.wait(SOON_SECONDS)))
+        with turn_at_cut_outs():
+            last_ran_meanwhile.append(last_ran.wait(SOON_SECONDS))
+        return Path("cut out")
 
     def last():
         last_ran.set()
         return Path("last")
 
     with render._prepared_at_once([cuts_out, cuts_out, last]) as prepared:
-        found = [path_of() for path_of in prepared]
-    assert found == [Path("True"), Path("True"), Path("last")]
+        for path_of in prepared:
+            path_of()
+    assert last_ran_meanwhile == [True, True]
+
+
+def test_after_a_failed_shot_no_other_starts_its_cut_out(budget_in_use):
+    made = []
+
+    def fails():
+        raise ValueError("this shot can't be drawn")
+
+    def cuts_out():
+        with turn_at_cut_outs():
+            made.append("cut out")
+        return Path("cut out")
+
+    with (
+        pytest.raises(ValueError, match="can't be drawn"),
+        render._prepared_at_once([fails, cuts_out]) as prepared,
+    ):
+        for path_of in prepared:
+            path_of()
+    assert made == []
+
+
+def test_a_part_that_waits_for_a_place_does_not_start_after_a_failure(
+    budget_in_use, monkeypatch
+):
+    monkeypatch.setattr(render.os, "cpu_count", lambda: 1)
+    prepared_parts = []
+
+    def fails():
+        raise ValueError("this shot can't be drawn")
+
+    def slow(number):
+        threading.Event().wait(0.2)
+        prepared_parts.append(number)
+        return Path("slow")
+
+    parts = [fails, *(partial(slow, number) for number in range(5))]
+    with (
+        pytest.raises(ValueError, match="can't be drawn"),
+        render._prepared_at_once(parts) as prepared,
+    ):
+        for path_of in prepared:
+            path_of()
+    assert len(prepared_parts) <= 1
+
+
+def test_a_closed_budget_starts_nothing_even_with_room():
+    budget = render.MachineBudget(10)
+    budget.close()
+    with pytest.raises(render.NotStarted), budget.holding(1):
+        pass
+
+
+def test_opencv_gets_its_threads_back_after_the_last_of_two_paintings():
+    before = cv2.getNumThreads()
+    with one_opencv_thread:
+        with one_opencv_thread:
+            assert cv2.getNumThreads() == 1
+        assert cv2.getNumThreads() == 1
+    assert cv2.getNumThreads() == before
