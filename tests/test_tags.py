@@ -392,3 +392,18 @@ def test_tagged_clips_checks_the_presets_once(folder, monkeypatch):
     )
     tags.tagged_clips(folder)
     assert len(loaded) == 1
+
+
+def test_many_clips_get_their_own_tags_at_once(folder, watched, tmp_path):
+    tags.add_tags(folder, "boat", ["c001"])
+    many = tmp_path / "tags.json"
+    many.write_text(
+        json.dumps({"clips": {"c001": "Cars,lamp", "c009": "sea", "c002": "sea"}})
+    )
+
+    made = json.loads(pmag("tags", "add-many", str(many), "--json").stdout)
+
+    assert made["added"] == {"c001": ["car", "lamp"], "c002": ["sea"]}
+    assert [each["clip"] for each in made["refused"]] == ["c009"]
+    assert set(tags_of(folder)) == {"boat", "car", "lamp"}
+    assert tags_of(folder, "c002") == ["sea"]
