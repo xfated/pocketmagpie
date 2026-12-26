@@ -12,6 +12,7 @@ from pocketmagpie.captions import (
 from pocketmagpie.songs import (
     LyricLine,
     Lyrics,
+    PlacedSong,
     edit_song,
     placed,
     read_kept,
@@ -75,15 +76,37 @@ def lyrics_of_song(name: str, language: str | None, *, again: bool) -> Lyrics:
     return saved
 
 
-def _lyrics_shared_by_workflows(folder: Folder, sound_hash: str) -> Path:
+def _shared_lyrics_path(
+    folder: Folder, sound_hash: str, transcriber: str, model: str, language: str
+) -> Path:
+    key = short_fingerprint([sound_hash, transcriber, model, language, "lyrics1"])
+    return folder.state / "cache/lyrics" / f"{key}.json"
+
+
+def _share_with_workflows(folder: Folder, sound_hash: str, lyrics: Lyrics) -> None:
+    path = _shared_lyrics_path(
+        folder, sound_hash, lyrics.transcriber, lyrics.model, lyrics.language
+    )
+    if not path.exists():
+        lyrics.save(path)
+
+
+def _take_shared_lyrics(folder: Folder, song: PlacedSong) -> None:
     transcriber = chosen_transcriber()
-    made_from = [
-        sound_hash,
+    path = _shared_lyrics_path(
+        folder,
+        song.record.sound_hash,
         transcriber.name,
         transcriber.model.name,
         chosen_language(None),
-    ]
-    return folder.state / "cache/lyrics" / f"{short_fingerprint(made_from)}.json"
+    )
+    if not path.exists():
+        return
+    shared = Lyrics.load(path)
+    edit_song(
+        song.name,
+        lambda now: now.model_copy(update={"lyrics": now.lyrics or shared}),
+    )
 
 
 def lyrics_of_placed_song(folder: Folder) -> Lyrics:
@@ -93,16 +116,12 @@ def lyrics_of_placed_song(folder: Folder) -> Lyrics:
             "The project's song is not in the song library as it was placed, so its "
             "words are not known. Fix: pmag song <file> again"
         )
-    if song.record.lyrics:
-        return song.record.lyrics
-    shared = _lyrics_shared_by_workflows(folder, song.record.sound_hash)
-    lock = folder.state / "song-lyrics.lock"
-    longest = TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * song.record.length
-    with locked(lock, patience=longest):
-        if shared.exists():
-            found = Lyrics.load(shared)
-            edit_song(song.name, lambda now: now.model_copy(update={"lyrics": found}))
-            return found
-        found = lyrics_of_song(song.name, None, again=False)
-        found.save(shared)
-        return found
+    lyrics = song.record.lyrics
+    if not lyrics:
+        lock = folder.state / "song-lyrics.lock"
+        longest = TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * song.record.length
+        with locked(lock, patience=longest):
+            _take_shared_lyrics(folder, song)
+            lyrics = lyrics_of_song(song.name, None, again=False)
+    _share_with_workflows(folder, song.record.sound_hash, lyrics)
+    return lyrics

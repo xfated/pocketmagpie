@@ -362,6 +362,28 @@ def test_a_new_machine_reuses_the_words_that_another_workflow_wrote_down(
     assert fake.calls == 1
 
 
+def test_words_that_were_known_before_are_shared_too(folder, tmp_path, fake):
+    keep_song(tmp_path)
+    pmag("songs", "lyrics", "tune")
+    pmag("song", "--kept", "tune")
+    pmag("highlights", "c001")
+    forget_the_song_library()
+    place_a_kept_song(tmp_path)
+    pmag("highlights", "c001")
+    assert fake.calls == 1
+
+
+def test_words_in_one_language_are_not_reused_for_another(folder, tmp_path, fake):
+    keep_song(tmp_path)
+    pmag("songs", "lyrics", "tune", "--language", "sv")
+    pmag("song", "--kept", "tune")
+    pmag("highlights", "c001")
+    forget_the_song_library()
+    place_a_kept_song(tmp_path)
+    pmag("highlights", "c001")
+    assert fake.calls == 2
+
+
 def test_another_song_gets_words_of_its_own(folder, tmp_path, fake):
     place_a_kept_song(tmp_path)
     pmag("highlights", "c001")
