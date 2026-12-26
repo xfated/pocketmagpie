@@ -143,8 +143,8 @@ from pocketmagpie.steady import Held, HeldPicture, Reading, Stabilising, Steadyi
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import (
     ToolError,
+    colour_tags,
     ffmpeg_reads_options_from_files,
-    range_and_transfer,
     required_tools,
     run_tool,
 )
@@ -3148,12 +3148,10 @@ def _save_copy(
     timeout: float,
 ) -> bool:
     source = sources[copy.number]
-    colour_range, transfer = range_and_transfer(source[0])
-    # ffmpeg 6.1 loses the brightness of the screen that a PQ clip was made on, and
-    # tonemap reads that.
-    if transfer == "smpte2084":
+    tags = colour_tags(source[0])
+    if _loses_colour_in_matroska(tags):
         return False
-    full_range = colour_range == "pc"
+    full_range = tags.get("color_range") == "pc"
     filters = copy.made_with + (KEEPING_FULL_RANGE if full_range else "")
     try:
         _save_pictures(
@@ -3169,6 +3167,13 @@ def _save_copy(
     except ToolError:
         return False
     return True
+
+
+def _loses_colour_in_matroska(tags: dict[str, str]) -> bool:
+    # Matroska has no value for chroma at the bottom. ffmpeg 6.1 doesn't save the
+    # brightness of the screen that a PQ clip was made on, and tonemap reads that.
+    at_the_bottom = tags.get("chroma_location", "").startswith("bottom")
+    return at_the_bottom or tags.get("color_transfer") == "smpte2084"
 
 
 # Without this and a -color_range, ffmpeg squeezes full-range pictures into 220 levels.
