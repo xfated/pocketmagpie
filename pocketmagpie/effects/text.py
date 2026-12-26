@@ -355,6 +355,18 @@ def _refuse_bad_plate_timing(settings: dict[str, Any], available: Seconds) -> No
         )
 
 
+def _refuse_neon_that_never_stays_lit(
+    settings: dict[str, Any], available: Seconds
+) -> None:
+    needed = settings["delay"] + settings["neon_start"]
+    if settings["neon"] is not None and needed > available + SLACK:
+        raise UserError(
+            f"The neon stays lit only after delay and neon_start, {needed:.2f} s, and "
+            f"the effect has {available:.2f} s. Fix: make the effect longer, or "
+            "neon_start shorter"
+        )
+
+
 def _arriving_time(settings: dict[str, Any]) -> Seconds:
     return float(settings["in_time"] + settings["trail"])
 
@@ -379,6 +391,7 @@ def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
     needed = delays + arrivals[-1] + arriving + out_time
     available = (len(covered_frames(on)) - 1) / on.fps
     _refuse_bad_plate_timing(settings, available)
+    _refuse_neon_that_never_stays_lit(settings, available)
     if needed > available + SLACK:
         raise UserError(
             f"The text is too long for its time: its {pieces} pieces need "
@@ -566,6 +579,13 @@ def still_layer(
             "colour": "white",
             "tilt_y": 18,
             "depth": 0.3,
+        },
+        {
+            "words": "OPEN",
+            "font": "Helvetica",
+            "size": 0.1,
+            "colour": "white",
+            "neon": "#ff2d78",
         },
         {
             "words": "The end",

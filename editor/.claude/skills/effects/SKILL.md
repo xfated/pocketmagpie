@@ -139,6 +139,7 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Tiles from a point**: the next shot spreads from where something happens in this one
 - **Scattered block reveal**: blocks of random sizes pop in until the next shot covers the frame
 - **Same-framing swap**: two shots with the same framing swap on the beats, such as day and night
+- **Match cut**: one simple shape or movement stays in place while the world round it changes. From a balloon, sun, wheel or plate, into another
 
 ### The next shot opens inside this one
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
@@ -198,6 +199,7 @@ Read `cut-outs.md` first.
 - **Silhouette flash**: the subject as a white shape for an instant before it is seen
 - **Vanish on the beat**: someone is gone while the scene plays on. Leaves the empty place
 - **Appear on the beat**: the empty place, and on the beat they are there
+- **Freeze and introduce**: the shot stops and goes dim, and friends step out one by one with their names. Near the start of a video
 - **Clones**: one person two to four times in the same place, also when the camera moved
 - **Clones of light**: the copies as glowing outlines, lines that become the person, or fading echoes
 - **Colour follows someone**: grey ahead of a walker or car, colour behind
@@ -223,6 +225,7 @@ Read `cut-outs.md` first.
 - **Gradient word**: a word that fades from one colour to another
 - **Liquid Glass title**: clear glass letters that bend the shot
 - **Softer Liquid Glass title**: the same for busy footage
+- **Neon title**: letters blink on like a neon sign, then glow. Over a dark or dim shot
 - **Knockout stack**: one word with another cut out of it
 - **Video inside a word**: another clip plays inside a short word. Can go on as **Word opens into the next shot**
 - **Flying light brings in a title**: a light flies in and writes the words as it goes
@@ -276,6 +279,7 @@ A line can travel: end one where the next thing starts.
 - **Bulge on a hit**: the picture swells and settles flat
 - **Tile flash**: white lands tile by tile
 - **Motion blur**: a streak that dies away as a shot lands
+- **Speed ramp**: one shot runs fast, slows down on its best moment, and runs fast again. On a jump, a run or a splash
 - **Snap to colour**: black and white turns to full colour at once. For arriving somewhere
 - **Vignette closing in**: like an iris on the last beat of a section. Leaves a dark frame
 
