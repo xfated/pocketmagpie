@@ -146,11 +146,11 @@ def _corners(view: View, size: tuple[int, int], distance: float) -> list[float]:
 
 
 # `in` of `perspective` counts from 1 (ffmpeg 6.1).
-def _by_frame(values: list[str]) -> str:
+def table_by_frame(values: list[str], counter: str = "in", first: int = 1) -> str:
     changes = [
-        (number, value)
-        for number, value in enumerate(values, 1)
-        if number == 1 or value != values[number - 2]
+        (first + number, value)
+        for number, value in enumerate(values)
+        if number == 0 or value != values[number - 1]
     ]
 
     def halved(part: list[tuple[int, str]]) -> str:
@@ -158,9 +158,17 @@ def _by_frame(values: list[str]) -> str:
             return part[0][1]
         middle = len(part) // 2
         low, high = halved(part[:middle]), halved(part[middle:])
-        return f"if(lt(in,{part[middle][0]}),{low},{high})"
+        return f"if(lt({counter},{part[middle][0]}),{low},{high})"
 
     return halved(changes)
+
+
+def corner_tables(on_each: list[list[float]], decimals: int) -> str:
+    names = [f"{axis}{number}" for number in range(4) for axis in "xy"]
+    return ":".join(
+        f"{name}='{table_by_frame([f'{value:.{decimals}f}' for value in values])}'"
+        for name, values in zip(names, zip(*on_each, strict=True), strict=True)
+    )
 
 
 # `perspective` takes no commands, so each corner is a table over the frames.
@@ -175,13 +183,8 @@ def perspective_filter(
     on_each = [
         _corners(view, size, distance) for view in _views(card, frame, fps, frames)
     ]
-    names = [f"{axis}{number}" for number in range(4) for axis in "xy"]
-    corners = [
-        f"{name}='{_by_frame([f'{value:.4f}' for value in values])}'"
-        for name, values in zip(names, zip(*on_each, strict=True), strict=True)
-    ]
     # Cubic overshoots at a clear edge, which unpremultiply turns into a bright rim.
     return (
-        f"perspective={':'.join(corners)}"
+        f"perspective={corner_tables(on_each, decimals=4)}"
         ":sense=destination:interpolation=linear:eval=frame"
     )
