@@ -13,7 +13,7 @@ from typing import NamedTuple
 # more scenes made a real final a fifth slower.
 MOST_PIXELS_READ_AT_ONCE = 40_000_000
 TIMES_LARGER_THAN_SHOWN = 2
-# ffv1 wrote 0.2 to 0.8 bytes a pixel for real 10-bit clips, and 3 to 4 for pure noise.
+# ffv1 wrote 0.4 to 1.3 bytes a pixel for real iPhone and camera clips, and 3 to 4 for pure noise.
 BYTES_A_SAVED_PIXEL = 2
 # Google's machine for hosted edits has a disk of 10 GB for everything.
 BYTES_LEFT_FREE = 2 * 1024**3
