@@ -4,7 +4,7 @@ from typing import NamedTuple
 import numpy as np
 from pydantic import Field
 
-from pocketmagpie.assemble import Revision, load_revision
+from pocketmagpie.assemble import Revision, load_revision, repeats_pictures
 from pocketmagpie.compose import Surround, surround_for
 from pocketmagpie.cutouts import (
     Point,
@@ -44,6 +44,13 @@ UNFOLLOWED = "the keys don't follow"
 NOTE = (
     "Formats crop differently, and one effects list serves every format: set the "
     "project to one format (pmag set formats=...), then paste its own keys and render."
+)
+
+JUMPS = (
+    "The clip has fewer pictures a second than the reel, so some are shown twice, and "
+    "whatever follows the object jumps each time. Fix: give it a speed of 0.95 (with "
+    "a keyed speed, its slowest key), which makes the pictures in between, and run this "
+    "again. pmag makes none for a reversed shot, so play that forwards."
 )
 
 Span = tuple[Seconds, Seconds]
@@ -94,6 +101,7 @@ class ObjectKeys(State):
     empty_share: float
     formats: dict[str, FormatKeys]
     note: str = NOTE
+    warning: str | None = Field(default=None, exclude_if=lambda text: text is None)
 
 
 def parse_offset(text: str) -> Point:
@@ -343,5 +351,8 @@ def object_keys(
             "to": rounded(span[1]),
             "empty_share": round(1 - float(present.mean()), 3),
             "formats": formats,
+            "warning": JUMPS
+            if any(repeats_pictures(shot.clip, shot.file, fps) for fps in cuts)
+            else None,
         }
     )

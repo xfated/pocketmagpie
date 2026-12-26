@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from helpers import a_video_file
 from typer.testing import CliRunner
 
 from pocketmagpie import assemble as engine
@@ -470,3 +471,23 @@ def test_one_command_makes_a_reel_and_changes_no_original(tmp_path, monkeypatch)
     finals = map(Path, pmag("render", "--final")["files"])
     assert {*originals()} - {*before} == {trip / "Exports", *finals}
     assert before.items() <= originals().items()
+
+
+@pytest.mark.parametrize(
+    "clip_fps, reel_fps, shown, repeats",
+    [
+        (24, 30, {}, True),
+        (24, 30, {"speed": 0.95}, False),
+        (24, 30, {"reverse": True}, True),
+        (24, 30, {"freeze": True}, False),
+        (29.97, 30, {}, False),
+        (30, 60, {"speed": 2}, False),
+    ],
+)
+def test_pictures_repeat_when_a_shot_has_too_few_and_none_are_made(
+    clip_fps, reel_fps, shown, repeats
+):
+    file = a_video_file()
+    file.video.fps = clip_fps
+    clip = Clip(slot=1, shot="s1", file="f1", out=2, why="", **{"in": 0}, **shown)
+    assert engine.repeats_pictures(clip, file, reel_fps) == repeats

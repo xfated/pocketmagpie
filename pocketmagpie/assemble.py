@@ -310,6 +310,13 @@ def makes_pictures(shown: Clip | Inset, file: File, fps: float) -> bool:
     return not (shown.freeze or shown.reverse) and too_slow(shown, file, fps)
 
 
+def repeats_pictures(shown: Clip | Inset, file: File, fps: float) -> bool:
+    assert file.video
+    if shown.freeze or makes_pictures(shown, file, fps):
+        return False
+    return timing.slowest(shown.speed) * file.video.fps < fps / TOLERANCE
+
+
 def output_fps(folder: Folder, settings: ProjectSettings) -> float:
     found = presets(folder)
     names = settings.formats or found.defaults.formats
