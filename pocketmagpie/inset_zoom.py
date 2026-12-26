@@ -9,7 +9,7 @@ from pocketmagpie.keys import on_frames
 from pocketmagpie.tilt import corner_tables, table_by_frame
 
 Pixels = tuple[int, int]
-PerFrame = NDArray[np.float64]
+Floats = NDArray[np.float64]
 
 # `perspective` blends each pixel with up to two on either side.
 CLEAR_PIXELS = 3
@@ -60,7 +60,7 @@ def zoomed_onto_the_frame(zoom: Zoom, name: str) -> str:
     )
 
 
-def _sized(sizes: PerFrame, fps: float) -> str:
+def _sized(sizes: Floats, fps: float) -> str:
     # `n` of `scale` counts from 0 in ffmpeg 6.1 and from 1 in 8.0.
     counter = f"round(t*{fps})"
     wide, high = (
@@ -71,7 +71,7 @@ def _sized(sizes: PerFrame, fps: float) -> str:
 
 
 def _corners(
-    zoom: Zoom, before: PerFrame, per_pixel: PerFrame, canvas: PerFrame
+    zoom: Zoom, before: Floats, per_pixel: Floats, canvas: Floats
 ) -> list[list[float]]:
     box, (wide, high) = zoom.box, canvas
     across, down = (on_frames(keys, zoom.fps, POSITION) for keys in (box.x, box.y))

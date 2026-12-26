@@ -86,7 +86,7 @@ SCALE_STEPS = 8
 # Full HD reel, 3/4 of their size kept 92 to 100% of the sharpness, and half of it 73 to 91%.
 SPARE_SIZE_TO_STEADY = 1.4
 NEARLY_THE_WHOLE_PICTURE = 0.9
-FRAMES_WORTH_ZOOMING = 2
+FRAME_AREAS_WORTH_ZOOMING = 2
 # Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
 # the old background.
 SPREAD_BLUR_OF_HEIGHT = 3 / 1280
@@ -901,7 +901,7 @@ def _zooms_after_the_crop(inset: Inset, frame: tuple[int, int]) -> bool:
         or inset.matte_over == "frame"
     )
     return (
-        math.prod(drawn) > FRAMES_WORTH_ZOOMING * math.prod(frame)
+        math.prod(drawn) > FRAME_AREAS_WORTH_ZOOMING * math.prod(frame)
         and not drawn_for_its_own_size
     )
 
@@ -1855,11 +1855,11 @@ def _chain(
     shadow = None
     if inset.shadow:
         shadow = _shadow_chain(on, scene, number, shot_first, outline, size, bare)
-    canvas = _canvas(on, scene)
     if _zooms_after_the_crop(inset, scene.frame):
         picture += _zoomed(on, scene, size, number)
         return f"{picture},{_on_shot_time(on, scene, shot_first)}", None
     picture += _scaled_and_faded(on, scene, offset, f"inset{number}", size)
+    canvas = _canvas(on, scene)
     if canvas.needed:
         largest = _largest_picture(on, scene, box_pixels(inset, scene.frame, 1), size)
         shown = range(on.first, on.stop)
