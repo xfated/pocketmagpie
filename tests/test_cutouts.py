@@ -878,6 +878,13 @@ def test_past_the_saved_ones_an_edge_goes_on_only_where_it_moved_steadily():
     assert _edge_since(edges, 2.8) == pytest.approx([0.6, 0, 0.56], abs=0.001)
 
 
+def follower_keeps_the_first_outline(monkeypatch):
+    def follow_seed(frames, count, seed, detail, scratch, limits):
+        return [np.packbits(np.load(seed))] * count
+
+    monkeypatch.setattr(sam, "follow_seed", follow_seed)
+
+
 def follower(monkeypatch):
     seeds = []
 
