@@ -1,0 +1,4 @@
+**Rising drink**, a drink is poured, and then it fills the whole frame from below, with the next shot under its surface. It is the `tide` transition in the colour of the drink: `{"then": {"transition": "tide", "length": 1.0, "settings": {"water": "#b5651d", "murk": 0.45, "waves": 0.6}}}`
+Pour for a beat or two before it starts. `murk` is how much of the drink's colour lies over the picture: more for coffee and stout, less for juice and wine.
+**Suits:** beer, coffee, juice, wine or tea into the next table, the next glass or the evening after it. **Needs:** a glass or cup that is being filled, seen from the side. **Not:** a drink that only stands there, or a second **Tide** in the video.
+**Look for:** the colour of the drink itself (pick it off a still), and the surface over the main thing of the next shot on a beat.

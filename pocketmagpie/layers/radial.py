@@ -15,6 +15,7 @@ class Aim(NamedTuple):
     x: str
     y: str
     spread: str
+    turn: str = "0"
 
 
 type Motion = Callable[[str], Aim]
@@ -72,7 +73,7 @@ def radial_zoom(
     enable: str = "1",
 ) -> str:
     by_time = motion("t")
-    if blur == 0:
+    if blur == 0 and by_time.turn == "0":
         sample = (
             _shrunk(by_time, by_time.zoom, width, height, fill)
             if way == "out"
@@ -88,6 +89,8 @@ def radial_zoom(
     clock = f"st(4,(on-1+{first_frame})/{fps:.6f});"
     blurred = f"*gt({by_time.spread},0)" if isinstance(blur, list) else ""
     when = f":enable='{enable}{blurred}'"
+    if blur == 0:
+        return f",{_magnified(clock, by_frame_count, 'ld(1)', when, 'cubic')}"
     grown = _growing(label, clock, by_frame_count, when)
     if not blurred:
         return grown
@@ -120,7 +123,7 @@ def _shrunk(aim: Aim, factor: str, width: int, height: int, fill: str) -> str:
 
 def _step(copies_apart: int) -> str:
     # ffmpeg's expressions share ld() registers, and eases use 0: 1 holds the zoom, 2 the
-    # spread, 3 the factor and 4 the time.
+    # spread, 3 the factor, 4 the time and 5 the angle.
     return (
         "pow((1+(ld(1)-1)*(1+0.5*ld(2)))/(1+(ld(1)-1)*(1-0.5*ld(2))),"
         f"{copies_apart}/{2**STAGES - 1})"
@@ -135,14 +138,36 @@ def _magnified(
     interpolation: Literal["linear", "cubic"] = "linear",
 ) -> str:
     head = f"{clock}st(1,{aim.zoom});st(2,{aim.spread});st(3,{factor});"
+    corners = _corners(head, aim) if aim.turn == "0" else _turned_corners(head, aim)
+    placed = ":".join(
+        f"x{number}='{x}':y{number}='{y}'" for number, (x, y) in enumerate(corners)
+    )
+    return f"perspective=eval=frame:interpolation={interpolation}:{placed}{when}"
+
+
+def _corners(head: str, aim: Aim) -> list[tuple[str, str]]:
     on_pixel_centres = "{size}*{at}*(1-1/ld(3))+0.5/ld(3)-0.5"
     left = head + on_pixel_centres.format(size="W", at=aim.x)
     top = head + on_pixel_centres.format(size="H", at=aim.y)
     right, bottom = f"{left}+W/ld(3)", f"{top}+H/ld(3)"
-    return (
-        f"perspective=eval=frame:interpolation={interpolation}:x0='{left}':y0='{top}':x1='{right}':y1='{top}'"
-        f":x2='{left}':y2='{bottom}':x3='{right}':y3='{bottom}'{when}"
+    return [(left, top), (right, top), (left, bottom), (right, bottom)]
+
+
+def _turned_corners(head: str, aim: Aim) -> list[tuple[str, str]]:
+    # ld(5) is the angle in radians. A stage takes the share of it that its factor takes of
+    # the zoom's logarithm, so that all stages turn and zoom as one move about one point.
+    head_with_angle = (
+        f"{head}st(5,({aim.turn})*PI/180*if(gt(ld(1),1),log(ld(3))/log(ld(1)),0));"
     )
+    corners = []
+    for down_edge in ("0.5", "(H+0.5)"):
+        for across_edge in ("0.5", "(W+0.5)"):
+            across = f"({across_edge}-W*{aim.x})"
+            down = f"({down_edge}-H*{aim.y})"
+            x = f"{head_with_angle}W*{aim.x}+(cos(ld(5))*{across}+sin(ld(5))*{down})/ld(3)-0.5"
+            y = f"{head_with_angle}H*{aim.y}+(cos(ld(5))*{down}-sin(ld(5))*{across})/ld(3)-0.5"
+            corners.append((x, y))
+    return corners
 
 
 def subpixel_zoom(zoom_at_ld4: str, x: float, y: float, first_frame: int) -> str:
