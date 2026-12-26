@@ -36,7 +36,7 @@ def falls_between_beats(time: Seconds, beats: Sequence[Seconds]) -> bool:
     if not 0 < later < len(beats):
         return False
     before, after = beats[later - 1], beats[later]
-    nearest = min(time - before, after - time)
+    nearest = round(min(time - before, after - time), 3)
     return after - before <= longest_beat_gap(beats) and nearest > ON_BEAT_SECONDS
 
 
