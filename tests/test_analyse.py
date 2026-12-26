@@ -17,7 +17,7 @@ from pocketmagpie.framing import Subject
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import File, Video, scan
 from pocketmagpie.state import MotionSettings, UserError, open_folder
-from pocketmagpie.tools import ToolError, find_tool
+from pocketmagpie.tools import find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -110,7 +110,8 @@ def test_a_clip_shorter_than_a_second_is_measured(tmp_path):
     subprocess.run(
         [find_tool("ffmpeg"), "-v", "error", *source, tmp_path / "a.mp4"], check=True
     )
-    [frames] = analyse._seconds(tmp_path / "a.mp4", clip(0.5), 3, 10)
+    chunks = analyse._grey_chunks(tmp_path / "a.mp4", clip(0.5), 3, 0)
+    [frames] = analyse._seconds(chunks, 10)
     assert frames.shape == (5, 180, 320)
 
 
@@ -199,21 +200,27 @@ def test_clips_of_one_size_are_looked_at_together_and_keep_their_own_subjects(
     assert (looks_alone, looks_together) == (4, 2)
 
 
-def test_a_damaged_proxy_is_named_whichever_read_finds_it(folder, monkeypatch):
+def test_one_read_gives_the_same_frames_as_two(folder, monkeypatch):
+    monkeypatch.setattr(analyse, "CHUNK_SECONDS", 1)
+    pmag("proxies")
+    lengths = []
+    for file in clips(folder):
+        proxy = analyse.proxy_path(folder, file)
+        step, fps = analyse._sampling(folder, file)
+        pictures = []
+        chunks = analyse._grey_chunks_with_pictures(proxy, file, step, pictures)
+        together = list(analyse._seconds(chunks, fps))
+        alone = list(analyse._seconds(analyse._grey_chunks(proxy, file, step, 0), fps))
+        lengths.append(len(together))
+        assert np.array_equal(np.concatenate(together), np.concatenate(alone))
+        assert np.array_equal(pictures, list(analyse.pictures_per_second(proxy, file)))
+    assert max(lengths) > 1
+
+
+def test_a_damaged_proxy_is_named(folder):
     pmag("proxies")
     proxies = {file.clip: analyse.proxy_path(folder, file) for file in clips(folder)}
-    whole = proxies["c002"].read_bytes()
     proxies["c002"].write_bytes(b"damaged")
-    with pytest.raises(UserError, match=rf"of c002 .* delete {proxies['c002']},"):
-        analyse.analyse(folder)
-    proxies["c002"].write_bytes(whole)
-
-    def fails_on_the_second_clip(proxy, file):
-        if file.clip == "c002":
-            raise ToolError("cut off")
-        yield np.zeros((180, 320, 3), np.uint8)
-
-    monkeypatch.setattr(analyse, "pictures_per_second", fails_on_the_second_clip)
     with pytest.raises(UserError, match=rf"of c002 .* delete {proxies['c002']},"):
         analyse.analyse(folder)
 
