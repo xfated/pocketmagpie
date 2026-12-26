@@ -74,7 +74,7 @@ BESIDE_THE_PACE: tuple[Hertz, ...] = (
 )
 LEVELS_OF_A_PULSE = 3
 TIMES_THE_MOVEMENT = 3
-# In twenty seconds of footage without lamps, most with a moving camera, at most 0.00003 of
+# In footage without lamps, most with a moving camera, at most 0.00003 of
 # the picture seemed to pulse. 0.0016 or more did where a clip showed a tree full of small LEDs.
 SHARE_OF_THE_PICTURE = 0.001
 # The mean keeps 0.93 or more of the edges of a hand-held clip of LEDs, and 0.68 or less where
@@ -95,7 +95,6 @@ class Flicker(State):
         description="The part of the picture that flickers, from 0 to 1."
     )
     edges_kept: float = Field(
-        1,
         description="How sharp the mean leaves the seconds that move most, from 0 to 1. Under "
         f"{LEAST_EDGES_KEPT} auto leaves the clip as it was filmed.",
     )
@@ -265,7 +264,7 @@ def flicker_in(
     folder: Folder, file: File, start: Seconds, end: Seconds, fps: float
 ) -> Flicker:
     if not _lamps_to_look_for(fps):
-        return Flicker(lamp=None, share=0)
+        return Flicker(lamp=None, share=0, edges_kept=1)
     first, last = _seconds_reused_when_a_cut_moves(
         start, end, moving_video(file).duration
     )
