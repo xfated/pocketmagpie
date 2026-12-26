@@ -387,11 +387,15 @@ def _source(transcriber: Transcriber) -> str:
     return fingerprint([transcriber.name, str(transcriber.model)])
 
 
+def _transcripts(folder: Folder) -> Path:
+    return folder.analysis / "captions"
+
+
 def _cache_path(
     folder: Folder, heard: str, transcriber: Transcriber, language: str
 ) -> Path:
     source = _source(transcriber).removeprefix("b2:")[:12]
-    return folder.analysis / "captions" / f"{heard}-{source}-{language}.json"
+    return _transcripts(folder) / f"{heard}-{source}-{language}.json"
 
 
 class _Voice(NamedTuple):
@@ -559,28 +563,40 @@ def _uncached(
 
 
 class VoiceVerdict(State):
-    has_voice: bool
+    no_voice: bool
 
 
 def _verdict_path(folder: Folder, file: File) -> Path:
     name = f"{file.id}-voice-{voice_check.version()}.json"
-    return folder.analysis / "captions" / name
+    return _transcripts(folder) / name
 
 
 def _known_without_voice(folder: Folder, file: File) -> bool:
     path = _verdict_path(folder, file)
-    return path.exists() and not VoiceVerdict.load(path).has_voice
+    return path.exists() and VoiceVerdict.load(path).no_voice
 
 
 def _is_without_voice(folder: Folder, file: File, video: Video, scratch: Path) -> bool:
-    if not voice_check.can_check():
-        return False
     path = _verdict_path(folder, file)
-    if not path.exists():
+    if not path.exists() and voice_check.can_check():
         source = original(folder, file)
-        has_voice = not voice_check.has_no_voice(source, video.duration, scratch)
-        VoiceVerdict(has_voice=has_voice).save(path)
+        no_voice = voice_check.has_no_voice(source, video.duration, scratch)
+        VoiceVerdict(no_voice=no_voice).save(path)
     return _known_without_voice(folder, file)
+
+
+def _skips_still_hold(
+    folder: Folder, done: Captions, cut: Revision, transcriber: Transcriber
+) -> bool:
+    if not done.without_voice:
+        return True
+    files = _cut_files(folder, cut.clips)
+    unheard = _uncached(folder, files, transcriber, done.language).values()
+    return set(done.without_voice) <= {_clip_name(file) for file, _ in unheard}
+
+
+def _clip_name(file: File) -> str:
+    return file.clip or file.id
 
 
 def pending(
@@ -596,8 +612,8 @@ def pending(
     todo = _uncached(folder, files, transcriber, language)
     unheard = _unheard(folder, _placed_voices(cut), transcriber, language)
     return [
-        file.clip or id
-        for id, (file, _) in todo.items()
+        _clip_name(file)
+        for file, _ in todo.values()
         if every_clip or not _known_without_voice(folder, file)
     ] + [each.use.sound for each in unheard.values()]
 
@@ -616,7 +632,8 @@ def make_captions(
     if (
         done
         and (done.language, done.source) == (language, source)
-        and not done.without_voice
+        and not (every_clip and done.without_voice)
+        and _skips_still_hold(folder, done, cut, transcriber)
     ):
         return Result(done, 0, reused=True)
     files = _cut_files(folder, cut.clips)
@@ -632,16 +649,19 @@ def make_captions(
     }
     not_heard: list[str] = []
     without_voice: list[str] = []
+    if not every_clip:
+        silent = {id for id, (f, _) in todo.items() if _known_without_voice(folder, f)}
+        without_voice = [_clip_name(todo.pop(id)[0]) for id in sorted(silent)]
     if todo or unheard:
         try:
             transcriber.check_ready()
         except UserError:
             if not _only_generated_voices_are_audible(cut, voices):
                 raise
-            not_heard = [file.clip or id for id, (file, _) in todo.items()]
+            not_heard = [_clip_name(file) for file, _ in todo.values()]
             todo = {}
     if todo or unheard:
-        work = folder.analysis / "captions"
+        work = _transcripts(folder)
         work.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=work, prefix="work-") as scratch:
 
@@ -660,11 +680,12 @@ def make_captions(
                 )
                 return found
 
-            for id, (file, video) in todo.items():
+            for id, (file, video) in list(todo.items()):
                 if not every_clip and _is_without_voice(
                     folder, file, video, Path(scratch)
                 ):
-                    without_voice.append(file.clip or id)
+                    without_voice.append(_clip_name(file))
+                    del todo[id]
                     continue
                 heard[id] = transcribe(
                     file.id,
@@ -689,8 +710,7 @@ def make_captions(
         model=transcriber.model.stem,
         source="" if not_heard else source,
         captions=to_reel(cut.clips, heard, spoken),
-        without_voice=without_voice,
+        without_voice=sorted(without_voice),
     )
     found.save(_captions_path(folder))
-    transcribed = len(todo) - len(without_voice) + len(unheard)
-    return Result(found, transcribed, reused=False, not_heard=not_heard)
+    return Result(found, len(todo) + len(unheard), reused=False, not_heard=not_heard)

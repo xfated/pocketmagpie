@@ -145,6 +145,25 @@ def test_words_that_another_workflow_heard_replace_a_skip(folder, voiceless):
     assert len(fake.calls) == 2
 
 
+def test_known_skips_need_no_transcriber_and_no_second_hearing(folder, voiceless):
+    voiceless.add("b.mov")
+    fake = Fake(HEARD)
+    run(folder, fake)
+    assert run(folder, fake).reused
+    (folder.artifacts / "captions.json").unlink()
+    again = run(folder, fake)
+    assert again.captions.without_voice == ["c002"]
+    assert again.transcribed == 0 and fake.checked == 1
+
+
+def test_stored_captions_with_a_skip_are_reused_after_cleaning(folder, voiceless):
+    voiceless.add("b.mov")
+    fake = Fake(HEARD)
+    run(folder, fake)
+    shutil.rmtree(folder.analysis / "captions")
+    assert run(folder, fake).reused and len(fake.calls) == 1
+
+
 def test_a_clip_is_checked_for_a_voice_once_for_all_languages(folder, monkeypatch):
     checked = []
 
