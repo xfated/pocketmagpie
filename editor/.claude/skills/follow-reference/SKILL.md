@@ -71,6 +71,16 @@ In `--about`, say what happens step by step, what in the shot starts it, and why
 put in text or places read from the video. A part is an example to look at, not a rule.
 Run `pmag reference forget <name>` only when the user asks.
 
+## Learn their taste from it
+
+A reference is a wish for this video, not yet their taste. Once the draft is ready, take at most three things that it
+shows, that are new to their taste and would suit any video of theirs, in general words: "fast cuts on the beat", "warm colours".
+Never its scenes, words, names or places. Compare what they mean with `pmag taste --json` and
+`pmag taste unsure list --json`, then ask each with `pmag taste unsure add` (taste). They answer on the page. When they say it
+themselves, or love or approve a draft that used it, keep it with `pmag taste add` and `--source "reference <name>"`, absorbing it
+as the taste skill says, and remove the question. If the reference goes against a note, follow it in this video and
+ask once if it holds for all.
+
 ## Cuts
 
 Build run by run: the same number of shots, at the same reel times when the song is the same, and
