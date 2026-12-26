@@ -12,7 +12,7 @@ from pocketmagpie.cutouts import Of
 from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import FolderSettings, open_folder
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import ToolError, run_tool
 
 FPS = 30
 LONG_EDGE = 128
@@ -380,3 +380,17 @@ def test_asking_if_a_shot_is_drawn_makes_nothing(folder, monkeypatch):
     first_still()
     masks = (folder.state / "cache/effects/zones").glob("*.mkv")
     assert max(map(frames_in, masks)) < 15
+
+
+def test_a_shot_that_fails_as_a_whole_still_gives_single_stills(folder, monkeypatch):
+    play = render._play_into
+
+    def fails_for_whole_shots(folder, output, sources, options, timeout):
+        if options[options.index("-frames:v") + 1] == "15":
+            raise ToolError("ffmpeg failed")
+        return play(folder, output, sources, options, timeout)
+
+    monkeypatch.setattr(render, "_play_into", fails_for_whole_shots)
+    pmag("build", json.dumps(reel()))
+    first_still()
+    assert max(map(frames_in, segments(folder))) < 15

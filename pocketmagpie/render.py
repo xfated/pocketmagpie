@@ -1131,6 +1131,15 @@ def reel_frames(
     return found
 
 
+def reel_frames_shared_with_drafts(
+    folder: Folder, cut: Revision, name: str, frames: Sequence[int]
+) -> dict[int, Still]:
+    try:
+        return reel_frames(folder, cut, name, frames, shared_with_drafts=True)
+    except UserError:
+        return reel_frames(folder, cut, name, frames)
+
+
 # On four cloud processors, an ffmpeg for one still of a draft took as long as 10 to 45
 # frames of a whole shot, and the next draft uses a whole shot again.
 FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL = 45
