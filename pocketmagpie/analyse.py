@@ -3,10 +3,11 @@ import tempfile
 from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from functools import partial
+from contextvars import copy_context
 from itertools import count, groupby, islice, pairwise
 from math import ceil
 from pathlib import Path
+from threading import Event
 from typing import Literal, NamedTuple
 
 import cv2
@@ -14,7 +15,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
-from pocketmagpie import subjects
+from pocketmagpie import subjects, tools
 from pocketmagpie.colour import Tone, measure_tone
 from pocketmagpie.framing import Subject, can_find_subjects, find_subjects_in
 from pocketmagpie.motion import (
@@ -59,6 +60,8 @@ WINDOW_SECONDS = 4
 # On 4 cores of a PC, loading the subject finder took as long as looking at 25 seconds.
 SECONDS_LOOKED_AT_ONCE = 120
 CLIPS_READ_AT_ONCE = 4
+RAW_GREY = ("-pix_fmt", "gray", "-f", "rawvideo")
+RAW_PICTURES = ("-pix_fmt", "rgb24", "-f", "rawvideo")
 
 
 class Scores(State):
@@ -342,13 +345,13 @@ def _picture_size(file: File) -> tuple[int, int]:
 
 
 def _measure_clips(folder: Folder, files: list[File], paths: dict[str, Path]) -> None:
-    with ThreadPoolExecutor(CLIPS_READ_AT_ONCE) as threads:
-        looks = list(threads.map(partial(_look, folder), files))
-    pictures = (picture for look in looks for picture in look.pictures)
-    found = iter(find_subjects_in(pictures, folder_settings(folder).health))
-    for file, look in zip(files, looks, strict=True):
-        look.features.subjects = list(islice(found, len(look.pictures)))
-        look.features.save(paths[file.id])
+    with tempfile.TemporaryDirectory(prefix="pmag-look-") as made:
+        looks = _look_at_all(folder, files, Path(made).resolve())
+        pictures = (picture for look in looks for picture in look.pictures)
+        found = iter(find_subjects_in(pictures, folder_settings(folder).health))
+        for file, look in zip(files, looks, strict=True):
+            look.features.subjects = list(islice(found, len(look.pictures)))
+            look.features.save(paths[file.id])
 
 
 class LookedAt(NamedTuple):
@@ -356,12 +359,31 @@ class LookedAt(NamedTuple):
     pictures: list[Frames]
 
 
-def _look(folder: Folder, file: File) -> LookedAt:
+def _look_at_all(folder: Folder, files: list[File], scratch: Path) -> list[LookedAt]:
+    stopped = tools.stop.get() or Event()
+    outer_stop = tools.stop.set(stopped)
+    with ThreadPoolExecutor(CLIPS_READ_AT_ONCE) as threads:
+        try:
+            looking = [
+                threads.submit(copy_context().run, _look, folder, file, scratch)
+                for file in files
+            ]
+            return [look.result() for look in looking]
+        except BaseException as error:
+            if not isinstance(error, Exception):
+                stopped.set()
+            threads.shutdown(cancel_futures=True)
+            raise
+        finally:
+            tools.stop.reset(outer_stop)
+
+
+def _look(folder: Folder, file: File, scratch: Path) -> LookedAt:
     proxy = ready_proxy(folder, file)
     step, fps = _sampling(folder, file)
     seconds, steps = [], []
     pictures: list[Frames] = []
-    chunks = _grey_chunks_with_pictures(proxy, file, step, pictures)
+    chunks = _grey_chunks_with_pictures(proxy, file, step, scratch, pictures)
     with _naming_a_damaged_proxy(file, proxy):
         for second, frames in enumerate(_seconds(chunks, fps)):
             tracks = track(frames)
@@ -490,40 +512,48 @@ def _seconds(chunks: Iterable[Frames], fps: float) -> Iterator[Frames]:
 
 def _grey_chunks(proxy: Path, file: File, step: int, first: int) -> Iterator[Frames]:
     size = _size_within(file, LONG_EDGE)
-    raw = ["-vf", _grey_filters(size, step), "-pix_fmt", "gray", "-f", "rawvideo"]
     for start in count(first, CHUNK_SECONDS):
-        data = run_tool("ffmpeg", *_chunk_of(proxy, start), *raw)
-        yield _raw_frames(data, size)
+        part = _chunk_of(proxy, start)
+        data = run_tool("ffmpeg", *part, "-vf", _grey_filters(size, step), *RAW_GREY)
+        yield np.frombuffer(data, np.uint8).reshape(-1, *size[::-1])
 
 
 def _grey_chunks_with_pictures(
-    proxy: Path, file: File, step: int, pictures: list[Frames]
+    proxy: Path, file: File, step: int, scratch: Path, pictures: list[Frames]
 ) -> Iterator[Frames]:
-    grey, coloured = _size_within(file, LONG_EDGE), _size_within(file, SUBJECT_EDGE)
+    grey, coloured = _size_within(file, LONG_EDGE), _picture_size(file)
     filters = (
         f"split[a][b];[a]{_grey_filters(grey, step)}[grey];"
         f"[b]{_picture_filters(coloured)}[pictures]"
     )
     for start in count(0, CHUNK_SECONDS):
-        with tempfile.TemporaryDirectory(prefix="pmag-look-") as made:
-            beside = Path(made).resolve() / "pictures.rgb"
-            data = run_tool(
-                "ffmpeg",
-                *_chunk_of(proxy, start),
-                *("-filter_complex", filters),
-                *("-map", "[pictures]", "-pix_fmt", "rgb24", "-f", "rawvideo", beside),
-                *("-map", "[grey]", "-pix_fmt", "gray", "-f", "rawvideo"),
-            )
-            pictures.extend(_raw_frames(beside.read_bytes(), coloured, 3))
-        yield _raw_frames(data, grey)
+        pictures_file = scratch / f"{file.id}-{start}.rgb"
+        data = run_tool(
+            "ffmpeg",
+            *_chunk_of(proxy, start),
+            *("-filter_complex", filters),
+            *("-map", "[pictures]", *RAW_PICTURES, pictures_file),
+            # Otherwise ffmpeg repeats a frame of some clips under 15 fps after 60 seconds.
+            *("-map", "[grey]", "-fps_mode", "passthrough", *RAW_GREY),
+            also_writes=pictures_file,
+        )
+        pictures.extend(_kept_on_disk(pictures_file, coloured))
+        yield np.frombuffer(data, np.uint8).reshape(-1, *grey[::-1])
+
+
+def _kept_on_disk(pictures: Path, size: tuple[int, int]) -> Iterable[Frames]:
+    # An empty file can't be mapped.
+    if not pictures.stat().st_size:
+        return []
+    return np.memmap(pictures, np.uint8, "r").reshape(-1, *size[::-1], 3)
 
 
 def pictures_per_second(proxy: Path, file: File) -> Iterator[Frames]:
-    size = _size_within(file, SUBJECT_EDGE)
-    raw = ["-vf", _picture_filters(size), "-pix_fmt", "rgb24", "-f", "rawvideo"]
+    size = _picture_size(file)
     for start in count(0, CHUNK_SECONDS):
-        data = run_tool("ffmpeg", *_chunk_of(proxy, start), *raw)
-        pictures = _raw_frames(data, size, 3)
+        part = _chunk_of(proxy, start)
+        data = run_tool("ffmpeg", *part, "-vf", _picture_filters(size), *RAW_PICTURES)
+        pictures = np.frombuffer(data, np.uint8).reshape(-1, *size[::-1], 3)
         yield from pictures
         if len(pictures) < CHUNK_SECONDS:
             return
@@ -544,11 +574,6 @@ def _picture_filters(size: tuple[int, int]) -> str:
 
 def _chunk_of(proxy: Path, start: int) -> list[str | Path]:
     return ["-ss", str(start), "-t", str(CHUNK_SECONDS), "-i", proxy]
-
-
-def _raw_frames(data: bytes, size: tuple[int, int], *colours: int) -> Frames:
-    width, height = size
-    return np.frombuffer(data, np.uint8).reshape(-1, height, width, *colours)
 
 
 def clip_motion(

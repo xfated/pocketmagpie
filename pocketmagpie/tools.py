@@ -261,6 +261,7 @@ def run_tool(
     timeout: float = 60,
     allow_stills: bool = False,
     while_working: bool = False,
+    also_writes: Path | None = None,
 ) -> bytes:
     """Absolute paths only, so none reads as an option. `output` must be inside `folder`.
 
@@ -297,6 +298,9 @@ def run_tool(
         command += ["-map_metadata", "-1", "-sn", "-dn"]
 
     def run() -> bytes:
+        if also_writes:
+            # ffmpeg ends without an error, and without output, when this file exists.
+            also_writes.unlink(missing_ok=True)
         return _run(name, command, timeout, listed, while_working=while_working)
 
     if output is None:
