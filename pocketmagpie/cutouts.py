@@ -1,9 +1,11 @@
 import io
 import sys
 import tempfile
-from collections.abc import Iterable, Iterator, Sequence
+import time
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
 from math import ceil, floor
@@ -22,10 +24,15 @@ from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import File, Video, moving_video
 from pocketmagpie.state import (
+    CutoutMade,
+    CutoutModel,
     CutoutNotReady,
     CutoutsSettings,
+    EveryFrameReason,
     Folder,
+    FoundBy,
     Fraction,
+    HealthSettings,
     Seconds,
     State,
     UserError,
@@ -34,6 +41,7 @@ from pocketmagpie.state import (
     file_hash,
     fingerprint,
     folder_settings,
+    note_cutout,
     refuse_links,
     replace_file,
     short_fingerprint,
@@ -83,6 +91,7 @@ class Target(NamedTuple):
     guess: Guess = Guess.best
     also: tuple[Point, ...] = ()
     without: tuple[Point, ...] = ()
+    every_frame: bool = False
 
 
 class IouSpread(State):
@@ -474,6 +483,20 @@ def _standout_key(target: Target, settings: CutoutsSettings) -> list[Any]:
     return ["birefnet", standout.model_list().revision, settings.detail, *fallback]
 
 
+def _follows_from_first_frame(target: Target) -> bool:
+    return (
+        sys.platform != "darwin"
+        and target.of is Of.people
+        and target.at is not None
+        and not target.every_frame
+    )
+
+
+def _followed_key(target: Target, settings: CutoutsSettings) -> list[Any]:
+    fallback = _engine_key(target, settings, finder=True)
+    return ["first_frame", sam.model_list().revision, settings.detail, *fallback]
+
+
 def cache_path(
     folder: Folder,
     proxy: Path,
@@ -492,7 +515,11 @@ def cache_path(
         return vision_or_sam
     if _takes_standout(target):
         return _keyed_path(*made, _standout_key(target, settings))
-    return _keyed_path(*made, _engine_key(target, settings, finder=True))
+    searched = _keyed_path(*made, _engine_key(target, settings, finder=True))
+    if not _follows_from_first_frame(target):
+        return searched
+    followed = _keyed_path(*made, _followed_key(target, settings))
+    return searched if searched.exists() and not followed.exists() else followed
 
 
 def _keyed_path(
@@ -845,6 +872,8 @@ def cutouts_command(clip: str, start: Seconds, end: Seconds, target: Target) -> 
         words.append(f"--guess {target.guess.value}")
     words += [f"--also {_point(each)}" for each in target.also]
     words += [f"--without {_point(each)}" for each in target.without]
+    if target.every_frame:
+        words.append("--every-frame")
     return " ".join(words)
 
 
@@ -901,9 +930,18 @@ def _located(
         )
     proxy = ready_proxy(folder, file)
     settings = folder_settings(folder).cutouts
+    _refuse_every_frame_of_things(target)
     _refuse_unread_by_sam(target, settings)
     path = cache_path(folder, proxy, start, end, target, settings)
     return Located(video, start, end, proxy, rate, path)
+
+
+def _refuse_every_frame_of_things(target: Target) -> None:
+    if target.every_frame and target.of is not Of.people:
+        raise UserError(
+            "--every-frame is only for people. Fix: leave --every-frame out, or give "
+            "--of people."
+        )
 
 
 def _refuse_unread_by_sam(target: Target, settings: CutoutsSettings) -> None:
@@ -1105,12 +1143,16 @@ def _sam_mattes(
         )
 
 
-def _standout_mattes(
+type MakeSeed = Callable[[Path, Path, Path, HealthSettings], bool]
+
+
+def _followed_from_seed(
     folder: Folder,
     pictures: Iterable[NDArray[np.uint8]],
     size: tuple[int, int],
     total: int,
     detail: str,
+    make_seed: MakeSeed,
 ) -> list[Packed | None] | None:
     with tempfile.TemporaryDirectory(prefix="pmag-cut-") as made:
         scratch = Path(made)
@@ -1119,9 +1161,20 @@ def _standout_mattes(
         if not count:
             return []
         limits = folder_settings(folder).health
-        if not standout.find_seed(frames, seed, scratch, limits):
+        if not make_seed(frames, seed, scratch, limits):
             return None
         return sam.follow_seed(frames, count, seed, detail, scratch, limits)
+
+
+def _people_at(at: Point, size: tuple[int, int]) -> MakeSeed:
+    def make(frames: Path, seed: Path, scratch: Path, limits: HealthSettings) -> bool:
+        first = subjects.mattes(frames, 1, limits)[0]
+        people = _mattes_of(first, Of.people, (size[1], size[0]))
+        if people:
+            np.save(seed, pick(people, at))
+        return bool(people)
+
+    return make
 
 
 def _steadied(
@@ -1170,6 +1223,45 @@ def _mattes_of(
     return [together] if together.any() else []
 
 
+@dataclass
+class _Way:
+    why: EveryFrameReason | None
+    found_by: FoundBy = "every_frame"
+    model: CutoutModel | None = None
+
+    def took(self, found_by: FoundBy, model: CutoutModel) -> None:
+        self.found_by, self.why, self.model = found_by, None, model
+
+    def fell_back(self, why: EveryFrameReason) -> None:
+        self.found_by, self.why, self.model = "every_frame", why, None
+
+
+def _why_every_frame(target: Target) -> EveryFrameReason:
+    if target.every_frame and sys.platform != "darwin":
+        return "asked"
+    return "no_point" if target.at is None else "not_with_sam"
+
+
+@contextmanager
+def _recorded_as_made(target: Target, frames: int) -> Iterator[_Way]:
+    way = _Way(_why_every_frame(target))
+    began = time.monotonic()
+    try:
+        yield way
+    finally:
+        seconds = round(time.monotonic() - began, 3)
+        note_cutout(
+            CutoutMade(
+                of=target.of.value,
+                found_by=way.found_by,
+                why=way.why,
+                model=way.model,
+                frames=frames,
+                seconds=seconds,
+            )
+        )
+
+
 def clip_cutouts(
     folder: Folder,
     clip: str,
@@ -1191,53 +1283,70 @@ def clip_cutouts(
     def pictures() -> Iterator[NDArray[np.uint8]]:
         return pictures_of(found.proxy, size, first, total, found.rate)
 
-    kept: list[Packed | None] | None = None
     if point is not None:
         sam.check_ready(model=settings.model)
-        kept = _sam_mattes(folder, pictures(), size, total, target, settings)
     elif finder:
         subjects.check_ready()
-        if _takes_standout(target):
-            kept = _standout_mattes(folder, pictures(), size, total, settings.detail)
-    followed_by_sam = kept is not None
-    if kept is None:
-        if finder:
-            mattes = _finder_mattes(folder, pictures(), size, total, target.of)
-        else:
-            mattes = mattes_in(pictures(), target.of, settings.quality)
-        kept = follow(
-            mattes,
-            target.at,
-            settings.follow,
-            settings.fill,
-        )
-    kept = _steadied(found, size, first, kept, settings.steady)
-    filled, count = (kept, 0) if followed_by_sam else fill_gaps(kept, settings.fill)
-    shape = (size[1], size[0])
-    try:
-        report = report_of(
-            kept,
+    with _recorded_as_made(target, total) as way:
+        kept: list[Packed | None] | None = None
+        if point is not None:
+            way.took("points", settings.model)
+            kept = _sam_mattes(folder, pictures(), size, total, target, settings)
+        elif _follows_from_first_frame(target):
+            way.took("first_frame", "small")
+            assert target.at
+            seed = _people_at(target.at, size)
+            kept = _followed_from_seed(
+                folder, pictures(), size, total, settings.detail, seed
+            )
+            if kept is None:
+                way.fell_back("nobody_at_first")
+        elif finder and _takes_standout(target):
+            way.took("stand_out", "small")
+            kept = _followed_from_seed(
+                folder, pictures(), size, total, settings.detail, standout.find_seed
+            )
+            if kept is None:
+                way.fell_back("nothing_stands_out")
+        followed_by_sam = kept is not None
+        if kept is None:
+            if finder:
+                mattes = _finder_mattes(folder, pictures(), size, total, target.of)
+            else:
+                mattes = mattes_in(pictures(), target.of, settings.quality)
+            kept = follow(
+                mattes,
+                target.at,
+                settings.follow,
+                settings.fill,
+            )
+        kept = _steadied(found, size, first, kept, settings.steady)
+        filled, count = (kept, 0) if followed_by_sam else fill_gaps(kept, settings.fill)
+        shape = (size[1], size[0])
+        try:
+            report = report_of(
+                kept,
+                filled,
+                shape,
+                count,
+                found.rate,
+                clip=clip,
+                start=rounded(first / found.rate),
+                end=found.end,
+                of=target.of,
+                path=str(found.path.relative_to(folder.root)),
+                fix=NO_SUBJECT_FIX if point is None else NO_SAM_SUBJECT_FIX,
+            )
+        except NoSubject as refusal:
+            save_no_subject(found.path, str(refusal))
+            raise
+        was_found = np.array([each is not None for each in kept])
+        save(
+            found.path,
             filled,
             shape,
-            count,
-            found.rate,
-            clip=clip,
-            start=rounded(first / found.rate),
-            end=found.end,
-            of=target.of,
-            path=str(found.path.relative_to(folder.root)),
-            fix=NO_SUBJECT_FIX if point is None else NO_SAM_SUBJECT_FIX,
+            report,
+            asked_start=found.start,
+            was_found=was_found,
         )
-    except NoSubject as refusal:
-        save_no_subject(found.path, str(refusal))
-        raise
-    was_found = np.array([each is not None for each in kept])
-    save(
-        found.path,
-        filled,
-        shape,
-        report,
-        asked_start=found.start,
-        was_found=was_found,
-    )
-    return report
+        return report

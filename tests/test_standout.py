@@ -12,7 +12,15 @@ from pocketmagpie.cutouts import Of, load_saved
 from pocketmagpie.engines import standout_onnx
 from pocketmagpie.state import HealthSettings, open_folder
 from scripts import doctor
-from tests.test_cutouts import cache_in, disc_and_corner, disc_clip, finder_finds, pmag
+from tests.test_cutouts import (
+    cache_in,
+    disc_and_corner,
+    disc_clip,
+    finder_finds,
+    made_cut_outs,
+    pmag,
+    searched_every_frame,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -94,6 +102,9 @@ def test_a_thing_with_no_point_is_what_stands_out_followed_by_sam(trip, monkeypa
     assert saved.matte(0).any()
     assert not saved.matte(4).any()
     assert report["filled"] == 0
+    assert made_cut_outs() == [
+        {"of": "things", "found_by": "stand_out", "model": "small", "frames": 5}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -122,6 +133,7 @@ def test_when_nothing_stands_out_the_finder_is_asked(trip, monkeypatch):
     install()
     asked, finder, _ = cut_things(trip, monkeypatch, "--of", "things", found=False)
     assert (asked, finder) == (["stand-out"], [5])
+    assert made_cut_outs() == [searched_every_frame("nothing_stands_out", "things")]
 
 
 def test_what_stands_out_is_saved_apart_and_a_mac_never_reads_it(tmp_path, monkeypatch):

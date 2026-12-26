@@ -263,12 +263,21 @@ def refuse_devices(path: Path) -> None:
         raise UserError(f"{path} is not a normal file. Fix: remove it.")
 
 
+CutOutOf = Literal["people", "things"]
+CutoutModel = Literal["small", "large"]
+FoundBy = Literal["points", "first_frame", "stand_out", "every_frame"]
+EveryFrameReason = Literal[
+    "no_point", "asked", "nobody_at_first", "nothing_stands_out", "not_with_sam"
+]
+
+
 @dataclass
 class _Log:
     root: Path | None
     changed: dict[str, datetime]
     workflows: dict[Path, str] = field(default_factory=dict)
     stays_on_one_workflow: bool = True
+    cutouts: list["CutoutMade"] = field(default_factory=list)
 
 
 _log: ContextVar[_Log | None] = ContextVar("log", default=None)
@@ -280,6 +289,11 @@ def note_change(path: Path) -> None:
     if log and state and path.is_relative_to(state):
         name = path.relative_to(state).as_posix()
         log.changed[name] = datetime.now().astimezone()
+
+
+def note_cutout(made: "CutoutMade") -> None:
+    if log := _log.get():
+        log.cutouts.append(made)
 
 
 def write_atomically(
@@ -902,6 +916,15 @@ def _chosen_workflow(kept: Workflows) -> str:
     return kept.claude_is_on()
 
 
+class CutoutMade(State):
+    of: CutOutOf
+    found_by: FoundBy
+    why: EveryFrameReason | None = Field(default=None, exclude_if=lambda why: not why)
+    model: CutoutModel | None
+    frames: int
+    seconds: float
+
+
 class Activity(State):
     at: AwareDatetime
     seconds: float
@@ -909,6 +932,9 @@ class Activity(State):
     command: str
     changed: dict[str, AwareDatetime]
     result: Annotated[str, BeforeValidator(_result_in_words)]
+    cutouts: list[CutoutMade] = Field(
+        default_factory=list, exclude_if=lambda made: not made
+    )
 
 
 def activities(folder: Folder) -> list[Activity]:
@@ -937,6 +963,7 @@ def recorded(command: str) -> Iterator[None]:
                 command=command.encode(errors="backslashreplace").decode(),
                 changed=log.changed,
                 result=result.encode(errors="backslashreplace").decode(),
+                cutouts=log.cutouts,
             )
             try:
                 line.append(Folder(log.root).state / "activity.jsonl")
@@ -1253,9 +1280,6 @@ class MotionSettings(State):
         description="How much taller a subject must get, as a ratio, to count as "
         "coming closer. Its inverse counts as moving away.",
     )
-
-
-CutoutModel = Literal["small", "large"]
 
 
 class CutoutsSettings(State):

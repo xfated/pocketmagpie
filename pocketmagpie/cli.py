@@ -953,6 +953,14 @@ Also = Annotated[
         "x,y. Repeat for more.",
     ),
 ]
+EveryFrame = Annotated[
+    bool,
+    typer.Option(
+        "--every-frame",
+        help="With --of people, off a Mac: search every frame for them instead of "
+        "following those found on the first, for someone who comes in later.",
+    ),
+]
 Without = Annotated[
     list[str] | None,
     typer.Option(
@@ -4331,6 +4339,7 @@ def object_keys_(
     guess: Annotated[Guess, typer.Option(help="As in pmag cutouts.")] = Guess.best,
     also: Also = None,
     without: Without = None,
+    every_frame: EveryFrame = False,
     from_: Annotated[
         float | None,
         typer.Option("--from", min=0, help="Reel seconds. Left out: the shot's start."),
@@ -4390,7 +4399,7 @@ def object_keys_(
     box, as the string matte takes them.
     """
     tracking = Tracking(
-        target=_target(of, at, guess, also, without),
+        target=_target(of, at, guess, also, without, every_frame),
         anchor=anchor,
         offset=parse_offset(offset),
         smooth=smooth,
@@ -4651,6 +4660,7 @@ def cutouts_(
     ] = Guess.best,
     also: Also = None,
     without: Without = None,
+    every_frame: EveryFrame = False,
     as_json: Json = False,
 ) -> None:
     """Cut a subject out of a clip, frame by frame, for effects that need a matte.
@@ -4672,7 +4682,11 @@ def cutouts_(
 
     People are cut out by Apple Vision; off a Mac, by a detector with the SAM 2.1 model,
     which needs `pmag models fetch subjects`. Below, and in the settings, "Apple Vision"
-    means this detector when off a Mac. Off a Mac with strong models (`models` in
+    means this detector when off a Mac. Off a Mac, --of people with --at finds the people
+    on the first frame only, takes them together and follows them with the SAM 2.1
+    model, which is about four times as fast. Someone who comes in later needs
+    --every-frame. Without --at, or with nobody on the first frame, every frame is
+    searched. A cut-out already saved by that search is still used. Off a Mac with strong models (`models` in
     ~/.pocketmagpie/config.json: auto, light or strong; auto goes by memory), --of things
     with no --at cuts out what stands out on the first frame, such as a tree or a tower,
     and SAM 2.1 follows it. This needs `pmag models fetch subjects`; the detector is used
@@ -4702,7 +4716,7 @@ def cutouts_(
     once and shares its verdict, for the same options and settings, when --at is on the
     subject at the new start too. --of things with no --at is always cut out anew.
     """
-    target = _target(of, at, guess, also, without)
+    target = _target(of, at, guess, also, without, every_frame)
     folder = announced_folder()
     made = clip_cutouts(folder, clip, start, end, target)
     cutout = Path(made.path).stem
@@ -4736,6 +4750,7 @@ def _target(
     guess: Guess,
     also: list[str] | None,
     without: list[str] | None,
+    every_frame: bool,
     at_flag: str = "--at",
 ) -> Target:
     return Target(
@@ -4744,6 +4759,7 @@ def _target(
         guess,
         tuple(parse_point(each, "--also") for each in also or []),
         tuple(parse_point(each, "--without") for each in without or []),
+        every_frame,
     )
 
 
@@ -6640,6 +6656,7 @@ def picture_from_clip(
     ] = Guess.best,
     also: Also = None,
     without: Without = None,
+    every_frame: EveryFrame = False,
     grow: Annotated[
         float,
         typer.Option(
@@ -6659,7 +6676,7 @@ def picture_from_clip(
     run first. Choose a frame where the whole thing is in the
     picture, sharp and not covered.
     """
-    target = _target(of, at_point, guess, also, without, "--at-point")
+    target = _target(of, at_point, guess, also, without, every_frame, "--at-point")
     made = sticker_from_clip(announced_folder(), clip, at, target, name, grow)
     size = read_picture(made)
     if as_json:

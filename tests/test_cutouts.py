@@ -29,9 +29,16 @@ from pocketmagpie.cutouts import (
     unpack,
 )
 from pocketmagpie.mattes.edge import _edge_since, crossing, shown_up_to
+from pocketmagpie.pointed import PointedObject
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan
-from pocketmagpie.state import CutoutsSettings, UserError, open_folder
+from pocketmagpie.state import (
+    CutoutsSettings,
+    UserError,
+    active_folder,
+    activities,
+    open_folder,
+)
 from tests.helpers import disc_clip, ffmpeg
 
 SHAPE = (23, 37)
@@ -869,3 +876,144 @@ def test_past_the_saved_ones_an_edge_goes_on_only_where_it_moved_steadily():
     arm_folds_in, body_gone, leg = [0.9, 0.9, 0.6], [0.3, 0, 0], [0.7, 0.65, 0.6]
     edges = np.array([arm_folds_in, body_gone, leg], np.float32).T
     assert _edge_since(edges, 2.8) == pytest.approx([0.6, 0, 0.56], abs=0.001)
+
+
+def follower(monkeypatch):
+    seeds = []
+
+    def follow_seed(frames, count, seed, detail, scratch, limits):
+        seeds.append(np.load(seed))
+        pictures = np.load(frames, mmap_mode="r")
+        found = [np.packbits(pictures[n][..., 0] > 200) for n in range(count - 1)]
+        return [*found, None]
+
+    monkeypatch.setattr(sam, "follow_seed", follow_seed)
+    return seeds
+
+
+def people_and_a_follower(folder, monkeypatch, found=disc_and_corner):
+    disc_clip(folder)
+    return finder_finds(monkeypatch, found), follower(monkeypatch)
+
+
+def made_cut_outs():
+    lines = activities(active_folder())
+    return [
+        each.model_dump(exclude={"seconds"}) for line in lines for each in line.cutouts
+    ]
+
+
+ON_THE_DISC = ["--at", "0.23,0.5", "--end", 0.5]
+FOLLOWED = {"of": "people", "found_by": "first_frame", "model": "small", "frames": 5}
+
+
+def searched_every_frame(why, of="people"):
+    return {"of": of, "found_by": "every_frame", "why": why, "model": None, "frames": 5}
+
+
+def test_off_a_mac_people_at_a_point_are_found_on_the_first_frame_and_followed(
+    pmag_in_folder, monkeypatch
+):
+    looked_at, seeds = people_and_a_follower(pmag_in_folder, monkeypatch)
+
+    report = cut_out_people(*ON_THE_DISC)
+
+    assert looked_at == [1]
+    [seed] = seeds
+    assert seed[180, 150] and not seed[:30, :30].any()
+    assert (report["frames"], report["filled"], report["empty_share"]) == (5, 0, 0.2)
+    assert cut_out_people(*ON_THE_DISC) == report
+    assert made_cut_outs() == [FOLLOWED]
+
+
+def test_a_point_on_nobody_on_the_first_frame_is_refused_with_the_boxes(
+    pmag_in_folder, monkeypatch
+):
+    _, seeds = people_and_a_follower(pmag_in_folder, monkeypatch)
+
+    refused = pmag("cutouts", "c001", "--of", "people", "--at", "0.9,0.9", "--end", 0.5)
+
+    assert "Nothing is at 0.9,0.9" in refused.stderr
+    assert "Found (left, top, width, height" in refused.stderr
+    assert seeds == []
+    assert made_cut_outs() == [FOLLOWED]
+
+
+def test_with_nobody_on_the_first_frame_every_frame_is_searched(
+    pmag_in_folder, monkeypatch
+):
+    def nobody_at_first(disc):
+        return [] if disc[180, 150] else disc_and_corner(disc)
+
+    looked_at, seeds = people_and_a_follower(
+        pmag_in_folder, monkeypatch, nobody_at_first
+    )
+
+    cut_out_people("--at", "0.3,0.5", "--end", 0.5)
+
+    assert (looked_at, seeds) == ([1, 5], [])
+    assert made_cut_outs() == [searched_every_frame("nobody_at_first")]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "why"),
+    [(["--end", 0.5], "no_point"), ([*ON_THE_DISC, "--every-frame"], "asked")],
+)
+def test_people_with_no_point_or_asked_every_frame_are_searched_on_all_of_them(
+    pmag_in_folder, monkeypatch, arguments, why
+):
+    looked_at, seeds = people_and_a_follower(pmag_in_folder, monkeypatch)
+
+    cut_out_people(*arguments)
+
+    assert (looked_at, seeds) == ([5], [])
+    assert made_cut_outs() == [searched_every_frame(why)]
+
+
+def test_a_followed_cut_out_has_its_own_file_and_one_saved_by_the_search_is_still_used(
+    tmp_path, monkeypatch
+):
+    where, _ = cache_in(tmp_path)
+    person = {"of": Of.people, "at": (0.5, 0.5)}
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert where(**person) == where(**person, every_frame=True)
+    monkeypatch.setattr(sys, "platform", "linux")
+    followed, searched = where(**person), where(**person, every_frame=True)
+    assert followed != searched
+    searched.parent.mkdir(parents=True)
+    searched.touch()
+    assert where(**person) == searched
+    followed.touch()
+    assert where(**person) == followed
+    assert where(**person, every_frame=True) == searched
+
+
+def test_every_frame_is_refused_for_things(pmag_in_folder):
+    disc_clip(pmag_in_folder)
+    refused = pmag("cutouts", "c001", "--of", "things", "--every-frame")
+    assert refused.exit_code != 0
+    assert "Fix: leave --every-frame out, or give --of people" in refused.stderr
+
+
+def test_every_frame_is_in_the_command_and_in_a_piece_only_when_asked():
+    assert command_for(every_frame=True) == f"{command_for()} --every-frame"
+    plain = PointedObject(at=(0.5, 0.5), of=Of.people)
+    asked = PointedObject(at=(0.5, 0.5), of=Of.people, every_frame=True)
+    assert "every_frame" not in plain.model_dump()
+    assert asked.target.every_frame and not plain.target.every_frame
+
+
+def test_a_thing_at_a_point_is_recorded_as_cut_out_from_the_points(
+    pmag_in_folder, monkeypatch
+):
+    sam_cuts(monkeypatch, empty={0, 1, 2, 3, 4})
+    disc_clip(pmag_in_folder)
+    pmag("cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 0.5)
+    assert made_cut_outs() == [
+        {"of": "things", "found_by": "points", "model": "small", "frames": 5}
+    ]
+    assert '"cutouts"' not in activity_lines(pmag_in_folder)[-2]
+
+
+def activity_lines(folder):
+    return (folder / ".pocketmagpie/activity.jsonl").read_text().splitlines()
