@@ -154,7 +154,7 @@ def test_the_pages_of_a_draft_are_cut_from_one_answer_without_building_again(
     assert len([cut for page in pages for cut in page["review"]["cuts"]]) == 1
 
 
-def draft_close_ups(value):
+def set_draft_close_ups(value):
     pmag("set-folder", f"checks.draft_close_ups={value}")
 
 
@@ -163,7 +163,7 @@ def draw_no_close_ups(*_, **__):
 
 
 def test_a_draft_without_close_ups_gives_no_vet_and_draws_none(two_shots, monkeypatch):
-    draft_close_ups("false")
+    set_draft_close_ups("false")
     monkeypatch.setattr(draft, "vet_sheets", draw_no_close_ups)
     monkeypatch.setattr(cli, "PAGE_LIMIT", 100)
 
@@ -179,7 +179,7 @@ def test_a_draft_without_close_ups_gives_no_vet_and_draws_none(two_shots, monkey
 
 
 def test_a_rough_draft_without_close_ups_does_not_count_as_one_to_judge(two_shots):
-    draft_close_ups("false")
+    set_draft_close_ups("false")
 
     pmag("draft", "--rough")
     after_rough = draft._had_a_draft_to_judge(two_shots)
@@ -192,9 +192,9 @@ def test_a_rough_draft_without_close_ups_does_not_count_as_one_to_judge(two_shot
 
 @pytest.mark.parametrize("page", [(), ("--page", "2")], ids=["next draft", "page 2"])
 def test_close_ups_turned_on_again_come_back(two_shots, finder, monkeypatch, page):
-    draft_close_ups("false")
+    set_draft_close_ups("false")
     pmag("draft", edit_with_a_new_cut_out(), "--rough")
-    draft_close_ups("true")
+    set_draft_close_ups("true")
     if page:
         monkeypatch.setattr(cli, "PAGE_LIMIT", 100)
 

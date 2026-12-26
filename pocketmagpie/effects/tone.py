@@ -251,6 +251,6 @@ def _boxed(
             f"[{name}_copy]{changed}[{name}_changed]",
             f"[{name}_blank]lutrgb=g=0,extractplanes=g,{drawn}[{name}_box]",
             f"[{name}_changed][{name}_box]alphamerge[{name}_layer]",
-            (f"[{name}_shot][{name}_layer]{LAYER_MIX}:{enabled_while_covered(on)}"),
+            f"[{name}_shot][{name}_layer]{LAYER_MIX}:{enabled_while_covered(on)}",
         ]
     )

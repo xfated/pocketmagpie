@@ -161,9 +161,14 @@ SPANS_AROUND_THE_FIRST_FRAME = {
     "starts before and ends in it": (-30, 5),
     "starts in it": (2, 62),
 }
+MOVABLE = {
+    name: tool
+    for name, tool in effects.EFFECTS.items()
+    if not tool.extra.keys() & {"needs_reel_time", "by_reel_frame"}
+}
 EXAMPLES = [
     (name, number)
-    for name, tool in effects.EFFECTS.items()
+    for name, tool in MOVABLE.items()
     for number in range(len(tool.examples))
 ]
 
@@ -204,8 +209,6 @@ def drawn_from(use, begins_at, cache):
 
 
 def check_equal_when_moved(use, cache, levels=0):
-    if effects.needs_reel_time(use):
-        return
     begins_at = render.piece_begins_at(FIRST_FRAME, FPS, [use])
     assert begins_at == render.PIECES_BEGIN_SECONDS * FPS
     moved = render.moved_to_piece(use, FIRST_FRAME, begins_at, FPS)
@@ -223,7 +226,7 @@ def test_an_effect_looks_the_same_when_its_piece_is_moved(name, number, span, li
 
 
 LEVELS_FROM_A_KEY_ROUNDED_TO_SIX_DIGITS = 2
-KEYED = [name for name, tool in effects.EFFECTS.items() if checks.keyed_numbers(tool)]
+KEYED = [name for name, tool in MOVABLE.items() if checks.keyed_numbers(tool)]
 
 
 def keyed_across_the_drawn_frames(name: str) -> dict[str, Any]:
@@ -276,7 +279,7 @@ def test_moved_times_cover_the_same_frames_and_do_not_depend_on_the_place(fps):
     hour = round(3600 * fps)
     made = set()
     for first in (0, 1, 91, 1000, 5003):
-        start, end = (round((first + frame) / fps, 6) for frame in (-0, 25))
+        start, end = (round((first + frame) / fps, 6) for frame in (0, 25))
         use = effects.Use.model_validate(
             {"effect": "flat", "from": start, "to": end, "settings": {}}
         )

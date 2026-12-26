@@ -813,19 +813,23 @@ def inside_on_reel(frames: range, fps: float) -> str:
     return f"gte(T*{fps},{first})*lt(T*{fps},{stop})"
 
 
-# ffmpeg 6.1 judges `enable` of a two-input filter at the time of the last frame read from
-# any input, so it only saves time and the pixels themselves set the edges
+def overlap(one: range, other: range) -> range:
+    first = max(one.start, other.start)
+    return range(first, max(first, min(one.stop, other.stop)))
+
+
 def _with_room(frames: range) -> range:
     return range(frames.start - 2, frames.stop + 2)
 
 
+# ffmpeg 6.1 judges `enable` of a two-input filter at the time of the last frame read from
+# any input, so it only saves time and the pixels themselves set the edges
 def enabled_around(frames: range, fps: float) -> str:
     return enabled_on(_with_room(frames), fps)
 
 
 def covered_near_the_shot(on: Canvas) -> range:
-    covered, near = covered_frames(on), _with_room(on.shot)
-    return range(max(covered.start, near.start), min(covered.stop, near.stop))
+    return overlap(covered_frames(on), _with_room(on.shot))
 
 
 def enabled_while_covered(on: Canvas) -> str:
@@ -833,10 +837,7 @@ def enabled_while_covered(on: Canvas) -> str:
 
 
 def shown_frames(on: Canvas) -> range:
-    covered = covered_frames(on)
-    first = max(covered.start, on.shot_first_frame)
-    stop = min(covered.stop, on.shot_first_frame + on.shot_frames)
-    return range(first, max(first, stop))
+    return overlap(covered_frames(on), on.shot)
 
 
 def rest_of(share: Moving) -> Moving:

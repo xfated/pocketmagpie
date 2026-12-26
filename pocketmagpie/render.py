@@ -1866,7 +1866,7 @@ def moved_to_piece(
 
 def _shows_in(use: effects.Use, piece: range, fps: float) -> bool:
     covered = effects.frames_between(use.from_, use.to, fps)
-    return max(covered.start, piece.start) < min(covered.stop, piece.stop)
+    return bool(effects.overlap(covered, piece))
 
 
 class Drawn(NamedTuple):
