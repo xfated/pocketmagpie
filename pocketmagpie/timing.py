@@ -30,6 +30,7 @@ class MeanOfPictures(NamedTuple):
     colour_labels: str
     shot_in: Seconds
     footage: Seconds
+    skips_pictures: bool = False
 
     @property
     def _reach(self) -> Seconds:
@@ -41,7 +42,9 @@ class MeanOfPictures(NamedTuple):
     def filters(self, offset: Seconds) -> str:
         late = self._reach + self.lead(offset)
         before_the_shot = int(late * self.clip_fps + ROUNDING_PICTURES)
+        evenly_spaced = f"fps={self.clip_fps:.6f}:start_time=0,"
         return (
+            f"{evenly_spaced if self.skips_pictures else ''}"
             f"tpad=stop={self.pictures - 1}:stop_mode=clone,"
             f"{MEAN_FILTER}=frames={self.pictures},trim=start_frame={before_the_shot},"
             f"setpts='max(0,round(PTS-{late:.9f}/TB))',{self.colour_labels}"

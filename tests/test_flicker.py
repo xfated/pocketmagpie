@@ -214,21 +214,23 @@ def test_a_slowed_final_keeps_its_brightness(folder, clip, more):
     assert pulsing(even) < 4
 
 
-@pytest.mark.parametrize("seconds", [0.05, 0.25])
-@pytest.mark.parametrize("start", [0, 0.9], ids=["first picture", "missing pictures"])
-def test_a_final_shows_the_moment_that_was_asked_for(folder, start, seconds):
+@pytest.mark.parametrize(("seconds", "pictures_off"), [(0.05, 1), (0.25, 2.1)])
+@pytest.mark.parametrize(
+    "start",
+    [0, 0.6, 0.9],
+    ids=["first picture", "just before missing pictures", "in missing pictures"],
+)
+def test_a_final_shows_the_moment_that_was_asked_for(
+    folder, start, seconds, pictures_off
+):
     [filmed, even] = [
         rendered(
             shot(clip="c005", **{"in": start}, remove_flicker=how), kind="final"
         ).mean(axis=(1, 2))[:5]
         for how in ("off", seconds)
     ]
-    one_picture = 2.4
-    early_pictures_stand_in_for_missing_ones = 3 if start == 0 else 1
-    assert (
-        np.abs(even - filmed).max()
-        < one_picture * early_pictures_stand_in_for_missing_ones
-    )
+    grey_levels_a_picture = 2.4
+    assert np.abs(even - filmed).max() < pictures_off * grey_levels_a_picture
 
 
 def test_a_frozen_picture_is_the_one_at_its_time(folder):

@@ -8,7 +8,7 @@ from typing import NamedTuple
 
 from pocketmagpie.scan import Video, read_video
 from pocketmagpie.state import Seconds
-from pocketmagpie.timing import MAKING_FILTER, MEAN_FILTER
+from pocketmagpie.timing import MAKING_FILTER
 from pocketmagpie.tools import run_tool
 
 # With B-frames, a jump into a hold can land on the keyframe after it, because the decoding
@@ -87,11 +87,8 @@ def _picture_times(original: Path, _changed: int, _size: int) -> list[Seconds]:
 
 
 def with_held_starts(options: list[str], held: list[HeldStart | None]) -> list[str]:
-    # Without repeats, minterpolate would turn the held picture slowly into the next one,
-    # and tmix would average it with the ones after the hold.
-    repeated = any(
-        name in option for option in options for name in (MAKING_FILTER, MEAN_FILTER)
-    )
+    # Without repeats, minterpolate would turn the held picture slowly into the next one.
+    repeated = any(MAKING_FILTER in option for option in options)
 
     def shown(found: re.Match[str]) -> str:
         start = held[int(found["source"])]

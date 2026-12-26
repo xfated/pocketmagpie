@@ -8,6 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 from pydantic import Field
 
+from pocketmagpie.held_pictures import can_hold_pictures
 from pocketmagpie.presets import decoder, fit
 from pocketmagpie.proxies import (
     clips,
@@ -243,8 +244,10 @@ def mean_of_pictures(
         return None
     if reads_original(file, final):
         movie, fps = original(folder, file), _original_fps(folder, file)
+        skips_pictures = can_hold_pictures(file.path, moving_video(file))
     else:
         movie, fps = ready_proxy(folder, file), proxy_fps(folder, file)
+        skips_pictures = False
     if chosen == AUTO:
         lamp = flicker_in(folder, file, start, end, fps).lamp
         pictures = pictures_to_even(lamp, fps) if lamp else None
@@ -253,7 +256,7 @@ def mean_of_pictures(
     if pictures is None:
         return None
     labels = _colour_labels(movie, movie.stat().st_mtime_ns)
-    return MeanOfPictures(pictures, fps, labels, start, end - start)
+    return MeanOfPictures(pictures, fps, labels, start, end - start, skips_pictures)
 
 
 def clip_flicker(
