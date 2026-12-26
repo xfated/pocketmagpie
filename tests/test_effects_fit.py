@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from collections import Counter
 from datetime import datetime
 from typing import get_args
 
@@ -321,7 +322,7 @@ def test_joins_and_other_moments_have_a_list_each_and_no_effect_comes_twice(plan
 
 def test_no_moment_goes_without_when_there_are_many(planned):
     found = fit(*[join(str(number)) for number in range(12)])
-    assert len(found["transitions"]) == 12
+    assert len(found["transitions"]) == 24
     assert found["nothing_for"] == []
 
 
@@ -529,3 +530,41 @@ def test_an_unknown_look_is_refused_with_the_known_ones(planned):
 
 def test_text_that_is_not_json_is_refused(planned):
     assert "Fix:" in refusal("[{")
+
+
+def with_job(job, **moment_words):
+    return moment(**moment_words) | {"job": job}
+
+
+def test_a_move_that_does_another_job_is_ruled_out(planned, index):
+    index(Slam={"jobs": ["hit"]}, Drift={"jobs": ["soft"]})
+    assert names(fit(with_job("soft"))["effects"]) == ["Drift"]
+
+
+def test_the_job_counts_more_than_what_the_picture_shows(planned, index):
+    index(
+        Any={"asks": {"shot": {"subject": ["view"]}}},
+        Drift={"jobs": ["soft"]},
+    )
+    best, second = fit(with_job("soft"))["effects"]
+    assert (best["name"], best["why"]) == ("Drift", ["job: soft"])
+    assert second["name"] == "Any"
+
+
+def test_no_job_rules_nothing_out(planned, index):
+    index(Slam={"jobs": ["hit"]}, Drift={"jobs": ["soft"]})
+    found = fit()["effects"]
+    assert set(names(found)) == {"Slam", "Drift"}
+    assert all(row["why"] == [] for row in found)
+
+
+def test_an_unknown_job_says_which_there_are(planned):
+    said = refusal(json.dumps([with_job("wow")]))
+    for job in effects_fit.JOBS:
+        assert job in said
+
+
+def test_every_moment_gets_a_choice(planned, index):
+    index(**{f"E{number}": {} for number in range(20)})
+    found = fit(*(moment(str(number)) for number in range(5)))["effects"]
+    assert Counter(row["at"] for row in found) == {str(n): 2 for n in range(5)}

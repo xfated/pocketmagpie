@@ -27,6 +27,7 @@ YesNo = Literal["yes", "no"]
 Side = Literal["shot", "next"]
 Camera = Literal["still", "sideways", "up_down", "forward", "back", "shaky"]
 VideoShape = Literal["wide", "upright"]
+Job = Literal["hit", "soft", "carry", "notice", "remember", "play"]
 Has = Literal[
     "words",
     "place_names",
@@ -65,12 +66,22 @@ LOOKS = {
     "punchy": "hard hits on the beat",
     "dreamy": "soft and slow",
 }
+JOBS: dict[Job, str] = {
+    "hit": "land hard, as where the song opens up",
+    "soft": "stay quiet and gentle",
+    "carry": "what moves, looks or shines here leads into the next picture",
+    "notice": "point the eye at one thing",
+    "remember": "bring back an earlier place or time",
+    "play": "make them smile",
+}
 MOST_MOMENTS = 12
 SHOWN_OF_A_KIND = 6
+SHOWN_FOR_A_MOMENT = 2
 LEAST_OTHERS = 3
 HELPER = 1
 POINTS_FOR_A_NEED = 0.5
 POINTS_FOR_A_LIKED_LOOK = 2
+POINTS_FOR_THE_JOB = 2
 POINTS_LOST_FOR_A_REPEATED_LOOK = 0.5
 SECONDS_FROM_THE_CUT = 0.25
 ONE_INSTANT = 0.001
@@ -170,6 +181,7 @@ class Moment(State):
     place: Place
     shot: Shot
     next: Shot | None = None
+    job: Job | None = None
     has: list[Has] = Field(default_factory=list)
 
 
@@ -181,6 +193,7 @@ class Entry(State):
     needs: Conditions = Field(default_factory=dict)
     asks: Conditions = Field(default_factory=dict)
     has: list[Has] = Field(default_factory=list)
+    jobs: list[Job] = Field(default_factory=list)
     shape: VideoShape | None = None
     looks: list[str] = Field(default_factory=list)
     bold: int = Field(ge=HELPER, le=3)
@@ -199,7 +212,7 @@ MOMENTS = TypeAdapter(
 EXAMPLE = (
     '[{"at": "2.68", "place": "join", "shot": {"clip": "c004", "time": 4.2, '
     '"subject": "view", "cut_out": "no", "water": "mirror"}, "next": {"clip": '
-    '"c011", "time": 1, "subject": "building", "cut_out": "part"}, "has": ["words"]}]'
+    '"c011", "time": 1, "subject": "building", "cut_out": "part"}, "job": "carry", "has": ["words"]}]'
 )
 
 
@@ -225,8 +238,8 @@ def _checked_moments(given: str) -> list[Moment]:
         said = "; ".join(wrong_fields(error, ["moments"]))
         raise UserError(
             f"{said}. Fix: give a list such as {EXAMPLE}. Places are "
-            f"{', '.join(get_args(Place))}. A shot has {words_for_a_shot()}. has takes "
-            f"{listed(HAS)}"
+            f"{', '.join(get_args(Place))}. A shot has {words_for_a_shot()}. job is one "
+            f"of {listed(JOBS)}. has takes {listed(HAS)}"
         ) from None
     for moment in moments:
         if (moment.place == "join") != (moment.next is not None):
@@ -310,18 +323,21 @@ def _match(
     if (
         moment.place not in entry.places
         or not set(entry.has) <= set(moment.has)
+        or (moment.job and entry.jobs and moment.job not in entry.jobs)
         or len(needed) + len(unmeasured) < sum(map(len, entry.needs.values()))
     ):
         return None
     asked = met(entry.asks)
     loved = [f"they like {look}" for look in entry.looks if look in liked_looks]
     has = [f"has {each}" for each in entry.has]
+    job = [f"job: {moment.job}"] if moment.job in entry.jobs else []
     score = (
         POINTS_FOR_A_NEED * (len(needed) + len(has))
         + len(asked)
         + (POINTS_FOR_A_LIKED_LOOK if loved else 0)
+        + (POINTS_FOR_THE_JOB if job else 0)
     )
-    why = list(dict.fromkeys([*loved, *needed, *asked, *has, *unmeasured]))
+    why = list(dict.fromkeys([*job, *loved, *needed, *asked, *has, *unmeasured]))
     return Match(score, moment, why)
 
 
@@ -422,7 +438,11 @@ def fit(
         loved_here = sum(
             (match.moment.place == "join") == joins for match in loved.values()
         )
-        wanted = max(SHOWN_OF_A_KIND - loved_here, LEAST_OTHERS, len(others))
+        wanted = max(
+            SHOWN_OF_A_KIND - loved_here,
+            LEAST_OTHERS,
+            SHOWN_FOR_A_MOMENT * len(others),
+        )
         return _picked_in_turn(others, lambda name: entries[name].looks, wanted)
 
     transitions, effects = suggested(joins=True), suggested(joins=False)
