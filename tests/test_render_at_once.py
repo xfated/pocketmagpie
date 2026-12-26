@@ -12,7 +12,15 @@ from helpers import build_two_shots
 from test_health import LINUX_FILES, MAC_SYSCTL, Look
 from test_render import folder, trip  # noqa: F401
 
-from pocketmagpie import cutout_checks, cutouts, health, render, timing, tools
+from pocketmagpie import (
+    cutout_checks,
+    cutouts,
+    health,
+    machine_budget,
+    render,
+    timing,
+    tools,
+)
 from pocketmagpie.layers import cached_layer, one_opencv_thread
 from pocketmagpie.machine_budget import (
     MachineBudget,
@@ -416,12 +424,19 @@ def test_two_cut_outs_are_made_at_once(while_rendering, no_cut_out_gone, monkeyp
         assert [path_of() for path_of in prepared] == [Path("cut out")] * 2
 
 
-def test_a_lone_cut_out_gets_the_processors_that_are_free():
-    budget = MachineBudget(math.inf, processors=8)
-    with budget.holding(1, 2, 4) as alone:
-        assert alone == 4
-        with budget.holding(1, 3), budget.holding(1, 1, 4) as beside_others:
-            assert beside_others == 1
+def test_two_processors_can_be_the_halves_of_one_core(tmp_path, monkeypatch):
+    monkeypatch.setattr(machine_budget, "CORES", tmp_path)
+    for number, halves in enumerate(["05", "0a", "05", "0a"]):
+        topology = tmp_path / f"cpu{number}/topology"
+        topology.mkdir(parents=True)
+        (topology / "thread_siblings").write_text(halves)
+    assert machine_budget.cores_of_this_machine() == 2
+
+
+def test_a_machine_that_hides_its_cores_counts_its_processors(tmp_path, monkeypatch):
+    monkeypatch.setattr(machine_budget, "CORES", tmp_path)
+    monkeypatch.setattr(os, "cpu_count", lambda: 6)
+    assert machine_budget.cores_of_this_machine() == 6
 
 
 def test_models_of_one_render_share_the_turn_at_models():

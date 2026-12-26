@@ -41,7 +41,6 @@ from pocketmagpie import (
     moves,
     plates,
     recipes,
-    sam,
     shape_follow,
     shrunk_copies,
     signoff,
@@ -75,6 +74,7 @@ from pocketmagpie.machine_budget import (
     NotStarted,
     budget_in_use,
     budget_of_this_machine,
+    cores_of_this_machine,
     processors_of_this_machine,
     room_for,
     turn_at_making_pictures,
@@ -1015,7 +1015,7 @@ def _prepared_at_once(
         return
     processors = processors_of_this_machine()
     one_is_read_while_the_others_are_cut_out = 1
-    cut_outs_at_once = processors // sam.FEWEST_PROCESSORS
+    cut_outs_at_once = processors // cores_of_this_machine()
     places = _Places(
         Semaphore(processors),
         Semaphore(cut_outs_at_once + one_is_read_while_the_others_are_cut_out),

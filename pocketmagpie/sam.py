@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie import localmodel
 from pocketmagpie.localmodel import ModelList
-from pocketmagpie.machine_budget import room_for
+from pocketmagpie.machine_budget import cores_of_this_machine, room_for
 from pocketmagpie.state import CutoutModel, HealthSettings, UserError, tilde
 from pocketmagpie.tools import run_program
 
@@ -30,10 +30,6 @@ BYTES_NEEDED: dict[CutoutModel, int] = {
     "small": 1200 * 1024**2,
     "large": 2000 * 1024**2,
 }
-# On 4 processors two cut-outs side by side with 2 threads each took 61 s, one after the
-# other with 4 threads 66 s, and side by side with 4 threads each 80 s.
-FEWEST_PROCESSORS = 2
-MOST_PROCESSORS = 4
 MODEL_LISTS: dict[CutoutModel, Path] = {
     "small": ENGINE.with_name("sam_models.json"),
     "large": ENGINE.with_name("sam_large_models.json"),
@@ -136,7 +132,9 @@ def run_when_there_is_room(
     limits: HealthSettings,
     model: CutoutModel = "small",
 ) -> None:
-    with room_for(BYTES_NEEDED[model], FEWEST_PROCESSORS, MOST_PROCESSORS) as threads:
+    # PyTorch starts a thread for each core. That number has to stay: with 2 threads instead
+    # of 4, one of 17 cut-outs came out a little different.
+    with room_for(BYTES_NEEDED[model], cores_of_this_machine()):
         localmodel.run_engine(
             run,
             ENGINE,
@@ -146,7 +144,6 @@ def run_when_there_is_room(
             timeout=timeout,
             scratch=scratch,
             settings=limits,
-            threads=threads,
         )
 
 

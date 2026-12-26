@@ -4,6 +4,7 @@ from collections import deque
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
+from pathlib import Path
 from threading import Condition, Lock
 
 from pocketmagpie import health, tools
@@ -11,6 +12,7 @@ from pocketmagpie.state import Folder, locked
 
 MEMORY_SHARE_OF_ALL_RENDERS = 0.8
 LOOK_FOR_A_STOP_SECONDS = 0.2
+CORES = Path("/sys/devices/system/cpu")
 
 
 def budget_of_this_machine(renders_at_once: int) -> float:
@@ -25,6 +27,13 @@ class NotStarted(Exception): ...
 
 def processors_of_this_machine() -> int:
     return os.cpu_count() or 1
+
+
+# On many cloud machines two processors are the two halves of one core.
+def cores_of_this_machine() -> int:
+    files = CORES.glob("cpu[0-9]*/topology/thread_siblings")
+    cores = {file.read_text() for file in files}
+    return len(cores) or processors_of_this_machine()
 
 
 class MachineBudget:
@@ -50,23 +59,13 @@ class MachineBudget:
 
     def _hasroom_for(self, need: int, processors: int) -> bool:
         memory_taken = sum(memory for memory, _ in self._taken)
+        busy = sum(count for _, count in self._taken)
         return not self._taken or (
-            memory_taken + need <= self.memory and processors <= self._free_processors()
+            memory_taken + need <= self.memory and busy + processors <= self.processors
         )
 
-    def _free_processors(self) -> float:
-        return self.processors - sum(count for _, count in self._taken)
-
-    def _processors_for(self, fewest: int, most: int) -> int:
-        others_wait = len(self.waiting) > 1
-        if others_wait:
-            return fewest
-        return int(max(fewest, min(most, self._free_processors())))
-
     @contextmanager
-    def holding(
-        self, need: int, processors: int = 1, most_processors: int = 1
-    ) -> Iterator[int]:
+    def holding(self, need: int, processors: int = 1) -> Iterator[None]:
         ticket = object()
         with self.condition:
             self.waiting.append(ticket)
@@ -78,16 +77,15 @@ class MachineBudget:
                     self.refuse_if_ending()
                     self.condition.wait(LOOK_FOR_A_STOP_SECONDS)
                 self.refuse_if_ending()
-                given = self._processors_for(processors, most_processors)
-                self._taken.append((need, given))
+                self._taken.append((need, processors))
             finally:
                 self.waiting.remove(ticket)
                 self.condition.notify_all()
         try:
-            yield given
+            yield
         finally:
             with self.condition:
-                self._taken.remove((need, given))
+                self._taken.remove((need, processors))
                 self.condition.notify_all()
 
     def making_pictures(self, folder: Folder) -> AbstractContextManager[None]:
@@ -125,13 +123,9 @@ budget_in_use: ContextVar[MachineBudget | None] = ContextVar(
 )
 
 
-def room_for(
-    need: int, processors: int = 1, most_processors: int = 1
-) -> AbstractContextManager[int | None]:
+def room_for(need: int, processors: int = 1) -> AbstractContextManager[None]:
     budget = budget_in_use.get()
-    if not budget:
-        return nullcontext()
-    return budget.holding(need, processors, most_processors)
+    return budget.holding(need, processors) if budget else nullcontext()
 
 
 def shared_turn_at_models(

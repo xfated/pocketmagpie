@@ -174,7 +174,6 @@ def run_engine(
     timeout: float,
     scratch: Path,
     settings: HealthSettings,
-    threads: int | None = None,
 ) -> None:
     run_model(
         run,
@@ -184,7 +183,6 @@ def run_engine(
         timeout=timeout,
         scratch=scratch,
         settings=settings,
-        threads=threads,
     )
 
 
@@ -197,18 +195,14 @@ def run_model(
     timeout: float,
     scratch: Path,
     settings: HealthSettings,
-    threads: int | None = None,
     **options: Path,
 ) -> None:
     health.wait_for_room(f"the {what}", settings)
-    env = environment(offline=True)
-    if threads:
-        env["OMP_NUM_THREADS"] = str(threads)
     with shared_turn_at_models(locked(model_lock(), WAIT_SECONDS, MODEL_BUSY)):
         health.require_room(settings)
         run(
             command,
-            env=env,
+            env=environment(offline=True),
             cwd=scratch,
             timeout=timeout,
             what=what,
