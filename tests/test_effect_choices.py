@@ -463,3 +463,90 @@ def test_the_log_keeps_no_name_condition_or_guide():
     )
 
     assert said == "effect-choice sometimes <text> --condition --guide --own-name"
+
+
+@pytest.mark.parametrize(
+    "answer, condition",
+    [("like", ""), ("sometimes", "By water"), ("dislike", "")],
+)
+def test_a_saved_part_is_left_out_of_a_kind_of_video_its_answer_does_not_hold_for(
+    planned, index, answer, condition
+):
+    index("Tide")
+    keep_technique("slow_door")
+    choose(answer, "slow_door", condition=condition, video_types=["cinematic"])
+
+    assert fit("Fast and fun")["loved"] == []
+
+
+@pytest.mark.parametrize(
+    "answer, condition, said",
+    [
+        ("like", "", "Only in these kinds of video: cinematic, calm"),
+        ("sometimes", "By water", "By water"),
+    ],
+)
+def test_without_a_kind_of_video_an_answer_for_some_kinds_is_never_a_plain_like(
+    planned, index, answer, condition, said
+):
+    index("Tide")
+    keep_technique("wall_of_pictures", about=GUIDE)
+    choose(
+        answer,
+        "Pictures inside things",
+        condition=condition,
+        video_types=["cinematic", "calm"],
+        guide=GUIDE,
+        own=True,
+    )
+
+    [row] = fit()["loved"]
+
+    assert row["name"] == "Pictures inside things"
+    assert row["choice"] == "sometimes"
+    assert row["condition"] == said
+    assert row["video_types"] == ["cinematic", "calm"]
+    assert row["use"].startswith(effects_fit.ONLY_WHERE)
+
+
+def test_without_a_kind_of_video_a_part_disliked_for_one_kind_is_left_out(
+    planned, index
+):
+    index("Tide")
+    keep_technique("slow_door")
+    choose("dislike", "slow_door", video_types=["cinematic"])
+
+    assert fit()["loved"] == []
+
+
+def test_the_list_of_techniques_shows_and_marks_the_answers():
+    keep_technique("slow_door")
+    keep_technique("paper_flip", about="Paper turns")
+    keep_technique("tin_roof", about=GUIDE)
+    keep_technique("plain_one", about="Nothing said")
+    choose("dislike", "slow_door")
+    choose("sometimes", "paper_flip", condition="Indoors", video_types=["cinematic"])
+    choose("like", "Gold wall", guide=GUIDE, own=True)
+
+    found = {row["name"]: row for row in pmag("technique", "list")["techniques"]}
+    said = CliRunner().invoke(app, ["technique", "list"]).stdout
+
+    assert found["slow_door"]["choice"] == "disliked"
+    assert found["paper_flip"]["choice"] == "sometimes"
+    assert found["paper_flip"]["condition"] == "Indoors"
+    assert found["paper_flip"]["video_types"] == ["cinematic"]
+    assert found["tin_roof"]["choice"] == "liked"
+    assert not {"choice", "condition", "video_types"} & found["plain_one"].keys()
+    assert "disliked  slow_door: 1 shots" in said
+    assert "sometimes  [only cinematic]  paper_flip: 1 shots" in said
+    assert "    condition: Indoors" in said
+    assert "\nplain_one: 1 shots" in said
+
+
+def test_a_dislike_takes_no_guide():
+    args = ["effect-choice", "dislike", "Gold wall", "--own-name", "--guide", GUIDE]
+
+    result = CliRunner().invoke(app, args)
+
+    assert result.exit_code != 0
+    assert kept() == []

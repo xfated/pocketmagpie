@@ -2618,12 +2618,12 @@ def effects_fit_(
                 about = f": {row['about']}" if row.get("about") else ""
                 shown = f" ({row['show']})" if "show" in row else ""
                 say(f"  {row['name']}{about}{shown}")
-            _say_answer(row)
+            _say_details(row)
     if found["nothing_for"]:
         say(f"No effect for: {', '.join(found['nothing_for'])}")
 
 
-def _say_answer(row: dict[str, Any]) -> None:
+def _say_details(row: dict[str, Any]) -> None:
     for key in ("condition", "guide", "use"):
         if key in row:
             said = str(row[key]).replace("\n", "\n      ")
@@ -3502,14 +3502,22 @@ def apply_the_recipe(
 
 @technique.command("list")
 def list_techniques(as_json: Json = False) -> None:
-    """List the saved techniques by name, with what each is for."""
-    found = techniques.every()
+    """List the saved techniques by name, with what each is for and what the owner said about it (choice, as in pmag effect-choice)."""
+    choices = effect_choices.every()
+    rows = [
+        each.model_dump(mode="json")
+        | effect_choices.answer_about(each.name, each.about, choices)
+        for each in techniques.every()
+    ]
     if as_json:
-        _print_json({"techniques": [each.model_dump(mode="json") for each in found]})
+        _print_json({"techniques": rows})
         return
-    for each in found:
-        say(f"{each.name}: {each.shots} shots, {each.length:.1f} s. {each.about}")
-    if not found:
+    for row in rows:
+        answer = f"{row['choice']}  {_only_for(row)}" if "choice" in row else ""
+        length = f"{row['shots']} shots, {row['length']:.1f} s"
+        say(f"{answer}{row['name']}: {length}. {row['about']}")
+        _say_details({key: row[key] for key in ["condition"] if key in row})
+    if not rows:
         say("No techniques yet. Fix: pmag technique save <name> --shots 3-5")
 
 
@@ -7398,7 +7406,7 @@ def _choice_line(row: dict[str, Any]) -> str:
 def _say_choice(line: str, row: dict[str, Any]) -> None:
     say(line)
     if "guide" in row:
-        _say_answer({"guide": row["guide"]})
+        _say_details({"guide": row["guide"]})
 
 
 def _keep_choices(
@@ -7476,7 +7484,6 @@ def sometimes_like_effects(
 def dislike_effects(
     names: Effects,
     video_type: VideoTypes = None,
-    guide: Guide = "",
     is_own_name: OwnName = False,
     as_json: Json = False,
 ) -> None:
@@ -7485,7 +7492,7 @@ def dislike_effects(
     pmag effects-fit never offers them. What they say may mean several: name each. It
     replaces what was kept for them. Without --video-type it holds for every video.
     """
-    _keep_choices(names, "disliked", video_type, "", guide, is_own_name, as_json)
+    _keep_choices(names, "disliked", video_type, "", "", is_own_name, as_json)
 
 
 @choice_group.command("forget")

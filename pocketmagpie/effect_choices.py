@@ -42,15 +42,38 @@ def every() -> list[EffectChoice]:
 
 
 def for_video(video_types: Sequence[str]) -> list[EffectChoice]:
-    given = type_set(checked_video_types(video_types))
-    return [
-        each
-        for each in every()
-        if not each.video_types or given & type_set(each.video_types)
-    ]
+    given = checked_video_types(video_types)
+    return [each for each in every() if holds_for(each, given)]
 
 
-def part_key(name: str) -> str:
+def holds_for(each: EffectChoice, video_types: Sequence[str]) -> bool:
+    given = type_set(list(video_types))
+    return not each.video_types or bool(given & type_set(each.video_types))
+
+
+def for_saved_part(
+    name: str, about: str, choices: Sequence[EffectChoice]
+) -> EffectChoice | None:
+    by_name = {name_key(each.effect): each for each in choices}
+    by_text = {
+        name_key(text): each
+        for each in choices
+        for text in (each.effect, each.guide)
+        if text
+    }
+    return by_name.get(name_key(name)) or by_text.get(name_key(about))
+
+
+def answer_about(
+    name: str, about: str, choices: Sequence[EffectChoice]
+) -> dict[str, Any]:
+    found = for_saved_part(name, about, choices)
+    if found is None:
+        return {}
+    return found.model_dump(mode="json", include={"choice", "condition", "video_types"})
+
+
+def name_key(name: str) -> str:
     return " ".join(re.split(r"[\s_-]+", name.casefold()))
 
 

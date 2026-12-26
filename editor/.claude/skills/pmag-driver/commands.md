@@ -1295,7 +1295,6 @@ Keep that the owner doesn't want these effects or transitions. Only on their wor
 
 - `<names>` (list[str], repeatable, required): Names from the effects skill, such as "Match cut".
 - `--video-type` (list[str]): Only for this kind of video, such as cinematic. Repeat.
-- `--guide` (str): With --own-name, how to make it again for another video: the idea, when it works, the steps in order with the tools used, and what to adapt.
 - `--own-name` (bool): The effect isn't in the effects skill.
 - `--json` (bool): Print a short JSON result.
 
@@ -1593,7 +1592,7 @@ Parts of an edit kept by name with a short example, to use again in any folder. 
 
 ### pmag technique list
 
-List the saved techniques by name, with what each is for.
+List the saved techniques by name, with what each is for and what the owner said about it (choice, as in pmag effect-choice).
 
 - `--json` (bool): Print a short JSON result.
 

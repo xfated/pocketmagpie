@@ -15,7 +15,8 @@ clips and timing: never paste its saved settings.
   before the first shot or runs on after the last. Save more shots, or keep it without.
   A sound that starts before the first shot is left out without a line. For an effect that you
   made up and they liked, give its name as `--about` and keep its guide too (taste).
-- **Choose**: `pmag technique list --json` lists them with their `about`. Before you use one for
+- **Choose**: `pmag technique list --json` lists them with their `about` and, where the user
+  answered, their `choice` (taste). Before you use one for
   the first time in a session, `pmag technique show <name> --json` and look once at its
   `sheet`; the `fragment` says the rest.
 - **Use**: learn from its `sheet` and `fragment` which tools make what, in which order, then
