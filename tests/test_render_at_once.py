@@ -1,4 +1,5 @@
 import math
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
@@ -12,6 +13,12 @@ from test_render import folder, trip  # noqa: F401
 
 from pocketmagpie import cutouts, health, render, timing, tools
 from pocketmagpie.layers import cached_layer, one_opencv_thread
+from pocketmagpie.machine_budget import (
+    MachineBudget,
+    NotStarted,
+    budget_in_use,
+    budget_of_this_machine,
+)
 from pocketmagpie.state import is_locked, open_folder
 
 GIB = 1024**3
@@ -50,7 +57,7 @@ def queued(budget, count):
 
 
 def test_renders_run_together_while_their_needs_fit():
-    budget, started = render.MachineBudget(10), []
+    budget, started = MachineBudget(10), []
     first = Running(budget, 4, "first", started)
     second = Running(budget, 6, "second", started)
     assert first.inside.wait(SOON_SECONDS)
@@ -60,7 +67,7 @@ def test_renders_run_together_while_their_needs_fit():
 
 
 def test_a_render_waits_until_its_need_fits():
-    budget, started = render.MachineBudget(10), []
+    budget, started = MachineBudget(10), []
     first = Running(budget, 8, "first", started)
     assert first.inside.wait(SOON_SECONDS)
     second = Running(budget, 4, "second", started)
@@ -72,7 +79,7 @@ def test_a_render_waits_until_its_need_fits():
 
 
 def test_a_render_larger_than_the_budget_runs_alone():
-    budget, started = render.MachineBudget(10), []
+    budget, started = MachineBudget(10), []
     large = Running(budget, 100, "large", started)
     assert large.inside.wait(SOON_SECONDS)
     small = Running(budget, 1, "small", started)
@@ -84,7 +91,7 @@ def test_a_render_larger_than_the_budget_runs_alone():
 
 
 def test_a_small_render_does_not_go_ahead_of_one_that_waits():
-    budget, started = render.MachineBudget(10), []
+    budget, started = MachineBudget(10), []
     first = Running(budget, 6, "first", started)
     assert first.inside.wait(SOON_SECONDS)
     large = Running(budget, 6, "large", started)
@@ -100,7 +107,7 @@ def test_a_small_render_does_not_go_ahead_of_one_that_waits():
 
 
 def test_a_waiting_render_ends_when_the_render_is_stopped():
-    budget, stopped = render.MachineBudget(10), threading.Event()
+    budget, stopped = MachineBudget(10), threading.Event()
     stopped.set()
     token = tools.stop.set(stopped)
     try:
@@ -111,20 +118,20 @@ def test_a_waiting_render_ends_when_the_render_is_stopped():
 
 
 def test_a_waiting_render_does_not_start_once_another_has_failed():
-    budget, started = render.MachineBudget(10), []
+    budget, started = MachineBudget(10), []
     first = Running(budget, 10, "first", started)
     assert first.inside.wait(SOON_SECONDS)
     second = Running(budget, 1, "second", started)
     queued(budget, 1)
     budget.close()
     second.thread.join(SOON_SECONDS)
-    assert isinstance(second.failed, render.NotStarted)
+    assert isinstance(second.failed, NotStarted)
     first.end()
 
 
 def test_the_shots_of_one_render_take_the_turn_at_making_pictures_together(tmp_path):
     trip_folder = open_folder(tmp_path)
-    budget = render.MachineBudget(10)
+    budget = MachineBudget(10)
     lock = trip_folder.state / "stamps/making-pictures.lock"
     both = threading.Barrier(2, timeout=SOON_SECONDS)
 
@@ -164,12 +171,12 @@ def test_a_ffmpeg_needs_more_for_a_picture_drawn_larger_than_its_clip():
 @pytest.mark.parametrize(("renders", "part"), [(2, 4), (8, 1)])
 def test_the_renders_that_run_at_once_share_the_memory(monkeypatch, renders, part):
     monkeypatch.setattr(health, "total_memory", lambda: 10 * GIB)
-    assert render.budget_of_this_machine(renders) == part * GIB
+    assert budget_of_this_machine(renders) == part * GIB
 
 
 def test_nothing_waits_for_memory_of_an_unknown_size(monkeypatch):
     monkeypatch.setattr(health, "total_memory", lambda: None)
-    budget, started = render.MachineBudget(render.budget_of_this_machine(2)), []
+    budget, started = MachineBudget(budget_of_this_machine(2)), []
     first = Running(budget, 100 * GIB, "first", started)
     second = Running(budget, 100 * GIB, "second", started)
     assert first.inside.wait(SOON_SECONDS)
@@ -217,7 +224,7 @@ def test_the_memory_of_a_mac_is_read_from_sysctl():
 
 
 def test_a_render_waits_until_processors_are_free():
-    budget, started = render.MachineBudget(math.inf, processors=4), []
+    budget, started = MachineBudget(math.inf, processors=4), []
     first = Running(budget, 1, "first", started, processors=3)
     assert first.inside.wait(SOON_SECONDS)
     second = Running(budget, 1, "second", started, processors=2)
@@ -229,10 +236,10 @@ def test_a_render_waits_until_processors_are_free():
 
 
 @pytest.fixture
-def budget_in_use():
-    reset = render._budget.set(render.MachineBudget(math.inf))
+def while_rendering():
+    reset = budget_in_use.set(MachineBudget(math.inf))
     yield
-    render._budget.reset(reset)
+    budget_in_use.reset(reset)
 
 
 def turn_at_cut_outs():
@@ -240,7 +247,7 @@ def turn_at_cut_outs():
 
 
 def test_cut_outs_of_parts_prepared_at_once_are_made_in_the_order_of_the_reel(
-    budget_in_use,
+    while_rendering,
 ):
     made = []
     later_asks = threading.Event()
@@ -262,7 +269,7 @@ def test_cut_outs_of_parts_prepared_at_once_are_made_in_the_order_of_the_reel(
     assert made == ["earlier", "later"]
 
 
-def test_cut_outs_to_judge_are_listed_in_the_order_of_the_reel(budget_in_use):
+def test_cut_outs_to_judge_are_listed_in_the_order_of_the_reel(while_rendering):
     second_is_noted = threading.Event()
 
     def first():
@@ -301,9 +308,9 @@ def test_two_shots_with_the_same_layer_draw_it_once(tmp_path):
 
 
 def test_parts_that_wait_for_a_cut_out_leave_their_place_to_others(
-    budget_in_use, monkeypatch
+    while_rendering, monkeypatch
 ):
-    monkeypatch.setattr(render.os, "cpu_count", lambda: 1)
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
     last_ran = threading.Event()
     last_ran_meanwhile = []
 
@@ -322,7 +329,7 @@ def test_parts_that_wait_for_a_cut_out_leave_their_place_to_others(
     assert last_ran_meanwhile == [True, True]
 
 
-def test_after_a_failed_shot_no_other_starts_its_cut_out(budget_in_use):
+def test_after_a_failed_shot_no_other_starts_its_cut_out(while_rendering):
     made = []
 
     def fails():
@@ -343,9 +350,9 @@ def test_after_a_failed_shot_no_other_starts_its_cut_out(budget_in_use):
 
 
 def test_a_part_that_waits_for_a_place_does_not_start_after_a_failure(
-    budget_in_use, monkeypatch
+    while_rendering, monkeypatch
 ):
-    monkeypatch.setattr(render.os, "cpu_count", lambda: 1)
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
     prepared_parts = []
 
     def fails():
@@ -367,9 +374,9 @@ def test_a_part_that_waits_for_a_place_does_not_start_after_a_failure(
 
 
 def test_a_closed_budget_starts_nothing_even_with_room():
-    budget = render.MachineBudget(10)
+    budget = MachineBudget(10)
     budget.close()
-    with pytest.raises(render.NotStarted), budget.holding(1):
+    with pytest.raises(NotStarted), budget.holding(1):
         pass
 
 

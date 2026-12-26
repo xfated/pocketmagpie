@@ -1,16 +1,14 @@
 import hashlib
 import json
 import math
-import os
 import re
 import tempfile
 import wave
-from collections import Counter, deque
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import (
     AbstractContextManager,
-    ExitStack,
     contextmanager,
     nullcontext,
     suppress,
@@ -21,7 +19,7 @@ from datetime import datetime
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from threading import Condition, Event, Lock, Semaphore
+from threading import Event, Lock, Semaphore
 from typing import NamedTuple
 
 import numpy as np
@@ -70,6 +68,15 @@ from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key, moved_in_time
 from pocketmagpie.layers import made_by_one_thread, paint
+from pocketmagpie.machine_budget import (
+    MachineBudget,
+    NotStarted,
+    budget_in_use,
+    budget_of_this_machine,
+    processors_of_this_machine,
+    room_for,
+    turn_at_making_pictures,
+)
 from pocketmagpie.machines import (
     PieceCount,
     cancellable,
@@ -958,7 +965,7 @@ def _turn_at_cut_outs(
         wait(earlier)
         if any(_stops_the_render(each.exception()) for each in earlier):
             raise NotStarted
-        with _room_for(BYTES_A_CUT_OUT, PROCESSORS_A_CUT_OUT):
+        with room_for(BYTES_A_CUT_OUT, PROCESSORS_A_CUT_OUT):
             yield
     finally:
         places.acquire()
@@ -972,7 +979,7 @@ def _prepared(
     part: Callable[[], Path],
     earlier: Sequence[Future[_Prepared]],
     places: Semaphore,
-    budget: "MachineBudget",
+    budget: MachineBudget,
 ) -> _Prepared:
     turn = partial(_turn_at_cut_outs, earlier, places)
     with places, made_in_turn(turn) as unjudged:
@@ -990,11 +997,11 @@ def _segment_noting_unjudged(preparing: Future[_Prepared]) -> Path:
 def _prepared_at_once(
     parts: Sequence[Callable[[], Path]],
 ) -> Iterator[list[Callable[[], Path]]]:
-    budget = _budget.get()
+    budget = budget_in_use.get()
     if not budget:
         yield list(parts)
         return
-    places = Semaphore(_processors())
+    places = Semaphore(processors_of_this_machine())
     with ThreadPoolExecutor(max(1, len(parts))) as threads:
         preparing: list[Future[_Prepared]] = []
         try:
@@ -1165,13 +1172,11 @@ BYTES_AN_AVERAGED_PIXEL = 6
 # to 7.5 GiB.
 BYTES_AN_ENLARGED_PIXEL = 250
 DRAWN_SIZE = re.compile(r"zscale=w=(\d+):h=(\d+)")
-MEMORY_SHARE_OF_ALL_RENDERS = 0.8
 # On four cloud processors, four ffmpegs made the 64 pictures of a 720p shot in 12 s and one
 # in 36 s. Each takes about 0.6 GB, so more than eight would take most of a machine's memory.
 MOST_MAKERS = 8
 PICTURES_A_MAKER = 4
 LOSSLESS = ("-c:v", "ffv1", "-g", "1")
-LOOK_FOR_A_STOP_SECONDS = 0.2
 # On four cloud processors, the ffmpeg of a draft's shot kept 1.2 to 2 of them busy.
 PROCESSORS_A_SHOT = 2
 # With the small models, finding the boxes took 1.14 GB and cutting 0.85.
@@ -1205,97 +1210,9 @@ def _pixels_named(size: re.Pattern[str], filters: Sequence[str]) -> int:
     )
 
 
-def budget_of_this_machine(renders_at_once: int) -> float:
-    total = health.total_memory()
-    if not total:
-        return math.inf
-    return total * MEMORY_SHARE_OF_ALL_RENDERS / renders_at_once
-
-
-class NotStarted(Exception): ...
-
-
-def _processors() -> int:
-    return os.cpu_count() or 1
-
-
-class MachineBudget:
-    def __init__(self, memory: float, processors: float = math.inf) -> None:
-        self.memory = memory
-        self.processors = processors
-        self.condition = Condition()
-        self.waiting: deque[object] = deque()
-        self._taken: list[tuple[int, int]] = []
-        self._closed = False
-        self._makers = 0
-        self._making_lock = Lock()
-        self._turn = ExitStack()
-
-    def close(self) -> None:
-        with self.condition:
-            self._closed = True
-            self.condition.notify_all()
-
-    def refuse_if_ending(self) -> None:
-        tools.stop_if_asked()
-        if self._closed:
-            raise NotStarted
-
-    def _has_room_for(self, need: int, processors: int) -> bool:
-        memory_taken = sum(memory for memory, _ in self._taken)
-        busy = sum(count for _, count in self._taken)
-        return not self._taken or (
-            memory_taken + need <= self.memory and busy + processors <= self.processors
-        )
-
-    @contextmanager
-    def holding(self, need: int, processors: int = 1) -> Iterator[None]:
-        ticket = object()
-        with self.condition:
-            self.waiting.append(ticket)
-            self.condition.notify_all()
-            try:
-                while self.waiting[0] is not ticket or not self._has_room_for(
-                    need, processors
-                ):
-                    self.refuse_if_ending()
-                    self.condition.wait(LOOK_FOR_A_STOP_SECONDS)
-                self.refuse_if_ending()
-                self._taken.append((need, processors))
-            finally:
-                self.waiting.remove(ticket)
-                self.condition.notify_all()
-        try:
-            yield
-        finally:
-            with self.condition:
-                self._taken.remove((need, processors))
-                self.condition.notify_all()
-
-    @contextmanager
-    def making_pictures(self, folder: Folder) -> Iterator[None]:
-        with self._making_lock:
-            if not self._makers:
-                self._turn.enter_context(_turn_at_making_pictures(folder))
-            self._makers += 1
-        try:
-            yield
-        finally:
-            with self._making_lock:
-                self._makers -= 1
-                if not self._makers:
-                    self._turn.close()
-
-
-_budget: ContextVar[MachineBudget | None] = ContextVar("machine_budget", default=None)
 _clips_read_now: ContextVar[Sequence[ClipRead]] = ContextVar(
     "clips_read_now", default=()
 )
-
-
-def _room_for(need: int, processors: int = 1) -> AbstractContextManager[None]:
-    budget = _budget.get()
-    return budget.holding(need, processors) if budget else nullcontext()
 
 
 def _not_counted() -> None:
@@ -1331,10 +1248,10 @@ def _segments_in_parallel(
     stopped = tools.stop.get() or Event()
     outer_stop = tools.stop.set(stopped)
     budget = MachineBudget(
-        budget_of_this_machine(settings.renders_at_once), _processors()
+        budget_of_this_machine(settings.renders_at_once), processors_of_this_machine()
     )
-    outer_budget = _budget.set(budget)
-    with ThreadPoolExecutor(_processors()) as threads:
+    outer_budget = budget_in_use.set(budget)
+    with ThreadPoolExecutor(processors_of_this_machine()) as threads:
 
         def make(
             make_what_it_reads: Callable[[], None],
@@ -1374,7 +1291,7 @@ def _segments_in_parallel(
             threads.shutdown(cancel_futures=True)
             raise
         finally:
-            _budget.reset(outer_budget)
+            budget_in_use.reset(outer_budget)
             tools.stop.reset(outer_stop)
 
 
@@ -3332,7 +3249,7 @@ def _play_scene_into(
     )
     with (
         _reading_shrunk_copies(folder, sources, options, timeout) as scene,
-        _room_for(memory_needed(scene.sizes, scene.options), PROCESSORS_A_SHOT),
+        room_for(memory_needed(scene.sizes, scene.options), PROCESSORS_A_SHOT),
     ):
         _play(folder, make, scene.sources, scene.options)
 
@@ -3438,7 +3355,7 @@ def _save_pictures(
         *(*LOSSLESS, *levels),
         *("-frames:v", str(frames)),
     ]
-    with _room_for(memory_needed([source_size], [filters])):
+    with room_for(memory_needed([source_size], [filters])):
         _play(folder, make, [source], options)
 
 
@@ -3447,7 +3364,9 @@ def _makers_of(between: timing.PicturesBetween, budget: MachineBudget) -> int:
         [between.source_size], [between.filters]
     )
     enough_to_make = between.frames // PICTURES_A_MAKER
-    return int(min(MOST_MAKERS, _processors(), enough_to_make, fit_in_memory))
+    return int(
+        min(MOST_MAKERS, processors_of_this_machine(), enough_to_make, fit_in_memory)
+    )
 
 
 def _count_pictures(video: Path) -> int:
@@ -3456,7 +3375,7 @@ def _count_pictures(video: Path) -> int:
 
 
 def _made_by_several(folder: Folder, between: timing.PicturesBetween) -> bool:
-    budget = _budget.get()
+    budget = budget_in_use.get()
     if not budget or not between.source.is_relative_to(folder.state):
         return False
     makers = _makers_of(between, budget)
@@ -3467,7 +3386,7 @@ def _made_by_several(folder: Folder, between: timing.PicturesBetween) -> bool:
 
     def make(video: Path, filters: str) -> Path:
         options = ["-map", "0:V:0", "-an", "-vf", filters, *LOSSLESS]
-        with _room_for(memory_needed([between.source_size], [filters])):
+        with room_for(memory_needed([between.source_size], [filters])):
             run_tool(
                 "ffmpeg",
                 *decoder(),
@@ -3560,7 +3479,7 @@ def _write_trace(
             *("-vf", stabilising.measuring_filters(result)),
             *("-frames:v", str(stabilising.reading.frames), "-f", "null"),
         ]
-        with _room_for(memory_needed([stabilising.picture_size], options)):
+        with room_for(memory_needed([stabilising.picture_size], options)):
             _play(
                 folder,
                 partial(
@@ -3629,19 +3548,10 @@ def _tracked_pictures(
         *("-vf", f"{timed}scale={width}:{height}:flags=area"),
         *("-frames:v", str(count), "-pix_fmt", "gray", "-f", "rawvideo"),
     ]
-    with _room_for(memory_needed([stabilising.picture_size], options)):
+    with room_for(memory_needed([stabilising.picture_size], options)):
         raw: bytes = _play(folder, read, [played], options)
     pictures = np.frombuffer(raw, np.uint8)
     return pictures.reshape(-1, height, width)
-
-
-# Making pictures takes about twice the memory of drawing without, so the renders of a
-# folder take turns at it.
-@contextmanager
-def _turn_at_making_pictures(folder: Folder) -> Iterator[None]:
-    lock = folder.state / "stamps/making-pictures.lock"
-    with locked(lock, math.inf, while_waiting=tools.stop_if_asked):
-        yield
 
 
 def _play[Made](
@@ -3659,8 +3569,8 @@ def _play[Made](
         seeking += [*decoder(), "-ss", jump_to, "-i", path]
         held.append(held_start)
     making = any(timing.MAKING_FILTER in option for option in options)
-    budget = _budget.get()
-    turn = budget.making_pictures if budget else _turn_at_making_pictures
+    budget = budget_in_use.get()
+    turn = budget.making_pictures if budget else turn_at_making_pictures
     with turn(folder) if making else nullcontext():
         return _play_or_from_the_start(folder, make, seeking, sources, options, held)
 

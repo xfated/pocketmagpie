@@ -5,12 +5,12 @@ import shutil
 import tempfile
 from fractions import Fraction
 from pathlib import Path
-from threading import Lock
 from typing import Any
 
 from pocketmagpie import fonts as font_set
 from pocketmagpie import text_engine
 from pocketmagpie.layers import made_by_one_thread
+from pocketmagpie.machine_budget import room_for
 from pocketmagpie.state import UserError, refuse_links, short_fingerprint
 from pocketmagpie.tools import frame_rate, required_tools, run_program, run_tool
 
@@ -157,14 +157,10 @@ def _draw_page(
         (work / "index.html").write_text(html)
         for file in beside_the_page:
             shutil.copyfile(file, work / file.name)
-        with _one_engine_render:
+        with room_for(BYTES_AN_ENGINE_RENDER, PROCESSORS_AN_ENGINE_RENDER):
             _render(work, frame_rate(fps), cache / "engine")
         _check(work / "layer.mov", n)
         (work / "layer.mov").replace(output)
-
-
-# HyperFrames refuses a second render of the same user.
-_one_engine_render = Lock()
 
 
 # HyperFrames looks for ffmpeg on the PATH and a few common folders, never in
@@ -178,6 +174,8 @@ def _render(work: Path, fps: Fraction, engine: Path) -> None:
     env = {
         **os.environ,
         **text_engine.REPORTS_AND_UPDATES_OFF,
+        # It refuses a second render of the same user, but here each waits for room.
+        "HYPERFRAMES_RENDER_LOCK": "off",
         "HYPERFRAMES_CACHE_DIR": str(engine),
         "NODE_COMPILE_CACHE": str(text_engine.compiled_code_folder()),
         "HYPERFRAMES_BROWSER_PATH": str(browser),

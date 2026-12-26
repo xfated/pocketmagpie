@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from pocketmagpie import compose, render, timing, tools
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.machine_budget import MachineBudget
 from pocketmagpie.render import reel_frames
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
@@ -210,7 +211,7 @@ def test_stopping_reaches_the_makers_at_once(folder, monkeypatch):
     monkeypatch.setattr(render, "_count_pictures", interrupted)
     stopping = Event()
     monkeypatch.setattr(tools, "stop", ContextVar("stop", default=stopping))
-    budget = render.MachineBudget(math.inf)
+    budget = MachineBudget(math.inf)
     monkeypatch.setattr(render, "_budget", ContextVar("budget", default=budget))
     with pytest.raises(KeyboardInterrupt):
         make(*used[0])
