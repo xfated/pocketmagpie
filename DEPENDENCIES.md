@@ -28,7 +28,6 @@ are covered by the automatic checks below.
 | Qwen3-VL-4B-Instruct (GGUF weights) | Watches clips on Linux, run by llama.cpp | Qwen (Alibaba) | Apache 2.0 | Machine learning |
 | Natural Earth v5.1.2 (countries, states and provinces, towns, lakes) | The data of the maps. Downloaded only by `pmag maps fetch` and checked against pinned SHA-256 hashes; never in the repo | Natural Earth | Public domain: no permission or credit is needed | Survey data |
 | Google Fonts set (the files listed in `pocketmagpie/fonts.json`) | Fonts for text. Downloaded only by `pmag fetch-fonts` from `fonts.gstatic.com` and checked against pinned sizes and SHA-256 hashes; never in the repo, never installed on the Mac | Google Fonts and each font's designers | SIL OFL 1.1 or Apache 2.0: free in posted videos, no credit | Type design |
-| SongFormBench (the sections that people marked in 130 of its songs) | What the numbers that find song changes, in `pocketmagpie/song_changes.py`, were fitted on. Only those numbers are in the repo: no song and no label, and nothing is installed or downloaded | ASLP-lab | CC BY 4.0: credit | Data marked by people |
 | **Website** | | | | |
 | three.js 0.170.0 (`build/three.module.min.js` from npm, unmodified, served from `docs/`) | 3D drawing | mrdoob and contributors | MIT | 3D graphics |
 | Caprasimo and Figtree (from Fontsource 5.3.1, served from `docs/` and `app/`) | The fonts of the website and the app | Google Fonts and each font's designers | SIL OFL 1.1 | Type design |

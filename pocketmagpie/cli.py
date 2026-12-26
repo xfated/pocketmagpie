@@ -1483,7 +1483,7 @@ def song(
 ) -> None:
     """Copy a song into the project and find its beats and bars. It is also kept in ~/.pocketmagpie/songs, to use again with --kept. Claude takes a new song only from a file inside the open folder. The answer lists cuts to consider in `kept.proposed` of --json: parts that are not the song, such as silence, talking or a stitched-on ending. Nothing is cut until --cut or --keep is given; show the owner each proposal and cut only on their yes. --reference <name> takes the song from a reference, only when the owner asks for it. `beats_moved` is how many seconds all the beats were moved onto the song's own hits, because they sat late or early (0 when they were not). A saved analysis is redone only by `pmag song <file>`. When that moves the beats of the same song and there is an edit, `warnings` says by how much: the edit was cut to the old beats, so build it again.
 
-    `changes` lists where the music changes as it is heard, such as drums entering or a new chord, which the bar bands can miss. Each has at (song seconds), reel (reel seconds, null before song.start), beat (the name an edit takes, or null), sure (0 to 1: how likely a person hears the song change there), strength (dB: how different the beats before and after are), level, low, mid and high (dB after minus before, of the whole sound and of each band) and notes (0 for the same notes, up to 2). The changes listed are those whose sure is the highest nearby and at least song_changes.least_sure (pmag set-folder). The rule misses many changes and lists some nobody would mark: judge by ear.
+    `changes` lists where the music changes as it is heard, such as drums entering or a new chord, which the bar bands can miss. Each has at (song seconds), reel (reel seconds, null before song.start), beat (the name an edit takes, or null), strength (dB: how different the beats before and after are), level, low, mid and high (dB after minus before, of the whole sound and of each band) and notes (0 for the same notes, up to 2). The song_changes.* settings (pmag set-folder) were tried on one real song only: judge by ear.
 
     `lyrics` lists the saved lines of the kept song (null if there are none), each with start and end (song seconds), at (reel seconds) and beat; the lines heard in the reel (from song.start, for the project's length) come first, and only they have their words.
 
@@ -1575,8 +1575,7 @@ def _say_changes(changes: list[ReelChange]) -> None:
         beat = f", {each.beat}" if each.beat else ""
         where = _reel_place(each.reel) + beat
         say(
-            f"Change at {each.at:g} s ({where}): sure {each.sure:g}, "
-            f"{each.strength:g} dB, level "
+            f"Change at {each.at:g} s ({where}): {each.strength:g} dB, level "
             f"{each.level:+g}, low {each.low:+g}, mid {each.mid:+g}, high "
             f"{each.high:+g}, notes {each.notes:g}"
         )
