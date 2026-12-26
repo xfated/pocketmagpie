@@ -87,7 +87,10 @@ def test_the_index_asks_only_for_what_a_shot_can_have():
     known = {
         name: set(get_args(field.annotation))
         for name, field in effects_fit.Shown.model_fields.items()
-    } | {"camera": set(get_args(effects_fit.Camera))}
+    } | {
+        "camera": set(get_args(effects_fit.Camera)),
+        "behind": set(effects_fit.BEHIND),
+    }
     for name, entry in effects_fit.index().items():
         assert set(entry.looks) <= effects_fit.LOOKS.keys(), name
         for conditions in (entry.needs, entry.asks):
@@ -580,3 +583,96 @@ def test_an_effect_says_where_else_it_fits_as_well(planned, index):
     found = fit(with_job("hit", at="1"), with_job("soft", at="2"))["effects"]
     where = {row["name"]: (row["at"], row["also_at"]) for row in found}
     assert where == {"Slam": ("1", []), "Anywhere": ("1", ["2"]), "Drift": ("2", [])}
+
+
+def titled(behind=None, **moment_words):
+    return moment(has=["words"], **moment_words) | {"behind": behind}
+
+
+NEON = {"kind": "text style", "needs": {"shot": {"behind": ["dark"]}}, "has": ["words"]}
+PLAIN_WIPE = {"kind": "text animation", "bold": 1, "has": ["words"]}
+
+
+def test_text_styles_and_animations_come_apart_from_effects(planned, index):
+    index(Neon=NEON, Wipe=PLAIN_WIPE, Trace={})
+    found = fit(titled("dark"))
+    assert names(found["text_styles"]) == ["Neon"]
+    assert found["text_styles"][0]["why"] == ["shot: behind dark", "has words"]
+    assert names(found["text_animations"]) == ["Wipe"]
+    assert names(found["effects"]) == ["Trace"]
+
+
+def test_without_words_no_text_style_or_animation_is_offered(planned):
+    found = fit(moment() | {"behind": "dark"})
+    assert found["text_styles"] == found["text_animations"] == []
+
+
+def test_a_text_style_that_cannot_be_read_there_is_ruled_out(planned, index):
+    index(Neon=NEON)
+    assert fit(titled("bright"))["text_styles"] == []
+
+
+def test_without_what_lies_behind_the_words_a_style_says_what_to_check(planned, index):
+    index(Neon=NEON)
+    assert "check that shot has behind dark" in fit(titled())["text_styles"][0]["why"]
+
+
+def test_a_text_style_alone_leaves_a_moment_without_an_effect(planned, index):
+    index(Neon=NEON)
+    assert fit(titled("dark"))["nothing_for"] == ["1"]
+
+
+def test_every_text_recipe_of_the_index_needs_words_or_numbers():
+    for name, entry in effects_fit.index().items():
+        if entry.kind != "effect":
+            assert entry.has in (["words"], ["numbers"]), name
+
+
+def test_the_guide_lists_text_recipes_in_the_group_that_the_index_gives():
+    guide = (effects_fit.KIT / effects_menu.EFFECTS_SKILL / "SKILL.md").read_text()
+    for heading, kind in (
+        ("### Text styles", "text style"),
+        ("### Text animations", "text animation"),
+    ):
+        listed = guide.split(f"{heading}\n")[1].split("\n### ")[0]
+        in_the_index = {
+            name for name, each in effects_fit.index().items() if each.kind == kind
+        }
+        assert {
+            name for name in effects_menu.recipes() if f"**{name}**:" in listed
+        } == (in_the_index)
+
+
+def test_a_simple_transition_is_offered(planned, index):
+    index(Whip={"places": ["join"], "bold": 1}, Vignette={"bold": 1})
+    found = fit(join("1"), moment("2"))
+    assert names(found["transitions"]) == ["Whip"]
+    assert found["effects"] == []
+
+
+def test_a_moment_served_by_an_effect_from_elsewhere_is_not_left_without(
+    planned, index
+):
+    index(Slam={"jobs": ["hit"]})
+    found = fit(with_job("hit", at="1"), with_job("hit", at="2"))
+    assert found["effects"][0]["also_at"] == ["2"]
+    assert found["nothing_for"] == []
+
+
+NO_BOLD_EFFECT_DOES_IT = {("ending", "carry")}
+
+
+def test_every_job_has_an_effect_for_every_place():
+    offered = {
+        (place, job)
+        for entry in effects_fit.index().values()
+        if entry.kind == "effect"
+        for place in entry.places
+        for job in entry.jobs
+    }
+    wanted = {
+        (place, job)
+        for place in ("opening", "join", "moment", "ending")
+        for job in effects_fit.JOBS
+    }
+    assert wanted - offered == NO_BOLD_EFFECT_DOES_IT

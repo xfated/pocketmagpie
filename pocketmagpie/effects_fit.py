@@ -27,6 +27,8 @@ YesNo = Literal["yes", "no"]
 Side = Literal["shot", "next"]
 Camera = Literal["still", "sideways", "up_down", "forward", "back", "shaky"]
 VideoShape = Literal["wide", "upright"]
+Behind = Literal["dark", "bright", "mixed", "busy"]
+Kind = Literal["effect", "text style", "text animation"]
 Job = Literal["hit", "soft", "carry", "notice", "remember", "play"]
 Has = Literal[
     "words",
@@ -69,15 +71,22 @@ LOOKS = {
 JOBS: dict[Job, str] = {
     "hit": "land hard, as where the song opens up",
     "soft": "stay quiet and gentle",
-    "carry": "what moves, looks or shines here leads into the next picture",
+    "carry": "what moves, looks or shines here leads into the next picture, so never at the ending",
     "notice": "point the eye at one thing",
     "remember": "bring back an earlier place or time",
     "play": "make them smile",
+}
+BEHIND: dict[Behind, str] = {
+    "dark": "calm and dark or dim",
+    "bright": "calm and bright",
+    "mixed": "large dark and large bright parts",
+    "busy": "many small details",
 }
 MOST_MOMENTS = 12
 SHOWN_OF_A_KIND = 6
 SHOWN_FOR_A_MOMENT = 2
 LEAST_OTHERS = 3
+SHOWN_OF_A_TEXT_KIND = 3
 HELPER = 1
 POINTS_FOR_A_NEED = 0.5
 POINTS_FOR_A_LIKED_LOOK = 2
@@ -182,6 +191,7 @@ class Moment(State):
     shot: Shot
     next: Shot | None = None
     job: Job | None = None
+    behind: Behind | None = None
     has: list[Has] = Field(default_factory=list)
 
 
@@ -189,6 +199,7 @@ Conditions = dict[Side, dict[str, list[str]]]
 
 
 class Entry(State):
+    kind: Kind = "effect"
     places: list[Place] = Field(min_length=1)
     needs: Conditions = Field(default_factory=dict)
     asks: Conditions = Field(default_factory=dict)
@@ -239,7 +250,7 @@ def _checked_moments(given: str) -> list[Moment]:
         raise UserError(
             f"{said}. Fix: give a list such as {EXAMPLE}. Places are "
             f"{', '.join(get_args(Place))}. A shot has {words_for_a_shot()}. job is one "
-            f"of {listed(JOBS)}. has takes {listed(HAS)}"
+            f"of {listed(JOBS)}. has takes {listed(HAS)}. behind is one of {listed(BEHIND)}"
         ) from None
     for moment in moments:
         if (moment.place == "join") != (moment.next is not None):
@@ -298,6 +309,7 @@ def _seen(folder: Folder, moment: Moment) -> Seen:
         return words | {"camera": _measured_camera(folder, shot, at_its_end)}
 
     seen: Seen = {"shot": side(moment.shot, at_its_end=moment.next is not None)}
+    seen["shot"]["behind"] = moment.behind
     if moment.next:
         seen["next"] = side(moment.next, at_its_end=False)
     return seen
@@ -314,17 +326,18 @@ def _match(
             if side in seen and seen[side][word] in values
         ]
 
-    unmeasured = [
-        f"check that {side} has camera {' or '.join(wanted['camera'])}"
+    unknown = [
+        f"check that {side} has {word} {' or '.join(values)}"
         for side, wanted in entry.needs.items()
-        if "camera" in wanted and side in seen and seen[side]["camera"] is None
+        for word, values in wanted.items()
+        if side in seen and seen[side][word] is None
     ]
     needed = met(entry.needs)
     if (
         moment.place not in entry.places
         or not set(entry.has) <= set(moment.has)
         or (moment.job and entry.jobs and moment.job not in entry.jobs)
-        or len(needed) + len(unmeasured) < sum(map(len, entry.needs.values()))
+        or len(needed) + len(unknown) < sum(map(len, entry.needs.values()))
     ):
         return None
     asked = met(entry.asks)
@@ -337,7 +350,7 @@ def _match(
         + (POINTS_FOR_A_LIKED_LOOK if loved else 0)
         + (POINTS_FOR_THE_JOB if job else 0)
     )
-    why = list(dict.fromkeys([*job, *loved, *needed, *asked, *has, *unmeasured]))
+    why = list(dict.fromkeys([*job, *loved, *needed, *asked, *has, *unknown]))
     return Match(score, moment, why)
 
 
@@ -404,9 +417,14 @@ def fit(
         entry = entries[name]
         if name in unwanted or entry.shape not in (None, *shapes):
             return False
+        is_a_small_addition = (
+            entry.bold == HELPER
+            and entry.kind == "effect"
+            and "join" not in entry.places
+        )
         return name in loved_names or (
             not disliked_looks & set(entry.looks)
-            and (entry.bold > HELPER or bool(liked_looks & set(entry.looks)))
+            and (not is_a_small_addition or bool(liked_looks & set(entry.looks)))
         )
 
     offered = [name for name in sorted(entries) if is_offered(name)]
@@ -429,44 +447,68 @@ def fit(
         if name in loved_names and any(name in matches for matches in fitting)
     }
 
+    def not_loved(kind: Kind, matches: dict[str, Match]) -> dict[str, Match]:
+        return {
+            name: match
+            for name, match in matches.items()
+            if name not in loved and entries[name].kind == kind
+        }
+
+    def looks_of(name: str) -> list[str]:
+        return entries[name].looks
+
     def suggested(joins: bool) -> dict[str, Match]:
         others = [
-            {name: each for name, each in matches.items() if name not in loved}
+            not_loved("effect", matches)
             for moment, matches in zip(moments, fitting, strict=True)
             if (moment.place == "join") == joins
         ]
         loved_here = sum(
-            (match.moment.place == "join") == joins for match in loved.values()
+            (match.moment.place == "join") == joins and entries[name].kind == "effect"
+            for name, match in loved.items()
         )
         wanted = max(
             SHOWN_OF_A_KIND - loved_here,
             LEAST_OTHERS,
             SHOWN_FOR_A_MOMENT * len(others),
         )
-        return _picked_in_turn(others, lambda name: entries[name].looks, wanted)
+        return _picked_in_turn(others, looks_of, wanted)
+
+    def for_the_words(kind: Kind) -> dict[str, Match]:
+        fitting_words = [not_loved(kind, matches) for matches in fitting]
+        return _picked_in_turn(fitting_words, looks_of, SHOWN_OF_A_TEXT_KIND)
 
     transitions, effects = suggested(joins=True), suggested(joins=False)
+    text_styles = for_the_words("text style")
+    text_animations = for_the_words("text animation")
     ranked = dict(sorted(loved.items(), key=lambda each: -each[1].score))
     suggestions = [*transitions.values(), *effects.values()]
+    weakest_score_at = [
+        min((each.score for each in suggestions if each.moment is moment), default=0)
+        for moment in moments
+    ]
 
     def fits_as_well_at(name: str, own: Moment) -> list[str]:
         return [
             moment.at
-            for moment, matches in zip(moments, fitting, strict=True)
+            for moment, matches, weakest in zip(
+                moments, fitting, weakest_score_at, strict=True
+            )
             if moment is not own
             and name in matches
-            and matches[name].score
-            >= min(
-                (each.score for each in suggestions if each.moment is moment),
-                default=0,
-            )
+            and matches[name].score >= max(weakest, POINTS_FOR_A_NEED)
         ]
 
     def rows(matches: dict[str, Match]) -> list[dict[str, Any]]:
         return [
             _row(name, entries[name], match, len(shapes) > 1)
-            | {"also_at": fits_as_well_at(name, match.moment)}
             for name, match in matches.items()
+        ]
+
+    def rows_with_other_moments(matches: dict[str, Match]) -> list[dict[str, Any]]:
+        return [
+            row | {"also_at": fits_as_well_at(row["name"], match.moment)}
+            for row, match in zip(rows(matches), matches.values(), strict=True)
         ]
 
     def in_the_plans_order(matches: dict[str, Match]) -> dict[str, Match]:
@@ -475,14 +517,23 @@ def fit(
             sorted(matches.items(), key=lambda each: order.index(id(each[1].moment)))
         )
 
-    return {
-        "loved": rows(ranked) + effects_menu.saved_rows(),
-        "transitions": rows(in_the_plans_order(transitions)),
-        "effects": rows(in_the_plans_order(effects)),
+    found = {
+        "loved": rows_with_other_moments(ranked) + effects_menu.saved_rows(),
+        "transitions": rows_with_other_moments(in_the_plans_order(transitions)),
+        "effects": rows_with_other_moments(in_the_plans_order(effects)),
+        "text_styles": rows(in_the_plans_order(text_styles)),
+        "text_animations": rows(in_the_plans_order(text_animations)),
+    }
+    served = {
+        at
+        for row in (*found["transitions"], *found["effects"])
+        for at in (row["at"], *row["also_at"])
+    }
+    loved_effects = {name for name in loved if entries[name].kind == "effect"}
+    return found | {
         "nothing_for": [
             moment.at
             for moment, matches in zip(moments, fitting, strict=True)
-            if not loved.keys() & matches.keys()
-            and not any(match.moment is moment for match in suggestions)
-        ],
+            if moment.at not in served and not loved_effects & matches.keys()
+        ]
     }
