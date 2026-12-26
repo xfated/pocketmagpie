@@ -18,7 +18,7 @@ from pocketmagpie import captions
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.captions import Segment, make_captions, pending
 from pocketmagpie.library import record_file
-from pocketmagpie.sound import Placed, Spoken
+from pocketmagpie.sound import Placed, Spoken, voice_check
 from pocketmagpie.sound.library import SoundRecord, read_record, sounds, store_sound
 from pocketmagpie.state import (
     Config,
@@ -61,6 +61,19 @@ HEARD = {
 }
 
 
+@pytest.fixture(autouse=True)
+def pinned_language_model(tmp_path, monkeypatch):
+    source = tmp_path / "language-source.bin"
+    source.write_bytes(b"small")
+    model = tmp_path / "fetched/ggml-small-one.bin"
+    monkeypatch.setattr(captions, "LANGUAGE_URL", source.as_uri())
+    monkeypatch.setattr(captions, "LANGUAGE_MODEL", model)
+    monkeypatch.setattr(
+        captions, "LANGUAGE_SHA256", hashlib.sha256(b"small").hexdigest()
+    )
+    return model
+
+
 @pytest.fixture(scope="module")
 def trip(tmp_path_factory):
     made = make_trip(tmp_path_factory.mktemp("Trip"), 160)
@@ -81,8 +94,88 @@ def folder(tmp_path, home, trip):
     return folder
 
 
-def run(folder, fake, language=None):
-    return make_captions(folder, language, fake)
+def run(folder, fake, language=None, **more):
+    return make_captions(folder, language, fake, **more)
+
+
+@pytest.fixture
+def voiceless(monkeypatch):
+    names = set()
+    monkeypatch.setattr(voice_check, "can_check", lambda: True)
+    monkeypatch.setattr(
+        voice_check,
+        "has_no_voice",
+        lambda source, duration, scratch: source.name in names,
+    )
+    return names
+
+
+def test_a_clip_without_a_voice_is_not_heard_and_is_named(folder, voiceless):
+    voiceless.add("b.mov")
+    fake = Fake(HEARD)
+    found = run(folder, fake)
+    assert [call[0] for call in fake.calls] == ["a.mp4"]
+    assert found.transcribed == 1
+    assert found.captions.without_voice == ["c002"]
+    assert [c.text for c in found.captions.captions] == ["one", "two", "three"]
+
+
+def test_every_clip_can_be_heard_after_the_voice_check_skipped_one(folder, voiceless):
+    voiceless.add("b.mov")
+    fake = Fake(HEARD)
+    run(folder, fake)
+    assert pending(folder, None, fake) == []
+    assert pending(folder, None, fake, every_clip=True) == ["c002"]
+    again = run(folder, fake, every_clip=True)
+    assert [call[0] for call in fake.calls] == ["a.mp4", "b.mov"]
+    assert again.captions.without_voice == []
+    assert "mid" in [c.text for c in again.captions.captions]
+
+
+def test_words_that_another_workflow_heard_replace_a_skip(folder, voiceless):
+    voiceless.add("b.mov")
+    fake = Fake(HEARD)
+    run(folder, fake)
+    skipped = (folder.artifacts / "captions.json").read_bytes()
+    run(folder, fake, every_clip=True)
+    (folder.artifacts / "captions.json").write_bytes(skipped)
+    again = run(folder, fake).captions
+    assert again.without_voice == []
+    assert "mid" in [c.text for c in again.captions]
+    assert len(fake.calls) == 2
+
+
+def test_known_skips_need_no_transcriber_and_no_second_hearing(folder, voiceless):
+    voiceless.add("b.mov")
+    fake = Fake(HEARD)
+    run(folder, fake)
+    assert run(folder, fake).reused
+    (folder.artifacts / "captions.json").unlink()
+    again = run(folder, fake)
+    assert again.captions.without_voice == ["c002"]
+    assert again.transcribed == 0 and fake.checked == 1
+
+
+def test_stored_captions_with_a_skip_are_reused_after_cleaning(folder, voiceless):
+    voiceless.add("b.mov")
+    fake = Fake(HEARD)
+    run(folder, fake)
+    shutil.rmtree(folder.analysis / "captions")
+    assert run(folder, fake).reused and len(fake.calls) == 1
+
+
+def test_a_clip_is_checked_for_a_voice_once_for_all_languages(folder, monkeypatch):
+    checked = []
+
+    def check(source, duration, scratch):
+        checked.append(source.name)
+        return True
+
+    monkeypatch.setattr(voice_check, "can_check", lambda: True)
+    monkeypatch.setattr(voice_check, "has_no_voice", check)
+    run(folder, Fake(HEARD))
+    run(folder, Fake(HEARD), language="de")
+    assert sorted(checked) == ["a.mp4", "b.mov"]
 
 
 def test_captions_are_placed_in_the_reel_across_clips_with_trims_and_speed(folder):
@@ -234,16 +327,20 @@ ONE_TRACK = probe_answer(
 
 
 class Calls:
-    def __init__(self, words: bytes | None):
-        self.words = words
+    def __init__(self, *words: bytes | None, log: str = ""):
+        self.words = list(words)
+        self.log = log
         self.calls = []
 
     def __call__(self, name, *args, **more):
         self.calls.append((name, args, more))
         if name == "ffprobe":
             return ONE_TRACK
-        if name == "whisper-cli" and self.words is not None:
-            Path(args[args.index("-of") + 1] + ".json").write_bytes(self.words)
+        if "-dl" in args:
+            return self.log.encode()
+        if name == "whisper-cli" and self.words[0] is not None:
+            heard = self.words.pop(0) if len(self.words) > 1 else self.words[0]
+            Path(args[args.index("-of") + 1] + ".json").write_bytes(heard)
         return b""
 
 
@@ -318,6 +415,88 @@ def test_it_cuts_the_sound_and_runs_whisper_cli_for_word_times(tmp_path):
         (0.5, "London,"),
         (1.2, "calling"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("length", "steps"), [(1, 300), (11, 800), (24.9, 1495), (25, 0), (60, 0)]
+)
+def test_whisper_listens_only_as_long_as_a_short_sound_lasts(tmp_path, length, steps):
+    runner = Calls(SUNG)
+    whisper_cli(tmp_path, runner).transcribe(
+        tmp_path / "a.mov", 3, 3 + length, "en", scratch_of(tmp_path)
+    )
+    args = runner.calls[-1][1]
+    assert args[args.index("-ac") + 1] == str(steps)
+
+
+def said_again(times):
+    return words_file(
+        segment(word(" oh", 1.0), *(word(" no", 2.0) for _ in range(times))),
+        language="id",
+    )
+
+
+@pytest.mark.parametrize(
+    ("times", "length", "heard_with"),
+    [
+        (5, 9, [("auto", "700"), ("id", "0")]),
+        (4, 9, [("auto", "700")]),
+        (5, 40, [("auto", "0")]),
+    ],
+)
+def test_a_short_sound_whose_words_repeat_is_heard_again_with_the_whole_window(
+    tmp_path, times, length, heard_with
+):
+    runner = Calls(said_again(times), SUNG)
+    found = whisper_cli(tmp_path, runner).transcribe(
+        tmp_path / "a.mov", 0, length, None, scratch_of(tmp_path)
+    )
+    asked = [args for name, args, _ in runner.calls if name == "whisper-cli"]
+    assert [
+        (args[args.index("-l") + 1], args[args.index("-ac") + 1]) for args in asked
+    ] == heard_with
+    assert ("calling" in found[0].text) is (len(heard_with) == 2)
+
+
+@pytest.fixture
+def language_model(pinned_language_model):
+    pinned_language_model.parent.mkdir()
+    pinned_language_model.write_bytes(b"small")
+    return pinned_language_model
+
+
+@pytest.mark.parametrize(
+    ("asked", "log", "length", "heard_in"),
+    [
+        (None, "x: auto-detected language: ja (p = 0.850000)\n", 9, "ja"),
+        ("auto", "x: auto-detected language: ja (p = 0.990000)\n", 30, "ja"),
+        (None, "x: auto-detected language: ja (p = 0.849999)\n", 9, "auto"),
+        (None, "no such line", 9, "auto"),
+        (None, "x: auto-detected language: ja (p = 0.990000)\n", 31, "auto"),
+        ("de", "x: auto-detected language: ja (p = 0.990000)\n", 9, "de"),
+    ],
+)
+def test_the_small_model_names_the_language_of_a_short_sound_when_it_is_sure(
+    tmp_path, language_model, asked, log, length, heard_in
+):
+    runner = Calls(SUNG, log=log)
+    whisper_cli(tmp_path, runner).transcribe(
+        tmp_path / "a.mov", 0, length, asked, scratch_of(tmp_path)
+    )
+    args = runner.calls[-1][1]
+    assert args[args.index("-l") + 1] == heard_in
+    looked = [args for _, args, _ in runner.calls if "-dl" in args]
+    assert [args[args.index("-m") + 1] for args in looked] == [language_model] * (
+        length <= 30 and asked != "de"
+    )
+
+
+def test_without_the_small_model_the_large_one_finds_the_language(tmp_path):
+    runner = Calls(SUNG)
+    whisper_cli(tmp_path, runner).transcribe(
+        tmp_path / "a.mov", 0, 9, None, scratch_of(tmp_path)
+    )
+    assert [name for name, _, _ in runner.calls].count("whisper-cli") == 1
 
 
 def test_a_line_ends_where_the_next_starts_or_at_the_audio_end(tmp_path):
@@ -451,8 +630,8 @@ def test_the_command_prints_the_captions_from_the_chosen_transcriber(
     assert load_revision(folder)
 
 
-def test_the_whisper_model_is_fetched_once_and_must_match_its_hash(
-    tmp_path, monkeypatch
+def test_the_whisper_models_are_fetched_once_and_must_match_their_hash(
+    tmp_path, monkeypatch, pinned_language_model
 ):
     source = tmp_path / "source.bin"
     source.write_bytes(b"genuine")
@@ -466,6 +645,7 @@ def test_the_whisper_model_is_fetched_once_and_must_match_its_hash(
 
     captions.fetch_model(settings)
     assert target.read_bytes() == b"genuine"
+    assert pinned_language_model.read_bytes() == b"small"
 
     source.unlink()
     captions.fetch_model(settings)
