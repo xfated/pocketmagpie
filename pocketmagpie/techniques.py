@@ -32,7 +32,6 @@ TECHNIQUE_NAME = name_rule("a-z0-9_")
 ABOUT_LENGTH = 300
 EXAMPLE_LONG_EDGE = 480
 EXAMPLE_STILLS = 6
-SAME_TIME = 1e-6
 SUFFIXES = (".json", ".mp4", ".jpg")
 SHOTS = re.compile(r"([0-9]+)(?:-([0-9]+))?")
 
@@ -201,13 +200,28 @@ OVERLAYS: dict[str, Callable[[dict[str, Any], int, _Holes], dict[str, Any]]] = {
 class _Span(NamedTuple):
     start: Seconds
     end: Seconds
+    half_frame: Seconds
 
     @property
     def length(self) -> Seconds:
         return round(self.end - self.start, 6)
 
     def holds(self, time: float) -> bool:
-        return self.start - SAME_TIME <= time < self.end - SAME_TIME
+        return self.start - self.half_frame <= time < self.end - self.half_frame
+
+    def runs_into(self, start: float, end: float) -> bool:
+        return start < self.start and end > self.start + self.half_frame
+
+    def runs_past(self, end: float) -> bool:
+        return end > self.end + self.half_frame
+
+    def snapped(self, time: float) -> float:
+        on_an_edge = (
+            edge
+            for edge in (self.start, self.end)
+            if abs(time - edge) <= self.half_frame
+        )
+        return next(on_an_edge, time)
 
 
 class _Cut(NamedTuple):
@@ -225,12 +239,13 @@ def _overlays(
         start = item.get("from", 0)
         what = f"{kind[:-1]} {number}{f' {item["effect"]}' if 'effect' in item else ''}"
         if not span.holds(start):
-            if start < span.start and item["to"] > span.start + SAME_TIME:
+            if span.runs_into(start, item["to"]):
                 left_out.append(f"{what}: it starts before the technique")
-        elif item["to"] > span.end + SAME_TIME:
+        elif span.runs_past(item["to"]):
             left_out.append(f"{what}: it runs on after the technique")
         else:
-            kept.append(item | {"from": start})
+            times = {"from": span.snapped(start), "to": span.snapped(item["to"])}
+            kept.append(item | times)
     return kept
 
 
@@ -269,10 +284,10 @@ def _insets_renumbered(
     ]
 
 
-def _cut_out(plan: dict[str, Any], first: int, last: int) -> _Cut:
+def _cut_out(plan: dict[str, Any], first: int, last: int, fps: float) -> _Cut:
     clips = plan["clips"]
     starts = [0.0] + [shot["until"] for shot in clips[:-1]]
-    span = _Span(starts[first - 1], clips[last - 1]["until"])
+    span = _Span(starts[first - 1], clips[last - 1]["until"], 0.5 / fps)
     holes = _Holes()
     left_out: list[str] = []
     fragment: dict[str, Any] = {"clips": _shots(clips[first - 1 : last], holes)}
@@ -357,7 +372,10 @@ def save(folder_: Folder, name: str, shots: str, about: str) -> Technique:
     cut = load_revision(folder_)
     first, last = _shot_range(shots, len(cut.clips))
     fragment, holes, left_out, span = _cut_out(
-        edit.show(folder_, as_seconds=True), first, last
+        edit.show(folder_, as_seconds=True),
+        first,
+        last,
+        presets(folder_).defaults.fps,
     )
     refuse_linked(folder())
     folder().mkdir(parents=True, exist_ok=True)
