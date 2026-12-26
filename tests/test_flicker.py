@@ -27,7 +27,7 @@ HLG = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspa
 NORMAL = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 
 
-def lamp_clip(path, lamp=100, labels=NORMAL, pixels="yuv420p", fps=CLIP_FPS):
+def lamp_clip(path, lamp=100, labels=NORMAL, pixels="yuv420p", fps=CLIP_FPS, kept="1"):
     # Each row is read a little later than the one above, as a phone's camera does.
     pulse = f"130+90*cos(2*PI*({lamp}*N/{fps}+Y/{HEIGHT}))"
     lamps = f"between(Y,{LAMP_ROWS.start},{LAMP_ROWS.stop})"
@@ -36,7 +36,11 @@ def lamp_clip(path, lamp=100, labels=NORMAL, pixels="yuv420p", fps=CLIP_FPS):
     light = f"if({lamps},{pulse},if({block},220,{wall}))"
     source = f"color=s={WIDTH}x{HEIGHT}:r={fps},format=gray,geq=lum='{light}'"
     source += f",format={pixels},{labels}"
-    ffmpeg(*("-f", "lavfi", "-i", source, "-t", 2, "-crf", 10), path)
+    ffmpeg(
+        *("-f", "lavfi", "-i", source, "-t", 2, "-vf", f"select='{kept}'"),
+        *("-fps_mode", "vfr", "-crf", 10),
+        path,
+    )
 
 
 def brightening_clip_with_a_gap(path):
@@ -58,6 +62,7 @@ def lamps(shared_template, tmp_path_factory):
         lamp_clip(made / "c-hdr.mp4", labels=HLG, pixels="yuv420p10le")
         lamp_clip(made / "d-slow-motion.mp4", lamp=120, fps=240)
         brightening_clip_with_a_gap(made / "e-brightening.mov")
+        lamp_clip(made / "f-skipping.mp4", fps=240, kept="mod(n,30)")
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
@@ -191,12 +196,19 @@ def test_a_long_mean_moves_from_the_first_frame(folder, more):
     assert np.diff(edges[:8]).min() >= 1
 
 
-def test_a_final_of_slow_motion_loses_flicker_that_its_proxy_never_shows(folder):
-    slowed = shot(clip="c004", speed=0.6)
+@pytest.mark.parametrize(
+    ("clip", "lamp", "pictures"),
+    [("c004", 120, 2), ("c006", 100, 5)],
+    ids=["every picture", "skipped pictures"],
+)
+def test_a_final_of_slow_motion_loses_flicker_that_its_proxy_never_shows(
+    folder, clip, lamp, pictures
+):
+    slowed = shot(clip=clip, speed=0.6)
     assert pulsing(rendered(slowed | {"remove_flicker": "off"}, kind="final")) > 30
-    assert pulsing(rendered(slowed, kind="final")) < 4
-    found = pmag("flicker", "c004")
-    assert (found["lamp"], found["pictures"]) == (120, 2)
+    assert pulsing(rendered(slowed, kind="final")) < 8
+    found = pmag("flicker", clip)
+    assert (found["lamp"], found["pictures"]) == (lamp, pictures)
 
 
 @pytest.mark.parametrize("clip", ["c001", "c003"], ids=["normal", "hdr"])

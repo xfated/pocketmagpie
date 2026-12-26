@@ -49,6 +49,7 @@ type RemoveFlicker = Annotated[
 ]
 
 
+MOST_TIMES_THE_AVERAGE_FPS = 1.5
 MEASURING_VERSION = 1
 # Lamps go dark twice in each turn of the mains, which has 50 or 60 Hz.
 LAMPS: tuple[Hertz, ...] = (100, 120)
@@ -228,8 +229,12 @@ def flicker_in(
 
 
 def _original_fps(folder: Folder, file: File) -> float:
-    seen = proxy_fps(folder, file)
-    return seen if keeps_every_frame(folder, file) else moving_video(file).fps
+    if keeps_every_frame(folder, file):
+        return proxy_fps(folder, file)
+    video = moving_video(file)
+    # A file with uneven times can state a nominal rate many times the filmed one.
+    is_believable = video.nominal_fps < MOST_TIMES_THE_AVERAGE_FPS * video.fps
+    return max(video.fps, video.nominal_fps) if is_believable else video.fps
 
 
 def mean_of_pictures(
