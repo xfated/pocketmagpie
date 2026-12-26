@@ -2252,6 +2252,13 @@ def test_neon_without_a_start_is_lit_from_its_delay(chrome, drawn):
     page.close()
 
 
+def test_neon_with_a_short_start_blinks_faster(chrome, drawn):
+    page = opened(chrome, **NEON | {"neon_start": 0.5})
+    is_lit = [neon_look(page, n)[0] == "rgb(255, 255, 255)" for n in range(30)]
+    assert is_lit.index(True) == 9 and all(is_lit[15:])
+    page.close()
+
+
 def test_tilted_neon_keeps_its_glow(chrome, drawn):
     settings = {**SOLID, **NEON, "neon_start": 0, "tilt_y": 18}
     bare = extent(inked(shown(chrome, **settings, neon_glow=0)))
@@ -2299,3 +2306,5 @@ def test_neon_that_never_stays_lit_is_refused(tmp_path, drawn):
         make(on, **NEON, delay=0.1)
     with pytest.raises(UserError, match=r"for 0\.80 s"):
         make(on, **NEON, out_time=0.2)
+    with pytest.raises(UserError, match=r"for 0\.70 s"):
+        make(on, **NEON, out_time=0.2, delay=0.1)

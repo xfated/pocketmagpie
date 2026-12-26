@@ -2463,7 +2463,7 @@ Examples:
 - `{"words": "SHUFFLE", "font": "Helvetica", "size": 0.08, "colour": "white", "piece": "letter", "gap": 0.02, "in_time": 0.1, "order": "random", "seed": 3, "from_scale": 1.6}`
 - `{"words": "ARCH", "font": "Helvetica", "size": 0.1, "colour": "#ffd400", "piece": "letter", "gap": 0.03, "in_time": 0.1, "curve": 120, "outline": 0.04, "shadow": 0.6}`
 - `{"words": "SWING", "font": "Helvetica", "size": 0.1, "colour": "white", "tilt_y": 18, "depth": 0.3}`
-- `{"words": "OPEN", "font": "Helvetica", "size": 0.1, "colour": "white", "neon": "#ff2d78"}`
+- `{"words": "OPEN", "font": "Helvetica", "size": 0.1, "colour": "white", "neon": "#ff2d78", "neon_start": 0.3}`
 - `{"words": "The end", "font": "Helvetica", "size": 0.07, "colour": "white", "y": 0.3, "in_time": 0.1, "out_time": 0.1, "from_y": 0.03, "to_y": -0.03}`
 
 ### tone

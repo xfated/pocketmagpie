@@ -589,6 +589,7 @@ def still_layer(
             "size": 0.1,
             "colour": "white",
             "neon": "#ff2d78",
+            "neon_start": 0.3,
         },
         {
             "words": "The end",
