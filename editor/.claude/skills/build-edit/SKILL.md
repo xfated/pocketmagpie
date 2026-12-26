@@ -104,7 +104,7 @@ The values here are made up. Only the keys are fixed.
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
   or with things passing close by: there it can add shake.
 - Lamps and LEDs that flicker are evened out by themselves in shots, insets and collage cells
-  filmed at about 50 pictures a second or more. Leave `remove_flicker` out, unless evening makes
+  filmed at about 50 pictures a second or more. Leave `remove_flicker` out, unless that makes
   something fast too soft (`"off"`), or lamps still flicker, as in a clip of 30 pictures a
   second. Then give the seconds that each mean covers, such as `0.1`, and check on the draft that
   moving things don't show twice. `pmag flicker c014` tells what was found. Black bands of an LED

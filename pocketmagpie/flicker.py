@@ -11,6 +11,7 @@ from pydantic import Field
 from pocketmagpie.presets import decoder, fit
 from pocketmagpie.proxies import (
     clips,
+    keeps_every_frame,
     proxy_fps,
     proxy_path,
     reads_original,
@@ -21,12 +22,12 @@ from pocketmagpie.state import (
     Folder,
     Seconds,
     State,
-    UserError,
     clamp_range,
-    clip_fix,
     refuse_links,
+    refuse_unknown_clip,
     short_fingerprint,
 )
+from pocketmagpie.timing import MeanOfPictures
 from pocketmagpie.tools import colour_tags, run_tool
 
 type Hertz = float
@@ -37,7 +38,8 @@ OFF: Literal["off"] = "off"
 REMOVE_FLICKER = (
     "Evens out lamps and LEDs that flicker, by taking the mean of neighbouring "
     "pictures of the clip. auto looks for it and evens only footage that flickers; off "
-    "leaves it as it was filmed; a number is the seconds of the clip each mean covers. "
+    "leaves it as it was filmed; a number is the seconds of the clip that each mean covers, at "
+    "least two pictures. "
     "Things that move fast get softer."
 )
 type RemoveFlicker = Annotated[
@@ -53,11 +55,11 @@ LONG_EDGE = 640
 WINDOW_SECONDS = 1.0
 MOST_WINDOWS = 5
 FEWEST_PICTURES_TO_MEASURE = 24
-# A slower beat looks like a cloud passing, and moving things change at that pace too.
-SLOWEST_BEAT: Hertz = 6
-# How far from the beat movement is measured, which changes at every pace alike. A window
+# A slower pulse looks like a cloud passing, and moving things change at that pace too.
+SLOWEST_PACE: Hertz = 6
+# How far from that pace movement is measured, which changes at every pace alike. A window
 # of a second can't tell paces apart that are closer.
-BESIDE_THE_BEAT: tuple[Hertz, ...] = (-5, -3.5, 3.5, 5)
+BESIDE_THE_PACE: tuple[Hertz, ...] = (-5, -3.5, 3.5, 5)
 LEVELS_OF_A_PULSE = 3
 TIMES_THE_MOVEMENT = 3
 # On two 60 fps clips without lamps at most 0.0005 of the picture seemed to pulse, and 0.002
@@ -87,12 +89,12 @@ class ClipFlicker(Flicker):
         description="false: the clip has too few pictures a second to look for flicker."
     )
     pictures: int | None = Field(
-        description="How many pictures of the clip auto takes the mean of. null: it "
-        "leaves the clip as it was filmed."
+        description="How many pictures of the clip auto takes the mean of in a "
+        "final. null: it leaves the clip as it was filmed."
     )
 
 
-def beat(lamp: Hertz, fps: float) -> Hertz:
+def pace_seen(lamp: Hertz, fps: float) -> Hertz:
     return abs(lamp - round(lamp / fps) * fps)
 
 
@@ -133,16 +135,6 @@ def _colour_labels(movie: Path, _changed: int) -> str:
     return f"setparams={':'.join(kept)}," if kept else ""
 
 
-def evened(pictures: int, fps: float, movie: Path) -> str:
-    before = pictures - 1
-    return (
-        f"tpad=stop={before}:stop_mode=clone,tmix=frames={pictures},"
-        f"trim=start_frame={before},"
-        f"setpts='if(N,PTS-{before / 2 / fps:.9f}/TB,0)',"
-        f"{_colour_labels(movie, movie.stat().st_mtime_ns)}"
-    )
-
-
 def _pulses(pictures: Pictures, fps: float, paces: list[Hertz]) -> Pictures:
     window = np.hanning(len(pictures))
     turns = 2 * np.pi * np.outer(paces, np.arange(len(pictures))) / fps
@@ -154,18 +146,18 @@ def _pulses(pictures: Pictures, fps: float, paces: list[Hertz]) -> Pictures:
 
 
 def share_flickering(pictures: Pictures, fps: float, lamp: Hertz) -> float:
-    pace = beat(lamp, fps)
-    if pace < SLOWEST_BEAT or len(pictures) < FEWEST_PICTURES_TO_MEASURE:
+    pace = pace_seen(lamp, fps)
+    if pace < SLOWEST_PACE or len(pictures) < FEWEST_PICTURES_TO_MEASURE:
         return 0.0
-    beside = [pace + away for away in BESIDE_THE_BEAT if 2 < pace + away < fps / 2]
+    beside = [pace + away for away in BESIDE_THE_PACE if 2 < pace + away < fps / 2]
     found, *others = _pulses(pictures, fps, [pace, *beside])
     movement = np.max(others, axis=0)
     pulsing = (found > LEVELS_OF_A_PULSE) & (found > TIMES_THE_MOVEMENT * movement)
     return float(pulsing.mean())
 
 
-def _can_look(fps: float) -> bool:
-    return any(pictures_to_even(lamp, fps) for lamp in LAMPS)
+def _lamps_to_look_for(fps: float) -> list[Hertz]:
+    return [lamp for lamp in LAMPS if pictures_to_even(lamp, fps)]
 
 
 def _windows(start: Seconds, end: Seconds) -> list[Seconds]:
@@ -175,13 +167,13 @@ def _windows(start: Seconds, end: Seconds) -> list[Seconds]:
 
 
 def _pictures(
-    folder: Folder, file: File, start: Seconds, end: Seconds
+    folder: Folder, file: File, start: Seconds, end: Seconds, fps: float
 ) -> Iterator[Pictures]:
     video = moving_video(file)
+    path, begins = original(folder, file), video.start
     proxy = proxy_path(folder, file)
-    path, begins = (
-        (proxy, 0.0) if proxy.exists() else (original(folder, file), video.start)
-    )
+    if fps <= proxy_fps(folder, file) and proxy.exists():
+        path, begins = proxy, 0.0
     size = fit(video.width, video.height, LONG_EDGE)
     for at in _windows(start, end):
         raw = run_tool(
@@ -189,20 +181,19 @@ def _pictures(
             *decoder(),
             *("-ss", f"{at + begins:.6f}", "-t", str(WINDOW_SECONDS), "-i", path),
             *("-map", "0:V:0", "-an"),
-            *(
-                "-vf",
-                f"fps={proxy_fps(folder, file)},scale={size[0]}:{size[1]}:flags=area",
-            ),
+            *("-vf", f"fps={fps},scale={size[0]}:{size[1]}:flags=area"),
             *("-pix_fmt", "gray", "-f", "rawvideo"),
+            timeout=300,
         )
         yield np.frombuffer(raw, np.uint8).reshape(-1, *size[::-1]).astype(np.float32)
 
 
-def _measured(folder: Folder, file: File, start: Seconds, end: Seconds) -> Flicker:
-    fps = proxy_fps(folder, file)
-    lamps = [lamp for lamp in LAMPS if pictures_to_even(lamp, fps)]
+def _measured(
+    folder: Folder, file: File, start: Seconds, end: Seconds, fps: float
+) -> Flicker:
+    lamps = _lamps_to_look_for(fps)
     most = dict.fromkeys(lamps, 0.0)
-    for pictures in _pictures(folder, file, start, end):
+    for pictures in _pictures(folder, file, start, end, fps):
         for lamp in lamps:
             most[lamp] = max(most[lamp], share_flickering(pictures, fps, lamp))
     lamp = max(lamps, key=most.__getitem__)
@@ -217,60 +208,69 @@ def _whole_seconds_around(
     return max(0, min(math.floor(start), last - WINDOW_SECONDS)), last
 
 
-def flicker_in(folder: Folder, file: File, start: Seconds, end: Seconds) -> Flicker:
+def flicker_in(
+    folder: Folder, file: File, start: Seconds, end: Seconds, fps: float
+) -> Flicker:
+    if not _lamps_to_look_for(fps):
+        return Flicker(lamp=None, share=0)
+    # Whole seconds, so that a cut moved a little finds what was measured before.
     first, last = _whole_seconds_around(start, end, moving_video(file).duration)
-    made_from = [file.id, first, last, proxy_fps(folder, file), MEASURING_VERSION]
+    made_from = [file.id, first, last, fps, MEASURING_VERSION]
     path = folder.state / "cache/flicker" / f"{short_fingerprint(made_from, 24)}.json"
     if path.exists():
         return Flicker.load(path)
-    found = _measured(folder, file, first, last)
+    found = _measured(folder, file, first, last, fps)
     refuse_links(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     found.save(path)
     return found
 
 
-def evening(
+def _original_fps(folder: Folder, file: File) -> float:
+    seen = proxy_fps(folder, file)
+    return seen if keeps_every_frame(folder, file) else moving_video(file).fps
+
+
+def mean_of_pictures(
     folder: Folder,
     file: File,
     start: Seconds,
     end: Seconds,
     final: bool,
     chosen: RemoveFlicker = AUTO,
-) -> str:
+) -> MeanOfPictures | None:
     if file.kind != "video" or file.is_gif or chosen == OFF:
-        return ""
-    video, seen_fps = moving_video(file), proxy_fps(folder, file)
-    direct = reads_original(file, final)
-    fps = video.fps if direct else seen_fps
-    movie = original(folder, file) if direct else ready_proxy(folder, file)
-    if chosen != AUTO:
-        return evened(max(2, round(chosen * fps)), fps, movie)
-    if not _can_look(seen_fps):
-        return ""
-    lamp = flicker_in(folder, file, start, end).lamp
-    pictures = pictures_to_even(lamp, fps) if lamp else None
-    return evened(pictures, fps, movie) if pictures else ""
+        return None
+    if reads_original(file, final):
+        movie, fps = original(folder, file), _original_fps(folder, file)
+    else:
+        movie, fps = ready_proxy(folder, file), proxy_fps(folder, file)
+    if chosen == AUTO:
+        lamp = flicker_in(folder, file, start, end, fps).lamp
+        pictures = pictures_to_even(lamp, fps) if lamp else None
+    else:
+        pictures = max(2, round(chosen * fps))
+    if pictures is None:
+        return None
+    labels = _colour_labels(movie, movie.stat().st_mtime_ns)
+    return MeanOfPictures(pictures, fps, labels, start, end - start)
 
 
 def clip_flicker(
     folder: Folder, clip: str, start: Seconds, end: Seconds | None
 ) -> ClipFlicker:
-    files = {file.clip: file for file in clips(folder)}
-    if clip not in files:
-        raise UserError(f"{clip} isn't a clip. Fix: {clip_fix(files)}")
+    files = {str(file.clip): file for file in clips(folder)}
+    refuse_unknown_clip(clip, files)
     file = files[clip]
-    video = moving_video(file)
-    start, end = clamp_range(start, end, video.duration, "no picture", clip)
-    looked = _can_look(proxy_fps(folder, file))
-    found = (
-        flicker_in(folder, file, start, end) if looked else Flicker(lamp=None, share=0)
+    start, end = clamp_range(
+        start, end, moving_video(file).duration, "no picture", clip
     )
+    fps = _original_fps(folder, file)
+    found = flicker_in(folder, file, start, end, fps)
     return ClipFlicker(
         **found.model_dump(),
         clip=clip,
         start=start,
         end=end,
-        looked=looked,
-        pictures=pictures_to_even(found.lamp, video.fps) if found.lamp else None,
+        looked=bool(_lamps_to_look_for(fps)),
+        pictures=pictures_to_even(found.lamp, fps) if found.lamp else None,
     )

@@ -4683,8 +4683,8 @@ def flicker_(
     """Tell if lamps or LEDs flicker in a clip, and how pmag evens them out.
 
     A camera and a lamp on 50 or 60 Hz power can be out of step, so that a lamp is dark in
-    some pictures. Drafts and finals even this out by themselves in every shot, inset and
-    collage cell that has it, so nothing needs to be set. Gives lamp (how often a second
+    some pictures. Drafts and finals even this out by themselves in the shots, insets and
+    collage cells where it is found, so nothing needs to be set. Gives lamp (how often a second
     the lamps go dark, 100 or 120, or null when no flicker was found), share (the part of
     the picture that flickers), looked and pictures (how many pictures of the clip are
     averaged, or null). looked is false for a clip under about 50 pictures a second: a

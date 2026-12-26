@@ -101,7 +101,7 @@ class Stabilising:
     making: bool = False
     held: HeldPicture | None = None
     made_once: timing.PicturesBetween | None = None
-    evening: str = ""
+    mean_filters: str = ""
 
     @property
     def retime(self) -> str:
@@ -121,7 +121,7 @@ class Stabilising:
     def timed(self) -> str:
         if self.made_once:
             return timing.on_reel_frames("PTS", self.fps, making=False)
-        return self.evening + timing.on_reel_frames(
+        return self.mean_filters + timing.on_reel_frames(
             self.retime, self.fps, making=self.making, picture_size=self.picture_size
         )
 
@@ -177,10 +177,10 @@ def trace_path(
     making: bool = False,
     held: HeldPicture | None = None,
     picture_size: tuple[int, int] | None = None,
-    evening: str = "",
+    mean_filters: str = "",
 ) -> Path:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
-    timed = evening + timing.on_reel_frames(
+    timed = mean_filters + timing.on_reel_frames(
         retime, fps, making=making, picture_size=picture_size
     )
     how = [*held] if held else [search]

@@ -7,11 +7,12 @@ import pytest
 from helpers import CLICKS, ffmpeg, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import flicker
+from pocketmagpie import flicker, render
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import library, scan
 from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.timing import MeanOfPictures
 from pocketmagpie.tools import run_tool
 
 WIDTH, HEIGHT, CLIP_FPS, REEL_FPS = 180, 320, 60, 30
@@ -24,15 +25,13 @@ HLG = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspa
 NORMAL = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 
 
-def lamp_clip(path, lamp=100, labels=NORMAL, pixels="yuv420p"):
+def lamp_clip(path, lamp=100, labels=NORMAL, pixels="yuv420p", fps=CLIP_FPS):
     # Each row is read a little later than the one above, as a phone's camera does.
-    pulse = f"130+90*cos(2*PI*({lamp}*N/{CLIP_FPS}+Y/{HEIGHT}))"
+    pulse = f"130+90*cos(2*PI*({lamp}*N/{fps}+Y/{HEIGHT}))"
     lamps = f"between(Y,{LAMP_ROWS.start},{LAMP_ROWS.stop})"
-    block = (
-        f"between(Y,{BLOCK_ROWS.start},{BLOCK_ROWS.stop})*lt(X,20+N*{PIXELS_A_PICTURE})"
-    )
+    block = f"between(Y,{BLOCK_ROWS.start},{BLOCK_ROWS.stop})*lt(X,20+N*{PIXELS_A_PICTURE * CLIP_FPS / fps})"
     light = f"if({lamps},{pulse},if({block},220,40))"
-    source = f"color=s={WIDTH}x{HEIGHT}:r={CLIP_FPS},format=gray,geq=lum='{light}'"
+    source = f"color=s={WIDTH}x{HEIGHT}:r={fps},format=gray,geq=lum='{light}'"
     source += f",format={pixels},{labels}"
     ffmpeg(*("-f", "lavfi", "-i", source, "-t", 2, "-crf", 10), path)
 
@@ -43,6 +42,7 @@ def lamps(shared_template, tmp_path_factory):
         lamp_clip(made / "a-flickering.mp4")
         lamp_clip(made / "b-in-step.mp4", lamp=120)
         lamp_clip(made / "c-hdr.mp4", labels=HLG, pixels="yuv420p10le")
+        lamp_clip(made / "d-slow-motion.mp4", lamp=120, fps=240)
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
@@ -158,11 +158,39 @@ def test_an_inset_and_a_collage_cell_are_evened_too(folder):
 
 
 def test_seconds_even_a_shot_that_auto_leaves_and_are_printed_back(folder):
-    given = shot(clip="c002", remove_flicker=0.1)
-    softer = block_edges(drafted(given))
+    given = shot(clip="c002", speed=0.5)
+
+    def grey_beside_the_block(frames):
+        edge = frames[5, 200:240].mean(axis=0)
+        return np.count_nonzero((edge > 60) & (edge < 200))
+
+    filmed = drafted(given)
+    averaged = drafted(given | {"remove_flicker": 0.1})
+    assert grey_beside_the_block(averaged) >= grey_beside_the_block(filmed) + 3
     assert pmag("build")["clips"][0]["remove_flicker"] == 0.1
-    assert "remove_flicker" not in pmag("build", json.dumps({"clips": [shot()]}))
-    assert len(softer) == REEL_FPS
+
+
+@pytest.mark.parametrize("more", [{}, {"steady": {"smoothing": 1, "edges": "black"}}])
+def test_a_long_mean_moves_from_the_first_frame(folder, more):
+    edges = block_edges(drafted(shot(remove_flicker=0.25, **more)))
+    assert np.diff(edges[:8]).min() >= 1
+
+
+def test_a_final_of_slow_motion_loses_flicker_that_its_proxy_never_shows(folder):
+    slowed = shot(clip="c004", speed=0.6)
+    assert pulsing(drafted(slowed | {"remove_flicker": "off"}, kind="final")) > 30
+    assert pulsing(drafted(slowed, kind="final")) < 4
+    found = pmag("flicker", "c004")
+    assert (found["lamp"], found["pictures"]) == (120, 2)
+
+
+def test_the_pictures_of_a_mean_count_for_the_memory_a_render_needs():
+    size = (3840, 2160)
+    [few, many] = [
+        render.memory_needed([size], [MeanOfPictures(n, 60, "", 0, 1).filters(0)])
+        for n in (3, 15)
+    ]
+    assert many - few > 0.4 * 1024**3
 
 
 def test_the_command_tells_what_flickers_and_what_auto_does(folder):
@@ -178,9 +206,9 @@ def test_the_command_tells_what_flickers_and_what_auto_does(folder):
 
 def test_flicker_is_looked_for_once_for_the_same_seconds(folder, monkeypatch):
     file = library(folder).files[0]
-    first = flicker.flicker_in(folder, file, 0.3, 1.2)
+    first = flicker.flicker_in(folder, file, 0.3, 1.2, 60)
     monkeypatch.setattr(flicker, "run_tool", None)
-    assert flicker.flicker_in(folder, file, 0.6, 1.9) == first
+    assert flicker.flicker_in(folder, file, 0.6, 1.9, 60) == first
 
 
 @pytest.mark.parametrize(

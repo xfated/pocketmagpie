@@ -158,7 +158,7 @@ def played(
     picture_size: tuple[int, int] | None = None,
 ) -> str:
     if playback.freeze:
-        return playback.evening + frozen(fps)
+        return (playback.mean.filters(0) if playback.mean else "") + frozen(fps)
     if playback.between_starts_at is not None:
         return timing.on_reel_frames("PTS", fps, making=False)
     first, frames = span[0] - run_up, span[1] + run_up
@@ -170,7 +170,11 @@ def played(
     )
     if run_up:
         retime += f"trim=start_frame={run_up},setpts=PTS-STARTPTS,"
-    retime = playback.evening + retime
+    if playback.mean:
+        offset = timing.seek(
+            playback.speed, first, frames, fps, playback.reverse, playback.mean.footage
+        )
+        retime = playback.mean.filters(offset) + retime
     if not playback.reverse:
         return retime
     return f"{retime}{HOLD_LAST},trim=end_frame={span[1]},"
@@ -192,7 +196,8 @@ def seek(
     first, frames = span
     if not stabilising:
         first -= timing.run_up(playback, first)
-    return timing.seek(playback.speed, first, frames, fps, playback.reverse, footage)
+    offset = timing.seek(playback.speed, first, frames, fps, playback.reverse, footage)
+    return offset - playback.mean.lead(offset) if playback.mean else offset
 
 
 def frozen(fps: float) -> str:
