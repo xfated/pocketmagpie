@@ -94,4 +94,4 @@ def rain(
         on.fps,
         on.cache,
     )
-    return layer_over_shot(on, made, "rain", coloured_on_reel(colour, on.fps))
+    return layer_over_shot(on, made, "rain", coloured_on_reel(on, "rain", colour))

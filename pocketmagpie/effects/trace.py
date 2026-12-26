@@ -201,4 +201,4 @@ def trace(
         on.cache,
         glow * on.height,
     )
-    return layer_over_shot(on, made, "trace", coloured_on_reel(colour, on.fps))
+    return layer_over_shot(on, made, "trace", coloured_on_reel(on, "trace", colour))

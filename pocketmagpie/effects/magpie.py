@@ -277,4 +277,4 @@ def magpie(
         on.fps,
         on.cache,
     )
-    return layer_over_shot(on, made, NAME, coloured_on_reel(colour, on.fps))
+    return layer_over_shot(on, made, NAME, coloured_on_reel(on, NAME, colour))

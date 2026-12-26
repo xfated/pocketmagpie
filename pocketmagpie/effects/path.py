@@ -402,4 +402,4 @@ def path(
         on.cache,
         drawing.Finish(taper, glow * on.height),
     )
-    return layer_over_shot(on, made, "path", coloured_on_reel(colour, on.fps))
+    return layer_over_shot(on, made, "path", coloured_on_reel(on, "path", colour))

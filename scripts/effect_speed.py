@@ -8,12 +8,15 @@ import tempfile
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 from unittest import mock
 
 from pocketmagpie import maps, samples
 from pocketmagpie.colour import movie_filter
+from pocketmagpie.library import Library
+from pocketmagpie.toolkit import Tool
 from pocketmagpie.tools import run_tool
+from pocketmagpie.transitions import Finished
 
 WIDTH, HEIGHT = 1080, 1920
 PLAIN = "a plain clip"
@@ -29,12 +32,20 @@ SEEN_BY_EVERY_TOOL = (
 class Sample(NamedTuple):
     name: str
     example: int = 0
+    moving: bool = False
+
+    def __str__(self) -> str:
+        moving = " with every setting moving" if self.moving else ""
+        return f"{self.name}, example {self.example + 1}{moving}"
 
 
 class HigherLimit(NamedTuple):
     times: float
     reason: str
 
+
+# GitHub's machines have neither the browser nor the fonts that these are drawn with.
+MAY_GO_UNMEASURED = {"front_page", "text"}
 
 HIGHER_WORK_LIMITS = {
     Sample("front_page", 0): HigherLimit(
@@ -65,6 +76,23 @@ def _draw_clips(folder: Path) -> None:
             output=folder / f"{name}.mp4",
             folder=folder,
         )
+    samples._shots_before(folder)
+    run_tool(
+        "ffmpeg",
+        *("-filter_complex", "testsrc2=s=800x600,format=rgba[v]", "-map", "[v]"),
+        *("-frames:v", "1"),
+        output=folder / "picture.png",
+        folder=folder,
+    )
+
+
+# The shots before a transition are finished videos, so drawing them is no work of its own.
+def _shots_drawn_before(clips: Path) -> tuple[Finished, ...]:
+    videos = sorted(clips.glob("shot*.mp4"))
+    return tuple(
+        Finished(video, samples.SHOT_FRAMES if video == videos[-1] else 1)
+        for video in videos
+    )
 
 
 def _frames_of(clip: Path, frames: int) -> str:
@@ -84,11 +112,36 @@ def _make_plain(folder: Path) -> None:
     )
 
 
+def _keys(first: Any, last: Any) -> list[dict[str, Any]]:
+    ends = samples.EFFECT_FRAMES / samples.FPS
+    return [{"at": samples.EFFECT_STARTS, "value": first}, {"at": ends, "value": last}]
+
+
+def _keyed_settings(tool: Tool) -> dict[str, dict[str, Any]]:
+    settings = tool.settings.model_json_schema()["properties"]
+    return {name: facts for name, facts in settings.items() if facts.get("keyed")}
+
+
+def _moved(tool: Tool, example: dict[str, Any]) -> dict[str, Any]:
+    moved = {}
+    for name, facts in _keyed_settings(tool).items():
+        if facts["type"] == "string":
+            moved[name] = _keys("#ff0000", "#0000ff")
+        else:
+            low, high = facts["minimum"], facts["maximum"]
+            usual = example.get(name, facts.get("default")) or low
+            towards = high if usual - low < high - usual else low
+            moved[name] = _keys(usual, usual + (towards - usual) / 4)
+    return example | moved
+
+
 def _make(sample: Sample, folder: Path) -> None:
     if sample.name == PLAIN:
         return _make_plain(folder)
     kind, tool = samples._found(sample.name)
-    example = samples._with_a_picture(sample.name, kind, tool.examples[sample.example])
+    example = tool.examples[sample.example]
+    if sample.moving:
+        example = _moved(tool, example)
     with maps.made_up_land():
         samples._make(kind, sample.name, example, folder / "made.mp4")
 
@@ -109,6 +162,7 @@ def _most_memory_gb() -> float:
 
 def measure_here(sample: Sample, clips: Path) -> Cost:
     with (
+        mock.patch.object(Library, "check", lambda *_: clips / "picture.png"),
         tempfile.TemporaryDirectory(dir=clips) as made,
         mock.patch.multiple(
             samples,
@@ -117,6 +171,7 @@ def measure_here(sample: Sample, clips: Path) -> Cost:
             folder=lambda: Path(made),
             _sunset=lambda frames: _frames_of(clips / "before.mp4", frames),
             _ripples=lambda frames: _frames_of(clips / "next.mp4", frames),
+            _shots_before=lambda cache: _shots_drawn_before(clips),
         ),
     ):
         before = _processor_seconds()
@@ -152,11 +207,13 @@ def too_heavy(sample: Sample, cost: Cost, plain: Cost) -> list[str]:
 
 
 def every_example(names: Iterable[str]) -> list[Sample]:
-    return [
-        Sample(name, number)
-        for name in names
-        for number in range(len(samples._found(name)[1].examples))
-    ]
+    wanted = []
+    for name in names:
+        tool = samples._found(name)[1]
+        wanted += [Sample(name, number) for number in range(len(tool.examples))]
+        if _keyed_settings(tool):
+            wanted.append(Sample(name, moving=True))
+    return wanted
 
 
 def samples_for(changed: Iterable[str]) -> list[Sample]:
@@ -190,14 +247,15 @@ def _compared(wanted: list[Sample]) -> Iterator[tuple[Sample, list[str]]]:
         with ThreadPoolExecutor(max(1, (os.cpu_count() or 1) // 2)) as pool:
             costs = pool.map(lambda sample: _measured(sample, clips), wanted)
             for sample, cost in zip(wanted, costs, strict=True):
-                label = f"{sample.name}, example {sample.example + 1}"
                 if isinstance(cost, str):
-                    print(f"{label}: not measured: {cost}", flush=True)
+                    print(f"{sample}: not measured: {cost}", flush=True)
+                    if sample.name not in MAY_GO_UNMEASURED:
+                        yield sample, ["not measured"]
                     continue
                 work = cost.processor_seconds / plain.processor_seconds
                 memory = cost.memory_gb / plain.memory_gb
                 print(
-                    f"{label}: {work:.1f} times the work, {memory:.1f} the memory",
+                    f"{sample}: {work:.1f} times the work, {memory:.1f} the memory",
                     flush=True,
                 )
                 yield sample, too_heavy(sample, cost, plain)
@@ -214,8 +272,8 @@ def main() -> None:
     parser.add_argument("--measure-here", help=argparse.SUPPRESS)
     asked = parser.parse_args()
     if asked.measure_here:
-        name, example, clips = json.loads(asked.measure_here)
-        print(json.dumps(measure_here(Sample(name, example), Path(clips))))
+        *sample, clips = json.loads(asked.measure_here)
+        print(json.dumps(measure_here(Sample(*sample), Path(clips))))
         return
     changed = _changed_since(asked.base) if not asked.names else []
     wanted = every_example(asked.names) or samples_for(changed)
@@ -224,9 +282,7 @@ def main() -> None:
         return
     heavy = [(sample, found) for sample, found in _compared(wanted) if found]
     for sample, found in heavy:
-        print(
-            f"Too heavy: {sample.name}, example {sample.example + 1}: {'; '.join(found)}"
-        )
+        print(f"Too heavy: {sample}: {'; '.join(found)}")
     if heavy:
         raise SystemExit(1)
 

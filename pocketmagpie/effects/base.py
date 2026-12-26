@@ -32,6 +32,7 @@ from pocketmagpie.keys import (
     first_value,
     on_frames,
     sendcmd_prefix,
+    sendcmd_script,
 )
 from pocketmagpie.pictures import pictures
 from pocketmagpie.places import GIVEN_PLACE, PLACE_NAME
@@ -179,13 +180,6 @@ def channels_on_frames(
         return lambda _: colour_channels(colour)
     shown = colour_on_frames(colour, fps, frames)
     return lambda frame: colour_channels(shown[frame - frames.start])
-
-
-def coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
-    red, green, blue = channel_expressions(colour, fps)
-    if isinstance(colour, list):
-        return f",colorchannelmixer=aa=0:ar=1,geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
-    return f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
 
 
 def refuse_blur_of_held_pictures(motion_blur: float, motion_fps: int) -> None:
@@ -902,6 +896,31 @@ def screened_layer(on: Canvas, made: Path, label: str) -> str:
 
 
 LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
+
+
+def tinted_on_reel(
+    on: Canvas, label: str, colour: str | list[ColourKey], strength: Moving = 1
+) -> str:
+    shown = shown_frames(on)
+    channels_on = channels_on_frames(colour, on.fps, shown)
+    strength_on = on_frames(strength, on.fps, UNIT)
+
+    def gains(frame: int) -> dict[str, float]:
+        red, green, blue = (level / 255 for level in channels_on(frame))
+        return {"rr": red, "gg": green, "bb": blue, "aa": strength_on(frame)}
+
+    name = f"colorchannelmixer@{on.instance}_{label}"
+    first = ":".join(f"{gain}={at:.6f}" for gain, at in gains(shown.start).items())
+    script = sendcmd_script(shown, on.fps, name, gains)
+    return f"lutrgb=r=255:g=255:b=255,sendcmd=c='{script}',{name}={first}"
+
+
+def coloured_on_reel(on: Canvas, label: str, colour: str | list[ColourKey]) -> str:
+    red_as_alpha = ",colorchannelmixer=aa=0:ar=1"
+    if isinstance(colour, list):
+        return f"{red_as_alpha},{tinted_on_reel(on, label, colour)}"
+    red, green, blue = colour_channels(colour)
+    return f"{red_as_alpha},lutrgb=r={red}:g={green}:b={blue}"
 
 
 def layer_source(

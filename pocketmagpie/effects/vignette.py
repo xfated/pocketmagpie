@@ -1,5 +1,5 @@
 import math
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 from pydantic import Field
 
@@ -8,16 +8,76 @@ from pocketmagpie.effects.base import (
     Canvas,
     KeyedColour,
     KeyedFraction,
-    channel_expressions,
+    Moving,
     effect,
     just_before_each_frame,
     on_reel_time,
     over_the_shot,
     shown_frames,
+    tinted_on_reel,
 )
 from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
 SOFTNESS = Keyed(0.01, 1)
+MOST_SHRUNK = 8
+PIXELS_ACROSS_THE_FADE = 4
+# Half a fade past each end, so that the enlarged picture bends only where nothing changes.
+WAY_KEPT_PAST_THE_FADE = 0.5
+
+
+class _Edges(NamedTuple):
+    x: Moving
+    y: Moving
+    size: Moving
+    softness: Moving
+
+    def move(self) -> bool:
+        return any(isinstance(each, list) for each in self)
+
+    def way_through_the_fade(self, on: Canvas, across: str, down: str) -> str:
+        centre_x, centre_y = (
+            _centre(self.x, on.width, on.fps),
+            _centre(self.y, on.height, on.fps),
+        )
+        away = f"hypot({across}-{centre_x},{down}-{centre_y})/{_farthest_corner(self.x, self.y, on)}"
+        started = expression(self.size, on.fps, UNIT, variable="T")
+        spread = expression(self.softness, on.fps, SOFTNESS, variable="T")
+        return f"(({away})-({started}))/({spread})"
+
+    def shrunk_by(self, on: Canvas) -> int:
+        thinnest = (
+            min(key.value for key in self.softness)
+            if isinstance(self.softness, list)
+            else self.softness
+        )
+        fade = thinnest * math.hypot(on.width, on.height) / 2
+        return max(1, min(MOST_SHRUNK, int(fade / PIXELS_ACROSS_THE_FADE)))
+
+
+# geq works out its expression for every pixel, so edges that stand still are drawn once.
+def _still_edges(on: Canvas, edges: _Edges, frames: int) -> str:
+    way = edges.way_through_the_fade(on, "X", "Y")
+    return (
+        f"color=c=black:s={on.width}x{on.height}:r={on.fps},format=gray,trim=end_frame=1"
+        f",geq=lum='255*pow(clip({way},0,1),2)+0.5',loop=loop={frames - 1}:size=1"
+    )
+
+
+# Edges that move are drawn small on every frame. One more pixel on each side keeps the
+# enlarged picture true up to its border. Without a format after it, lut takes 8 bits.
+def _moving_edges(on: Canvas, edges: _Edges, timed: str) -> str:
+    by, past = edges.shrunk_by(on), WAY_KEPT_PAST_THE_FADE
+    width, height = (math.ceil(side / by) + 2 for side in (on.width, on.height))
+    across, down = (f"(({axis}-0.5)*{by}-0.5)" for axis in "XY")
+    way = edges.way_through_the_fade(on, across, down)
+    kept = f"(clip({way},{-past},{1 + past})+{past})/{1 + 2 * past}"
+    through = f"clip(val/65535*{1 + 2 * past}-{past},0,1)"
+    return (
+        f"color=c=black:s={width}x{height}:r={on.fps},format=gray16le,{timed}"
+        f",geq=lum='65535*{kept}',scale={width * by}:{height * by}:flags=bilinear"
+        f",crop={on.width}:{on.height}:{by}:{by}"
+        f",lut=c0='65535*pow({through},2)',format=gray16le,format=gray"
+    )
 
 
 @effect(
@@ -52,28 +112,19 @@ def vignette(
     ] = "black",
 ) -> str:
     """Fade the frame towards its edges, to black or to a colour."""
-    strength = expression(amount, on.fps, UNIT, variable="T")
-    across, down = _centre(x, on.width, on.fps), _centre(y, on.height, on.fps)
-    reach = _farthest_corner(x, y, on)
-    away = f"hypot(X-{across},Y-{down})/{reach}"
-    started = expression(size, on.fps, UNIT, variable="T")
-    spread = expression(softness, on.fps, SOFTNESS, variable="T")
-    share = f"({strength})*pow(clip((({away})-({started}))/({spread}),0,1),2)"
-    red, green, blue = channel_expressions(colour, on.fps)
-    drawn = f"geq=r='{red}':g='{green}':b='{blue}':a='255*{share}+0.5'"
     shown = shown_frames(on)
-    source = f"color=c=black:s={on.width}x{on.height}:r={on.fps},format=gbrap"
+    if not shown:
+        return "null"
     timed = on_reel_time(on, shown)
-    moves = any(
-        isinstance(each, list) for each in (amount, x, y, size, softness, colour)
-    )
-    if moves:
-        layer = f"{source},trim=end_frame={len(shown)},{timed},{drawn}"
+    edges = _Edges(x, y, size, softness)
+    if edges.move():
+        share = _moving_edges(on, edges, f"trim=end_frame={len(shown)},{timed}")
     else:
-        held = f"loop=loop={len(shown) - 1}:size=1"
-        layer = f"{source},trim=end_frame=1,{drawn},{held},{timed}"
+        share = f"{_still_edges(on, edges, len(shown))},{timed}"
     return over_the_shot(
-        f"{layer},{just_before_each_frame(on)}",
+        f"{share},mergeplanes=0x00000000:gbrap"
+        f",{tinted_on_reel(on, 'edges', colour, amount)}"
+        f",{just_before_each_frame(on)}",
         f"{on.instance}_edges",
         "overlay=format=gbrp:eof_action=pass:repeatlast=0",
     )
