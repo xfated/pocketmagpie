@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import test_transitions
 from helpers import build_two_shots, fails, pmag
-from test_cutouts import finder_finds
+from test_cutouts import finder_finds, follower_keeps_the_first_outline
 from typer.testing import CliRunner
 
 from pocketmagpie import cli, draft, sheets
@@ -32,6 +32,7 @@ def middle_of(picture):
 
 @pytest.fixture
 def finder(monkeypatch):
+    follower_keeps_the_first_outline(monkeypatch)
     return finder_finds(monkeypatch, middle_of)
 
 

@@ -366,7 +366,7 @@ OPTIONAL_OBJECT = (
     EffectObject | None,
     Field(
         None,
-        description="{at, of, guess, also, without, soft, grow, invert}: the effect "
+        description="{at, of, guess, also, without, every_frame, soft, grow, invert}: the effect "
         "shows only on this object of the shot, or with invert everywhere but on it, so "
         "that a title stands behind a person. It reads the cut-out that pmag cutouts "
         "saved and pmag check-cutout called good; a render without one prints the "

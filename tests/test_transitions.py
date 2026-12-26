@@ -9,7 +9,7 @@ import pytest
 from contracts.checks import rgb_frames
 from helpers import build_two_shots, cut, make_trip, pmag, prepare_two_shots
 from pydantic import ValidationError
-from test_cutouts import finder_finds
+from test_cutouts import finder_finds, follower_keeps_the_first_outline
 from typer.testing import CliRunner
 
 from pocketmagpie import render, transitions
@@ -382,6 +382,7 @@ def test_stills_of_the_edit_without_an_edit_say_how_to_make_one(folder):
 
 
 def test_stills_of_the_edit_make_every_missing_cut_out(folder, monkeypatch):
+    follower_keeps_the_first_outline(monkeypatch)
     finder_finds(monkeypatch, lambda picture: [(np.packbits(~picture), True)])
     around = {"around": {"at": [0.5, 0.5], "of": "people"}}
     traces = [

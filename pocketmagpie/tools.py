@@ -215,6 +215,14 @@ def stream_values(movie: Path, *names: str) -> list[str]:
         raise ToolError(f"{movie.name} doesn't say its {' and '.join(names)}") from None
 
 
+def colour_tags(movie: Path) -> dict[str, str]:
+    asked = ["-select_streams", "v:0", "-show_entries"]
+    asked += ["stream=color_range,color_transfer,chroma_location"]
+    shown = json.loads(run_tool("ffprobe", *asked, "-of", "json", movie))
+    tags: dict[str, str] = shown["streams"][0]
+    return tags
+
+
 def still_filters(picture: str, filters: str) -> list[str]:
     return ["-filter_complex", f"[0:{picture}]{filters}[picture]", "-map", "[picture]"]
 

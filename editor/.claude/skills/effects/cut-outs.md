@@ -1,11 +1,10 @@
 # Cut-outs
 
-`pmag cutouts <clip> --start <s> --end <s> [--of people|things] [--at x,y] [--guess best|largest] [--also x,y] [--without x,y] --json`
-cuts a subject out of a range, frame by frame, and saves the mattes. People use Apple
-Vision. With `--of things` and `--at`, trees, cars and other scenery are cut out and
-followed by the SAM model (needs `pmag models fetch cutouts`). Without `--at` Vision
-follows the biggest thing, and a crowd or a flash gives nothing: the command refuses with
-"No clear subject".
+`pmag cutouts <clip> --start <s> --end <s> [--of people|things] [--at x,y] [--guess best|largest] [--also x,y] [--without x,y] [--every-frame] --json`
+cuts a subject out of a range. People use Apple Vision; off a Mac
+they need `pmag models fetch subjects`. `--of things --at` cuts out trees, cars and other
+scenery and follows them with the SAM model (needs `pmag models fetch cutouts`).
+Without `--at` Vision follows the biggest thing; a crowd or a flash gives "No clear subject".
 
 - **First pick what the shot is about.** Look at stills of the clip and name the target in
   words before you choose a point: who or what the shot shows, together with what they use or
@@ -14,17 +13,19 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   objects: give each its own piece with the same `lands`, and they snap in as one (`--of
   people` for him, `--of things` at the pot). How much of the frame it may fill is your call
   for each shot. If a shot has no clear target, let it come in whole.
-- For people start with `--of people`: it keeps a couple whole where `--of things` may keep
-  one person or lose a face. It cuts out every person, and can miss a small or crouching one:
-  then use `--of things --at` on them.
-- **Look at every cut-out before it is used.** Read its `sheet` once: up to 8 frames, cropped
+- For people start with `--of people`: it keeps a couple whole where `--of things` may lose
+  one or a face. It takes every person, but can miss a small or crouching one: then use
+  `--of things --at`. Off a Mac, start where all of them are in view and `--at` one of them;
+  whoever comes in later needs
+  `--every-frame`, in an edit `"every_frame": true` (4 times as long).
+- **Look at every cut-out before using it.** Read its `sheet` once: up to 8 frames, cropped
   around each frame's cut-out, each as the picture with the matte's outline and the cut-out on
   magenta. Then `pmag check-cutout <id> good|bad --subject "what it should cut out" --seen
   "what the sheet shows"`. The `subject` matte, `object-keys`, grade zones and `object` refuse one
   that is not judged good. `check` in the answer is the verdict already given: don't look again.
 - **Cut a little more than the shot shows,** such as half a second on each side. Once that one is
-  judged good, a new range inside it is taken from it at once, with its verdict, so a small
-  move or trim of the shot costs nothing. With `--at`, the point must be on the subject on
+  judged good, a new range inside it is taken from it at once, with its verdict, so moving or
+  trimming the shot is free. With `--at`, the point must be on the subject on
   the new range's first frame too, else it is cut anew. `--of things` with no `--at` always is.
 - Good means all of these, in every cell: the whole subject (head, face, hands, feet, things
   held unless another piece cuts them out), nothing extra (another person, its shadow, ground, sky, a wall, something else in
@@ -45,8 +46,7 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   cutouts.steady=0`. When SAM keeps missing parts of clear objects,
   `cutouts.model=large` can find more of them (`pmag models fetch cutouts-large`, a
   download: ask first). `cutouts.steady`, `cutouts.detail` (`careful`) and `cutouts.model` are for the
-  whole folder, so changing one makes every cut-out it applies to need cutting
-  and checking again (`model`: those SAM made at a point). After three
+  whole folder, so changing one means cutting and checking its cut-outs again (`model`: those SAM made at a point). After three
   tries, judge it bad, leave the effect out and tell the user.
 - `empty_share` (over 0.3 is poor: the subject was lost or swapped) and `jump` (how much a
   cut-out overlaps the one before; a median under 0.8 or a `p10` under 0.5 means a flicker)
@@ -55,7 +55,7 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
   picture has empty frames, never filled. One covered by a crowd is lost, and at
   `cutouts.detail` fast it may drift onto people: use careful.
 - Vision only: `--at` is refused, with the subjects it found, when the point is not on one
-  on the first frame with a subject (for people too); people close together merge into one
+  on the first frame with a subject (for people too, followed or not); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
 - **Someone from one scene in another looks pasted on until the light agrees.** Build it, then
@@ -85,5 +85,3 @@ follows the biggest thing, and a crowd or a flash gives nothing: the command ref
 - An inset with the `subject` matte can have a `speed`, also a changing one, and `reverse`, and
   its cut-out follows. `at` is still a point on the first frame of the clip's range, which
   `reverse` shows last.
-
-Off a Mac, a cut-out of people needs `pmag models fetch subjects`.

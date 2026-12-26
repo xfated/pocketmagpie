@@ -407,6 +407,8 @@ def test_my_style_has_a_description_and_guesses_to_answer(address, empty):
     found = got(address, "/api/taste")
     assert [each["text"] for each in found["taste"]] == ["More animals"]
     assert found["unsure"] == []
+    listed = pmag("taste", "unsure", "list")
+    assert listed == {"unsure": [], "said_no_to": ["slow endings"]}
     for text in ("slow endings", "More animals"):
         with pytest.raises(AssertionError):
             pmag("taste", "unsure", "add", text, "--question", "Again?", *ask_)
