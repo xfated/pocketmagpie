@@ -437,3 +437,79 @@ def test_zoom_blur_keys_keep_their_time_in_a_later_shot():
     later = look_frames("zoom_blur", 64, first=15, strength=keys, **settings)[0]
     fixed = look_frames("zoom_blur", 64, first=15, strength=15 / 29, **settings)[0]
     assert np.abs(later - fixed).max() < 3
+
+
+TALL_WIDTH, TALL_HEIGHT = 180, 320
+MARK_RIGHT_OF_THE_MIDDLE = "drawbox=x=iw*0.7-4:y=ih/2-4:w=8:h=8:color=white:t=fill"
+
+
+def zoom_graph(width=TALL_WIDTH, height=TALL_HEIGHT, **settings):
+    on = Window(width, height, FPS, WINDOW_FRAMES, Path())
+    tool = TRANSITIONS["zoom"]
+    return tool.make(on, **dict(tool.settings.model_validate(settings)))
+
+
+def zoomed(paint, width, height, **settings):
+    return two_colour_frames(
+        zoom_graph(width, height, **settings),
+        width,
+        height,
+        WINDOW_FRAMES,
+        colours=("black", "black"),
+        chains=(f"format=gbrp,{paint}",) * 2,
+    )
+
+
+def middle_of_the_mark(frame):
+    down, across = np.nonzero(frame[..., 1] > 60)
+    weights = frame[down, across, 1]
+    return np.average(across, weights=weights), np.average(down, weights=weights)
+
+
+@pytest.mark.parametrize("blur", [0, 0.6])
+def test_a_turning_zoom_turns_clockwise_into_the_cut_and_on_out_of_it(blur):
+    frames = zoomed(
+        MARK_RIGHT_OF_THE_MIDDLE, TALL_WIDTH, TALL_HEIGHT, turn=90, blur=blur
+    )
+    here = cut_frame(WINDOW_FRAMES)
+    middle_across, middle_down = TALL_WIDTH / 2, TALL_HEIGHT / 2
+    across, down = middle_of_the_mark(frames[here - 1])
+    assert down > middle_down + 60 and abs(across - middle_across) < 30
+    across, down = middle_of_the_mark(frames[here])
+    assert down < middle_down - 60 and abs(across - middle_across) < 30
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"turn": 90, "depth": 2.8},
+        {"turn": 180, "depth": 3.5},
+        {"turn": 360, "depth": 4.5},
+        {"turn": 90, "depth": 3.8, "x": 0.4, "y": 0.6},
+        {"turn": 180, "depth": 5, "x": 0.4, "y": 0.6},
+    ],
+)
+@pytest.mark.parametrize("width, height", [(180, 320), (320, 180)])
+def test_a_turning_zoom_shows_no_edge_at_the_depths_its_help_names(
+    width, height, settings
+):
+    border = "drawbox=color=white:t=2"
+    frames = zoomed(border, width, height, **settings)
+    assert frames[0].max() > 200
+    assert frames[1:-1].max() < 30
+
+
+def test_a_turning_zoom_keeps_its_point_in_place():
+    mark = "drawbox=x=iw*0.4-4:y=ih*0.6-4:w=8:h=8:color=white:t=fill"
+    frames = zoomed(
+        mark, TALL_WIDTH, TALL_HEIGHT, turn=180, depth=5, x=0.4, y=0.6, blur=0
+    )
+    for frame in frames:
+        assert middle_of_the_mark(frame) == pytest.approx(
+            (TALL_WIDTH * 0.4, TALL_HEIGHT * 0.6), abs=1.5
+        )
+
+
+def test_a_turning_zoom_out_is_refused():
+    with pytest.raises(ValidationError, match="turn with way out"):
+        transitions.check("zoom", {"turn": 90, "way": "out"})

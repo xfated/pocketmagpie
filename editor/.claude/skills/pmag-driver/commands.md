@@ -3027,12 +3027,14 @@ Zooms into a point with radial blur, and the next shot comes out of the same poi
 - `way`: {"default": "in", "description": "in zooms into the point and the next shot comes out of it. out pulls back from it, and the next shot grows from small to fill the frame.", "enum": ["in", "out"], "type": "string"}
 - `ease`: {"anyOf": [{"enum": ["linear", "cubic-in", "cubic-out", "cubic-in-out"], "type": "string"}, {"items": {"type": "number"}, "maxItems": 4, "minItems": 4, "type": "array"}, {"type": "null"}], "default": null, "description": "How the zoom runs over the whole length, into the cut and out of it as one move: linear, cubic-in, cubic-out, cubic-in-out or a curve [x1, y1, x2, y2], as on keys. linear keeps one speed through the cut. Left out, it speeds up into the cut and slows down after it."}
 - `fill`: {"default": "black", "description": "What shows around a shot smaller than the frame, with way out.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `turn`: {"default": 0, "description": "Degrees, clockwise, that the picture has turned at the cut: the shot before turns from 0 to turn as it zooms in, and the next shot turns on from -turn to 0. For spinning into something round and out of the next round thing. Too little depth shows the picture's edge. On 9:16 and 16:9 with the default blur, x and y 0.5 need 2.8 for 90 degrees, 3.5 for 180 and 4.5 for 360. 0.1 off the middle needs 3.8 for 90 and 5 for 180, and more blur or a point further out needs more. Not with way out.", "maximum": 360, "minimum": -360, "type": "number"}
 
 Examples:
 
 - `{}`
 - `{"x": 0.3, "y": 0.6, "depth": 6, "blur": 1}`
 - `{"way": "out", "depth": 2.5, "ease": [0.3, 0, 0.2, 1], "fill": "white"}`
+- `{"turn": 90}`
 
 ## Mattes
 
