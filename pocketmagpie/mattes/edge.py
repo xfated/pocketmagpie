@@ -122,7 +122,14 @@ def _at_rows(edge: Edges, rows: int) -> Edges:
 def _edge_since(edges: Edges, since: float) -> Edges:
     low = max(0, min(floor(since), len(edges) - 2))
     high = min(low + 1, len(edges) - 1)
-    return np.asarray(edges[low] + (edges[high] - edges[low]) * (since - low))
+    share = since - low
+    step = edges[high] - edges[low]
+    if 0 <= share <= 1:
+        return np.asarray(edges[low] + step * share)
+    crosses = edges[low] < 1
+    usual = float(np.median(step[crosses])) if crosses.any() else 0.0
+    near, beyond = (low, share) if share < 0 else (high, share - 1)
+    return np.where(edges[near] < 1, edges[near] + usual * beyond, 1)
 
 
 def shown_up_to(

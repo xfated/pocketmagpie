@@ -616,6 +616,13 @@ def shape_between(
         return near
     ways = [_middle_of(after) - _middle_of(before), np.zeros(2)]
     ways.append(_middle_of(_largest_part(after)) - _middle_of(_largest_part(before)))
+    if not 0 <= share <= 1:
+        way = max(
+            ways,
+            key=lambda way: np.count_nonzero(_moved(before, way) & (after > 127)),
+        )
+        beyond = share if share < 0 else share - 1
+        return np.asarray(_moved(near, way * beyond) * np.uint8(255))
     moved = [
         (_moved(before, way * share), _moved(after, way * (share - 1))) for way in ways
     ]
@@ -623,8 +630,6 @@ def shape_between(
         (pair for pair in moved if not any(map(_is_flat, pair))),
         key=lambda pair: np.count_nonzero(pair[0] & pair[1]),
     )
-    if not 0 <= share <= 1:
-        return np.asarray((one if share < 0 else other) * np.uint8(255))
     from_one, from_other = _signed_distances(one), _signed_distances(other)
     distance = from_one + (from_other - from_one) * share
     found = np.asarray(np.clip(127.5 + 127.5 * distance, 0, 255), np.uint8)
