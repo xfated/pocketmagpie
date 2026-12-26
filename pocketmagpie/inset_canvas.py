@@ -99,12 +99,19 @@ class Canvas(NamedTuple):
         across, down = zip(*map(self._reach_unturned, frames), strict=True)
         return min(diagonal, 2 * max(across)), min(diagonal, 2 * max(down))
 
+    @property
+    def room(self) -> tuple[int, int]:
+        across, down = (
+            math.ceil(BLUR_REACH_IN_SIGMAS * max(way))
+            for way in zip(*self.smear, strict=True)
+        )
+        return across, down
+
     def size(self, picture: tuple[int, int]) -> tuple[int, int]:
-        room = [math.ceil(BLUR_REACH_IN_SIGMAS * max(way)) for way in zip(*self.smear)]
         held = self._held(picture)
         wide, high = (
             math.ceil((edge + 2 * (reach + SPARE_PIXELS)) / 2) * 2
-            for edge, reach in zip(held, room, strict=True)
+            for edge, reach in zip(held, self.room, strict=True)
         )
         return wide, high
 
@@ -115,7 +122,7 @@ class Canvas(NamedTuple):
         return (
             f",format=gbrap,pad=w={wide}:h={high}:x='(ow-iw)/2':y='(oh-ih)/2':"
             f"color=black@0:eval=frame{self._carried_on_past_the_frame(picture)},premultiply=inplace=1"
-            f"{self._turned(shown, picture)}{self._blurred(shown, name)},unpremultiply=inplace=1"
+            f"{self._turned(shown, picture)}{self.blurred(shown, name)},unpremultiply=inplace=1"
         )
 
     def _carried_on_past_the_frame(self, picture: tuple[int, int]) -> str:
@@ -150,7 +157,7 @@ class Canvas(NamedTuple):
             size = f":ow={wide}:oh={high}"
         return f",rotate=a='({degrees})*PI/180'{size}:c=black@0"
 
-    def _blurred(self, shown: range, name: str) -> str:
+    def blurred(self, shown: range, name: str) -> str:
         smear = self.smear[shown.start - self.first : shown.stop - self.first]
         moving = [number for number, way in enumerate(smear) if any(way)]
         if not moving:
