@@ -156,9 +156,10 @@ def _anchor_in_clip(cut: SavedCutouts, number: float, anchor: Anchor) -> Point:
         )
         x, y = (before + (after - before) * share).tolist()
         return x, y
-    if not cut.present_at(number):
+    matte = cut.matte(number)
+    if not matte.any():
         return np.nan, np.nan
-    left, top, wide, tall = exact_box(cut.matte(number) > 0)
+    left, top, wide, tall = exact_box(matte > 0)
     across, down = ANCHORS[anchor]
     return left + wide * across, top + tall * down
 

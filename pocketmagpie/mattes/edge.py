@@ -1,4 +1,4 @@
-from math import floor
+from math import ceil, floor
 from typing import NamedTuple
 
 import cv2
@@ -120,16 +120,22 @@ def _at_rows(edge: Edges, rows: int) -> Edges:
 
 
 def _edge_since(edges: Edges, since: float) -> Edges:
-    low = max(0, min(floor(since), len(edges) - 2))
-    high = min(low + 1, len(edges) - 1)
-    share = since - low
-    step = edges[high] - edges[low]
-    if 0 <= share <= 1:
-        return np.asarray(edges[low] + step * share)
-    crosses = edges[low] < 1
-    usual = float(np.median(step[crosses])) if crosses.any() else 0.0
-    near, beyond = (low, share) if share < 0 else (high, share - 1)
-    return np.where(edges[near] < 1, edges[near] + usual * beyond, 1)
+    last = len(edges) - 1
+    if since < 0:
+        return np.asarray(edges[0] + _steady_step(edges[:3]) * since)
+    if since > last:
+        return np.asarray(edges[last] + _steady_step(edges[-3:]) * (since - last))
+    low, high = floor(since), ceil(since)
+    return np.asarray(edges[low] + (edges[high] - edges[low]) * (since - low))
+
+
+def _steady_step(edges: Edges) -> Edges:
+    steps = np.diff(edges, axis=0)
+    if not len(steps):
+        return np.zeros_like(edges[0])
+    keeps_on = (np.sign(steps) == np.sign(steps[0])).all(axis=0)
+    slowest = np.sign(steps[0]) * np.abs(steps).min(axis=0)
+    return np.where(keeps_on, slowest, 0).astype(np.float32)
 
 
 def shown_up_to(
