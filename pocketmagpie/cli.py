@@ -1975,8 +1975,8 @@ def captions(
     without_voice. A placed sound with voice has its words too: a generated one brings
     them, and a recorded one is heard once. With no speech model, a cut whose shots are
     all silent and whose voices are all generated gets the voices' words, and not_heard
-    names the clips. The text is kept in the project, and is out of date when a clip, its times, its speed,
-    its sound_before, its sound_after or a placed voice change.
+    names the clips. The text is kept in the project, and is out of date when a clip,
+    its times, its speed, its sound_before, its sound_after or a placed voice change.
     """
     folder = announced_folder()
     if dry_run:

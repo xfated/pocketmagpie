@@ -648,10 +648,12 @@ def make_captions(
         if id not in todo
     }
     not_heard: list[str] = []
-    without_voice: list[str] = []
-    if not every_clip:
-        silent = {id for id, (f, _) in todo.items() if _known_without_voice(folder, f)}
-        without_voice = [_clip_name(todo.pop(id)[0]) for id in sorted(silent)]
+    silent = [
+        id
+        for id, (file, _) in todo.items()
+        if not every_clip and _known_without_voice(folder, file)
+    ]
+    without_voice = [_clip_name(todo.pop(id)[0]) for id in silent]
     if todo or unheard:
         try:
             transcriber.check_ready()
