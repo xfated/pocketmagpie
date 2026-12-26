@@ -220,6 +220,53 @@ def made_between(fps: float, picture_size: tuple[int, int]) -> str:
     return MADE_BETWEEN.format(name=f"@of{width}x{height}", fps=fps)
 
 
+MADE_ON_REEL_FRAMES = re.compile(
+    rf"{MAKING_FILTER}(?P<size>@of\d+x\d+)=fps=(?P<fps>\d+)\.0(?P<how>[^,]+)"
+    r"(?P<after>,fps=\d+\.0:start_time=0(?:,trim=start_frame=(?P<run_up>\d+))?.*)"
+)
+
+
+class MadeInTurns(NamedTuple):
+    makers: list[str]
+    joined: str
+
+
+def made_in_turns(filters: str, frames: int, makers: int) -> MadeInTurns | None:
+    found = MADE_ON_REEL_FRAMES.search(filters)
+    if not found or makers < 2:
+        return None
+    before, size, how, after = (
+        filters[: found.start()],
+        *found.group("size", "how", "after"),
+    )
+    fps, first = int(found["fps"]), int(found["run_up"] or 0)
+
+    def made_by(maker: int) -> str:
+        start, end = (
+            max(0, math.ceil((frame - maker) / makers))
+            for frame in (first, first + frames)
+        )
+        # Every maker reads all the pictures, because the movement it finds in one depends
+        # on those before. Ticks that a reel frame divides keep the times exact.
+        return (
+            f"{before}settb=expr=intb/{fps},setpts=PTS-round({maker}/{fps}/TB),"
+            f"{MAKING_FILTER}{size}=fps={fps}/{makers}{how},"
+            f"trim=start_pts={start}:end_pts={end}"
+        )
+
+    # interleave drops the last picture that it gets, so each input repeats its last one.
+    inputs = "".join(
+        f"[{maker}:v:0]settb=1/{fps},setpts=PTS+{maker},"
+        f"tpad=stop=1:stop_mode=clone[{maker}];"
+        for maker in range(makers)
+    )
+    labels = "".join(f"[{maker}]" for maker in range(makers))
+    return MadeInTurns(
+        [made_by(maker) for maker in range(makers)],
+        f"{inputs}{labels}interleave=nb_inputs={makers}{after}[made]",
+    )
+
+
 def times_too_large_to_make(picture_size: tuple[int, int]) -> int:
     return math.ceil(math.sqrt(math.prod(picture_size) / LARGEST_PICTURE_TO_MAKE))
 

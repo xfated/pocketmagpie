@@ -219,3 +219,38 @@ def test_a_clip_with_wide_pixels_shows_the_same_part_as_made_whole(tmp_path):
 )
 def test_a_steadied_shot_is_made_with_room_for_being_enlarged(inner, uses, made):
     assert compose.size_to_steady((2160, 3840), (2160, 3840), inner, uses, 30) == made
+
+
+@pytest.mark.parametrize(
+    ("read_wide", "drawn"),
+    [
+        pytest.param(720, (1440, 2560), id="a small copy"),
+        pytest.param(2160, (2160, 3840), id="the original"),
+        pytest.param(180, (720, 1280), id="less than is shown"),
+    ],
+)
+def test_a_moving_shot_is_drawn_at_most_twice_as_large_as_it_is_read(read_wide, drawn):
+    crop = compose._pixels_worth_drawing((2160.0, 3840.0), read_wide, 720)
+    assert crop == drawn
+
+
+@pytest.mark.parametrize(
+    ("kind", "final", "drawn"),
+    [
+        pytest.param("video", False, (2560, 1440), id="a draft of a video"),
+        pytest.param("video", True, (3840, 2160), id="a final of a video"),
+        pytest.param("photo", False, (3840, 2160), id="a draft of a photo"),
+        pytest.param("photo", True, (3840, 2160), id="a final of a photo"),
+    ],
+)
+def test_only_a_moving_video_in_a_draft_is_drawn_smaller(
+    tmp_path, monkeypatch, kind, final, drawn
+):
+    crops = []
+    monkeypatch.setattr(
+        moves, "stage", lambda uses, crop, *_: crops.append(crop) or ((), "")
+    )
+    file = UHD.model_copy(update={"kind": kind})
+    shown = (WHOLE, (1280, 720), 30, final, Playback(1), (0, 30), [frame_move()], None)
+    compose.geometry(open_folder(tmp_path), file, *shown)
+    assert crops == [drawn]

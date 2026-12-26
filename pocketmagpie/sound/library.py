@@ -14,6 +14,7 @@ from pocketmagpie.library import (
     Library,
     odd_record,
     plain_record,
+    read_once_until_changed,
     record_file,
     write_with_record,
 )
@@ -38,6 +39,7 @@ ROLE_NAME = "^[a-z_]{1,40}$"
 MOST_SOUND_BYTES = 500 * 1024 * 1024
 
 
+@read_once_until_changed
 def read_sound(path: Path) -> Seconds:
     try:
         text = run_tool(
