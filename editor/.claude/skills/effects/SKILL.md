@@ -139,7 +139,7 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Tiles from a point**: the next shot spreads from where something happens in this one
 - **Scattered block reveal**: blocks of random sizes pop in until the next shot covers the frame
 - **Same-framing swap**: two shots with the same framing swap on the beats, such as day and night
-- **Match cut**: one simple shape or movement stays in place while the world round it changes. From a balloon, sun, wheel or plate, into another
+- **Match cut**: one simple shape or movement stays in place while the world round it changes. For two shots that share a shape, such as a balloon, sun, wheel or plate
 
 ### The next shot opens inside this one
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.

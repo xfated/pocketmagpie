@@ -66,6 +66,8 @@ MADE_SIZE = re.compile(MAKING_FILTER + r"@of(\d+)x(\d+)=")
 LARGEST_PICTURE_TO_MAKE = 5120 * 3200
 HELD_FOR_THE_LAST = "tpad=stop=3:stop_mode=clone"
 PICTURES_OF_RUN_UP = 3
+# At normal speed pictures are one frame apart, give or take a tick of the file's clock.
+CLOSE_ENOUGH_IN_FRAMES = 0.95
 
 # ffmpeg cuts times off to whole ticks, so a picture that falls exactly between two frames
 # can go to either. Played a little later it always goes to the second, and last_moment_shown
@@ -205,13 +207,18 @@ def _made_within_the_limit(fps: float, picture_size: tuple[int, int]) -> str:
 
 # minterpolate bends a picture made between two that are far apart, such as an arm close to
 # the camera, and passes on unchanged a picture that falls exactly on a frame.
-def _filmed_where_enough_are_filmed(fps: float) -> str:
-    closer_than_a_frame = f"lt((PTS-PREV_INPTS)*TB*{fps},1)"
-    on_nearest_frame = f"round(PTS*TB*{fps})/{fps}/TB"
-    first_on_its_frame = "isnan(prev_selected_pts)+gt(pts,prev_selected_pts)"
+def _snap_filmed_pictures_to_frames(fps: float) -> str:
+    due = f"PTS*TB*{fps}"
+    gap = f"(PTS-PREV_INPTS)*TB*{fps}"
+    one_tick = f"TB*{fps}"
+    nearest_to_a_frame = f"lte(abs({due}-round({due})),{gap}/2+{one_tick})"
+    # setpts cuts times off to whole ticks, which can put a picture just before its frame.
+    on_the_frame = f"round(round({due})/{fps}/TB)"
+    dropped_as_a_repeat = "PREV_OUTPTS"
     return (
-        f"setpts='if({closer_than_a_frame},{on_nearest_frame},PTS)',"
-        f"select='{first_on_its_frame}'"
+        f"setpts='if(lt({gap},{CLOSE_ENOUGH_IN_FRAMES}),"
+        f"if({nearest_to_a_frame},{on_the_frame},{dropped_as_a_repeat}),PTS)',"
+        "select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'"
     )
 
 
@@ -227,7 +234,7 @@ def on_reel_frames(
         return f"settb=AVTB,setpts={later},fps={fps}:start_time=0,"
     assert picture_size
     made = _made_within_the_limit(fps, picture_size)
-    filmed = _filmed_where_enough_are_filmed(fps)
+    filmed = _snap_filmed_pictures_to_frames(fps)
     return (
         f"{HELD_FOR_THE_LAST},setpts={retimed},{filmed},{made},fps={fps}:start_time=0,"
     )
