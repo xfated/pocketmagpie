@@ -230,7 +230,15 @@ def test_the_song_is_told_in_seconds_of_the_video(folder, monkeypatch):
             Bar(start=8, end=12, energy=0.8, band="mid"),
         ],
     )
-    change = {"strength": 9, "level": 4, "low": 1, "mid": 2, "high": 3, "notes": 0}
+    change = {
+        "sure": 0.5,
+        "strength": 9,
+        "level": 4,
+        "low": 1,
+        "mid": 2,
+        "high": 3,
+        "notes": 0,
+    }
     changes = [ReelChange(at=at, reel=None, beat=None, **change) for at in (2, 6, 9.5)]
     monkeypatch.setattr(highlights, "analysis_of_placed_song", lambda _: heard)
     monkeypatch.setattr(highlights, "reel_changes", lambda _: changes)

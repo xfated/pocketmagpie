@@ -1,3 +1,4 @@
+import json
 import wave
 
 import numpy as np
@@ -10,10 +11,11 @@ from pocketmagpie.cli import app
 from pocketmagpie.project import change_settings
 from pocketmagpie.song import RATE, Song
 from pocketmagpie.song_changes import find_changes
-from pocketmagpie.state import open_folder
+from pocketmagpie.state import SongChangesSettings, folder_settings, open_folder
 
 BEATS = [0.5 * number for number in range(64)]
 HALF_SECONDS = 16
+LEAST_SURE = SongChangesSettings().least_sure
 
 
 def tones(*pitches, seconds=HALF_SECONDS):
@@ -30,8 +32,8 @@ def at_level(samples):
     return (0.1 * samples / np.sqrt(np.mean(samples**2))).astype(np.float32)
 
 
-def found(*parts):
-    return find_changes(np.concatenate(parts), BEATS, 16, 4)
+def found(*parts, downbeats=BEATS[::4], least_sure=LEAST_SURE):
+    return find_changes(np.concatenate(parts), BEATS, downbeats, 16, least_sure)
 
 
 def test_a_hiss_that_joins_at_the_same_loudness_is_a_change():
@@ -41,6 +43,20 @@ def test_a_hiss_that_joins_at_the_same_loudness_is_a_change():
     assert abs(change.level) < 1
     assert change.high > 20
     assert change.strength > 8
+
+
+def test_a_change_heard_over_a_few_beats_only_is_found():
+    hiss_passes = at_level(tones(110, seconds=2) + noise(seconds=2))
+    changes = found(tones(110), hiss_passes, tones(110, seconds=14))
+    assert any(HALF_SECONDS <= change.at <= HALF_SECONDS + 2 for change in changes)
+
+
+def test_a_downbeat_makes_a_place_surer():
+    parts = tones(110), at_level(tones(110) + noise())
+    [on_it] = found(*parts, downbeats=[16.0])
+    [off_it] = found(*parts, downbeats=[], least_sure=0)[:1]
+    assert on_it.at == off_it.at == HALF_SECONDS
+    assert on_it.sure > off_it.sure
 
 
 def test_a_chord_change_at_the_same_level_is_a_change_of_notes():
@@ -66,7 +82,7 @@ def test_a_silent_song_has_no_change():
 
 def test_beats_too_far_apart_to_be_a_pulse_are_filled_with_even_steps():
     samples = np.concatenate([tones(220, 277.2, 329.6), tones(233.1, 293.7, 349.2)])
-    [change] = find_changes(samples, [2.0, 28.0], 16, 4)
+    [change] = find_changes(samples, [2.0, 28.0], [2.0], 16, LEAST_SURE)
     assert abs(change.at - HALF_SECONDS) < 0.5
 
 
@@ -91,7 +107,8 @@ def test_the_song_lists_its_changes_in_song_and_reel_time(folder):
     [change] = pmag("song")["changes"]
     assert (change["at"], change["reel"], change["beat"]) == (16, 16, "32b")
     assert set(change) == {
-        *("at", "reel", "beat", "strength", "level", "low", "mid", "high", "notes")
+        *("at", "reel", "beat", "sure", "strength"),
+        *("level", "low", "mid", "high", "notes"),
     }
 
     change_settings(folder, {"song": {"start": 17}})
@@ -119,6 +136,16 @@ def test_a_change_is_found_where_no_beats_were(folder, monkeypatch):
     assert pmag("song")["no_beats"] == [{"start": 0, "end": 24, "reel": None}]
 
 
+def test_a_folder_with_the_removed_loudness_setting_still_opens(folder):
+    saved = {"song_changes": {"reach": 8, "least_db": 6.0}}
+    (folder.state / "folder.json").write_text(json.dumps(saved))
+
+    settings = folder_settings(folder).song_changes
+
+    assert (settings.reach, settings.least_sure) == (8, LEAST_SURE)
+    assert [change["at"] for change in pmag("song")["changes"]] == [16]
+
+
 def test_changes_are_kept_until_the_beats_change(folder, monkeypatch):
     kept = song_changes.song_changes(folder)
 
@@ -129,6 +156,8 @@ def test_changes_are_kept_until_the_beats_change(folder, monkeypatch):
     assert song_changes.song_changes(folder) == kept
 
     path = folder.artifacts / "beats.json"
-    Song.load(path).model_copy(update={"beats": BEATS[1:]}).save(path)
-    with pytest.raises(AssertionError, match="decoded again"):
-        song_changes.song_changes(folder)
+    saved = Song.load(path)
+    for changed in ({"beats": BEATS[1:]}, {"downbeats": BEATS[1::4]}):
+        saved.model_copy(update=changed).save(path)
+        with pytest.raises(AssertionError, match="decoded again"):
+            song_changes.song_changes(folder)
