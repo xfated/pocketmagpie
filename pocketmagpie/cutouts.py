@@ -53,7 +53,15 @@ HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
 PLACE_DIGITS = 6
-LEFT_OUT_PIXELS = 4
+ALONG_VERSION = 2
+# The model draws its cut-outs about 5 pixels coarse at 640 on the long edge, which rounds
+# the corners of a roof. Guided filters with these numbers brought them back to the edge
+# seen in the picture, on the sails of the Sydney Opera House.
+ALONG_EDGE = 1280
+ALONG_REACHES = (1 / 128, 1 / 160, 1 / 256)
+ALONG_LEAST_FIT = 0.4
+ALONG_FLAT_AREAS = 1e-5
+LEFT_OUT_HEIGHTS = 1 / 160
 
 Point = tuple[float, float]
 PixelFormat = Literal["rgb24", "gray"]
@@ -586,26 +594,26 @@ def _nearest(number: float) -> int:
 def shape_between(
     before: NDArray[np.uint8], after: NDArray[np.uint8], share: float
 ) -> NDArray[np.uint8]:
+    near = before if share < 0.5 else after
     if _is_flat(before) or _is_flat(after):
-        return before if share < 0.5 else after
+        return near
     ways = [_middle_of(after) - _middle_of(before), np.zeros(2)]
     ways.append(_middle_of(_largest_part(after)) - _middle_of(_largest_part(before)))
+    moved = [
+        (_moved(before, way * share), _moved(after, way * (share - 1))) for way in ways
+    ]
     one, other = max(
-        (
-            (_moved(before, way * share), _moved(after, way * (share - 1)))
-            for way in ways
-        ),
+        (pair for pair in moved if not any(map(_is_flat, pair))),
         key=lambda pair: np.count_nonzero(pair[0] & pair[1]),
     )
-    near = one if share < 0.5 else other
-    distance = _signed_distances(one)
-    distance += (_signed_distances(other) - distance) * share
+    from_one, from_other = _signed_distances(one), _signed_distances(other)
+    distance = from_one + (from_other - from_one) * share
     found = np.asarray(np.clip(127.5 + 127.5 * distance, 0, 255), np.uint8)
-    found[_parts_left_out(near, distance)] = 255
+    found[_parts_left_out(one if share < 0.5 else other, distance >= 0)] = 255
     return found
 
 
-def _is_flat(matte: NDArray[np.uint8]) -> bool:
+def _is_flat(matte: NDArray[Any]) -> bool:
     return bool(matte.min() == matte.max())
 
 
@@ -620,14 +628,19 @@ def _largest_part(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
 
 
 def _parts_left_out(
-    near: NDArray[np.bool_], distance: NDArray[np.float32]
+    near: NDArray[np.bool_], drawn: NDArray[np.bool_]
 ) -> NDArray[np.bool_]:
-    drawn = distance >= 0
-    far = near & (_signed_distances(drawn) < -LEFT_OUT_PIXELS)
+    reach = LEFT_OUT_HEIGHTS * near.shape[0]
+    side = 6 * round(reach) + 1
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side))
+    thick = cv2.morphologyEx(near.astype(np.uint8), cv2.MORPH_OPEN, disc) > 0
+    labels = cv2.connectedComponents(near.astype(np.uint8))[1]
+    apart = ~np.isin(labels, np.unique(labels[drawn & near]))
+    left_out = near & ~drawn & (~thick | apart)
+    far = left_out & (_signed_distances(drawn) < -reach)
     if not far.any():
-        return far
-    close_to_far = _signed_distances(far) > -2 * LEFT_OUT_PIXELS
-    return np.asarray(near & ~drawn & close_to_far)
+        return np.asarray(far)
+    return np.asarray(left_out & (_signed_distances(far) > -2 * reach))
 
 
 def _moved(matte: NDArray[np.uint8], by: NDArray[np.float64]) -> NDArray[np.bool_]:
@@ -662,12 +675,68 @@ def load_saved(path: Path) -> SavedCutouts:
         )
 
 
+def load_along_the_picture(path: Path, proxy: Path, video: Video) -> SavedCutouts:
+    rough = load_saved(path)
+    key = short_fingerprint([ALONG_VERSION, cut_out_hash(path), proxy.name], 24)
+    kept = path.with_name(f"along-{key}.npz")
+    if kept.exists():
+        return load_saved(kept)
+    size = fit(video.width, video.height, ALONG_EDGE)
+    first, total = round(rough.start * rough.fps), len(rough.present)
+    pictures = pictures_of(proxy, size, first, total, rough.fps, "gray")
+    found = [
+        np.packbits(along_the_picture(rough.matte(number), picture[..., 0]))
+        for number, picture in enumerate(pictures)
+    ]
+    # A proxy can hold a frame less than its stated length.
+    present = rough.present[: len(found)]
+    _write_npz(
+        kept,
+        bits=np.stack(found),
+        present=present & [each.any() for each in found],
+        shape=np.array(size[::-1]),
+        fps=rough.fps,
+        start=rough.start,
+    )
+    return load_saved(kept)
+
+
+def along_the_picture(
+    matte: NDArray[np.uint8], picture: NDArray[np.uint8]
+) -> NDArray[np.bool_]:
+    light = np.asarray(picture / np.float32(255), np.float32)
+    enlarged = cv2.resize(matte, light.shape[::-1], interpolation=cv2.INTER_LINEAR)
+    inside = np.asarray(enlarged / np.float32(255), np.float32)
+    for reach in ALONG_REACHES:
+        pixels = max(1, round(reach * max(light.shape)))
+        inside = np.asarray(_guided(inside, light, pixels) > 0.5, np.float32)
+    return np.asarray(inside > 0)
+
+
+def _guided(
+    inside: NDArray[np.float32], light: NDArray[np.float32], reach: int
+) -> NDArray[np.float32]:
+    def around(values: NDArray[np.float32]) -> NDArray[np.float32]:
+        side = 2 * reach + 1
+        return np.asarray(cv2.boxFilter(values, -1, (side, side)), np.float32)
+
+    mean_light, mean_inside = around(light), around(inside)
+    together = around(light * inside) - mean_light * mean_inside
+    light_varies = around(light * light) - mean_light**2 + ALONG_FLAT_AREAS
+    inside_varies = around(inside * inside) - mean_inside**2 + ALONG_FLAT_AREAS
+    follows_light = together / light_varies
+    otherwise = mean_inside - follows_light * mean_light
+    guided = around(follows_light) * light + around(otherwise)
+    fit_here = around(together * follows_light) / around(inside_varies)
+    return np.asarray(np.where(fit_here > ALONG_LEAST_FIT, guided, inside), np.float32)
+
+
 def resized(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:
     if matte.shape == (size[1], size[0]):
         return matte
-    return np.asarray(
-        cv2.resize(matte, size, interpolation=cv2.INTER_NEAREST), np.uint8
-    )
+    shrinks = size[1] < matte.shape[0]
+    way = cv2.INTER_AREA if shrinks else cv2.INTER_NEAREST
+    return np.asarray(cv2.resize(matte, size, interpolation=way), np.uint8)
 
 
 def grown_matte(matte: NDArray[np.uint8], by: Fraction) -> NDArray[np.uint8]:

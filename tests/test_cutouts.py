@@ -13,6 +13,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
     Of,
     Target,
+    along_the_picture,
     cache_path,
     cutouts_command,
     fill_gaps,
@@ -774,3 +775,56 @@ def test_a_thin_limb_that_moves_far_stays_on_its_body():
     lower_arm = boxed(40, 60, 160, 8)
     drawn = between(body | arm, body | lower_arm) & ~body
     assert drawn[:, 45:90].any(axis=0).all()
+
+
+def drawn_between(before, after, share):
+    return (
+        shape_between(
+            before.astype(np.uint8) * 255, after.astype(np.uint8) * 255, share
+        )
+        > 127
+    )
+
+
+def test_an_outline_that_moves_far_does_not_jump_at_half_way():
+    tall = 150
+    before, after = boxed(100, 200, tall=tall), boxed(100, 230, tall=tall)
+    just_before, just_after = (drawn_between(before, after, at) for at in (0.49, 0.51))
+    assert (just_before ^ just_after).sum() < 3 * tall
+
+
+def test_a_gap_at_the_side_of_a_thing_that_fills_the_picture_stays():
+    before, after = boxed(20, 620, 0, 360), boxed(60, 580, 0, 360)
+    for share in (0.25, 0.5, 0.75):
+        gap = 20 + 40 * share
+        assert (~drawn_between(before, after, share)).sum() == pytest.approx(
+            gap * 360, rel=0.2
+        )
+
+
+def a_sail_and_its_coarse_cut_out():
+    sail = np.zeros((1280, 1280), np.uint8)
+    cv2.fillPoly(sail, [np.array([[400, 240], [400, 1000], [1120, 1000]])], 1)
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (31, 31))
+    coarse = cv2.resize(cv2.morphologyEx(sail, cv2.MORPH_OPEN, disc), (640, 640))
+    return sail > 0, coarse * np.uint8(255)
+
+
+def wrong_pixels(found, sail):
+    return np.count_nonzero(cv2.resize(found.astype(np.uint8), sail.shape) != sail)
+
+
+def test_a_rounded_corner_is_brought_back_to_the_edge_in_the_picture():
+    sail, coarse = a_sail_and_its_coarse_cut_out()
+    sky = 150 + np.linspace(0, 40, 1280)
+    picture = np.where(sail, 90, sky).astype(np.uint8)
+    found = along_the_picture(coarse, picture)
+    assert 2 * wrong_pixels(found, sail) < wrong_pixels(coarse > 127, sail)
+
+
+def test_a_cut_out_stays_where_the_picture_shows_no_edge():
+    sail, coarse = a_sail_and_its_coarse_cut_out()
+    blocks = np.random.default_rng(1).integers(60, 200, (64, 64), np.uint8)
+    picture = blocks.repeat(20, 0).repeat(20, 1)
+    found = along_the_picture(coarse, picture)
+    assert wrong_pixels(found, sail) < 1.5 * wrong_pixels(coarse > 127, sail)

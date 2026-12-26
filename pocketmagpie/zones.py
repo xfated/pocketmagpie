@@ -20,7 +20,7 @@ from pocketmagpie.cutouts import (
     grown_matte,
     held_picture,
     last_picture,
-    load_saved,
+    load_along_the_picture,
     picture_frame,
     place_due,
     resized,
@@ -47,7 +47,7 @@ from pocketmagpie.tools import encode_frames
 if TYPE_CHECKING:
     from pocketmagpie.assemble import Clip
 
-ZONES_VERSION = 2
+ZONES_VERSION = 3
 MOST_ZONES = 8
 FOLLOW_MARGIN: Seconds = 1
 SIGMAS_PER_EDGE = 3
@@ -445,7 +445,9 @@ def window_of(
     ]
 
     def load() -> Window:
-        saved = load_saved(cut_out) if cut_out else None
+        saved = None
+        if cut_out and (video := filmed.file.video):
+            saved = load_along_the_picture(cut_out, proxy, video)
         return Window(shape, thing, filmed.size, track, saved)
 
     return Windowing(made_from, load)

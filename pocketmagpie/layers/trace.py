@@ -13,8 +13,8 @@ from pocketmagpie.layers import cached_layer, drawn_once_while_held
 from pocketmagpie.layers import path as drawing
 from pocketmagpie.layers.path import Course, Form, Pose
 
-VERSION = 2
-# Fine enough for cut-outs, which are 640 pixels on their long edge, and the same for
+VERSION = 3
+# Fine enough for cut-outs, which are 1280 pixels on their long edge, and the same for
 # every frame size, so that drafts and finals trace the same outline.
 GRID_LINES = 1280
 HIDDEN_WITHIN_HEIGHTS = 0.01
@@ -22,6 +22,10 @@ SHOWN_BEYOND_HEIGHTS = 0.015
 RUN_OFF_HEIGHTS = 0.01
 SHORTEST_BIT_HEIGHTS = 0.02
 SMALLEST_PIECE_SHARE = 0.02
+# Smoothing moves the steps of a cut-out's edge by less than this many grid lines, and
+# the corners of a roof by more: seen on the sails of the Sydney Opera House.
+CORNER_MOVES = 0.5
+CORNER_REACH = 2.5
 FOLLOWED_WITHIN_HEIGHTS = 0.1
 RECOUNTED_BEYOND_TIMES = 1.5
 SAME_EXTREME_HEIGHTS = 2 / GRID_LINES
@@ -105,15 +109,23 @@ def _smoothed_ring(points: np.ndarray, height: int, smooth: float) -> np.ndarray
     course = drawing.course_of(np.vstack([points, points[:1]]))
     count = max(FEWEST_RING_POINTS, round(course.length * GRID_LINES / height))
     even: np.ndarray = course.at(np.linspace(0, course.length, count, endpoint=False))
-    sigma = smooth * GRID_LINES
-    if not sigma:
+    if not smooth:
         return even
+    rounded = _blurred_ring(even, smooth * GRID_LINES)
+    sharp = _blurred_ring(even, min(1, smooth * GRID_LINES))
+    moved = np.linalg.norm(sharp - rounded, axis=1) * GRID_LINES / height
+    nearby = _blurred_ring(moved[:, None], CORNER_REACH)
+    corner = np.clip(nearby / CORNER_MOVES - 1, 0, 1)
+    return np.asarray(rounded + (sharp - rounded) * corner)
+
+
+def _blurred_ring(ring: np.ndarray, sigma: float) -> np.ndarray:
     reach = math.ceil(3 * sigma)
     weights = np.exp(-0.5 * (np.arange(-reach, reach + 1) / sigma) ** 2)
     weights /= weights.sum()
-    wrapped = np.pad(even, ((reach, reach), (0, 0)), mode="wrap")
+    wrapped = np.pad(ring, ((reach, reach), (0, 0)), mode="wrap")
     return np.stack(
-        [np.convolve(wrapped[:, axis], weights, "valid") for axis in (0, 1)], axis=1
+        [np.convolve(column, weights, "valid") for column in wrapped.T], axis=1
     )
 
 

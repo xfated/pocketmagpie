@@ -18,10 +18,11 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.compose import Surround, shot_spans
 from pocketmagpie.cutouts import (
+    ALONG_VERSION,
     SavedCutouts,
     cut_out_hash,
     frame_shown,
-    load_saved,
+    load_along_the_picture,
     picture_frame,
     place_due,
     rounded,
@@ -265,7 +266,7 @@ def object_in_shot(
 
     @cache
     def loaded() -> SavedCutouts:
-        return load_saved(saved)
+        return load_along_the_picture(saved, ready_proxy(folder, shot.file), shot.video)
 
     def matte(reel_frame: int) -> NDArray[np.uint8] | None:
         cuts = loaded()
@@ -276,6 +277,7 @@ def object_in_shot(
         return _cropped(cuts.matte(number), part)
 
     made_from = [
+        ALONG_VERSION,
         cut_out_hash(saved),
         *_placed(shot, part, region, frame, fps),
         *_places_between(shot, _filmed_places(shot, filmed, fps), fps),
