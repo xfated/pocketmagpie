@@ -96,6 +96,7 @@ from pocketmagpie.render import (
     frame_options,
     planned_sizes,
     reel_frames,
+    reel_frames_shared_with_drafts,
     render,
     render_lock,
     render_step,
@@ -493,7 +494,7 @@ def edit_sheet(
         render_lock(folder, step, EDIT_STILLS_HOLD_THE_RENDER_LOCK),
         made_when_missing() as unjudged,
     ):
-        stills = reel_frames(folder, cut, size.format, wanted)
+        stills = reel_frames_shared_with_drafts(folder, cut, size.format, wanted)
         moments = [
             (stills[frame].video, _moment(stills[frame].frame, fps), f"{time:.2f}s")
             for frame, time in zip(wanted, times, strict=True)

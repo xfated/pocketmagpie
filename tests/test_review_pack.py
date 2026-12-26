@@ -661,6 +661,17 @@ TWO_FILES = separate_files(CUT, CUT)
             [("uneven_transition", None, [1, 2])],
         ),
         (
+            separate_files(then("zoom"), then("push"), then("zoom"), then("zoom"), CUT),
+            {},
+            [("overused_transition", 4.0, [1, 3, 4])],
+        ),
+        (separate_files(then("zoom"), then("zoom"), CUT), {}, []),
+        (
+            separate_files(then("mix"), then("mix"), then("mix"), then("mix"), CUT),
+            {},
+            [],
+        ),
+        (
             TWO_FILES,
             {"warnings": ["Soft."], "open_comments": [comment(4, "Slow.")]},
             [("comment", 1.2, [2]), ("warning", None, [])],
@@ -728,6 +739,9 @@ TWO_FILES = separate_files(CUT, CUT)
         "uneven-length",
         "uneven-angle",
         "uneven-wipe",
+        "a-kind-used-three-times",
+        "a-kind-used-twice",
+        "soft-joins-do-not-count",
         "comments-first",
         "one-entry-per-later-shot",
         "comment-on-another-cut",
@@ -759,6 +773,7 @@ OPTIONAL = (
     "clip_returns",
     "unused_moments",
     "transitions",
+    "overused_transition",
     "uneven_transition",
 )
 TASTE_FACTS = ("song_parts", "unused_moments")
@@ -899,7 +914,7 @@ def test_a_link_at_the_first_join_leaves_the_run_after_it():
     assert plain_runs(cut) == [(2.0, [2, 3, 4, 5])]
 
 
-def test_plain_cuts_are_not_named_while_a_reference_is_followed():
+def test_plain_cuts_and_repeats_are_not_named_while_a_reference_is_followed():
     followed = ReferenceCheck(
         name="liked_reel",
         same_song=True,
@@ -907,6 +922,8 @@ def test_plain_cuts_are_not_named_while_a_reference_is_followed():
         transitions=Transitions(reference={}, draft={}),
     )
     assert plain_runs(separate_files(*[CUT] * 4), reference=followed) == []
+    repeats = separate_files(*[then("zoom")] * 3, CUT)
+    assert places(noted(repeats, reference=followed)) == []
 
 
 HALF_SECOND_BEATS = [0.5 * number for number in range(20)]
@@ -1243,7 +1260,7 @@ def test_a_long_list_of_optional_notes_ends_with_the_count_of_the_rest():
     assert len(notes) == 20
     assert (notes[-1].what, notes[-1].detail) == (
         "more",
-        "6 more entries are not listed.",
+        "7 more entries are not listed.",
     )
 
 

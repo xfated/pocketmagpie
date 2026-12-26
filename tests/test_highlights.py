@@ -1,16 +1,19 @@
 # ruff: noqa: F811
 import json
+import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 import cv2
 import numpy as np
+import pytest
 from helpers import blue_strip_photo, fails, pmag
 from test_lyrics import fake, keep_song  # noqa: F401
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
-from pocketmagpie import analyse, cli, highlights, sheets, watch
+from pocketmagpie import analyse, cli, highlights, lyrics, sheets, watch
 from pocketmagpie.analyse import RoughStretch, Scores, ScoresOfEachSecond, Shot, Shots
 from pocketmagpie.colour import Tone
 from pocketmagpie.lyrics import lyrics_of_placed_song
@@ -19,9 +22,10 @@ from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song
 from pocketmagpie.song_changes import ReelChange
+from pocketmagpie.songs import read_kept, songs
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset
-from pocketmagpie.state import FolderSettings, HighlightsSettings
+from pocketmagpie.state import FolderSettings, HighlightsSettings, UserError
 from pocketmagpie.tools import ToolError
 
 
@@ -341,6 +345,75 @@ def test_the_words_of_the_song_are_written_down_once(folder, tmp_path, fake):
     first = pmag("highlights", "c001")["song"]["lyrics"]
     assert pmag("highlights", "c001")["song"]["lyrics"] == first
     assert fake.calls == 1
+
+
+def forget_the_song_library():
+    shutil.rmtree(songs.folder)
+
+
+def test_a_new_machine_reuses_the_words_that_another_workflow_wrote_down(
+    folder, tmp_path, fake
+):
+    place_a_kept_song(tmp_path)
+    first = pmag("highlights", "c001")["song"]["lyrics"]
+    forget_the_song_library()
+    pmag("workflow", "new", "Second")
+    place_a_kept_song(tmp_path)
+    assert pmag("highlights", "c001")["song"]["lyrics"] == first
+    assert pmag("songs", "lyrics", "tune")["lyrics"]["lines"]
+    assert fake.calls == 1
+
+
+def test_words_that_were_known_before_are_shared_too(folder, tmp_path, fake):
+    keep_song(tmp_path)
+    pmag("songs", "lyrics", "tune")
+    pmag("song", "--kept", "tune")
+    pmag("highlights", "c001")
+    forget_the_song_library()
+    place_a_kept_song(tmp_path)
+    pmag("highlights", "c001")
+    assert fake.calls == 1
+
+
+def test_a_song_replaced_during_the_wait_never_gets_the_words_of_the_old_one(
+    folder, tmp_path, fake, monkeypatch
+):
+    place_a_kept_song(tmp_path)
+    pmag("highlights", "c001")
+    forget_the_song_library()
+    place_a_kept_song(tmp_path)
+
+    @contextmanager
+    def replaced_while_waiting(*args, **options):
+        forget_the_song_library()
+        (tmp_path / "tune.flac").unlink()
+        keep_song(tmp_path, frequency=550)
+        yield
+
+    monkeypatch.setattr(lyrics, "locked", replaced_while_waiting)
+    with pytest.raises(UserError, match="not in the song library as it was placed"):
+        lyrics_of_placed_song(folder)
+    assert read_kept(songs.path("tune")).lyrics is None
+
+
+def test_words_in_one_language_are_not_reused_for_another(folder, tmp_path, fake):
+    keep_song(tmp_path)
+    pmag("songs", "lyrics", "tune", "--language", "sv")
+    pmag("song", "--kept", "tune")
+    pmag("highlights", "c001")
+    forget_the_song_library()
+    place_a_kept_song(tmp_path)
+    pmag("highlights", "c001")
+    assert fake.calls == 2
+
+
+def test_another_song_gets_words_of_its_own(folder, tmp_path, fake):
+    place_a_kept_song(tmp_path)
+    pmag("highlights", "c001")
+    keep_song(tmp_path, "other", frequency=550)
+    pmag("song", "--kept", "other")
+    pmag("highlights", "c001")
+    assert fake.calls == 2
 
 
 def test_without_a_speech_model_the_song_is_told_with_the_reason(

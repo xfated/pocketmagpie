@@ -14,7 +14,7 @@ make, rename or remove a workflow.
 
 1. Read the plan with `pmag --workflow <id> plan show <plan> --json`, the brief with `pmag --workflow <id>
    brief --json`, the taste notes with `pmag taste --json`, and the skills you need in `.claude/skills`: build-edit, and effects with the files it
-   names.
+   names. Follow a note with `video_types` only when this video is of that kind.
 2. Match the plan to the tools as section 2 of the pitch skill says. **The plan leads**: make its
    special moments as they are described, and never swap a planned move for a plain cut or a stock
    transition because that is easier.

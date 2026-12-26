@@ -60,7 +60,7 @@ run `pmag vet --json` until `left` is 0.
    - `optional_notes`: counts that may be just what the video wants, in the same form: no look of
      its own, a run of plain cuts, cuts between beats, song hits in a row with no cut and nothing landing, an even
      pace, a clip that keeps coming back, unused moments,
-     many kinds of transition, one kind with different lengths or angles. They need no answer and
+     many kinds of transition, one kind that comes back often, one kind with different lengths or angles. They need no answer and
      no reason, but a cut between beats (`off_beat_cuts`) stays only when it is meant. A run of plain cuts can show that a move of the plan got lost: then put it back;
    - for the edit itself, `pmag build --outline` gives each part with its
      time, and `pmag build --show <parts>` the ones you need (build-edit);
@@ -128,7 +128,10 @@ run `pmag vet --json` until `left` is 0.
 ## Check
 
 - Every kept comment in the pack still holds in this draft, and so do the taste notes
-  (`pmag taste --json`).
+  (`pmag taste --json`). Follow a note with `video_types` only when this video is of that kind.
+  The draft has no effect that they dislike for this kind of video (`pmag effect-choice --json`),
+  and one that is `sometimes` stands only where its `condition` holds.
+  When the user says they like or don't want one effect, keep it as the taste skill says.
 - It follows the reference, if there is one, as closely as the brief's `follow` says. With `exactly`:
   every point of follow-reference, "After every render", and no cut or caption off its time without a reason.
 - Everything the brief and the chosen pitch promised: the opening, the pacing, where cuts

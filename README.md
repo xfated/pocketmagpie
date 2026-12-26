@@ -649,7 +649,8 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
 | `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
 | `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
-| `pmag export [zip]` | Write your settings, taste, songs, sounds, pictures, LUTs, techniques, parts of reference videos and Claude chats to one zip. `--project` adds the open folder's notes and edits |
+| `pmag effect-choice like\|sometimes\|dislike <name>`, `list`, `forget <name>` | Keep which effects and transitions you love, love only under a `--condition`, or don't want. One that Claude made up is kept with a guide to make it again. `pmag effects-fit` never suggests one you don't want. `--video-type` keeps it for one kind of video |
+| `pmag export [zip]` | Write your settings, taste, effect likes and dislikes, songs, sounds, pictures, LUTs, techniques, parts of reference videos and Claude chats to one zip. `--project` adds the open folder's notes and edits |
 | `pmag maps fetch`, `find`, `positions` | Get the map data once, look up a place, and tell where a map's places are in the frame |
 | `pmag import <zip>` | Add what a zip holds. Files that differ stay as they are unless `--replace`, which keeps a backup. `--dry-run` shows the plan |
 | `pmag app` | Open the app in Chrome |

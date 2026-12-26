@@ -27,6 +27,7 @@ from pocketmagpie import (
     colour,
     edit,
     edit_parts,
+    effect_choices,
     effects,
     effects_fit,
     eyes,
@@ -398,7 +399,7 @@ _PRIVATE = {
     "comments",
 }
 _PRIVATE |= {"request-tool", "technique", "picks", "workflow"}
-_PRIVATE |= {"ask", "questions", "reference"}
+_PRIVATE |= {"ask", "questions", "reference", "effect-choice"}
 _WORKFLOW_WORDS = {"list", "new", "switch", "rename", "remove", "restore"}
 _WORKFLOW_FLAGS = {"--copy", "--as", "--json", "--"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
@@ -413,6 +414,10 @@ _TAKES_TEXT = {
     "--second-does",
     "--source",
     "--replaces",
+    "--video-type",
+    "--about",
+    "--condition",
+    "--guide",
     "--why",
     "--question",
     "--tags",
@@ -466,9 +471,22 @@ _KNOWN_IN = {
         "--yes",
         "--no",
         "--new",
+        "--video-type",
+        "--every-video",
     },
     "notes": {"--asked"},
     "comments": {"--remove"},
+    "effect-choice": {
+        "effect-choice",
+        "like",
+        "sometimes",
+        "dislike",
+        "forget",
+        "--own-name",
+        "--video-type",
+        "--condition",
+        "--guide",
+    },
 }
 _SPAN = re.compile(r"[\d.]+-[\d.]+")
 
@@ -580,6 +598,13 @@ def _usage(group: str) -> str:
             "`taste edit <id> [text]`, `taste merge <id> <id>`, `taste remove <id>`, "
             "`taste removed` or `taste undo <id>`. Fix: quote the text, "
             "and put -- before text that starts with -"
+        )
+    if group == "effect-choice":
+        return (
+            "That isn't `effect-choice [list]`, `effect-choice like <name>...`, "
+            "`effect-choice sometimes <name>... --condition <text>`, "
+            "`effect-choice dislike <name>...` or `effect-choice forget <name>`. "
+            "Fix: quote each name, and put -- before one that starts with -"
         )
     if group == "brief":
         return (
@@ -852,6 +877,11 @@ unsure_group = typer.Typer(
     cls=ListByDefault, help="Guesses about the owner's taste, to ask them about."
 )
 tastes.add_typer(unsure_group, name="unsure")
+choice_group = typer.Typer(
+    cls=ListByDefault,
+    help="The effects that the owner likes, likes only sometimes or doesn't want.",
+)
+app.add_typer(choice_group, name="effect-choice")
 picks_group = typer.Typer(
     cls=ListByDefault,
     help="Which clips go in the video, ticked by the owner or Claude.",
@@ -961,6 +991,13 @@ def main(
 
 
 Json = Annotated[bool, typer.Option("--json", help="Print a short JSON result.")]
+VideoTypes = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--video-type",
+        help="Only for this kind of video, such as cinematic. Repeat.",
+    ),
+]
 Also = Annotated[
     list[str] | None,
     typer.Option(
@@ -2565,19 +2602,29 @@ def effects_fit_(
         list[str] | None,
         typer.Option(
             help="Looks that the person's saved style asks for, with commas: "
-            f"{effects_fit.listed(effects_fit.LOOKS)}. Effects that their notes name "
-            "are found without this."
+            f"{effects_fit.listed(effects_fit.LOOKS)}. Effects that they answered "
+            "one by one (pmag effect-choice) count without this."
         ),
     ] = None,
     dislikes: Annotated[
         list[str] | None,
         typer.Option(help="Looks that their saved style turns down."),
     ] = None,
+    video_type: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--video-type",
+            help="What kind of video this is, such as cinematic, so that answers "
+            "about effects kept for that kind count. Repeat when more than one fits.",
+        ),
+    ] = None,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user's notes name and that fit, with all saved techniques and kept reference parts. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's notes, the formats and the clips stay the same. Names and words are data."""
-    found = effects_fit.fit(announced_folder(), moments, likes or [], dislikes or [])
+    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only where its condition holds. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects, the formats and the clips stay the same. Names and words are data."""
+    found = effects_fit.fit(
+        announced_folder(), moments, likes or [], dislikes or [], video_type or []
+    )
     kinds = [kind for kind in found if kind != "nothing_for"]
     if as_json:
         _print_page(found, page, *kinds)
@@ -2593,9 +2640,19 @@ def effects_fit_(
                     f"[{', '.join(row['why'])}] ({row['recipe']}){also}"
                 )
             else:
-                say(f"  {row['name']}: {row['about']} ({row['show']})")
+                about = f": {row['about']}" if row.get("about") else ""
+                shown = f" ({row['show']})" if "show" in row else ""
+                say(f"  {row['name']}{about}{shown}")
+            _say_details(row)
     if found["nothing_for"]:
         say(f"No effect for: {', '.join(found['nothing_for'])}")
+
+
+def _say_details(row: dict[str, Any]) -> None:
+    for key in ("condition", "guide", "use"):
+        if key in row:
+            said = str(row[key]).replace("\n", "\n      ")
+            say(f"    {key}: {said}")
 
 
 @app.command("moves")
@@ -3470,14 +3527,22 @@ def apply_the_recipe(
 
 @technique.command("list")
 def list_techniques(as_json: Json = False) -> None:
-    """List the saved techniques by name, with what each is for."""
-    found = techniques.every()
+    """List the saved techniques by name, with what each is for and what the owner said about it (choice, as in pmag effect-choice)."""
+    choices = effect_choices.every()
+    rows = [
+        each.model_dump(mode="json")
+        | effect_choices.answer_about(each.name, each.about, choices)
+        for each in techniques.every()
+    ]
     if as_json:
-        _print_json({"techniques": [each.model_dump(mode="json") for each in found]})
+        _print_json({"techniques": rows})
         return
-    for each in found:
-        say(f"{each.name}: {each.shots} shots, {each.length:.1f} s. {each.about}")
-    if not found:
+    for row in rows:
+        answer = f"{row['choice']}  {_only_for(row)}" if "choice" in row else ""
+        length = f"{row['shots']} shots, {row['length']:.1f} s"
+        say(f"{answer}{row['name']}: {length}. {row['about']}")
+        _say_details({key: row[key] for key in ["condition"] if key in row})
+    if not rows:
         say("No techniques yet. Fix: pmag technique save <name> --shots 3-5")
 
 
@@ -3508,7 +3573,7 @@ def save_technique(
     say(f"Saved technique {name}: {made.shots} shots, {made.length:.1f} s.")
     for line in made.left_out:
         say(f"Left out: {line}")
-    say(f"To use it: pmag technique place {name} --at <time>")
+    say(f"To look at it: pmag technique show {name}")
 
 
 @technique.command("show")
@@ -3554,7 +3619,7 @@ def place_technique(
     ] = True,
     as_json: Json = False,
 ) -> None:
-    """Print a technique as a fragment of what pmag build takes, with reel times from --at, to put into the edit by hand: its shots go into clips where the shot before it ends at --at, and its effects, insets, collages and sounds join theirs. Give each shot an in. Changes nothing."""
+    """Print a technique as a fragment of what pmag build takes, with reel times from --at. It shows how the technique was made. Make it anew for this video, with its own shapes, clips and timing: never paste the saved settings. Changes nothing."""
     names = [each.strip() for each in clips.split(",") if each.strip()]
     found = techniques.place(announced_folder(), name, at, names, stretch)
     if as_json:
@@ -3842,7 +3907,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     to_fix lists what still fails a check. Each entry is a fault: something to fix or to have a reason for, never an error, and a brief or a pitch may still want it. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. The cut_short entries come last. what is one of: warning (a render warning, a move that shows past the edge of the picture, or light that could not be measured, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); darker (the light of the draft, measured in the middle of each shot, is on average lower than without its grades, zones, look and grading effects, which are tone, colour_map, vignette, glow and grain, by more than `checks.darker` of it; when it can't be measured, warnings says why); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number).
 
-    optional_notes lists counts that may be what the video wants; nothing has to be answered. Each entry has the same fields as one of to_fix. They come in this order, and what is one of: no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; there is no look, or it is at strength 0 or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); plain_run (more than `checks.plain_joins` joins in a row are plain cuts between clips, with no inset, collage, path, trace, shape, map, flare or light_leak on screen at them; a transition that fell back to a cut is one; at is the first of them; not checked while a reference is compared); off_beat_cuts (more than `checks.off_beat_cuts` hard cuts or transitions are more than 0.07 s from every beat of the song, where they feel early, in one entry; a cut in a stretch without beats, in the silence before the song or inside footage that runs on doesn't count; at is the first of them and shots are the shots that start at them; not checked while a reference is compared); hits_alone (more than `checks.hits_alone` song hits, see pmag hits, in a row with no cut and no transition, effect, inset, collage or cell starting or ending; moves inside a shot are not counted; detail names apart the hits between two beats, which fit an accent and not a cut; at is the first of the hits); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles). In either list, more than 20 entries end with more, which counts the rest.
+    optional_notes lists counts that may be what the video wants; nothing has to be answered. Each entry has the same fields as one of to_fix. They come in this order, and what is one of: no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; there is no look, or it is at strength 0 or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); plain_run (more than `checks.plain_joins` joins in a row are plain cuts between clips, with no inset, collage, path, trace, shape, map, flare or light_leak on screen at them; a transition that fell back to a cut is one; at is the first of them; not checked while a reference is compared); off_beat_cuts (more than `checks.off_beat_cuts` hard cuts or transitions are more than 0.07 s from every beat of the song, where they feel early, in one entry; a cut in a stretch without beats, in the silence before the song or inside footage that runs on doesn't count; at is the first of them and shots are the shots that start at them; not checked while a reference is compared); hits_alone (more than `checks.hits_alone` song hits, see pmag hits, in a row with no cut and no transition, effect, inset, collage or cell starting or ending; moves inside a shot are not counted; detail names apart the hits between two beats, which fit an accent and not a cut; at is the first of the hits); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); overused_transition (one kind used more than `checks.transition_uses` times, cuts, mixes and dips not counted, a reveal counted by its matte; not checked while a reference is compared; at is the first use past the limit, and detail names the times); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles). In either list, more than 20 entries end with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -5993,7 +6058,7 @@ def export_everything(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Write your settings, taste, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --project --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written."""
+    """Write your settings, taste, effect likes and dislikes, libraries, saved techniques and editor chats to one zip, to keep or to move to another Mac. The project's small copies (proxies, caches, renders) stay out unless --project --everything. Models stay out: pmag models fetch gets them again. This Mac's paths and the Freesound key are never written."""
     if zip_file is not None:
         refuse_claude(
             "Claude can export only to the default place. "
@@ -7340,6 +7405,142 @@ def remove_clip_tags(
         say(f"Removed {', '.join(removed)} from {', '.join(clips)}.")
 
 
+def _only_for(row: dict[str, Any]) -> str:
+    types = row.get("video_types")
+    return f"[only {', '.join(types)}]  " if types else ""
+
+
+Effects = Annotated[
+    list[str],
+    typer.Argument(help='Names from the effects skill, such as "Match cut".'),
+]
+Condition = Annotated[
+    str,
+    typer.Option(help="When they like it, such as 'Never on people'."),
+]
+OwnName = Annotated[
+    bool,
+    typer.Option("--own-name", help="The effect isn't in the effects skill."),
+]
+Guide = Annotated[
+    str,
+    typer.Option(
+        help="With --own-name, how to make it again for another video: the idea, when "
+        "it works, the steps in order with the tools used, and what to adapt."
+    ),
+]
+
+
+def _choice_line(row: dict[str, Any]) -> str:
+    condition = f": {row['condition']}" if "condition" in row else ""
+    return f"{row['choice']}  {_only_for(row)}{row['effect']}{condition}"
+
+
+def _say_choice(line: str, row: dict[str, Any]) -> None:
+    say(line)
+    if "guide" in row:
+        _say_details({"guide": row["guide"]})
+
+
+def _keep_choices(
+    names: list[str],
+    answer: effect_choices.Answer,
+    video_types: list[str] | None,
+    condition: str,
+    guide: str,
+    is_own_name: bool,
+    as_json: bool,
+) -> None:
+    made = effect_choices.choose(
+        names, answer, video_types or [], condition, guide, is_own_name=is_own_name
+    )
+    rows = [effect_choices.row(each) for each in made]
+    if as_json:
+        _print_json({"choices": rows})
+        return
+    for row in rows:
+        _say_choice(f"Kept: {_choice_line(row)}", row)
+
+
+@choice_group.command("list")
+def list_effect_choices(as_json: Json = False) -> None:
+    """Show the effects that the owner likes, likes only sometimes or doesn't want, for every folder. --json gives every one."""
+    rows = [effect_choices.row(each) for each in effect_choices.every()]
+    if as_json:
+        _print_every_row({"choices": rows})
+        return
+    for row in rows:
+        _say_choice(_choice_line(row), row)
+    if not rows:
+        say('None yet. Fix: pmag effect-choice like "Match cut"')
+
+
+@choice_group.command("like")
+def like_effects(
+    names: Effects,
+    video_type: VideoTypes = None,
+    guide: Guide = "",
+    is_own_name: OwnName = False,
+    as_json: Json = False,
+) -> None:
+    """Keep that the owner likes these effects or transitions. Only on their words.
+
+    One effect has one answer: this replaces what was kept for it, with its kinds of video
+    and its condition. A guide stays until another is given. Without --video-type it holds
+    for every video. An effect that isn't in the effects skill needs --own-name and a
+    guide, and its name and guide name nothing from this one video. General taste, such as
+    how all their videos should feel, is a taste note instead.
+    """
+    _keep_choices(names, "liked", video_type, "", guide, is_own_name, as_json)
+
+
+@choice_group.command("sometimes")
+def sometimes_like_effects(
+    names: Effects,
+    condition: Condition = "",
+    video_type: VideoTypes = None,
+    guide: Guide = "",
+    is_own_name: OwnName = False,
+    as_json: Json = False,
+) -> None:
+    """Keep that the owner likes these effects only under a --condition. Only on their words.
+
+    It replaces what was kept for them. A guide stays until another is given. An effect that
+    isn't in the effects skill needs --own-name and a guide.
+    """
+    _keep_choices(
+        names, "sometimes", video_type, condition, guide, is_own_name, as_json
+    )
+
+
+@choice_group.command("dislike")
+def dislike_effects(
+    names: Effects,
+    video_type: VideoTypes = None,
+    is_own_name: OwnName = False,
+    as_json: Json = False,
+) -> None:
+    """Keep that the owner doesn't want these effects or transitions. Only on their words.
+
+    pmag effects-fit never offers them. What they say may mean several: name each. It
+    replaces what was kept for them. Without --video-type it holds for every video.
+    """
+    _keep_choices(names, "disliked", video_type, "", "", is_own_name, as_json)
+
+
+@choice_group.command("forget")
+def forget_effect_choice(
+    name: Annotated[str, typer.Argument(help="An effect from pmag effect-choice.")],
+    as_json: Json = False,
+) -> None:
+    """Keep no answer about an effect any more. Only when the owner asks."""
+    forgotten = effect_choices.forget(name)
+    if as_json:
+        _print_json({"forgot": forgotten})
+    else:
+        say(f"Forgot {forgotten}.")
+
+
 @tastes.command("list")
 def list_tastes(
     kind: Annotated[
@@ -7368,7 +7569,10 @@ def list_tastes(
             shown = row["topic"]
             say(shown)
         source = f"from {row['source']}  " if row["source"] else ""
-        say(f"  {row['id']}  {row['kind']}  by {row['by']}  {source}{row['text']}")
+        say(
+            f"  {row['id']}  {row['kind']}  by {row['by']}  {source}"
+            f"{_only_for(row)}{row['text']}"
+        )
     if rows:
         return
     if (kind or topic) and taste_rows([]):
@@ -7378,7 +7582,10 @@ def list_tastes(
 
 
 def _compare_first(asked: NotCompared) -> Misuse:
-    listed = "\n".join(f'{each.id} {each.kind} "{each.text}"' for each in asked.notes)
+    listed = "\n".join(
+        f'{each.id} {each.kind} {_only_for(taste_row(each))}"{each.text}"'
+        for each in asked.notes
+    )
     return Misuse(
         str(asked),
         "Not kept yet. Fix: compare it with the notes below. If one says all of it, add "
@@ -7412,6 +7619,7 @@ def add_taste_note(
             "--new", help="No other note says nearly the same or the opposite."
         ),
     ] = False,
+    video_type: VideoTypes = None,
     as_json: Json = False,
 ) -> None:
     """Keep a note on what the owner likes, for every folder.
@@ -7420,10 +7628,19 @@ def add_taste_note(
     are notes already, it lists them and keeps nothing until you say how this one fits:
     --replaces with one sentence that holds both, or --new when it is really new.
     A text that starts with `-` goes after `--`.
+    With --video-type, the note holds only for those kinds of video. The same words for
+    other kinds change that note: without --video-type it then holds for every video.
+    With --replaces and no --video-type, the kinds of the replaced notes are kept.
     """
     try:
         made, replaced = add_taste(
-            kind, text, topic, source, replaces or [], is_compared=is_new
+            kind,
+            text,
+            topic,
+            source,
+            replaces or [],
+            video_types=video_type or [],
+            is_compared=is_new,
         )
     except NotCompared as asked:
         raise _compare_first(asked) from None
@@ -7435,6 +7652,7 @@ def add_taste_note(
                 "topic": made.topic,
                 "replaced": replaced,
             }
+            | ({"video_types": made.video_types} if made.video_types else {})
         )
         return
     say(f"Kept {made.id} ({made.kind}, {made.topic}).")
@@ -7455,13 +7673,30 @@ def edit_taste_note(
         str | None, typer.Option(help=f"The new topic: {', '.join(TOPICS)}.")
     ] = None,
     source: Annotated[str | None, typer.Option(help="The new source.")] = None,
+    video_type: VideoTypes = None,
+    is_for_every_video: Annotated[
+        bool,
+        typer.Option("--every-video", help="Take the kinds of video off the note."),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Change a taste note in place, and keep its id.
 
     Use it to say a note better or file it under another topic. Only on the owner's words.
     """
-    made = edit_taste(id, text=text, kind=kind, topic=topic, source=source)
+    if video_type and is_for_every_video:
+        raise UserError(
+            "A note is for some kinds of video or for every one. Fix: leave out "
+            "--every-video or --video-type"
+        )
+    made = edit_taste(
+        id,
+        text=text,
+        kind=kind,
+        topic=topic,
+        source=source,
+        video_types=[] if is_for_every_video else video_type or None,
+    )
     if as_json:
         _print_json(taste_row(made))
     else:
@@ -7495,6 +7730,7 @@ def merge_taste_notes(
             help="Needed, with --text, when the notes are of different kinds."
         ),
     ] = None,
+    video_type: VideoTypes = None,
     as_json: Json = False,
 ) -> None:
     """Make one note of taste notes that say the same.
@@ -7502,8 +7738,10 @@ def merge_taste_notes(
     It keeps the day, topic and source of the newest one, so an old preference doesn't
     become a new one. When the owner changed their mind, use `pmag taste add --replaces`.
     `pmag taste undo` with the new id brings the notes back.
+    Without --video-type, it holds for all the kinds of video of the notes, and for every
+    video if one of them did.
     """
-    made = merge_tastes(ids, text, kind)
+    made = merge_tastes(ids, text, kind, video_type or [])
     if as_json:
         _print_json(short_taste_row(made))
     else:
@@ -7522,7 +7760,10 @@ def list_removed_tastes(as_json: Json = False) -> None:
         return
     for row in rows:
         why = f"replaced by {row['replaced_by']}" if "replaced_by" in row else "removed"
-        say(f"{row['id']}  {row['kind']}  {why} on {row['removed']}  {row['text']}")
+        say(
+            f"{row['id']}  {row['kind']}  {why} on {row['removed']}  "
+            f"{_only_for(row)}{row['text']}"
+        )
     if not rows:
         say("No taste note was removed in the last 30 days.")
 

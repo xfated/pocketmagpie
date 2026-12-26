@@ -1595,6 +1595,13 @@ class CheckSettings(State):
         "check gives an optional note on them. A reel with about 7 was called coherent "
         "by the person it was made for.",
     )
+    transition_uses: int = Field(
+        default=2,
+        ge=1,
+        description="The most uses of one kind of transition, not counting cuts, mixes "
+        "and dips, before the draft check gives an optional note on it. One person "
+        "said of a draft that they don't like overused transitions.",
+    )
     hits_alone: int = Field(
         default=3,
         ge=0,
