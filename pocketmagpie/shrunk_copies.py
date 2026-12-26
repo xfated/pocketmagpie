@@ -76,7 +76,7 @@ def options_reading(copies: Sequence[ShrunkCopy], options: Sequence[str]) -> lis
 def _copy(chain: re.Match[str], frames: int) -> ShrunkCopy:
     made_with = chain["chain"]
     fps = _REEL_FPS.findall(made_with)[-1]
-    read_with = f"settb=1/{fps},setpts=N"
+    read_with = f"setpts=N/({fps}*TB),fps={fps}:start_time=0"
     ends = _LAST_FRAME.findall(made_with)
     if repeated := _ONE_PICTURE_REPEATED.search(made_with):
         made_with = made_with.replace(repeated.group(), "")
