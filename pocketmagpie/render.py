@@ -132,6 +132,7 @@ from pocketmagpie.song import analysis_path, load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
+    Busy,
     CutoutNotReady,
     Folder,
     Seconds,
@@ -153,6 +154,7 @@ from pocketmagpie.steady import Held, HeldPicture, Reading, Stabilising, Steadyi
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import (
     NotMadeYet,
+    Stalled,
     ToolError,
     colour_tags,
     ffmpeg_reads_options_from_files,
@@ -1131,11 +1133,16 @@ def reel_frames(
     return found
 
 
+FAILURES_AFTER_A_LONG_WAIT = (Busy, Stalled, health.ShortOfMemory)
+
+
 def reel_frames_shared_with_drafts(
     folder: Folder, cut: Revision, name: str, frames: Sequence[int]
 ) -> dict[int, Still]:
     try:
         return reel_frames(folder, cut, name, frames, shared_with_drafts=True)
+    except FAILURES_AFTER_A_LONG_WAIT:
+        raise
     except UserError:
         return reel_frames(folder, cut, name, frames)
 

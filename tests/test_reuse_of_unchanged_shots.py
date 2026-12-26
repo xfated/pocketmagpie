@@ -9,6 +9,7 @@ from helpers import build_two_shots, ffmpeg, pmag, save_fake_cutouts
 
 from pocketmagpie import cutouts, effects, keys, maps, render
 from pocketmagpie.cutouts import Of
+from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import FolderSettings, open_folder
@@ -394,3 +395,17 @@ def test_a_shot_that_fails_as_a_whole_still_gives_single_stills(folder, monkeypa
     pmag("build", json.dumps(reel()))
     first_still()
     assert max(map(frames_in, segments(folder))) < 15
+
+
+def test_stills_are_not_tried_again_after_a_long_wait(folder, monkeypatch):
+    tried = []
+
+    def waits_in_vain(*_, **__):
+        tried.append(1)
+        raise ShortOfMemory("too little memory")
+
+    monkeypatch.setattr(render, "reel_frames", waits_in_vain)
+    pmag("build", json.dumps(reel()))
+    with pytest.raises(AssertionError, match="too little memory"):
+        first_still()
+    assert len(tried) == 1
