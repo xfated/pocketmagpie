@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import Context, copy_context
 from statistics import median
 from typing import NamedTuple
 
@@ -124,14 +125,13 @@ def scopes(folder: Folder, number: int | None, spot: Spot | None) -> Scopes:
     whole = size_of_whole_pictures(folder)
     bare = without_framing(cut)
 
-    def measured(each: int) -> ClipScopes:
-        return clip_scopes(folder, bare, whole, files, each, each, spot)
+    def measured(context: Context, each: int) -> ClipScopes:
+        return context.run(clip_scopes, folder, bare, whole, files, each, each, spot)
 
+    contexts = [copy_context() for _ in numbers]
     with ThreadPoolExecutor(processors_of_this_machine()) as threads:
-        return Scopes(
-            clips=list(threads.map(measured, numbers)),
-            project=project_tones(folder),
-        )
+        measured_clips = list(threads.map(measured, contexts, numbers))
+    return Scopes(clips=measured_clips, project=project_tones(folder))
 
 
 def size_of_whole_pictures(folder: Folder) -> PlannedSize:
