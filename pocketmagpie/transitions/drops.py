@@ -40,6 +40,8 @@ DAMPING = 0.00006
 RIPPLE_HEIGHT = 0.0012
 RIPPLE_BEND = 0.15
 RIPPLE_LIGHT = 10
+# Past this many e-foldings a ripple moves the picture by less than a thousandth of a pixel.
+RIPPLES_FADED = 16
 RIPPLES_CLEAR_SECONDS, RIPPLES_LAST_SECONDS = 0.13, 0.75
 LARGE_DROP, SMALL_DROPS = 0.017, (0.008, 0.013)
 SETTLES_FROM = 0.72
@@ -180,6 +182,20 @@ def _depth(
 
 # Capillary waves after a point impact: at r and t the wave number is 4r^2 / (9 s t^2), for a
 # surface tension s, so the fine waves run ahead.
+def _ripple_reach(drop: Drop, age: Seconds) -> float:
+    faded_by_fineness = 2 * DAMPING * age + drop.width**2 / 2
+    finest_seen = math.sqrt(RIPPLES_FADED / faded_by_fineness)
+    return 1.5 * age * math.sqrt(TENSION * finest_seen)
+
+
+def _near(x: Plane, y: Plane, drop: Drop, reach: float) -> tuple[slice, slice]:
+    rows, columns = (
+        slice(*np.searchsorted(line, [centre - reach, centre + reach]))
+        for line, centre in ((y[:, 0], drop.y), (x[0], drop.x))
+    )
+    return rows, columns
+
+
 def _ripples(
     x: Plane, y: Plane, drops: list[Drop], at: float, length: Seconds
 ) -> Plane:
@@ -188,13 +204,14 @@ def _ripples(
         age = (at - drop.lands_at) * length
         if not 0 < age < RIPPLES_LAST_SECONDS:
             continue
-        away = np.hypot(x - drop.x, y - drop.y)
+        near = _near(x, y, drop, _ripple_reach(drop, age))
+        away = np.hypot(x[near] - drop.x, y[near] - drop.y)
         fineness = 4 * away**2 / (9 * TENSION * age**2)
         damped = 2 * DAMPING * fineness**2 * age + (fineness * drop.width) ** 2 / 2
         begins = float(smooth(0, RIPPLES_CLEAR_SECONDS, age))
         fades = begins * (1 - age / RIPPLES_LAST_SECONDS)
         strength = 2 * fades * (drop.width / LARGE_DROP) * away / age
-        height += strength * np.exp(-damped) * np.cos(fineness * away / 3)
+        height[near] += strength * np.exp(-damped) * np.cos(fineness * away / 3)
     return RIPPLE_HEIGHT * height
 
 

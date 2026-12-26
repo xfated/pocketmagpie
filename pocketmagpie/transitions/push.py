@@ -181,7 +181,7 @@ def _next_spots(on: Window, behind: tuple[float, float]) -> list[tuple[float, fl
         return [(x, y)]
     beside = x + math.copysign(on.width, behind[0])
     below = y + math.copysign(on.height, behind[1])
-    return [(beside, y), (x, below), (x, y)]
+    return [(x, y), (beside, y), (x, below)]
 
 
 def _pan_crop(on: Window, behind: tuple[float, float], moved: str, shift: float) -> str:

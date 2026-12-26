@@ -6,8 +6,13 @@ EDGE = 128
 BARE = {"ghosts": 0, "streak": 0, "ring": 0}
 
 
+@pytest.fixture(autouse=True)
+def cache(tmp_path, monkeypatch):
+    monkeypatch.setitem(globals(), "CACHE", tmp_path)
+
+
 def drawn(edge: int = EDGE, **settings) -> np.ndarray:
-    return look_frames("flare", edge, "black", frames=1, **settings)[0]
+    return look_frames("flare", edge, "black", frames=1, cache=CACHE, **settings)[0]
 
 
 def ghosts_alone(**settings) -> np.ndarray:

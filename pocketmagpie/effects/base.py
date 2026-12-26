@@ -79,6 +79,8 @@ RimWidth = Annotated[
     ),
 ]
 RimColour = Annotated[Colour, Field(description="The colour of the torn core.")]
+# A quarter of the time of format=gbrp, for the same picture.
+GRAY_TO_RGB = "mergeplanes=0x000000:gbrp"
 LUMA_AS_GREY = "colorchannelmixer=" + ":".join(
     f"{out}{source}={weight}"
     for out in "rgb"
@@ -890,6 +892,13 @@ def screened_plane(on: Canvas, size: tuple[int, int], pixels: str, label: str) -
     enabled = enabled_on(covered_frames(on), on.fps)
     mix = f"blend=all_mode=screen:shortest=1:eof_action=pass:{enabled}"
     return over_the_shot(drawn, label, mix)
+
+
+def screened_layer(on: Canvas, made: Path, label: str) -> str:
+    enlarged = f",scale={on.width}:{on.height}:flags=bilinear"
+    layer = layer_source(on, made, enlarged, pixels="gbrp")
+    mix = "blend=all_mode=screen:eof_action=pass:repeatlast=0"
+    return over_the_shot(layer, label, mix)
 
 
 LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"

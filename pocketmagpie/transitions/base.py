@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from pydantic import AfterValidator, BeforeValidator, Field
 
 from pocketmagpie import colour as colours
-from pocketmagpie.effects.base import looped_still
+from pocketmagpie.effects.base import GRAY_TO_RGB, looped_still
 from pocketmagpie.keys import (
     UNIT,
     Ease,
@@ -224,7 +224,7 @@ def eased_weights(on: Window, ease: Ease, first: int, last: int, frames: int) ->
     weight = expression(keys, on.fps, UNIT, variable="N", exact=True)
     return (
         f"{one_pixel},trim=end_frame={frames},geq=lum='255*{weight}+0.5',"
-        f"scale={on.width}:{on.height}:flags=neighbor,format=gbrp"
+        f"scale={on.width}:{on.height}:flags=neighbor,{GRAY_TO_RGB}"
     )
 
 
