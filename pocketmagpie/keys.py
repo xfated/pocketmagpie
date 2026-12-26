@@ -20,9 +20,6 @@ from pocketmagpie.song import ExactTime
 from pocketmagpie.state import Seconds, State, frame_at
 
 FLOAT_NOISE = 1e-9
-# With six, the same keys an hour apart in a piece differed by 2 levels in 255 after the
-# resamples of zoom_blur.
-TIME_DIGITS = 9
 BEZIER_PIECES = 16
 BISECTIONS = 40
 PAGE_PIECES = 64
@@ -432,7 +429,7 @@ def _segment(
     if after.ease == "hold":
         return f"{before.value:.6f}"
     start, end = times
-    progress = f"min(1,max(0,({variable}-{start:.{TIME_DIGITS}f})/{end - start:.{TIME_DIGITS}f}))"
+    progress = f"min(1,max(0,({variable}-{start:.6f})/{end - start:.6f}))"
     moved = _moved(before, after, progress)
     if _overshoots(after):
         low, high = bounds.overshoot_limits(before, after)

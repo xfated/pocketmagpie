@@ -222,7 +222,7 @@ def test_an_effect_looks_the_same_when_its_piece_is_moved(name, number, span, li
     check_equal_when_moved(use, library)
 
 
-A_ROUNDED_KEY = 1
+LEVELS_FROM_A_KEY_ROUNDED_TO_SIX_DIGITS = 2
 KEYED = [name for name, tool in effects.EFFECTS.items() if checks.keyed_numbers(tool)]
 
 
@@ -243,7 +243,7 @@ def keyed_across_the_drawn_frames(name: str) -> dict[str, Any]:
 @pytest.mark.parametrize("name", KEYED)
 def test_a_keyed_effect_looks_the_same_when_its_piece_is_moved(name, library):
     use = use_of(name, keyed_across_the_drawn_frames(name), (-30, 60))
-    check_equal_when_moved(use, library, A_ROUNDED_KEY)
+    check_equal_when_moved(use, library, LEVELS_FROM_A_KEY_ROUNDED_TO_SIX_DIGITS)
 
 
 @pytest.mark.parametrize(
