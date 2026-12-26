@@ -1,5 +1,4 @@
 from enum import StrEnum
-from math import ceil, floor
 from typing import NamedTuple
 
 import numpy as np
@@ -35,7 +34,7 @@ from pocketmagpie.shot_object import (
     refuse_unfollowed,
     shot_numbered,
     shot_of,
-    shown_number,
+    shown_place_in,
     visible_part,
 )
 from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
@@ -149,12 +148,12 @@ def _span(shot: Shot, from_: Seconds | None, to: Seconds | None, fps: float) -> 
 
 
 def _anchor_in_clip(cut: SavedCutouts, number: float, anchor: Anchor) -> Point:
-    low, high = floor(number), ceil(number)
-    if low != high and cut.present[low] and cut.present[high]:
+    if found := cut.neighbours(number):
+        *frames, share = found
         before, after = (
-            np.array(_anchor_in_clip(cut, each, anchor)) for each in (low, high)
+            np.array(_anchor_in_clip(cut, each, anchor)) for each in frames
         )
-        x, y = (before + (after - before) * (number - low)).tolist()
+        x, y = (before + (after - before) * share).tolist()
         return x, y
     if not cut.present_at(number):
         return np.nan, np.nan
@@ -245,7 +244,7 @@ def _keys_of_format(
         [
             _anchor_in_clip(
                 cuts,
-                shown_number(shot, cuts, number - first_of_shot, fps),
+                shown_place_in(shot, cuts, number - first_of_shot, fps),
                 tracking.anchor,
             )
             for number in frames

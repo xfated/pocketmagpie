@@ -200,18 +200,18 @@ def held(
     return path[0].left, path[0].top, part[2], part[3]
 
 
-def _shown_frame(shot: Shot, rate: float, slot: int, fps: float) -> float:
+def _shown_place(shot: Shot, rate: float, slot: int, fps: float) -> float:
     seek = shot.first_picture
     if shot.clip.freeze:
         return picture_frame(0, seek, rate, fps)
     if makes_pictures(shot.clip, shot.file, fps):
-        return place_due(seek, shot.due(slot / fps), rate)
+        return place_due(shot.due(slot / fps), rate)
     start, end = sorted(shot.due(edge / fps) for edge in (slot, slot + 1))
     return frame_shown(seek, timing.last_moment_shown(start, end, fps), rate)
 
 
-def shown_number(shot: Shot, cut: SavedCutouts, slot: int, fps: float) -> float:
-    return cut.number_of(_shown_frame(shot, cut.fps, slot, fps))
+def shown_place_in(shot: Shot, cut: SavedCutouts, slot: int, fps: float) -> float:
+    return cut.number_of(_shown_place(shot, cut.fps, slot, fps))
 
 
 def in_frame(
@@ -259,7 +259,8 @@ def object_in_shot(
     surround: Surround,
     fps: float,
 ) -> ObjectInShot:
-    saved = cut_out_of_shot(Filmed.of(folder, shot.file, shot.clip), pointed, fps)
+    filmed = Filmed.of(folder, shot.file, shot.clip)
+    saved = cut_out_of_shot(filmed, pointed, fps)
     region = _region(shot, part, frame, surround)
 
     @cache
@@ -269,7 +270,7 @@ def object_in_shot(
     def matte(reel_frame: int) -> NDArray[np.uint8] | None:
         cuts = loaded()
         slot = reel_frame - frame_at(shot.starts, fps)
-        number = shown_number(shot, cuts, slot, fps)
+        number = shown_place_in(shot, cuts, slot, fps)
         if not cuts.present_at(number):
             return None
         return _cropped(cuts.matte(number), part)
@@ -277,22 +278,19 @@ def object_in_shot(
     made_from = [
         cut_out_hash(saved),
         *_placed(shot, part, region, frame, fps),
-        *_places_between(folder, shot, fps),
+        *_places_between(shot, _filmed_places(shot, filmed, fps), fps),
     ]
     return ObjectInShot(made_from, region, matte)
 
 
-def _places_between(folder: Folder, shot: Shot, fps: float) -> list[list[float]]:
-    if not makes_pictures(shot.clip, shot.file, fps):
-        return []
-    filmed = Filmed.of(folder, shot.file, shot.clip)
-    return [_filmed_frames(shot, filmed, fps)]
+def _places_between(shot: Shot, places: list[float], fps: float) -> list[list[float]]:
+    return [places] if makes_pictures(shot.clip, shot.file, fps) else []
 
 
-def _filmed_frames(shot: Shot, filmed: Filmed, fps: float) -> list[float]:
+def _filmed_places(shot: Shot, filmed: Filmed, fps: float) -> list[float]:
     slots = range(frame_at(shot.ends, fps) - frame_at(shot.starts, fps))
     return [
-        min(_shown_frame(shot, filmed.rate, slot, fps), filmed.last_frame)
+        min(_shown_place(shot, filmed.rate, slot, fps), filmed.last_frame)
         for slot in slots
     ]
 
@@ -309,7 +307,7 @@ def zone_in_shot(
     zone = _outlined_zone(shot, number)
     filmed = Filmed.of(folder, shot.file, shot.clip)
     first = frame_at(shot.starts, fps)
-    frames = _filmed_frames(shot, filmed, fps)
+    frames = _filmed_places(shot, filmed, fps)
     shape = zone.shape and zone.shape.model_copy(update={"soft": 0})
     thing = zone.object and zone.object.model_copy(update={"soft": 0})
     window = window_of(filmed, shape, thing, frames, fps)
@@ -323,7 +321,7 @@ def zone_in_shot(
     made_from = [
         *window.made_from,
         *_placed(shot, part, region, frame, fps),
-        *_places_between(folder, shot, fps),
+        *_places_between(shot, frames, fps),
     ]
     return ObjectInShot(made_from, region, matte, zone.object is None)
 
@@ -342,7 +340,7 @@ def scenery_in_shot(
         return lambda reel_frame: np.eye(3)
     filmed = Filmed.of(folder, shot.file, shot.clip)
     first = frame_at(shot.starts, fps)
-    frames = _filmed_frames(shot, filmed, fps)
+    frames = _filmed_places(shot, filmed, fps)
     whole_source = np.array([[0.0, 0.0], [1.0, 1.0]])
     low, high = in_frame(whole_source, shot, part, frame, surround) * frame
     followed_size = proxy_size(folder, shot.file)
@@ -363,15 +361,17 @@ def scenery_in_shot(
         floor(min(frames)),
         min(ceil(max(frames)), filmed.last_frame),
     )
+    perched = frames[frame_at(start, fps) - first]
     track = shape_follow.follow(
         folder.state / "cache/zones",
         footage,
-        round(frames[frame_at(start, fps) - first]),
+        round(perched),
         inside,
     )
+    since_perched = np.linalg.inv(track.matrix(perched))
 
     def moved(reel_frame: int) -> Positions:
-        matrix = track.matrix(frames[reel_frame - first])
+        matrix = track.matrix(frames[reel_frame - first]) @ since_perched
         return np.asarray(to_frame @ matrix @ from_frame, np.float64)
 
     return moved

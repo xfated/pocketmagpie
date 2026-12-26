@@ -215,7 +215,7 @@ class Zoned(NamedTuple):
         return text + self.then
 
 
-def clip_frames(
+def clip_places(
     read_from: Seconds,
     playback: Playback,
     span: tuple[int, int],
@@ -229,7 +229,7 @@ def clip_frames(
         playback.speed, first, max(1, frames), fps, playback.reverse
     )
     if playback.makes_pictures:
-        return [place_due(read_from, read_from + start, rate) for start in ends[:-1]]
+        return [place_due(read_from + start, rate) for start in ends[:-1]]
     return [
         frame_shown(
             read_from, read_from + timing.last_moment_shown(start, end, fps), rate

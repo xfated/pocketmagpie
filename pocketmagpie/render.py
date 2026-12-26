@@ -819,7 +819,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     warnings += [
         f"Inset {layer.number} is too slow for the {style.fps:g} pictures per second "
         f"of {name}, so pmag makes the pictures in between. Look for "
-        "smears where something moves fast" + _trailing_cut_out(layer.inset)
+        "smears where something moves fast."
         for layer in layers
         if layer.playback.making_run_up
     ]
@@ -837,8 +837,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
             warnings.append(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
                 f"of {name}, so pmag makes the pictures in between. Look for "
-                "smears where something moves fast"
-                + (", and for its zones trailing behind." if clip.zones else ".")
+                "smears where something moves fast."
             )
         elif too_slow(clip, file, style.fps):
             warnings.append(
@@ -1241,12 +1240,6 @@ def _with_playback(
         mattes.refuse_following(inset.matte.matte)
     playback = _making(inset, layer.file, fps)._replace(follow=path)
     return layer._replace(playback=playback)
-
-
-def _trailing_cut_out(inset: Inset) -> str:
-    if inset.matte and mattes.cut_from_the_inset(inset.matte.matte):
-        return ", and for its cut-out trailing behind."
-    return "."
 
 
 def _pictures_made_once(
@@ -1724,7 +1717,7 @@ class Graded(NamedTuple):
     zoned: zones.Zoned | None
 
 
-def frames_of_shot(
+def places_of_shot(
     clip: Clip,
     file: File,
     fps: float,
@@ -1744,7 +1737,7 @@ def frames_of_shot(
         stabilising,
     )
     seek = max(0.0, begin(clip.in_, file.video) + offset)
-    return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
+    return zones.clip_places(seek, playback, chain_span, fps, filmed.rate)
 
 
 def _held_within(frames: list[float], joined: list[float]) -> list[float]:
@@ -2425,7 +2418,7 @@ class Shoot:
         fps = self.style.fps
         filmed = zones.Filmed.of(self.folder, file, clip)
         frames_of = partial(
-            frames_of_shot,
+            places_of_shot,
             clip,
             file,
             fps,
@@ -2497,7 +2490,7 @@ class Shoot:
             )
         fps, size = self.style.fps, self.size
         filmed = zones.Filmed.of(self.folder, file, clip)
-        played = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        played = places_of_shot(clip, file, fps, playback, span, stabilising, filmed)
         in_reel_order = played[::-1] if playback.reverse else played
         assert file.video
         turned = reads_original(file, self.final) and file.video.rotation % 180 != 0
@@ -2639,7 +2632,7 @@ class Shoot:
             self.cut,
             self.style.fps,
             partial(
-                frames_of_shot,
+                places_of_shot,
                 clip,
                 file,
                 self.style.fps,
@@ -2763,7 +2756,7 @@ class Shoot:
                 file,
                 self.cut,
                 fps,
-                partial(frames_of_shot, each, file, fps, playback, span, stabilising),
+                partial(places_of_shot, each, file, fps, playback, span, stabilising),
                 label,
                 amounts=self._amounts(number + input_number, span),
             )

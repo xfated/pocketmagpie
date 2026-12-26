@@ -12,7 +12,6 @@ from pocketmagpie import sam, subjects
 from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
     Of,
-    SavedCutouts,
     Target,
     cache_path,
     cutouts_command,
@@ -23,6 +22,7 @@ from pocketmagpie.cutouts import (
     pick,
     report_of,
     saved_cutouts,
+    shape_between,
     smooth_edged,
     unpack,
 )
@@ -747,10 +747,30 @@ def test_a_part_counts_only_its_own_filled_frames(pmag_in_folder, monkeypatch):
     assert cut_out_people("--start", 0.5, "--end", 1)["filled"] == 0
 
 
-def test_a_matte_between_two_frames_is_halfway_between_them():
-    mattes = np.stack([blob(2), blob(10)])
-    bits = np.stack([np.packbits(each) for each in mattes])
-    cut = SavedCutouts(bits, np.array([True, True]), SHAPE, 10, 1)
-    halfway = cut.matte_at(10.5) > 127
-    assert halfway.tolist() == blob(6).tolist()
-    assert cut.matte_at(11).tolist() == (blob(10) * 255).tolist()
+def between(before, after):
+    return (
+        shape_between(before.astype(np.uint8) * 255, after.astype(np.uint8) * 255, 0.5)
+        > 127
+    )
+
+
+def boxed(left, wide, top=100, tall=150):
+    found = np.zeros((360, 640), bool)
+    found[top : top + tall, left : left + wide] = True
+    return found
+
+
+def test_a_still_thing_stays_when_another_part_comes_in_beside_it():
+    body = boxed(100, 60)
+    for blob_width in (15, 60):
+        assert (
+            between(body, body | boxed(500, blob_width)) & body
+        ).sum() > body.sum() * 0.95
+
+
+def test_a_thin_limb_that_moves_far_stays_on_its_body():
+    body = boxed(100, 60)
+    arm = boxed(40, 60, 120, 8)
+    lower_arm = boxed(40, 60, 160, 8)
+    drawn = between(body | arm, body | lower_arm) & ~body
+    assert drawn[:, 45:90].any(axis=0).all()

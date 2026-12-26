@@ -53,6 +53,7 @@ HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
 PLACE_DIGITS = 6
+LEFT_OUT_PIXELS = 4
 
 Point = tuple[float, float]
 PixelFormat = Literal["rgb24", "gray"]
@@ -400,8 +401,8 @@ def frame_shown(seek: Seconds, due: Seconds, rate: float) -> int:
     return max(first_frame_from(seek, rate), first_frame_from(due, rate) - 1)
 
 
-def place_due(seek: Seconds, due: Seconds, rate: float) -> float:
-    return round(max(first_frame_from(seek, rate), due * rate), PLACE_DIGITS)
+def place_due(due: Seconds, rate: float) -> float:
+    return round(max(0, due * rate), PLACE_DIGITS)
 
 
 def cut_out_size(video: Video) -> tuple[int, int]:
@@ -550,17 +551,23 @@ class SavedCutouts(NamedTuple):
     fps: float
     start: Seconds
 
-    def number_of[Place: (int, float)](self, place: Place) -> Place:
+    def number_of(self, place: float) -> float:
         number = place - round(self.start * self.fps)
         return min(max(0, number), len(self.present) - 1)
 
     def present_at(self, number: float) -> bool:
         return bool(self.present[_nearest(number)])
 
-    def matte(self, number: float) -> NDArray[np.uint8]:
+    def neighbours(self, number: float) -> tuple[int, int, float] | None:
         low, high = floor(number), ceil(number)
-        if low != high and self.present[low] and self.present[high]:
-            return shape_between(self._whole(low), self._whole(high), number - low)
+        if low == high or not (self.present[low] and self.present[high]):
+            return None
+        return low, high, number - low
+
+    def matte(self, number: float) -> NDArray[np.uint8]:
+        if found := self.neighbours(number):
+            low, high, share = found
+            return shape_between(self._whole(low), self._whole(high), share)
         return self._whole(_nearest(number))
 
     def matte_at(self, place: float) -> NDArray[np.uint8]:
@@ -579,15 +586,48 @@ def _nearest(number: float) -> int:
 def shape_between(
     before: NDArray[np.uint8], after: NDArray[np.uint8], share: float
 ) -> NDArray[np.uint8]:
-    ends = [cv2.moments(each, binaryImage=True) for each in (before, after)]
-    if not all(each["m00"] for each in ends):
+    if _is_flat(before) or _is_flat(after):
         return before if share < 0.5 else after
-    first, last = (np.array([each["m10"], each["m01"]]) / each["m00"] for each in ends)
-    middle = first + (last - first) * share
-    one = _signed_distances(_moved(before, middle - first))
-    other = _signed_distances(_moved(after, middle - last))
-    distance = one + (other - one) * share
-    return np.asarray(np.clip(127.5 + 127.5 * distance, 0, 255), np.uint8)
+    ways = [_middle_of(after) - _middle_of(before), np.zeros(2)]
+    ways.append(_middle_of(_largest_part(after)) - _middle_of(_largest_part(before)))
+    one, other = max(
+        (
+            (_moved(before, way * share), _moved(after, way * (share - 1)))
+            for way in ways
+        ),
+        key=lambda pair: np.count_nonzero(pair[0] & pair[1]),
+    )
+    near = one if share < 0.5 else other
+    distance = _signed_distances(one)
+    distance += (_signed_distances(other) - distance) * share
+    found = np.asarray(np.clip(127.5 + 127.5 * distance, 0, 255), np.uint8)
+    found[_parts_left_out(near, distance)] = 255
+    return found
+
+
+def _is_flat(matte: NDArray[np.uint8]) -> bool:
+    return bool(matte.min() == matte.max())
+
+
+def _middle_of(matte: NDArray[np.uint8]) -> NDArray[np.float64]:
+    found = cv2.moments(matte, binaryImage=True)
+    return np.array([found["m10"], found["m01"]]) / found["m00"]
+
+
+def _largest_part(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(matte)
+    return np.asarray(labels == 1 + stats[1:, cv2.CC_STAT_AREA].argmax(), np.uint8)
+
+
+def _parts_left_out(
+    near: NDArray[np.bool_], distance: NDArray[np.float32]
+) -> NDArray[np.bool_]:
+    drawn = distance >= 0
+    far = near & (_signed_distances(drawn) < -LEFT_OUT_PIXELS)
+    if not far.any():
+        return far
+    close_to_far = _signed_distances(far) > -2 * LEFT_OUT_PIXELS
+    return np.asarray(near & ~drawn & close_to_far)
 
 
 def _moved(matte: NDArray[np.uint8], by: NDArray[np.float64]) -> NDArray[np.bool_]:

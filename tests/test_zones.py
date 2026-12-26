@@ -37,7 +37,7 @@ from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
 from pocketmagpie.scan import library, scan
 from pocketmagpie.sheets import times_across
-from pocketmagpie.shot_object import Shot, _shown_frame
+from pocketmagpie.shot_object import Shot, _shown_place
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
@@ -435,7 +435,7 @@ def test_a_mask_is_drawn_for_the_frame_that_ffmpeg_shows(
         *("-frames:v", str(span[1]), "-pix_fmt", "gray", "-f", "rawvideo"),
     )
     shown = np.frombuffer(raw, np.uint8).reshape(-1, 32, 32)[:, 0, 0]
-    wanted = [n % 256 for n in zones.clip_frames(start, playback, span, fps, rate)]
+    wanted = [n % 256 for n in zones.clip_places(start, playback, span, fps, rate)]
     if playback.freeze:
         wanted *= span[1]
     if playback.reverse:
@@ -453,10 +453,10 @@ def test_a_track_between_two_frames_is_halfway_between_them():
 
 def test_where_pictures_are_made_between_the_places_fall_between_frames():
     made = Playback(0.4, making_run_up=8)
-    places = zones.clip_frames(1, made, (0, 5), 24, 24)
+    places = zones.clip_places(1, made, (0, 5), 24, 24)
     assert places == pytest.approx([24, 24.4, 24.8, 25.2, 25.6])
-    filmed = zones.clip_frames(1, made.as_filmed, (0, 5), 24, 24)
-    assert filmed == zones.clip_frames(1, Playback(0.4), (0, 5), 24, 24)
+    filmed = zones.clip_places(1, made.as_filmed, (0, 5), 24, 24)
+    assert filmed == zones.clip_places(1, Playback(0.4), (0, 5), 24, 24)
     assert all(isinstance(each, int) for each in filmed)
 
 
@@ -467,7 +467,7 @@ def test_a_cut_out_moves_by_even_steps_over_a_slowed_moving_object():
     bits = np.stack([np.packbits(each) for each in squares])
     cut = SavedCutouts(bits, np.ones(4, bool), (40, 80), 24, 0)
     window = zones.Window(None, SoftObject(at=(0.5, 0.5), soft=0), (80, 40), None, cut)
-    places = zones.clip_frames(0, Playback(0.4, making_run_up=8), (0, 8), 24, 24)
+    places = zones.clip_places(0, Playback(0.4, making_run_up=8), (0, 8), 24, 24)
     middles = [np.argwhere(window.at(place) > 127).mean(0)[1] for place in places]
     assert np.diff(middles) == pytest.approx([2] * 7, abs=0.6)
 
@@ -478,8 +478,8 @@ def test_an_object_is_measured_on_the_frames_its_mask_is_drawn_for(reverse):
     clip = SimpleNamespace(in_=0, out=out, speed=FASTER, reverse=reverse, freeze=False)
     video = SimpleNamespace(start=0, duration=9, fps=50)
     shot = Shot(1, clip, SimpleNamespace(video=video), video, 0)
-    measured = [_shown_frame(shot, 50, slot, 24) for slot in range(38)]
-    drawn = zones.clip_frames(0, Playback(FASTER, reverse), (0, 38), 24, 50)
+    measured = [_shown_place(shot, 50, slot, 24) for slot in range(38)]
+    drawn = zones.clip_places(0, Playback(FASTER, reverse), (0, 38), 24, 50)
     assert measured == (drawn[::-1] if reverse else drawn)
 
 
