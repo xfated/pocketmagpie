@@ -5,7 +5,7 @@ description: How to learn and keep what this user likes. Use once a plan is save
 
 # The user's taste
 
-There is no fixed style. What the user likes is kept in two places:
+There is no fixed style. What the user likes is kept in three places:
 
 - Settings, per folder: `pmag set --json` shows the vibe, pacing, look, formats and the vibes
   saved before. The ratings in those settings show which shots the user rated.
@@ -16,6 +16,9 @@ There is no fixed style. What the user likes is kept in two places:
   remove it. Each note has `by`, who kept it. The first time in a session you use a note whose
   `by` is `claude`, tell the user in one line. Follow a note with `video_types` only when this
   video is of that kind.
+- Effects they like or don't want, one by one, for every folder: `pmag effect-choice --json`.
+  `pmag effects-fit` follows them, with `--video-type` for the kind of this video. Never use one
+  that they dislike for this kind of video, and follow the `about` of one they like.
 
 ## Learning it
 
@@ -31,9 +34,12 @@ There is no fixed style. What the user likes is kept in two places:
   (or `--kind dislike`).
 - When their words hold only for one kind of video, save the note with `--video-type <kind>`,
   such as `--video-type cinematic`.
-- When what they like or dislike was made with a recipe of the effects skill, use the recipe's
-  name in the note, with its capital, such as "Skyline light on buildings at dusk". The effects
-  menu finds it by that name.
+- When they like or don't want one particular effect or transition, keep it as a choice and not
+  as a note: `pmag effect-choice like "Speed ramp" --about "On vehicles, never on people"`, or
+  `dislike`. One sentence can mean several effects, such as "no swipes": name each with its name
+  from the effects skill. Add `--own-name` for one that isn't there, and `--video-type <kind>`
+  when it holds only for that kind. `pmag effect-choice forget <name>` only on the user's words.
+  What they say about videos or effects in general stays a note.
 - When the user likes a motif, in a pitch, a draft or a comment, keep it with
   `pmag taste add --kind like --topic sound --source "<where they liked it>" "<motif and its
   sound, where it returns>"`.

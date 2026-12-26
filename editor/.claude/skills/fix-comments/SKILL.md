@@ -71,8 +71,9 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
      "<their point, about the style>"` and add `--taste <id>`, with `--video-type <kind>` when their point holds only
      for that kind of video. Write the cause you found and
      not only the thing they named, so that the next video avoids it. A comment can be both.
-     When it is about something made with a recipe, use the recipe's name, with its capital, such
-     as "Skyline light on buildings at dusk".
+     When they like or don't want one particular effect or transition, keep that with `pmag
+     effect-choice like` or `dislike` (taste) instead of a note, with `--video-type <kind>` when it
+     holds only for that kind of video; what they say in general is the note.
    - Unsure whether it is general: keep it for this video and ask once in the chat.
    - A lesson that a skill of this kit should teach every session, not only this user's
      taste (such as a way to use an effect well): ask the user once

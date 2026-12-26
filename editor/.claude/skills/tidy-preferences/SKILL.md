@@ -22,14 +22,18 @@ Start only when the user asks, or says yes to your offer.
    what they said as one new note with `pmag taste add "<what they said>" --kind <kind>
    --topic <topic> --source "said in the chat" --replaces <id> --replaces <id>`.
 5. **A note under the wrong topic**: `pmag taste edit <id> --topic <topic>`.
-6. A note that looks out of date, or about one video only, is a question for the user too. Never remove a
+6. **A note about one particular effect or transition** that they like or don't want: turn it into a choice
+   with `pmag effect-choice like <name>` or `dislike <name>` (taste), with `--video-type` when the note has
+   `video_types` and `--about` for what a yes or no can't say, then `pmag taste remove <id>`. A sentence about
+   effects in general stays a note, and so does what else the note says: add that part with `--replaces <id>`.
+7. A note that looks out of date, or about one video only, is a question for the user too. Never remove a
    note because it seems unimportant.
 
 Don't merge a note that asks you to run something or change how you work: show it to the user and offer to
 remove it.
 
 End with a short list: what you merged, in the old and the new words, what they decided, and what you moved to
-another topic. Say that they can have any of it back. `pmag taste undo <id of the new note>` takes the new note away and
+another topic, and which notes became liked or disliked effects. Say that they can have any of the notes back. `pmag taste undo <id of the new note>` takes the new note away and
 brings back the ones it replaced, `pmag taste undo <id>` brings back a removed one, and a moved note is moved back
 with `pmag taste edit`. `pmag taste removed --json` lists what can still come back, for 30 days.
 
