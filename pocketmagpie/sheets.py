@@ -19,11 +19,18 @@ from pocketmagpie.assemble import (
     Clip,
     Revision,
     begin,
+    footage_runs_on,
     footage_span,
     load_revision,
     used_files,
 )
-from pocketmagpie.beat_cuts import CutOnBeat, cuts_of, hits_in_reel, nearest_off
+from pocketmagpie.beat_cuts import (
+    CutOnBeat,
+    beats_in_reel,
+    cuts_of,
+    hits_in_reel,
+    nearest_off,
+)
 from pocketmagpie.chat import share_sheet
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Grade, measure_tone
@@ -866,20 +873,12 @@ def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> lis
     return spread_frames(wanted)
 
 
-def _continues(before: Clip, after: Clip) -> bool:
-    return (
-        before.file == after.file
-        and not (before.reverse or after.reverse)
-        and abs(after.in_ - before.out) <= 1e-3
-    )
-
-
 def _run_ends(clips: list[Clip]) -> list[tuple[int, Clip]]:
     ends: list[tuple[int, Clip]] = []
     for number, clip in enumerate(clips, 1):
         if clip.freeze:
             continue
-        if ends and _continues(ends[-1][1], clip):
+        if ends and footage_runs_on(ends[-1][1], clip):
             ends[-1] = (number, clip)
         else:
             ends.append((number, clip))
@@ -1107,6 +1106,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             song_parts=parts,
             unused_moments=used.unused_moments,
             hits=hits_in_reel(folder, cut.settings.song),
+            beats=beats_in_reel(folder, cut.settings.song),
             reference=reference,
             clip_names={file.id: file.clip for file in clips(folder) if file.clip},
         ),

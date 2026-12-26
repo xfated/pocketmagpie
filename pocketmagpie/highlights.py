@@ -11,6 +11,7 @@ from pocketmagpie.analyse import (
     load_shots,
     rough_stretches,
 )
+from pocketmagpie.beat_cuts import falls_between_beats, reel_beats
 from pocketmagpie.lyrics import lyrics_of_placed_song
 from pocketmagpie.moments import saved_moments
 from pocketmagpie.notes import brief, clip_file, saved_notes
@@ -94,6 +95,9 @@ class Hit(State):
     at: Seconds
     strength: float = Field(description="In dB. A bigger number stands out more.")
     band: Band
+    between_beats: bool = Field(
+        description="A cut there feels early; an accent inside a shot fits."
+    )
 
 
 class SongHighlights(State):
@@ -327,6 +331,7 @@ def _song_highlights(folder: Folder) -> SongHighlights | None:
                 )
         return lines
 
+    every_beat = reel_beats(song, project.song)
     lines, no_lyrics = None, None
     try:
         lines = heard_lines(lyrics_of_placed_song(folder))
@@ -336,7 +341,12 @@ def _song_highlights(folder: Folder) -> SongHighlights | None:
         ends_at=in_the_video(last),
         beats=[in_the_video(beat) for beat in song.beats if is_heard(beat)],
         hits=[
-            Hit(at=each.at, strength=each.strength, band=each.band)
+            Hit(
+                at=each.at,
+                strength=each.strength,
+                band=each.band,
+                between_beats=falls_between_beats(each.at, every_beat),
+            )
             for each in reel_onsets(folder, project.song)
             if each.at <= in_the_video(last)
         ],
