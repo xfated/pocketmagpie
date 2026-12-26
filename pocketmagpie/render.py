@@ -1039,11 +1039,13 @@ def _frames_to_pick_the_same_picture(
     return max(1, math.ceil(_reel_frames_a_picture(shown, file, fps) - 0.5))
 
 
-# Peaks measured with /usr/bin/time on ffmpeg 6.1, on finals of 4K HLG clips into
-# 1080x1920: 0.83 GiB for a shot, 1.24 GiB for a mix of two, and 1.8 and 2.2 GiB for
-# slowed shots that made pictures of 1080x1920 and 1456x2240.
+# Peaks measured with /usr/bin/time on four processors, on finals into 1080x1920. ffmpeg
+# 6.1: 0.8 GiB for a shot from a 4K HLG clip, and 1.8 and 2.2 GiB for slowed shots that
+# made pictures of 1080x1920 and 1456x2240. ffmpeg 8.0: 2.4 GiB for a clip of 6240x4160,
+# and 2.4 to 3.4 GiB for two to ten clips on top of each other.
 FFMPEG_BYTES = 400 * 1024**2
-BYTES_A_SOURCE_PIXEL = 60
+BYTES_A_SOURCE_PIXEL = 80
+BYTES_A_CLIP_ON_TOP = 500 * 1024**2
 BYTES_A_MADE_PIXEL = 500
 # On 720p drafts with cut-outs drawn four times larger than their clip, with a shadow: 4.2
 # to 7.5 GiB.
@@ -1060,6 +1062,7 @@ def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) ->
     return (
         FFMPEG_BYTES
         + BYTES_A_SOURCE_PIXEL * read
+        + BYTES_A_CLIP_ON_TOP * max(0, len(sources) - 1)
         + BYTES_A_MADE_PIXEL * made
         + BYTES_AN_ENLARGED_PIXEL * enlarged
     )

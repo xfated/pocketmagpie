@@ -3,9 +3,10 @@ from collections.abc import Sequence
 from itertools import pairwise
 from typing import NamedTuple
 
-# Two 4K pictures. On four processors, ffmpeg kept 0.4 GB for a 4K clip and 1.7 GB for one
-# of 6240x4160, and it reads every clip of a scene at the same time.
-MOST_PIXELS_READ_AT_ONCE = 2 * 3840 * 2160
+# About five 4K pictures. On four processors, ffmpeg kept 0.4 GB for a 4K clip and 1.7 GB
+# for one of 6240x4160, and it reads every clip of a scene at the same time. Copies of
+# more scenes made a real final a fifth slower.
+MOST_PIXELS_READ_AT_ONCE = 40_000_000
 TIMES_LARGER_THAN_SHOWN = 2
 
 _CHAIN_UP_TO_ITS_SIZE = re.compile(
