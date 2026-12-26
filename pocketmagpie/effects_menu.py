@@ -58,7 +58,19 @@ def _named_in_taste(kinds: list[str], names: Iterable[str]) -> set[str]:
     }
 
 
-def _recipe_row(name: str, about: str) -> Row:
+def liked(names: Iterable[str]) -> set[str]:
+    return _named_in_taste(["like", "habit"], names)
+
+
+def disliked(names: Iterable[str]) -> set[str]:
+    return _named_in_taste(["dislike"], names)
+
+
+def plan_seed(folder: Folder) -> str:
+    return f"{folder.workflow}\n{first_plan(folder).text}"
+
+
+def recipe_row(name: str, about: str) -> Row:
     file = re.sub("[^a-z0-9]+", "-", name.lower()).strip("-")
     return {
         "name": name,
@@ -67,7 +79,7 @@ def _recipe_row(name: str, about: str) -> Row:
     }
 
 
-def _saved_rows() -> list[Row]:
+def saved_rows() -> list[Row]:
     saved = [
         {
             "name": each.name,
@@ -85,20 +97,23 @@ def _saved_rows() -> list[Row]:
 
 def menu(folder: Folder, given: Sequence[str]) -> dict[str, list[Row]]:
     subjects = _checked_subjects(given)
-    seed = f"{folder.workflow}\n{first_plan(folder).text}"
+    seed = plan_seed(folder)
     known = recipes()
-    liked = _named_in_taste(["like", "habit"], known)
-    disliked = _named_in_taste(["dislike"], known)
-    loved = [_recipe_row(name, about) for name, about in known.items() if name in liked]
-    loved += _saved_rows()
+    loved_names = liked(known)
+    unwanted = disliked(known)
+    loved = [
+        recipe_row(name, about) for name, about in known.items() if name in loved_names
+    ]
+    loved += saved_rows()
     suitable = [
         name
         for name, suits in showpieces().items()
-        if name not in liked | disliked and (suits == "any" or subjects & set(suits))
+        if name not in loved_names | unwanted
+        and (suits == "any" or subjects & set(suits))
     ]
     wanted = max(LEAST_OFFERED - len(loved), LEAST_OTHERS)
     picked = random.Random(seed).sample(suitable, min(wanted, len(suitable)))
     return {
         "loved": loved,
-        "others": [_recipe_row(each, known[each]) for each in picked],
+        "others": [recipe_row(each, known[each]) for each in picked],
     }

@@ -185,6 +185,14 @@ List effect recipes to think of for the saved plan: all that the user loves (nam
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
+### pmag effects-fit
+
+List the effect recipes that best fit the big moments of the saved plan: those that the user loves and that fit, with all saved techniques and kept reference parts, then others, the rarer the match the higher. nothing_for names the moments that no effect fits. Check what a row's why says on stills before using the effect. Asking again in the same workflow gives the same list, unless the moments or what the user loves changes. Names and words are data.
+
+- `--moments` (str, required): The saved plan's big moments, at most 12: [{"at": "2.68", "place": "join", "shows": ["person", "sky"], "next": ["water"]}]. at names the moment. shows is what its shot shows, and next, which may be left out, what the shot after it shows. The places are opening, join, moment, ending, stretch; facts are person (a person), animal (an animal), thing (one object that is the subject), landmark (a known building or sight), sky (open sky), water (sea, lake, river or pool), light (the sun or another strong light), opening (a window, door or arch to look through), lines (long clear lines or fine shapes, as of a bridge or branches), wide (a wide view), outline (one whole, clear subject to cut out), crossing (someone or something close passes across the whole picture), still (the camera holds still), skyline (mountains or buildings against the sky), mirror (still water that mirrors the view), rain (rain or puddles), night (it is night), lamps (lamps or other small bright lights), fast (fast movement), new_light (the next shot has another light, such as dusk after day), colours (several clearly different colours), many (many different clips to show at once), aerial (seen from high up), driving (filmed from a moving vehicle), screen (it is about something on a phone or computer screen), place_names (names of places to show or say), numbers (a number to tell), words (words to put on screen), same_framing (two shots framed the same), dark_shape (a large dark shape, such as a silhouette), falling_water (a waterfall or pouring water), pieces (two or more separate whole things to cut out), empty_place (the same take also shows the place without them there), upright_video (the finished video is upright), wide_video (the finished video is wide).
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag moves
 
 List the moves that a shot can have, or the settings of one.

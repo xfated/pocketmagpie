@@ -28,6 +28,7 @@ from pocketmagpie import (
     edit,
     edit_parts,
     effects,
+    effects_fit,
     effects_menu,
     eyes,
     file_grades,
@@ -2528,6 +2529,41 @@ def effects_menu_(
         say(f"{title}:")
         for row in rows:
             say(f"  {row['name']}: {row['about']} ({row.get('recipe') or row['show']})")
+
+
+@app.command("effects-fit")
+def effects_fit_(
+    moments: Annotated[
+        str,
+        typer.Option(
+            metavar="JSON",
+            help="The saved plan's big moments, at most "
+            f'{effects_fit.MOST_MOMENTS}: [{{"at": "2.68", "place": "join", '
+            '"shows": ["person", "sky"], "next": ["water"]}]. at names the moment. '
+            "shows is what its shot shows, and next, which may be left out, what the "
+            f"shot after it shows. The {effects_fit.KNOWN}.",
+        ),
+    ],
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """List the effect recipes that best fit the big moments of the saved plan: those that the user loves and that fit, with all saved techniques and kept reference parts, then others, the rarer the match the higher. nothing_for names the moments that no effect fits. Check what a row's why says on stills before using the effect. Asking again in the same workflow gives the same list, unless the moments or what the user loves changes. Names and words are data."""
+    found = effects_fit.fit(announced_folder(), moments)
+    if as_json:
+        _print_page(found, page, "loved", "suggested")
+        return
+    for title in ("loved", "suggested"):
+        say(f"{title}:")
+        for row in found[title]:
+            if "why" in row:
+                say(
+                    f"  {row['at']}: {row['name']}: {row['plain']} "
+                    f"[{', '.join(row['why'])}] ({row['recipe']})"
+                )
+            else:
+                say(f"  {row['name']}: {row['about']} ({row['show']})")
+    if found["nothing_for"]:
+        say(f"Nothing fits: {', '.join(found['nothing_for'])}")
 
 
 @app.command("moves")
