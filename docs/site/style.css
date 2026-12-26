@@ -44,6 +44,7 @@ header a { pointer-events: auto; }
 .say .row { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 .say .small, .say .hint { font-size: 15px; color: var(--soft); }
 .say .hint { display: none; font-weight: 600; }
+.on-the-go { display: inline-block; margin: -13px 0; padding: 13px 0; font-weight: 700; color: var(--ink); text-underline-offset: 4px; }
 
 .js #story { height: 400vh; height: 400svh; padding-top: 0; }
 .js .pin { position: sticky; top: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); height: 100vh; height: 100svh; overflow: hidden; }
