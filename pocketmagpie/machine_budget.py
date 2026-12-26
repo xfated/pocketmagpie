@@ -35,9 +35,8 @@ class MachineBudget:
         self.waiting: deque[object] = deque()
         self._taken: list[tuple[int, int]] = []
         self._closed = False
-        self._makers = 0
-        self._making_lock = Lock()
-        self._turn = ExitStack()
+        self._making_pictures = _SharedTurn()
+        self._using_models = _SharedTurn()
 
     def close(self) -> None:
         with self.condition:
@@ -51,13 +50,23 @@ class MachineBudget:
 
     def _hasroom_for(self, need: int, processors: int) -> bool:
         memory_taken = sum(memory for memory, _ in self._taken)
-        busy = sum(count for _, count in self._taken)
         return not self._taken or (
-            memory_taken + need <= self.memory and busy + processors <= self.processors
+            memory_taken + need <= self.memory and processors <= self._free_processors()
         )
 
+    def _free_processors(self) -> float:
+        return self.processors - sum(count for _, count in self._taken)
+
+    def _processors_for(self, fewest: int, most: int) -> int:
+        others_wait = len(self.waiting) > 1
+        if others_wait:
+            return fewest
+        return int(max(fewest, min(most, self._free_processors())))
+
     @contextmanager
-    def holding(self, need: int, processors: int = 1) -> Iterator[None]:
+    def holding(
+        self, need: int, processors: int = 1, most_processors: int = 1
+    ) -> Iterator[int]:
         ticket = object()
         with self.condition:
             self.waiting.append(ticket)
@@ -69,29 +78,45 @@ class MachineBudget:
                     self.refuse_if_ending()
                     self.condition.wait(LOOK_FOR_A_STOP_SECONDS)
                 self.refuse_if_ending()
-                self._taken.append((need, processors))
+                given = self._processors_for(processors, most_processors)
+                self._taken.append((need, given))
             finally:
                 self.waiting.remove(ticket)
                 self.condition.notify_all()
         try:
-            yield
+            yield given
         finally:
             with self.condition:
-                self._taken.remove((need, processors))
+                self._taken.remove((need, given))
                 self.condition.notify_all()
 
+    def making_pictures(self, folder: Folder) -> AbstractContextManager[None]:
+        return self._making_pictures.shared(turn_at_making_pictures(folder))
+
+    def using_models(
+        self, turn: AbstractContextManager[None]
+    ) -> AbstractContextManager[None]:
+        return self._using_models.shared(turn)
+
+
+class _SharedTurn:
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._users = 0
+        self._turn = ExitStack()
+
     @contextmanager
-    def making_pictures(self, folder: Folder) -> Iterator[None]:
-        with self._making_lock:
-            if not self._makers:
-                self._turn.enter_context(turn_at_making_pictures(folder))
-            self._makers += 1
+    def shared(self, turn: AbstractContextManager[None]) -> Iterator[None]:
+        with self._lock:
+            if not self._users:
+                self._turn.enter_context(turn)
+            self._users += 1
         try:
             yield
         finally:
-            with self._making_lock:
-                self._makers -= 1
-                if not self._makers:
+            with self._lock:
+                self._users -= 1
+                if not self._users:
                     self._turn.close()
 
 
@@ -100,9 +125,20 @@ budget_in_use: ContextVar[MachineBudget | None] = ContextVar(
 )
 
 
-def room_for(need: int, processors: int = 1) -> AbstractContextManager[None]:
+def room_for(
+    need: int, processors: int = 1, most_processors: int = 1
+) -> AbstractContextManager[int | None]:
     budget = budget_in_use.get()
-    return budget.holding(need, processors) if budget else nullcontext()
+    if not budget:
+        return nullcontext()
+    return budget.holding(need, processors, most_processors)
+
+
+def shared_turn_at_models(
+    turn: AbstractContextManager[None],
+) -> AbstractContextManager[None]:
+    budget = budget_in_use.get()
+    return budget.using_models(turn) if budget else turn
 
 
 # Making pictures takes about twice the memory of drawing without, so the renders of a

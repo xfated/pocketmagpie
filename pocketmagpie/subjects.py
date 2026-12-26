@@ -103,15 +103,14 @@ def _ask(
     request = scratch / "request.json"
     asked = {"detector": str(model_path()), "frames": str(frames), "count": count}
     request.write_text(json.dumps(asked | more))
-    localmodel.run_engine(
+    sam.run_when_there_is_room(
         run,
-        sam.ENGINE,
         [mode, request, reply],
         what=MODEL_NAME,
         failure="could not look",
         timeout=sam.LOAD_SECONDS + SECONDS_PER_FRAME * count,
         scratch=scratch,
-        settings=limits,
+        limits=limits,
     )
 
 

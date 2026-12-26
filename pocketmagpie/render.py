@@ -30,6 +30,7 @@ from pocketmagpie import (
     collage,
     colour,
     compose,
+    cutout_checks,
     effects,
     flicker,
     health,
@@ -40,6 +41,7 @@ from pocketmagpie import (
     moves,
     plates,
     recipes,
+    sam,
     shape_follow,
     shrunk_copies,
     signoff,
@@ -956,33 +958,43 @@ class _Prepared(NamedTuple):
     unjudged: dict[str, Unjudged]
 
 
+class _Places(NamedTuple):
+    preparing: Semaphore
+    cutting_out: Semaphore
+
+
+# A cut-out can be taken from a longer one that was judged good, and then its edge differs a
+# little from one made by itself. So where such a longer one has to be made again, the parts
+# make their cut-outs in the order of the reel.
 @contextmanager
 def _turn_at_cut_outs(
-    earlier: Sequence[Future[_Prepared]], places: Semaphore
+    earlier: Sequence[Future[_Prepared]], places: _Places, folder: Folder
 ) -> Iterator[None]:
-    places.release()
+    places.preparing.release()
     try:
-        wait(earlier)
-        if any(_stops_the_render(each.exception()) for each in earlier):
-            raise NotStarted
-        with room_for(BYTES_A_CUT_OUT, PROCESSORS_A_CUT_OUT):
+        if cutout_checks.some_judged_good_is_gone(folder):
+            wait(earlier)
+        with places.cutting_out:
+            if any(each.done() and _stops_the_render(each) for each in earlier):
+                raise NotStarted
             yield
     finally:
-        places.acquire()
+        places.preparing.acquire()
 
 
-def _stops_the_render(error: BaseException | None) -> bool:
+def _stops_the_render(prepared: Future[_Prepared]) -> bool:
+    error = prepared.exception()
     return error is not None and not isinstance(error, CutoutNotReady)
 
 
 def _prepared(
     part: Callable[[], Path],
     earlier: Sequence[Future[_Prepared]],
-    places: Semaphore,
+    places: _Places,
     budget: MachineBudget,
 ) -> _Prepared:
     turn = partial(_turn_at_cut_outs, earlier, places)
-    with places, made_in_turn(turn) as unjudged:
+    with places.preparing, made_in_turn(turn) as unjudged:
         budget.refuse_if_ending()
         return _Prepared(part(), unjudged)
 
@@ -1001,7 +1013,13 @@ def _prepared_at_once(
     if not budget:
         yield list(parts)
         return
-    places = Semaphore(processors_of_this_machine())
+    processors = processors_of_this_machine()
+    one_is_read_while_the_others_are_cut_out = 1
+    cut_outs_at_once = processors // sam.FEWEST_PROCESSORS
+    places = _Places(
+        Semaphore(processors),
+        Semaphore(cut_outs_at_once + one_is_read_while_the_others_are_cut_out),
+    )
     with ThreadPoolExecutor(max(1, len(parts))) as threads:
         preparing: list[Future[_Prepared]] = []
         try:
@@ -1179,9 +1197,6 @@ PICTURES_A_MAKER = 4
 LOSSLESS = ("-c:v", "ffv1", "-g", "1")
 # On four cloud processors, the ffmpeg of a draft's shot kept 1.2 to 2 of them busy.
 PROCESSORS_A_SHOT = 2
-# With the small models, finding the boxes took 1.14 GB and cutting 0.85.
-BYTES_A_CUT_OUT = 1200 * 1024**2
-PROCESSORS_A_CUT_OUT = 2
 
 
 def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:

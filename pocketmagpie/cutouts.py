@@ -19,6 +19,7 @@ from numpy.typing import NDArray
 from pocketmagpie import cutout_checks, sam, standout, subjects, timing
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
+from pocketmagpie.layers import made_by_one_thread
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.sam import Guess
@@ -1061,14 +1062,16 @@ def made_when_missing() -> Iterator[dict[str, Unjudged]]:
         _unjudged.reset(token)
 
 
-type Turn = Callable[[], AbstractContextManager[None]]
-
-_turn: ContextVar[Turn] = ContextVar("turn_at_cutouts", default=nullcontext)
+type Turn = Callable[[Folder], AbstractContextManager[None]]
 
 
-# A cut-out can be taken from a longer one that was made before it, and then its edge
-# differs a little from one made by itself. So the parts of a render that are prepared
-# side by side make their cut-outs in the order of the reel.
+def _at_once(_: Folder) -> AbstractContextManager[None]:
+    return nullcontext()
+
+
+_turn: ContextVar[Turn] = ContextVar("turn_at_cutouts", default=_at_once)
+
+
 @contextmanager
 def made_in_turn(turn: Turn) -> Iterator[dict[str, Unjudged]]:
     found: dict[str, Unjudged] = {}
@@ -1100,10 +1103,9 @@ def saved_cutouts(
     command = cutouts_command(clip, found.start, found.end, target)
     unjudged = _unjudged.get()
     if not found.path.exists():
-        with _turn.get()():
-            if not found.path.exists():
-                _taken_from_longer(folder, found, target)
-            if not found.path.exists() and unjudged is not None:
+        with _turn.get()(folder), made_by_one_thread(found.path) as is_made:
+            is_there = is_made or _taken_from_longer(folder, found, target)
+            if not is_there and unjudged is not None:
                 clip_cutouts(folder, clip, found.start, found.end, target)
     if not found.path.exists():
         point = sam_point(target, folder_settings(folder).cutouts)

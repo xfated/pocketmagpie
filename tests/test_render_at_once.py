@@ -2,6 +2,7 @@ import math
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from helpers import build_two_shots
 from test_health import LINUX_FILES, MAC_SYSCTL, Look
 from test_render import folder, trip  # noqa: F401
 
-from pocketmagpie import cutouts, health, render, timing, tools
+from pocketmagpie import cutout_checks, cutouts, health, render, timing, tools
 from pocketmagpie.layers import cached_layer, one_opencv_thread
 from pocketmagpie.machine_budget import (
     MachineBudget,
@@ -243,12 +244,22 @@ def while_rendering():
     budget_in_use.reset(reset)
 
 
+@pytest.fixture
+def longer_cut_out_gone(monkeypatch):
+    monkeypatch.setattr(cutout_checks, "some_judged_good_is_gone", lambda _: True)
+
+
+@pytest.fixture
+def no_cut_out_gone(monkeypatch):
+    monkeypatch.setattr(cutout_checks, "some_judged_good_is_gone", lambda _: False)
+
+
 def turn_at_cut_outs():
-    return cutouts._turn.get()()
+    return cutouts._turn.get()(None)
 
 
-def test_cut_outs_of_parts_prepared_at_once_are_made_in_the_order_of_the_reel(
-    while_rendering,
+def test_cut_outs_follow_the_reel_when_a_longer_one_has_to_be_made_again(
+    while_rendering, longer_cut_out_gone
 ):
     made = []
     later_asks = threading.Event()
@@ -309,7 +320,7 @@ def test_two_shots_with_the_same_layer_draw_it_once(tmp_path):
 
 
 def test_parts_that_wait_for_a_cut_out_leave_their_place_to_others(
-    while_rendering, monkeypatch
+    while_rendering, no_cut_out_gone, monkeypatch
 ):
     monkeypatch.setattr(os, "cpu_count", lambda: 1)
     last_ran = threading.Event()
@@ -330,7 +341,9 @@ def test_parts_that_wait_for_a_cut_out_leave_their_place_to_others(
     assert last_ran_meanwhile == [True, True]
 
 
-def test_after_a_failed_shot_no_other_starts_its_cut_out(while_rendering):
+def test_after_a_failed_shot_no_other_starts_its_cut_out(
+    while_rendering, longer_cut_out_gone
+):
     made = []
 
     def fails():
@@ -388,3 +401,39 @@ def test_opencv_gets_its_threads_back_after_the_last_of_two_paintings():
             assert cv2.getNumThreads() == 1
         assert cv2.getNumThreads() == 1
     assert cv2.getNumThreads() == before
+
+
+def test_two_cut_outs_are_made_at_once(while_rendering, no_cut_out_gone, monkeypatch):
+    monkeypatch.setattr(os, "cpu_count", lambda: 4)
+    both = threading.Barrier(2, timeout=SOON_SECONDS)
+
+    def cuts_out():
+        with turn_at_cut_outs():
+            both.wait()
+        return Path("cut out")
+
+    with render._prepared_at_once([cuts_out, cuts_out]) as prepared:
+        assert [path_of() for path_of in prepared] == [Path("cut out")] * 2
+
+
+def test_a_lone_cut_out_gets_the_processors_that_are_free():
+    budget = MachineBudget(math.inf, processors=8)
+    with budget.holding(1, 2, 4) as alone:
+        assert alone == 4
+        with budget.holding(1, 3), budget.holding(1, 1, 4) as beside_others:
+            assert beside_others == 1
+
+
+def test_models_of_one_render_share_the_turn_at_models():
+    entered = []
+
+    @contextmanager
+    def turn():
+        entered.append("entered")
+        yield
+        entered.append("left")
+
+    budget = MachineBudget(math.inf)
+    with budget.using_models(turn()), budget.using_models(turn()):
+        assert entered == ["entered"]
+    assert entered == ["entered", "left"]

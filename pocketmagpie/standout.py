@@ -7,6 +7,7 @@ import numpy as np
 
 from pocketmagpie import localmodel, machine
 from pocketmagpie.localmodel import ModelList
+from pocketmagpie.machine_budget import room_for
 from pocketmagpie.state import HealthSettings
 from pocketmagpie.tools import run_program
 
@@ -20,6 +21,7 @@ MODEL_NAME = "stand-out model"
 FETCH_COMMAND = "pmag models fetch subjects"
 # A picture took 12 to 16 s on 4 cores, and the model is 973 MB to load.
 TIMEOUT_SECONDS = 300
+BYTES_NEEDED = 8 * 1024**3
 
 
 def model_list() -> ModelList:
@@ -52,13 +54,14 @@ def find_seed(
 ) -> bool:
     request = scratch / "standout.json"
     request.write_text(json.dumps({"model": str(model_path()), "frames": str(frames)}))
-    localmodel.run_model(
-        run,
-        [Path(sys.executable), ENGINE, request, seed],
-        what=MODEL_NAME,
-        failure="could not look",
-        timeout=TIMEOUT_SECONDS,
-        scratch=scratch,
-        settings=limits,
-    )
+    with room_for(BYTES_NEEDED):
+        localmodel.run_model(
+            run,
+            [Path(sys.executable), ENGINE, request, seed],
+            what=MODEL_NAME,
+            failure="could not look",
+            timeout=TIMEOUT_SECONDS,
+            scratch=scratch,
+            settings=limits,
+        )
     return bool(np.load(seed).any())

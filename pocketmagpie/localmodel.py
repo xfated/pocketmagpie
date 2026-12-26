@@ -10,6 +10,7 @@ from pathlib import Path
 
 from pocketmagpie import health
 from pocketmagpie.download import keep_pinned
+from pocketmagpie.machine_budget import shared_turn_at_models
 from pocketmagpie.state import (
     Busy,
     HealthSettings,
@@ -173,6 +174,7 @@ def run_engine(
     timeout: float,
     scratch: Path,
     settings: HealthSettings,
+    threads: int | None = None,
 ) -> None:
     run_model(
         run,
@@ -182,6 +184,7 @@ def run_engine(
         timeout=timeout,
         scratch=scratch,
         settings=settings,
+        threads=threads,
     )
 
 
@@ -194,14 +197,18 @@ def run_model(
     timeout: float,
     scratch: Path,
     settings: HealthSettings,
+    threads: int | None = None,
     **options: Path,
 ) -> None:
     health.wait_for_room(f"the {what}", settings)
-    with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
+    env = environment(offline=True)
+    if threads:
+        env["OMP_NUM_THREADS"] = str(threads)
+    with shared_turn_at_models(locked(model_lock(), WAIT_SECONDS, MODEL_BUSY)):
         health.require_room(settings)
         run(
             command,
-            env=environment(offline=True),
+            env=env,
             cwd=scratch,
             timeout=timeout,
             what=what,
