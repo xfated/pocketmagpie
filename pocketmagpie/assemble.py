@@ -16,6 +16,7 @@ from pocketmagpie.analyse import Shot, analysed, load_shots, seconds_during
 from pocketmagpie.collage import Cell, Collage
 from pocketmagpie.colour import Gamma, Grade, match, middle
 from pocketmagpie.effects import Use
+from pocketmagpie.flicker import RemoveFlicker
 from pocketmagpie.framing import (
     Box,
     Crop,
@@ -97,6 +98,9 @@ class Clip(State):
     sound_fade_in: Seconds | None = None
     sound_fade_out: Seconds | None = None
     steady: Steadying | None = None
+    remove_flicker: RemoveFlicker = Field(
+        default="auto", exclude_if=lambda chosen: chosen == "auto"
+    )
     then: Then = Field(default_factory=Then)
     moves: list[Moved] = Field(default_factory=list)
 

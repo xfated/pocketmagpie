@@ -158,7 +158,7 @@ def played(
     picture_size: tuple[int, int] | None = None,
 ) -> str:
     if playback.freeze:
-        return frozen(fps)
+        return playback.evening + frozen(fps)
     if playback.between_starts_at is not None:
         return timing.on_reel_frames("PTS", fps, making=False)
     first, frames = span[0] - run_up, span[1] + run_up
@@ -170,6 +170,7 @@ def played(
     )
     if run_up:
         retime += f"trim=start_frame={run_up},setpts=PTS-STARTPTS,"
+    retime = playback.evening + retime
     if not playback.reverse:
         return retime
     return f"{retime}{HOLD_LAST},trim=end_frame={span[1]},"

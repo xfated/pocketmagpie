@@ -33,6 +33,7 @@ from pocketmagpie import (
     colour,
     compose,
     effects,
+    flicker,
     health,
     held_pictures,
     insets,
@@ -601,6 +602,7 @@ def _stabilising(
     speed = shown.speed
     direct = reads_original(file, final)
     path = original(folder, file) if direct else ready_proxy(folder, file)
+    evening = _evening(folder, file, shown, final)
     making = False
     if makes_pictures(shown, file, fps):
         making = True
@@ -629,6 +631,7 @@ def _stabilising(
             fps,
             size,
             size_to_make(size),
+            evening,
         )
     trace = steady.trace_path(
         folder.state / "cache",
@@ -641,9 +644,19 @@ def _stabilising(
         making,
         held,
         size,
+        evening,
     )
     return Stabilising(
-        shown.steady, reading, trace, speed, fps, search, size, making, held
+        shown.steady,
+        reading,
+        trace,
+        speed,
+        fps,
+        search,
+        size,
+        making,
+        held,
+        evening=evening,
     )
 
 
@@ -665,12 +678,13 @@ def _steadied_from_pictures_made_once(
     fps: float,
     whole: tuple[int, int],
     size: tuple[int, int],
+    evening: str,
 ) -> Stabilising:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
     timed = timing.on_reel_frames(retime, fps, making=True, picture_size=size)
     in_normal_colour, _ = compose.converted(folder, file, True, in_eight_bits=True)
     filters = (
-        f"{in_normal_colour}scale={size[0]}:{size[1]}:flags=lanczos,"
+        f"{evening}{in_normal_colour}scale={size[0]}:{size[1]}:flags=lanczos,"
         f"{timed.removesuffix(',')}{KEEPING_FULL_RANGE}"
     )
     video = _between_video(folder, [file.id, start, filters, reading.frames])
@@ -822,7 +836,9 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
         _with_stabilising(
             folder,
             final,
-            _with_playback(layer, cut, (width, height), name, mode, style.fps),
+            _with_playback(
+                folder, final, layer, cut, (width, height), name, mode, style.fps
+            ),
             style.fps,
         )
         for layer in compose.layers_of(
@@ -1017,6 +1033,12 @@ def _moves_the_lines_do_not_follow(
 def _reel_frames_a_picture(shown: Clip | Inset, file: File, fps: float) -> float:
     assert file.video
     return fps / (file.video.fps * timing.slowest(shown.speed))
+
+
+def _evening(folder: Folder, file: File, shown: Clip | Inset, final: bool) -> str:
+    return flicker.evening(
+        folder, file, shown.in_, shown.out, final, shown.remove_flicker
+    )
 
 
 def _making(shown: Clip | Inset, file: File, fps: float) -> Playback:
@@ -1255,6 +1277,8 @@ def followed(
 
 
 def _with_playback(
+    folder: Folder,
+    final: bool,
     layer: compose.Layer,
     cut: Revision,
     frame: tuple[int, int],
@@ -1270,7 +1294,8 @@ def _with_playback(
     path = followed(inset, layer.file, width / height, inset.crops.get(name), mode, cut)
     if path and inset.matte:
         mattes.refuse_following(inset.matte.matte)
-    playback = _making(inset, layer.file, fps)._replace(follow=path)
+    evening = _evening(folder, layer.file, inset, final)
+    playback = _making(inset, layer.file, fps)._replace(follow=path, evening=evening)
     return layer._replace(playback=playback)
 
 
@@ -2381,7 +2406,8 @@ class Shoot:
     ) -> Path:
         file = self.files[cell.file]
         fps = self.style.fps
-        playback = Playback(cell.speed, freeze=cell.freeze)
+        evening = flicker.evening(self.folder, file, cell.in_, cell.out, from_original)
+        playback = Playback(cell.speed, freeze=cell.freeze, evening=evening)
         grading = colour.grade_filter(
             self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
         )
@@ -2447,7 +2473,10 @@ class Shoot:
         path = followed(
             clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
-        return _making(clip, file, self.style.fps)._replace(follow=path)
+        evening = _evening(self.folder, file, clip, self.final)
+        return _making(clip, file, self.style.fps)._replace(
+            follow=path, evening=evening
+        )
 
     def _playback_and_between(
         self, number: int

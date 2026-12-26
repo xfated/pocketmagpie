@@ -27,6 +27,7 @@ class Playback(NamedTuple):
     making_run_up: int = 0
     frames_before_in: int = 0
     between_starts_at: int | None = None
+    evening: str = ""
 
     @property
     def makes_pictures(self) -> bool:
