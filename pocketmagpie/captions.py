@@ -1,3 +1,4 @@
+import itertools
 import json
 import math
 import re
@@ -62,8 +63,11 @@ WINDOW_SECONDS = 30
 WINDOW_STEPS = 1500
 WHOLE_WINDOW = 0
 SPARE_SECONDS = 5
-# On NNN clips and noisy sentences in five languages, every answer this sure was right.
-SURE_LANGUAGE = 0.8
+# On 60 clips, this caught every sentence that was said again but one of 4 words.
+REPEATING_TOKENS = 5
+# On 460 noisy recordings in five languages and real clips, no wrong answer was surer
+# than 0.796.
+SURE_LANGUAGE = 0.85
 LANGUAGE_LINE = re.compile(r"auto-detected language: (\w+) \(p = ([\d.]+)\)")
 NOISE_MARKS = re.compile(r"^[\[(][^\])]*[\])]$")
 # On one sung song, held words last up to 1.6 s and pauses between lines from 1.8 s.
@@ -157,14 +161,24 @@ class WhisperCli:
         )
         if language in (None, AUTO_LANGUAGE) and length <= WINDOW_SECONDS:
             language = self._sure_language(wav, timeout)
-        words = scratch / "words"
+        steps = steps_to_hear(length)
+        raw = self._words(wav, language, steps, timeout)
+        if steps != WHOLE_WINDOW and repeats_itself(raw):
+            language = _spoken(raw)["result"]["language"]
+            raw = self._words(wav, language, WHOLE_WINDOW, timeout)
+        return lines_of_words(raw, length)
+
+    def _words(
+        self, wav: Path, language: str | None, steps: int, timeout: Seconds
+    ) -> bytes:
+        words = wav.with_name("words")
         # -nfa: the word times need flash attention off. -mc 0: with earlier text as
         # context it skipped spoken intros and merged lines on a real song.
         self.run(
             *("whisper-cli", "-m", self.model, "-f", wav),
             *("-l", language or AUTO_LANGUAGE, "-ojf", "-of", str(words)),
             *("-nfa", "-dtw", dtw_preset(self.model), "-mc", "0", "-np"),
-            *("-ac", str(steps_to_hear(length))),
+            *("-ac", str(steps)),
             timeout=timeout,
         )
         found = words.with_suffix(".json")
@@ -173,7 +187,7 @@ class WhisperCli:
                 "whisper-cli wrote no speech text. Fix: update it with: "
                 "brew upgrade whisper.cpp"
             )
-        return lines_of_words(found.read_bytes(), length)
+        return found.read_bytes()
 
     # With no language, whisper-cli reads the first 30 s twice with the large model: once to
     # find the language, and again for the words.
@@ -206,6 +220,27 @@ class WhisperCli:
 def steps_to_hear(length: Seconds) -> int:
     steps = math.ceil((length + SPARE_SECONDS) * WINDOW_STEPS / WINDOW_SECONDS)
     return steps if steps < WINDOW_STEPS else WHOLE_WINDOW
+
+
+# With less than the whole 30 s to hear, whisper can say a sentence again after the speech
+# has ended. Those words get no times of their own.
+def repeats_itself(raw: bytes) -> bool:
+    times = [
+        token["t_dtw"]
+        for each in _spoken(raw)["transcription"]
+        for token in each["tokens"]
+        if not token["text"].startswith("[_")
+    ]
+    return any(
+        len(list(same)) >= REPEATING_TOKENS for _, same in itertools.groupby(times)
+    )
+
+
+def _spoken(raw: bytes) -> dict[str, Any]:
+    done: dict[str, Any] = json.loads(
+        raw.decode("utf-8", errors="surrogateescape"), strict=False
+    )
+    return done
 
 
 def dtw_preset(model: Path) -> str:
@@ -273,7 +308,7 @@ def _split_at_gaps(heard: list[HeardWord]) -> list[list[HeardWord]]:
 
 
 def lines_of_words(raw: bytes, length: Seconds) -> list[Segment]:
-    done = json.loads(raw.decode("utf-8", errors="surrogateescape"), strict=False)
+    done = _spoken(raw)
     spaceless = done["result"]["language"] in SPACELESS_LANGUAGES
     lines = [
         line

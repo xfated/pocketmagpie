@@ -258,8 +258,9 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
 ## Speech and captions
 
 `pmag captions --json` gives what is said in the clips and by placed voices, with its time in
-the reel. Show it, or any title,
-name or date, with the `text` effect: `pmag effects text` lists its settings.
+the reel. When you know the language that is spoken, give it: `--language en`. Clips in
+`without_voice` were skipped. If someone does speak in one, add `--every-clip`. Show the words,
+or any title, name or date, with the `text` effect: `pmag effects text` lists its settings.
 
 ## After building
 

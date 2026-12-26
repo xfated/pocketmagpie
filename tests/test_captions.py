@@ -282,8 +282,8 @@ ONE_TRACK = probe_answer(
 
 
 class Calls:
-    def __init__(self, words: bytes | None, log: str = ""):
-        self.words = words
+    def __init__(self, *words: bytes | None, log: str = ""):
+        self.words = list(words)
         self.log = log
         self.calls = []
 
@@ -293,8 +293,9 @@ class Calls:
             return ONE_TRACK
         if "-dl" in args:
             return self.log.encode()
-        if name == "whisper-cli" and self.words is not None:
-            Path(args[args.index("-of") + 1] + ".json").write_bytes(self.words)
+        if name == "whisper-cli" and self.words[0] is not None:
+            heard = self.words.pop(0) if len(self.words) > 1 else self.words[0]
+            Path(args[args.index("-of") + 1] + ".json").write_bytes(heard)
         return b""
 
 
@@ -383,6 +384,35 @@ def test_whisper_listens_only_as_long_as_a_short_sound_lasts(tmp_path, length, s
     assert args[args.index("-ac") + 1] == str(steps)
 
 
+def said_again(times):
+    return words_file(
+        segment(word(" oh", 1.0), *(word(" no", 2.0) for _ in range(times))),
+        language="id",
+    )
+
+
+@pytest.mark.parametrize(
+    ("times", "length", "heard_with"),
+    [
+        (5, 9, [("auto", "700"), ("id", "0")]),
+        (4, 9, [("auto", "700")]),
+        (5, 40, [("auto", "0")]),
+    ],
+)
+def test_a_short_sound_whose_words_repeat_is_heard_again_with_the_whole_window(
+    tmp_path, times, length, heard_with
+):
+    runner = Calls(said_again(times), SUNG)
+    found = whisper_cli(tmp_path, runner).transcribe(
+        tmp_path / "a.mov", 0, length, None, scratch_of(tmp_path)
+    )
+    asked = [args for name, args, _ in runner.calls if name == "whisper-cli"]
+    assert [
+        (args[args.index("-l") + 1], args[args.index("-ac") + 1]) for args in asked
+    ] == heard_with
+    assert ("calling" in found[0].text) is (len(heard_with) == 2)
+
+
 @pytest.fixture
 def language_model(pinned_language_model):
     pinned_language_model.parent.mkdir()
@@ -393,9 +423,9 @@ def language_model(pinned_language_model):
 @pytest.mark.parametrize(
     ("asked", "log", "length", "heard_in"),
     [
-        (None, "x: auto-detected language: ja (p = 0.800000)\n", 9, "ja"),
+        (None, "x: auto-detected language: ja (p = 0.850000)\n", 9, "ja"),
         ("auto", "x: auto-detected language: ja (p = 0.990000)\n", 30, "ja"),
-        (None, "x: auto-detected language: ja (p = 0.799999)\n", 9, "auto"),
+        (None, "x: auto-detected language: ja (p = 0.849999)\n", 9, "auto"),
         (None, "no such line", 9, "auto"),
         (None, "x: auto-detected language: ja (p = 0.990000)\n", 31, "auto"),
         ("de", "x: auto-detected language: ja (p = 0.990000)\n", 9, "de"),
@@ -404,7 +434,7 @@ def language_model(pinned_language_model):
 def test_the_small_model_names_the_language_of_a_short_sound_when_it_is_sure(
     tmp_path, language_model, asked, log, length, heard_in
 ):
-    runner = Calls(SUNG, log)
+    runner = Calls(SUNG, log=log)
     whisper_cli(tmp_path, runner).transcribe(
         tmp_path / "a.mov", 0, length, asked, scratch_of(tmp_path)
     )
