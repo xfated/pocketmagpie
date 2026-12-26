@@ -89,15 +89,10 @@ class MachineBudget:
         )
 
     @contextmanager
-    def holding(
-        self, need: int, processors: int = 1, *, goes_first: bool = False
-    ) -> Iterator[None]:
+    def holding(self, need: int, processors: int = 1) -> Iterator[None]:
         ticket = object()
         with self.condition:
-            if goes_first:
-                self.waiting.appendleft(ticket)
-            else:
-                self.waiting.append(ticket)
+            self.waiting.append(ticket)
             self.condition.notify_all()
             try:
                 while self.waiting[0] is not ticket or not self._has_room_for(
@@ -136,13 +131,9 @@ budget_in_use: ContextVar[MachineBudget | None] = ContextVar(
 )
 
 
-def room_for(
-    need: int, processors: int = 1, *, goes_first: bool = False
-) -> AbstractContextManager[None]:
+def room_for(need: int, processors: int = 1) -> AbstractContextManager[None]:
     budget = budget_in_use.get()
-    if not budget:
-        return nullcontext()
-    return budget.holding(need, processors, goes_first=goes_first)
+    return budget.holding(need, processors) if budget else nullcontext()
 
 
 def shared_turn_at_models(turn: TurnAtModels) -> AbstractContextManager[None]:

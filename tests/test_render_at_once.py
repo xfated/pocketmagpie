@@ -35,20 +35,20 @@ SOON_SECONDS = 5
 
 
 class Running:
-    def __init__(self, budget, need, name, started, processors=1, goes_first=False):
+    def __init__(self, budget, need, name, started, processors=1):
         self.leave = threading.Event()
         self.inside = threading.Event()
         self.failed = None
         self.thread = threading.Thread(
             target=self.run,
-            args=(budget, need, name, started, processors, goes_first),
+            args=(budget, need, name, started, processors),
             daemon=True,
         )
         self.thread.start()
 
-    def run(self, budget, need, name, started, processors, goes_first):
+    def run(self, budget, need, name, started, processors):
         try:
-            with budget.holding(need, processors, goes_first=goes_first):
+            with budget.holding(need, processors):
                 started.append(name)
                 self.inside.set()
                 self.leave.wait(SOON_SECONDS)
@@ -494,19 +494,3 @@ def test_the_longest_parts_are_prepared_first(while_rendering, monkeypatch):
         segments = [path_of() for path_of in prepared]
     assert order == [90, 30, 5]
     assert segments == [Path("5"), Path("90"), Path("30")]
-
-
-def test_a_cut_out_goes_ahead_of_the_shots_that_wait():
-    budget, started = MachineBudget(10), []
-    first = Running(budget, 10, "first", started)
-    assert first.inside.wait(SOON_SECONDS)
-    shot = Running(budget, 10, "shot", started)
-    queued(budget, 1)
-    cut_out = Running(budget, 10, "cut-out", started, goes_first=True)
-    queued(budget, 2)
-    first.end()
-    assert cut_out.inside.wait(SOON_SECONDS)
-    cut_out.end()
-    assert shot.inside.wait(SOON_SECONDS)
-    shot.end()
-    assert started == ["first", "cut-out", "shot"]
