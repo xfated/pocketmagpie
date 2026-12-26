@@ -109,19 +109,26 @@ def _take_shared_lyrics(folder: Folder, song: PlacedSong) -> None:
     )
 
 
-def lyrics_of_placed_song(folder: Folder) -> Lyrics:
+def _placed_song(folder: Folder) -> PlacedSong:
     song = placed(folder)
     if song is None:
         raise UserError(
             "The project's song is not in the song library as it was placed, so its "
             "words are not known. Fix: pmag song <file> again"
         )
-    lyrics = song.record.lyrics
-    if not lyrics:
-        lock = folder.state / "song-lyrics.lock"
-        longest = TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * song.record.length
-        with locked(lock, patience=longest):
-            _take_shared_lyrics(folder, song)
-            lyrics = lyrics_of_song(song.name, None, again=False)
-    _share_with_workflows(folder, song.record.sound_hash, lyrics)
+    return song
+
+
+def lyrics_of_placed_song(folder: Folder) -> Lyrics:
+    song = _placed_song(folder)
+    if song.record.lyrics:
+        _share_with_workflows(folder, song.record.sound_hash, song.record.lyrics)
+        return song.record.lyrics
+    lock = folder.state / "song-lyrics.lock"
+    longest = TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * song.record.length
+    with locked(lock, patience=longest):
+        song = _placed_song(folder)
+        _take_shared_lyrics(folder, song)
+        lyrics = lyrics_of_song(song.name, None, again=False)
+        _share_with_workflows(folder, song.record.sound_hash, lyrics)
     return lyrics
