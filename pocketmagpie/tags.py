@@ -3,7 +3,7 @@ from typing import NamedTuple
 
 from pydantic import Field
 
-from pocketmagpie.moments import checked_tags, saved_moments
+from pocketmagpie.moments import RefusedClip, checked_tags, saved_moments
 from pocketmagpie.notes import clip_file, saved_notes
 from pocketmagpie.proxies import kept_clips, left_out_problem
 from pocketmagpie.scan import File
@@ -457,17 +457,47 @@ def _save(folder: Folder, own: OwnTags) -> None:
     own.save(folder.analysis / "tags.json")
 
 
-def add_tags(folder: Folder, tags: str, clips: list[str]) -> list[str]:
-    asked = _asked_tags(tags)
-    files = _kept(folder, clips)
+def _save_added(folder: Folder, added: list[tuple[File, list[str]]]) -> None:
     with locked(folder.state / "stamps/tags.lock"):
         own = _own_tags(folder)
-        for file in files.values():
+        for file, asked in added:
             changes = own.clips.setdefault(file.id, Changes())
             changes.added = list(dict.fromkeys([*changes.added, *asked]))
             changes.removed = [tag for tag in changes.removed if tag not in asked]
         _save(folder, own)
+
+
+def add_tags(folder: Folder, tags: str, clips: list[str]) -> list[str]:
+    asked = _asked_tags(tags)
+    _save_added(folder, [(file, asked) for file in _kept(folder, clips).values()])
     return asked
+
+
+class NewTags(State):
+    clips: dict[str, str] = Field(
+        description="The tags to add to each clip, comma-separated."
+    )
+
+
+class AddedTags(NamedTuple):
+    added: dict[str, list[str]]
+    refused: list[RefusedClip]
+
+
+def add_tags_of_clips(folder: Folder, new: NewTags) -> AddedTags:
+    added: dict[str, list[str]] = {}
+    refused: list[RefusedClip] = []
+    changes: list[tuple[File, list[str]]] = []
+    for clip, tags in new.clips.items():
+        try:
+            asked = _asked_tags(tags)
+            changes.append((_kept(folder, [clip])[clip], asked))
+            added[clip] = asked
+        except UserError as error:
+            refused.append(RefusedClip(clip=clip, why=str(error)))
+    if changes:
+        _save_added(folder, changes)
+    return AddedTags(added, refused)
 
 
 def remove_tags(folder: Folder, tags: str, clips: list[str]) -> list[str]:

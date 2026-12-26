@@ -263,3 +263,33 @@ def test_long_lists_of_moments_and_notes_come_whole_in_pages(folder):
     ]
     refused = pmag("moments", "list", "--page", "9", "--json")
     assert "Fix: --page 2" in refused.stderr
+
+
+def test_many_moments_are_kept_at_once_and_a_refused_one_is_named(folder, tmp_path):
+    add("c003", 1, 2, "sea", "The first")
+    many = tmp_path / "moments.json"
+    wave = {"clip": "c001", "start": 1, "end": 2, "tags": "Sea,sun", "text": "A wave"}
+    too_long = wave | {"end": 9}
+    cake = wave | {"clip": "c002", "text": "Cake", "people": "mia"}
+    many.write_text(json.dumps({"moments": [wave, too_long, cake]}))
+
+    result = pmag("moments", "add-many", str(many), "--json")
+
+    made = json.loads(result.stdout)
+    assert made["added"] == ["m2", "m3"]
+    [refused] = made["refused"]
+    assert refused["clip"] == "c001" and "between 0 and 7.50 s" in refused["why"]
+    kept = {each["id"]: each for each in listed()}
+    assert kept["m2"]["tags"] == ["sea", "sun"]
+    assert (kept["m3"]["clip"], kept["m3"]["people"]) == ("c002", ["Mia"])
+    assert add("c003", 2, 3, "sea", "The last").exit_code == 0
+    assert listed("--clip", "c003")[-1]["id"] == "m4"
+
+
+def test_a_file_of_moments_that_is_broken_keeps_none(folder, tmp_path):
+    many = tmp_path / "moments.json"
+    many.write_text('{"moments": [{"clip": "c001", "text": "secretword"}]}')
+    result = pmag("moments", "add-many", str(many))
+    assert result.exit_code == 1
+    assert "secretword" not in result.stderr
+    assert listed() == []

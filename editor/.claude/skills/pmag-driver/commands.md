@@ -1076,6 +1076,13 @@ Keep a moment of a clip: its time, tags and what happens. Tags are your own word
 - `--people` (str): Comma-separated names from the brief.
 - `--json` (bool): Print a short JSON result.
 
+### pmag moments add-many
+
+Keep many moments at once, in the order of the file. A moment that pmag moments add would refuse is left out and named in `refused`, and the others are kept.
+
+- `<file>` (path, required): JSON such as {"moments": [{"clip": "c014", "start": 1, "end": 2.5, "tags": "laughing,toast", "text": "Glasses clink."}]}. A moment can also have people, as in pmag moments add.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag moments check
 
 Make one picture of close stills of moments, to check what happens when. The stills are `checks.gap` seconds apart over each moment, captioned with the moment's id and time. A moment counts as checked once its stills are made, here or with pmag frames. A pitch can only use checked moments. Moments that do not fit on one picture are left for the next call. A moment that needs more than one picture gets the `pmag frames` commands that check it in pieces.
@@ -1123,6 +1130,13 @@ Add tags to clips, such as one the video model missed.
 
 - `<tags>` (str, required): Comma-separated, such as car,toast.
 - `<clips>` (list[str], repeatable, required): Such as c014.
+- `--json` (bool): Print a short JSON result.
+
+### pmag tags add-many
+
+Add to many clips at once, to each its own tags. A clip that pmag tags add would refuse is left out and named in `refused`, and the others get their tags.
+
+- `<file>` (path, required): JSON such as {"clips": {"c014": "car,toast", "c015": "sea"}}.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag tags remove
