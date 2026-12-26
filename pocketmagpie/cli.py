@@ -2521,7 +2521,7 @@ def effects_fit_(
             "movement counts too. Always give subject and cut_out; leave out any other that is none or no. A shot has "
             f"{effects_fit.words_for_a_shot()}. job is what the plan wants the move to do, "
             f"left out when the plan doesn't say: {effects_fit.listed(effects_fit.JOBS)}. has takes "
-            f"{effects_fit.listed(effects_fit.HAS)}. Words over a join are a moment of their own. With words, give behind too, what lies "
+            f"{effects_fit.listed(effects_fit.HAS)}. Words over a join are a moment of their own: a join has words only when a word opens into the next shot. With words, give behind too, what lies "
             f"behind them: {effects_fit.listed(effects_fit.BEHIND)}.",
         ),
     ],

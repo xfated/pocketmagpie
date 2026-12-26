@@ -10,7 +10,13 @@ import pytest
 from helpers import disc_clip, every_page, fails, ffmpeg, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import analyse, effect_recipes, effects_fit, techniques
+from pocketmagpie import (
+    analyse,
+    effect_recipes,
+    effects_fit,
+    reference_parts,
+    techniques,
+)
 from pocketmagpie.chat import KIT
 from pocketmagpie.cli import app
 from pocketmagpie.motion import STEP_SECONDS, MotionStep
@@ -411,9 +417,20 @@ def test_saved_techniques_follow_the_loved_recipes_and_take_no_place(planned, in
     index(**{name: {} for name in recipes})
     note(recipes[0])
     keep_technique("slow_door")
+    reference_parts.folder().mkdir(parents=True)
+    reference_parts.Part(
+        name="paper_flip",
+        about="A page turns",
+        length=1,
+        by="claude",
+        at=datetime.now().astimezone(),
+    ).save(reference_parts.folder() / "paper_flip.json")
     found = fit()
-    assert names(found["loved"]) == [recipes[0], "slow_door"]
-    assert found["loved"][1] == effect_recipes.saved_rows()[0]
+    assert names(found["loved"]) == [recipes[0], "slow_door", "paper_flip"]
+    assert [row["show"] for row in found["loved"][1:]] == [
+        "pmag technique show slow_door --json",
+        "pmag reference parts --json",
+    ]
     assert len(found["effects"]) == effects_fit.SHOWN_OF_A_KIND - 1
 
 

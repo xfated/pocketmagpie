@@ -8,7 +8,8 @@ Run it once, when the plan is saved: `pmag effects-fit --moments '<JSON>' --json
    `pmag effects-fit --help` lists. For a join say how the first shot ends (`shot`) and how the second
    begins (`next`), each with its clip and its time in the clip. Say what the pictures show, not what
    you hope to get. Give the `job` that the plan has for the move: a move that does another job is
-   left out. Where words stand on the shot, add `words` to `has` and say what lies `behind` them.
+   left out. Where words stand on a shot, add `words` to `has` and say what lies `behind` them.
+   At a join, `words` is only for a word that itself opens into the next shot, without `behind`.
 3. When the taste notes ask for a kind of look, such as clean moves or old film, name it with `--likes`,
    and what they turn down with `--dislikes`.
 

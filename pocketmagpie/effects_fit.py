@@ -227,7 +227,7 @@ MOMENTS = TypeAdapter(
 EXAMPLE = (
     '[{"at": "2.68", "place": "join", "shot": {"clip": "c004", "time": 4.2, '
     '"subject": "view", "cut_out": "no", "water": "mirror"}, "next": {"clip": '
-    '"c011", "time": 1, "subject": "building", "cut_out": "part"}, "job": "carry", "has": ["words"]}]'
+    '"c011", "time": 1, "subject": "building", "cut_out": "part"}, "job": "carry"}]'
 )
 
 
