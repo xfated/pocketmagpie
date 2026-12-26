@@ -376,23 +376,29 @@ def edges_kept(pictures):
     return flicker.edges_kept(pictures, 60, 100, 3)
 
 
-def lit_by_a_lamp(pictures):
-    return pictures * (0.1 + 0.9 * pulse(100, 60, 0.2)) + sensor_noise(1)
+def in_a_room_with_a_lamp(pictures, weakest, lit=None):
+    read_at = np.arange(60)[:, None] / 60 + np.arange(200) * 0.014 / 200
+    turns = 100 * read_at
+    light = (np.cos(2 * np.pi * turns) + 1) / 2 if lit is None else turns % 1 < lit
+    shown = pictures * (weakest + (1 - weakest) * light)[:, :, None] + sensor_noise(1.5)
+    return shown.clip(0, 255).round().astype(np.float32)
 
 
 def test_a_mean_loses_the_edges_of_what_moves():
     limit = flicker.LEAST_EDGES_KEPT
     assert edges_kept(passing_leaves(5)) < 0.5
     assert edges_kept(passing_leaves(1.6)) < limit
-    assert edges_kept(lit_by_a_lamp(passing_leaves(5))) < limit
+    soft_leaves = 100 + (passing_leaves(5) - 128) / 5
+    assert edges_kept(in_a_room_with_a_lamp(soft_leaves, 0.4)) < limit
 
 
 def test_noise_and_strong_lamps_are_not_taken_for_movement():
     leaves = passing_leaves(0)
     dark = 26 + sensor_noise(2.5)
-    corner = leaves.copy()
-    corner[:, :80, :120] = lit_by_a_lamp(leaves)[:, :80, :120]
-    stills = (leaves + sensor_noise(3), dark, lit_by_a_lamp(leaves), corner)
+    flashing = in_a_room_with_a_lamp(leaves, 0.02, lit=0.4)
+    sign = np.full_like(leaves, 20)
+    sign[:, :80, :120] = flashing[:, :80, :120]
+    stills = (leaves + sensor_noise(3), dark, flashing, sign)
     for still in (*stills, np.zeros_like(leaves)):
         assert edges_kept(still) > flicker.LEAST_EDGES_KEPT
 

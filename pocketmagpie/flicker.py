@@ -87,6 +87,9 @@ LEAST_EDGES_KEPT = 0.8
 # Sensor noise in dark clips measured 1 to 15, clips with things to see 190 or more. A mean
 # takes noise away, which is no sign of movement.
 EDGES_OF_NOISE = 40
+# Rows that an LED leaves nearly black hold little but noise. Brightened ten times, that noise
+# looked like movement in made-up clips of a still room.
+MOST_BRIGHTENING = 2
 
 # A longer mean shows moving things more than once.
 LONGEST_MEAN: Seconds = 0.06
@@ -193,7 +196,8 @@ def _rows_evened(pictures: Pictures) -> Pictures:
     # A phone's camera reads one row after another, so a lamp that lights a whole room
     # dims each row at its own time.
     rows = pictures.mean(axis=2, keepdims=True) + 1
-    evened: Pictures = pictures * (rows.mean(axis=0) / rows)
+    brighter = np.minimum(rows.mean(axis=0) / rows, MOST_BRIGHTENING)
+    evened: Pictures = pictures * brighter
     return evened
 
 
