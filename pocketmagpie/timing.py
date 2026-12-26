@@ -19,6 +19,38 @@ class FollowPoint(NamedTuple):
 type FollowPath = tuple[FollowPoint, ...]
 
 
+MEAN_FILTER = "tmix@mean"
+PICTURES_IN_MEAN = re.compile(MEAN_FILTER + r"=frames=(\d+)")
+ROUNDING_PICTURES = 0.001
+
+
+class MeanOfPictures(NamedTuple):
+    pictures: int
+    clip_fps: float
+    colour_labels: str
+    shot_in: Seconds
+    footage: Seconds
+    skips_pictures: bool = False
+
+    @property
+    def _reach(self) -> Seconds:
+        return (self.pictures - 1) / 2 / self.clip_fps
+
+    def lead(self, offset: Seconds) -> Seconds:
+        return max(0.0, min(self._reach, self.shot_in + offset))
+
+    def filters(self, offset: Seconds) -> str:
+        late = self._reach + self.lead(offset)
+        before_the_shot = int(late * self.clip_fps + ROUNDING_PICTURES)
+        evenly_spaced = f"fps={self.clip_fps:.6f}:start_time=0,"
+        return (
+            f"{evenly_spaced if self.skips_pictures else ''}"
+            f"tpad=stop={self.pictures - 1}:stop_mode=clone,"
+            f"{MEAN_FILTER}=frames={self.pictures},trim=start_frame={before_the_shot},"
+            f"setpts='max(0,round(PTS-{late:.9f}/TB))',{self.colour_labels}"
+        )
+
+
 class Playback(NamedTuple):
     speed: Speed
     reverse: bool = False
@@ -27,6 +59,7 @@ class Playback(NamedTuple):
     making_run_up: int = 0
     frames_before_in: int = 0
     between_starts_at: int | None = None
+    mean: MeanOfPictures | None = None
 
     @property
     def makes_pictures(self) -> bool:
@@ -34,7 +67,7 @@ class Playback(NamedTuple):
 
     @property
     def as_filmed(self) -> "Playback":
-        return self._replace(making_run_up=0, between_starts_at=None)
+        return self._replace(making_run_up=0, between_starts_at=None, mean=None)
 
 
 class PicturesBetween(NamedTuple):

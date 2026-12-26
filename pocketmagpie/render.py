@@ -33,6 +33,7 @@ from pocketmagpie import (
     colour,
     compose,
     effects,
+    flicker,
     health,
     held_pictures,
     insets,
@@ -602,14 +603,18 @@ def _stabilising(
     speed = shown.speed
     direct = reads_original(file, final)
     path = original(folder, file) if direct else ready_proxy(folder, file)
+    mean = _mean_of_pictures(folder, file, shown, final)
     making = False
     if makes_pictures(shown, file, fps):
         making = True
         run_up = timing.run_up(_making(shown, file, fps), reading.first)
         reading = reading._replace(first=reading.first - run_up)
-    start = _start(
-        shown.in_, file, timing.clip_time(speed, reading.first / fps), direct
-    )
+    offset = timing.clip_time(speed, reading.first / fps)
+    mean_filters = ""
+    if mean:
+        mean_filters = mean.filters(offset)
+        offset -= mean.lead(offset)
+    start = _start(shown.in_, file, offset, direct)
     size = compose.source_size(folder, file, direct)
     search = steady.search_options(max(size))
     held = None
@@ -630,6 +635,7 @@ def _stabilising(
             fps,
             size,
             size_to_make(size),
+            mean_filters,
         )
     trace = steady.trace_path(
         folder.state / "cache",
@@ -642,9 +648,19 @@ def _stabilising(
         making,
         held,
         size,
+        mean_filters,
     )
     return Stabilising(
-        shown.steady, reading, trace, speed, fps, search, size, making, held
+        shown.steady,
+        reading,
+        trace,
+        speed,
+        fps,
+        search,
+        size,
+        making,
+        held,
+        mean_filters=mean_filters,
     )
 
 
@@ -666,12 +682,13 @@ def _steadied_from_pictures_made_once(
     fps: float,
     whole: tuple[int, int],
     size: tuple[int, int],
+    mean_filters: str,
 ) -> Stabilising:
     retime = timing.retime(speed, reading.first, reading.frames, fps)
     timed = timing.on_reel_frames(retime, fps, making=True, picture_size=size)
     in_normal_colour, _ = compose.converted(folder, file, True, in_eight_bits=True)
     filters = (
-        f"{in_normal_colour}scale={size[0]}:{size[1]}:flags=lanczos,"
+        f"{mean_filters}{in_normal_colour}scale={size[0]}:{size[1]}:flags=lanczos,"
         f"{timed.removesuffix(',')}{KEEPING_FULL_RANGE}"
     )
     video = _between_video(folder, [file.id, start, filters, reading.frames])
@@ -823,7 +840,9 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
         _with_stabilising(
             folder,
             final,
-            _with_playback(layer, cut, (width, height), name, mode, style.fps),
+            _with_playback(
+                folder, final, layer, cut, (width, height), name, mode, style.fps
+            ),
             style.fps,
         )
         for layer in compose.layers_of(
@@ -1020,6 +1039,14 @@ def _reel_frames_a_picture(shown: Clip | Inset, file: File, fps: float) -> float
     return fps / (file.video.fps * timing.slowest(shown.speed))
 
 
+def _mean_of_pictures(
+    folder: Folder, file: File, shown: Clip | Inset, final: bool
+) -> timing.MeanOfPictures | None:
+    return flicker.mean_of_pictures(
+        folder, file, shown.in_, shown.out, final, shown.remove_flicker
+    )
+
+
 def _making(shown: Clip | Inset, file: File, fps: float) -> Playback:
     if not makes_pictures(shown, file, fps):
         return shown.playback
@@ -1048,6 +1075,8 @@ FFMPEG_BYTES = 400 * 1024**2
 BYTES_A_SOURCE_PIXEL = 80
 BYTES_A_CLIP_ON_TOP = 500 * 1024**2
 BYTES_A_MADE_PIXEL = 500
+# On a 10-bit 4K clip a mean of 15 pictures took 0.7 GiB more than the clip alone.
+BYTES_AN_AVERAGED_PIXEL = 6
 # On 720p drafts with cut-outs drawn four times larger than their clip, with a shadow: 4.2
 # to 7.5 GiB.
 BYTES_AN_ENLARGED_PIXEL = 250
@@ -1064,12 +1093,17 @@ LOOK_FOR_A_STOP_SECONDS = 0.2
 def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:
     read = sum(map(math.prod, sources))
     made = _pixels_named(timing.MADE_SIZE, filters)
+    averaged = max(
+        (int(n) for text in filters for n in timing.PICTURES_IN_MEAN.findall(text)),
+        default=0,
+    )
     enlarged = max(0, _pixels_named(DRAWN_SIZE, filters) - read)
     return (
         FFMPEG_BYTES
         + BYTES_A_SOURCE_PIXEL * read
         + BYTES_A_CLIP_ON_TOP * max(0, len(sources) - 1)
         + BYTES_A_MADE_PIXEL * made
+        + BYTES_AN_AVERAGED_PIXEL * averaged * read
         + BYTES_AN_ENLARGED_PIXEL * enlarged
     )
 
@@ -1261,6 +1295,8 @@ def followed(
 
 
 def _with_playback(
+    folder: Folder,
+    final: bool,
     layer: compose.Layer,
     cut: Revision,
     frame: tuple[int, int],
@@ -1276,7 +1312,8 @@ def _with_playback(
     path = followed(inset, layer.file, width / height, inset.crops.get(name), mode, cut)
     if path and inset.matte:
         mattes.refuse_following(inset.matte.matte)
-    playback = _making(inset, layer.file, fps)._replace(follow=path)
+    mean = _mean_of_pictures(folder, layer.file, inset, final)
+    playback = _making(inset, layer.file, fps)._replace(follow=path, mean=mean)
     return layer._replace(playback=playback)
 
 
@@ -1296,7 +1333,8 @@ def _pictures_made_once(
     (path, start, speed), name = _source_of(folder, fed, final=False)
     run_up = timing.run_up(playback, reading.first)
     picture_size = compose.source_size(folder, file, original=False)
-    timed = compose.played(playback, span, fps, run_up, picture_size)
+    timed = compose.averaged(playback, span, fps, run_up)
+    timed += compose.played(playback, span, fps, run_up, picture_size)
     filters = timed.removesuffix(",")
     between = timing.PicturesBetween(
         _between_video(folder, [name, filters, reading.frames]),
@@ -2387,7 +2425,10 @@ class Shoot:
     ) -> Path:
         file = self.files[cell.file]
         fps = self.style.fps
-        playback = Playback(cell.speed, freeze=cell.freeze)
+        mean = flicker.mean_of_pictures(
+            self.folder, file, cell.in_, cell.out, from_original
+        )
+        playback = Playback(cell.speed, freeze=cell.freeze, mean=mean)
         grading = colour.grade_filter(
             self.folder.state / "cache/grades", colour.Grade(), self.cut.settings.grade
         )
@@ -2453,7 +2494,8 @@ class Shoot:
         path = followed(
             clip, file, width / height, clip.crops.get(self.name), self.mode, self.cut
         )
-        return _making(clip, file, self.style.fps)._replace(follow=path)
+        mean = _mean_of_pictures(self.folder, file, clip, self.final)
+        return _making(clip, file, self.style.fps)._replace(follow=path, mean=mean)
 
     def _playback_and_between(
         self, number: int
@@ -3400,7 +3442,7 @@ def _measure_against_held(
         stabilising,
         held,
         (source, start, stabilising.speed),
-        stabilising.timed(),
+        stabilising.mean_filters + stabilising.timed(),
         stabilising.reading.frames,
     )
     moves = camera_hold.moves_from(still, shown)

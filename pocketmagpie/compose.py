@@ -150,6 +150,20 @@ def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
     return sorted(found, key=lambda on: on.layer.carried_by is None)
 
 
+def averaged(
+    playback: Playback, span: tuple[int, int], fps: float, run_up: int = 0
+) -> str:
+    mean = playback.mean
+    if not mean or playback.between_starts_at is not None:
+        return ""
+    if playback.freeze:
+        return mean.filters(0)
+    first, frames = span[0] - run_up, span[1] + run_up
+    return mean.filters(
+        timing.seek(playback.speed, first, frames, fps, playback.reverse, mean.footage)
+    )
+
+
 def played(
     playback: Playback,
     span: tuple[int, int],
@@ -183,7 +197,7 @@ def seek(
     stabilising: Stabilising | None = None,
 ) -> Seconds:
     if playback.freeze:
-        return 0.0
+        return -playback.mean.lead(0) if playback.mean else 0.0
     if playback.between_starts_at is not None:
         return max(0, span[0] - playback.between_starts_at - FRAMES_JUMPED_EARLY) / fps
     if stabilising:
@@ -191,7 +205,8 @@ def seek(
     first, frames = span
     if not stabilising:
         first -= timing.run_up(playback, first)
-    return timing.seek(playback.speed, first, frames, fps, playback.reverse, footage)
+    offset = timing.seek(playback.speed, first, frames, fps, playback.reverse, footage)
+    return offset - playback.mean.lead(offset) if playback.mean else offset
 
 
 def frozen(fps: float) -> str:
@@ -732,7 +747,7 @@ def prepare(
     )
     working, inner = shown.working, shown.inner
     if plate:
-        timed = plate.played(span[1], fps)
+        mean, timed = "", plate.played(span[1], fps)
         prepared, convert = "", f"{colour.SAME_LEVELS_IN_RGB},format=gbrpf32le"
     else:
         making = playback.making_run_up > 0
@@ -750,16 +765,17 @@ def prepare(
                 file, part, picture_size, working, playback, span, fps, moves_shown
             )
         if stabilising:
-            timed = stabilising.timed()
+            mean, timed = stabilising.mean_filters, stabilising.timed()
         else:
             run_up = timing.run_up(playback, first)
+            mean = averaged(playback, span, fps, run_up)
             timed = played(playback, span, fps, run_up, trim.size)
         if making:
             timed, prepared = f"{trim.cut}{prepared}{trim.shrink}{timed}", ""
             timed += trim.put_back
     if stabilising and not plate:
         timed += stabilised(stabilising, first, prepared)
-    filters = f"{timed}{shown.cropping}"
+    filters = f"{mean}{timed}{shown.cropping}"
     filters += f"zscale=w={working[0]}:h={working[1]}:filter=lanczos,{convert},"
     if gamma:
         filters += colour.curves(gamma)
@@ -2065,11 +2081,11 @@ def fed(on: Placed, fps: float) -> Fed:
     inset = on.layer.inset
     frames = on.stop - on.first
     span = (on.first - on.layer.first, frames)
-    if inset.freeze:
-        return Fed(inset.in_, on.layer.file, 0.0, 1)
     stabilising = on.layer.stabilising
     footage = inset.out - inset.in_
     offset = seek(on.layer.playback, span, fps, footage, stabilising)
+    if inset.freeze:
+        return Fed(inset.in_, on.layer.file, offset, 1)
     between = on.layer.between
     return Fed(
         inset.in_, on.layer.file, offset, inset.speed, stabilising, between, frames

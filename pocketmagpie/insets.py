@@ -8,6 +8,7 @@ from pocketmagpie import timing
 from pocketmagpie.colour import Gamma, Grade
 from pocketmagpie.effects.base import Blend, Colour, Fraction, Mask
 from pocketmagpie.effects.halftone import Print
+from pocketmagpie.flicker import RemoveFlicker
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop, TrackPoint
 from pocketmagpie.keys import Key, Keyed, check_within
@@ -289,6 +290,9 @@ class Inset(State):
     track: list[TrackPoint] = Field(default_factory=list)
     gamma: Gamma | None = None
     steady: Steadying | None = None
+    remove_flicker: RemoveFlicker = Field(
+        default="auto", exclude_if=lambda chosen: chosen == "auto"
+    )
     matte: Mask | None = None
     within: Mask | None = Field(default=None, exclude_if=lambda within: within is None)
     matte_over: MatteOver = Field(default="box", exclude_if=lambda over: over == "box")

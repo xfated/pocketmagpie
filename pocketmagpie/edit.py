@@ -60,6 +60,7 @@ from pocketmagpie.effects import magpie
 from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
 from pocketmagpie.effects.blur import AMOUNT as BLUR_AMOUNT
 from pocketmagpie.effects.halftone import Print
+from pocketmagpie.flicker import RemoveFlicker
 from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed, check_key_order
 from pocketmagpie.making_of import MakingOf
@@ -222,6 +223,7 @@ class Part(State):
         description="Smooths out the shake of a handheld shot, or holds the camera "
         "still. Left out: the shot is shown as it was filmed. The first render measures the shot once.",
     )
+    remove_flicker: RemoveFlicker = "auto"
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
 
@@ -259,6 +261,7 @@ class Laid(State):
         description="Smooths out the shake of a handheld inset, or holds the camera "
         "still. Left out: the inset is shown as it was filmed. The first render measures it once.",
     )
+    remove_flicker: RemoveFlicker = "auto"
     matte: Mask | None = Field(
         default=None,
         description="{matte, settings, invert, soft, cells}: the inset shows only where "
@@ -486,6 +489,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "clean": clip.clean,
                     "low_cut": clip.low_cut,
                     "steady": clip.steady,
+                    "remove_flicker": clip.remove_flicker,
                     **{name: getattr(clip, name) for name in SOUND_EDGES},
                 }
             )
@@ -659,6 +663,7 @@ def _printed_inset(
         "clean": inset.clean,
         "low_cut": inset.low_cut,
         "steady": inset.steady,
+        "remove_flicker": inset.remove_flicker,
         "matte": inset.matte,
         "within": inset.within,
         "matte_over": inset.matte_over,
@@ -1529,6 +1534,7 @@ def _inset(
             "clean": each.clean,
             "low_cut": each.low_cut,
             "steady": each.steady,
+            "remove_flicker": each.remove_flicker,
             "matte": each.matte,
             "within": each.within,
             "matte_over": each.matte_over,
@@ -1620,6 +1626,7 @@ KEPT_ONLY_IF_GIVEN = (
     "soft",
     "crops",
     "steady",
+    "remove_flicker",
     "clean",
     "low_cut",
     *SOUND_EDGES,
@@ -1959,6 +1966,7 @@ def _clips(
                         low_cut=part.low_cut,
                         **{name: getattr(part, name) for name in SOUND_EDGES},
                         steady=part.steady,
+                        remove_flicker=part.remove_flicker,
                         then=then,
                         moves=moved,
                     )
@@ -2232,6 +2240,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "zones": [],
             "making_of": None,
             "steady": None,
+            "remove_flicker": "auto",
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         if photo:

@@ -83,6 +83,7 @@ from pocketmagpie.describe import Described
 from pocketmagpie.draft import EDIT_IN_REVIEW, build_given, make_draft
 from pocketmagpie.effects import magpie
 from pocketmagpie.fits import Crossing, Still, clip_fits
+from pocketmagpie.flicker import clip_flicker
 from pocketmagpie.hard_moves import MAX_STILLS, viewer_answer
 from pocketmagpie.highlights import highlights as gather_highlights
 from pocketmagpie.layers import text as text_layer
@@ -2081,9 +2082,13 @@ def build(
     hold, in seconds of the clip, and enlarge, 1 (the default) to 1.5, hides the edges.
     Parts of one clip with the same hold show the place in the same spot. It is refused
     with freeze or reverse, and the first render measures the shot once.
+    `remove_flicker` of a clip or inset is auto (left out), which evens out lamps that
+    flicker where `pmag flicker` finds them, off, or the seconds of the clip that each
+    picture is the mean of, 0.01 to 0.25.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
-    speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, within, matte_over, window, fill,
-    flash, shadow, paint, outline, blend, grade, print, in_shot}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    speed, freeze, sound, clean, low_cut, steady, remove_flicker, crops, moves, matte,
+    within, matte_over, window, fill, flash, shadow, paint, outline, blend, grade,
+    print, in_shot}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity, rotation, motion_blur, soft}: x and y are the centre
     and width and height are parts of the frame, so two boxes of width 0.5 are side by
@@ -4666,6 +4671,45 @@ def motion_(
         say(
             f"{each.start:g} s  {each.move}  dx {each.dx:g}  dy {each.dy:g}  "
             f"zoom {each.zoom:g}  jitter {each.jitter:g}"
+        )
+
+
+@app.command("flicker")
+def flicker_(
+    clip: Annotated[str, typer.Argument(help="Such as c014.")],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the clip.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(min=0, help="Stop here, not at the end.")
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Tell if lamps or LEDs flicker in a clip, and how to even them out.
+
+    A camera and a lamp on 50 or 60 Hz power can be out of step, so that a lamp is dark in
+    some pictures. Drafts and finals even this out by themselves in the shots, insets and
+    collage cells where it is found, so nothing needs to be set. Gives lamp (how often a second
+    the lamps go dark, 100 or 120, or null when no flicker was found), share (the part of
+    the picture that flickers), looked and pictures (how many pictures of the clip are
+    averaged, or null). Of a long part it looks at five seconds spread over it. looked is
+    false for a clip under about 50 pictures a second: a mean there covers so much time that
+    moving things show more than once, so it is left as filmed. A shot's or inset's
+    `remove_flicker` in pmag build changes this: auto (the default), off, or the seconds of
+    the clip that each mean covers, 0.01 to 0.25, such as 0.1 for flicker that you see in a
+    clip of 30 pictures a second. Averaging makes fast things softer. Black bands
+    of an LED screen that are in every picture stay.
+    """
+    found = clip_flicker(announced_folder(), clip, start, end)
+    if as_json:
+        _print_json(found.model_dump())
+        return
+    if not found.looked:
+        say(f"{clip} has too few pictures a second to look for flicker.")
+    elif found.lamp is None:
+        say(f"No flicker found in {clip}.")
+    else:
+        say(
+            f"Lamps in {clip} go dark {found.lamp:g} times a second. Each picture "
+            f"becomes the mean of {found.pictures}."
         )
 
 

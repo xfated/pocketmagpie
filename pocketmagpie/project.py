@@ -260,6 +260,7 @@ RENDER_CACHES = (
     "steady",
     "zones",
     "between",
+    "flicker",
 )
 
 

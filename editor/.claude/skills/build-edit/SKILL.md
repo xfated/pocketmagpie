@@ -103,6 +103,13 @@ The values here are made up. Only the keys are fixed.
   The values are not tuned on badly shaky footage, so judge the draft. Leave `steady` out of a
   shot that is steady already or that pans on purpose, and of one taken from a moving vehicle
   or with things passing close by: there it can add shake.
+- Lamps and LEDs that flicker are evened out by themselves in shots, insets and collage cells
+  filmed at about 50 pictures a second or more, so leave `remove_flicker` out. If that makes
+  something fast too soft, set `"off"`. If lamps still flicker, as in a clip of 30 pictures a
+  second, give the seconds that each mean covers, such as `0.1`, and check on the draft that
+  moving things don't show twice. Collage cells have no such setting.
+  `pmag flicker c014 --start 12 --end 14` tells what is found in those seconds. Black bands of
+  an LED screen that are in every picture can't be taken away: use another part of the clip.
 - `"steady": {"hold": 12.4, "enlarge": 1.05}` holds the camera still instead: every picture is
   lined up with the one at 12.4 s of the clip, as if the phone had stood on a tripod there. Two
   parts of one clip held at the same moment show the place in the same spot, so a person from
