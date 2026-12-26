@@ -27,12 +27,20 @@ HLG = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspa
 NORMAL = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 
 
-def lamp_clip(path, lamp=100, labels=NORMAL, pixels="yuv420p", fps=CLIP_FPS, kept="1"):
+def lamp_clip(
+    path,
+    lamp=100,
+    labels=NORMAL,
+    pixels="yuv420p",
+    fps=CLIP_FPS,
+    kept="1",
+    wall_moves=0,
+):
     # Each row is read a little later than the one above, as a phone's camera does.
     pulse = f"130+90*cos(2*PI*({lamp}*N/{fps}+Y/{HEIGHT}))"
     lamps = f"between(Y,{LAMP_ROWS.start},{LAMP_ROWS.stop})"
     block = f"between(Y,{BLOCK_ROWS.start},{BLOCK_ROWS.stop})*lt(X,20+N*{PIXELS_A_PICTURE * CLIP_FPS / fps})"
-    wall = "40+60*gt(sin(floor(X/9)*12.9+floor(Y/9)*78.2),0.3)*not(between(Y,178,262))"
+    wall = f"40+60*gt(sin(floor(X/9)*12.9+floor((Y+N*{wall_moves})/9)*78.2),0.3)*not(between(Y,178,262))"
     light = f"if({lamps},{pulse},if({block},220,{wall}))"
     source = f"color=s={WIDTH}x{HEIGHT}:r={fps},format=gray,geq=lum='{light}'"
     source += f",format={pixels},{labels}"
@@ -64,6 +72,7 @@ def lamps(shared_template, tmp_path_factory):
         brightening_clip_with_a_gap(made / "e-brightening.mov")
         lamp_clip(made / "f-skipping.mp4", fps=240, kept="mod(n,30)")
         lamp_clip(made / "g-too-many-pictures.mp4", fps=500)
+        lamp_clip(made / "h-tilting.mp4", wall_moves=5)
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
@@ -269,15 +278,24 @@ def test_the_command_tells_what_flickers_and_what_auto_does(folder):
     assert found["share"] == pytest.approx(80 / HEIGHT, abs=0.03)
     in_step = pmag("flicker", "c002", "--end", "1")
     assert (in_step["lamp"], in_step["pictures"], in_step["end"]) == (None, None, 1)
+    assert found["edges_kept"] > flicker.LEAST_EDGES_KEPT
     text = CliRunner().invoke(app, ["flicker", "c001"]).stdout
     assert "100 times a second" in text and "mean of 3" in text
     assert "isn't a clip" in CliRunner().invoke(app, ["flicker", "c9"]).stderr
 
 
+def test_a_lamp_in_a_fast_tilt_is_left_because_a_mean_would_show_the_wall_twice(folder):
+    found = pmag("flicker", "c008")
+    assert (found["lamp"], found["pictures"]) == (100, None)
+    assert "moves too much" in CliRunner().invoke(app, ["flicker", "c008"]).stdout
+    filmed = rendered(shot(clip="c008", remove_flicker="off"))
+    assert np.array_equal(rendered(shot(clip="c008")), filmed)
+
+
 def test_a_clip_of_too_many_pictures_a_second_cant_fill_the_memory(folder, monkeypatch):
     monkeypatch.setattr(flicker, "_measured", None)
     assert pmag("flicker", "c007")["looked"] is False
-    file = library(folder).files[-1]
+    file = library(folder).files[6]
     [auto, longest] = [
         flicker.mean_of_pictures(folder, file, 0, 1, True, how)
         for how in ("auto", 0.25)
@@ -325,5 +343,31 @@ def test_moving_things_are_not_taken_for_a_lamp():
         return np.full(len(across), 200 if n % 20 < 10 else 40)
 
     for change in (stripes, blinking):
-        share = flicker.share_flickering(pictures_of(change), 60, 100)
+        share = flicker.pulsing_pixels(pictures_of(change), 60, 100).mean()
         assert share < flicker.SHARE_OF_THE_PICTURE
+
+
+def passing_leaves(pixels_a_picture, pictures=60):
+    # Smoothed noise passes at a speed that no pixel's brightness repeats with.
+    leaves = np.random.default_rng(3).normal(0, 60, (200, 1200))
+    leaves = (leaves[:, 2:] + leaves[:, 1:-1] + leaves[:, :-2]) / 2 + 128
+    starts = [round(n * pixels_a_picture) for n in range(pictures)]
+    moved = [leaves[:, start : start + 300] for start in starts]
+    return np.array(moved, np.float32)
+
+
+@pytest.mark.parametrize("pixels_a_picture", [3.7, 9.3, 14.1])
+def test_leaves_that_pass_the_camera_are_not_taken_for_a_lamp(pixels_a_picture):
+    pictures = passing_leaves(pixels_a_picture)
+    share = flicker.pulsing_pixels(pictures, 60, 100).mean()
+    assert share < flicker.SHARE_OF_THE_PICTURE / 4
+
+
+def test_a_mean_loses_the_edges_of_what_moves_but_not_of_what_stands_in_noise():
+    noise = np.random.default_rng(4).normal(0, 3, (60, 200, 300)).astype(np.float32)
+    nothing_pulses = np.zeros((200, 300), bool)
+    moving, still = passing_leaves(5), passing_leaves(0) + noise
+    black = np.zeros_like(still)
+    assert flicker.edges_kept(moving, 3, nothing_pulses) < 0.5
+    assert flicker.edges_kept(still, 3, nothing_pulses) > 0.95
+    assert flicker.edges_kept(black, 3, nothing_pulses) == 1
