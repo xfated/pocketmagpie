@@ -1898,6 +1898,7 @@ def a_shoot_for_cells(monkeypatch, tmp_path, final, proxy_share=0.1):
         seen["make"] = (fed, options, versions, from_original, timeout)
         return Path("made.mp4")
 
+    monkeypatch.setattr("pocketmagpie.flicker.mean_of_pictures", lambda *_: None)
     monkeypatch.setattr(compose, "prepare", prepare)
     monkeypatch.setattr(render, "_make_fed_segment", make)
     monkeypatch.setattr(
