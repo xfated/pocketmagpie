@@ -1,6 +1,6 @@
 # Cut-outs
 
-`pmag cutouts <clip> --start <s> --end <s> [--of people|things] [--at x,y] [--guess best|largest] [--also x,y] [--without x,y] --json`
+`pmag cutouts <clip> --start <s> --end <s> [--of people|things] [--at x,y] [--guess best|largest] [--also x,y] [--without x,y] [--every-frame] --json`
 cuts a subject out of a range. People use Apple Vision; off a Mac
 they need `pmag models fetch subjects`. `--of things --at` cuts out trees, cars and other
 scenery and follows them with the SAM model (needs `pmag models fetch cutouts`).
@@ -16,7 +16,8 @@ Without `--at` Vision follows the biggest thing; a crowd or a flash gives "No cl
 - For people start with `--of people`: it keeps a couple whole where `--of things` may lose
   one or a face. It takes every person, but can miss a small or crouching one: then use
   `--of things --at`. Off a Mac, start where all of them are in view and `--at` one of them;
-  whoever comes in later needs `--every-frame` (4 times as long).
+  whoever comes in later needs
+  `--every-frame`, in an edit `"every_frame": true` (4 times as long).
 - **Look at every cut-out before using it.** Read its `sheet` once: up to 8 frames, cropped
   around each frame's cut-out, each as the picture with the matte's outline and the cut-out on
   magenta. Then `pmag check-cutout <id> good|bad --subject "what it should cut out" --seen
@@ -53,8 +54,8 @@ Without `--at` Vision follows the biggest thing; a crowd or a flash gives "No cl
 - With SAM, sky between bare branches stays in. A thing that is covered or leaves the
   picture has empty frames, never filled. One covered by a crowd is lost, and at
   `cutouts.detail` fast it may drift onto people: use careful.
-- Vision only (not followed people): `--at` is refused, with the subjects it found, when the point is not on one
-  on the first frame with a subject (for people too); people close together merge into one
+- Vision only: `--at` is refused, with the subjects it found, when the point is not on one
+  on the first frame with a subject (for people too, followed or not); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
 - **Someone from one scene in another looks pasted on until the light agrees.** Build it, then

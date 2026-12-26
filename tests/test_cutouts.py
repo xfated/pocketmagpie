@@ -1012,8 +1012,5 @@ def test_a_thing_at_a_point_is_recorded_as_cut_out_from_the_points(
     assert made_cut_outs() == [
         {"of": "things", "found_by": "points", "model": "small", "frames": 5}
     ]
-    assert '"cutouts"' not in activity_lines(pmag_in_folder)[-2]
-
-
-def activity_lines(folder):
-    return (folder / ".pocketmagpie/activity.jsonl").read_text().splitlines()
+    log = (pmag_in_folder / ".pocketmagpie/activity.jsonl").read_text().splitlines()
+    assert ['"cutouts"' in line for line in log].count(True) == 1

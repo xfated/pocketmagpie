@@ -97,7 +97,7 @@ as the shape.
 - `object`: a thing cut out with `pmag cutouts`. `at` is the point on it. Run
   `pmag cutouts <clip> --start <in> --end <out> --of <people or things> --at x,y` first, with
   the shot's own in and out and the zone's `of`, and judge its sheet with `pmag check-cutout`
-  (see the effects skill, `cut-outs.md`; the zone takes `guess`, `also` and `without` too).
+  (see the effects skill, `cut-outs.md`; the zone takes `guess`, `also`, `without` and `every_frame` too).
   Without a cut-out judged good, the render stops and prints what to do. Best for a person, a car, a tree, and for anything small that moves,
   because `follow: inside` drifts on a shape under a twentieth of the picture's width.
 

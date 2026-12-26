@@ -1223,6 +1223,21 @@ def _mattes_of(
     return [together] if together.any() else []
 
 
+class _SeededWay(NamedTuple):
+    found_by: FoundBy
+    why_not: EveryFrameReason
+    make_seed: MakeSeed
+
+
+def _seeded_way(target: Target, size: tuple[int, int]) -> _SeededWay | None:
+    if target.at and _follows_from_first_frame(target):
+        people = _people_at(target.at, size)
+        return _SeededWay("first_frame", "nobody_at_first", people)
+    if _takes_standout(target):
+        return _SeededWay("stand_out", "nothing_stands_out", standout.find_seed)
+    return None
+
+
 @dataclass
 class _Way:
     why: EveryFrameReason | None
@@ -1292,22 +1307,13 @@ def clip_cutouts(
         if point is not None:
             way.took("points", settings.model)
             kept = _sam_mattes(folder, pictures(), size, total, target, settings)
-        elif _follows_from_first_frame(target):
-            way.took("first_frame", "small")
-            assert target.at
-            seed = _people_at(target.at, size)
+        elif seeded := _seeded_way(target, size):
+            way.took(seeded.found_by, "small")
             kept = _followed_from_seed(
-                folder, pictures(), size, total, settings.detail, seed
+                folder, pictures(), size, total, settings.detail, seeded.make_seed
             )
             if kept is None:
-                way.fell_back("nobody_at_first")
-        elif finder and _takes_standout(target):
-            way.took("stand_out", "small")
-            kept = _followed_from_seed(
-                folder, pictures(), size, total, settings.detail, standout.find_seed
-            )
-            if kept is None:
-                way.fell_back("nothing_stands_out")
+                way.fell_back(seeded.why_not)
         followed_by_sam = kept is not None
         if kept is None:
             if finder:

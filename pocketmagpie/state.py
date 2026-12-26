@@ -263,7 +263,7 @@ def refuse_devices(path: Path) -> None:
         raise UserError(f"{path} is not a normal file. Fix: remove it.")
 
 
-CutOutOf = Literal["people", "things"]
+CutoutOf = Literal["people", "things"]
 CutoutModel = Literal["small", "large"]
 FoundBy = Literal["points", "first_frame", "stand_out", "every_frame"]
 EveryFrameReason = Literal[
@@ -917,12 +917,12 @@ def _chosen_workflow(kept: Workflows) -> str:
 
 
 class CutoutMade(State):
-    of: CutOutOf
+    of: CutoutOf
     found_by: FoundBy
     why: EveryFrameReason | None = Field(default=None, exclude_if=lambda why: not why)
     model: CutoutModel | None
     frames: int
-    seconds: float
+    seconds: Seconds
 
 
 class Activity(State):
@@ -1299,7 +1299,7 @@ class CutoutsSettings(State):
     )
     detail: Literal["fast", "careful"] = Field(
         default="fast",
-        description="With sam, the picture size the thing is followed at: fast 512 "
+        description="With sam, and for people at a point off a Mac, the picture size they are followed at: fast 512 "
         "px, careful 1024 px (the first frame is always 1024 px). Measured on an M1: "
         "5 s of 30 fps took 33 s fast and about 3.3 minutes careful. Careful is for "
         "small or partly hidden things.",
@@ -1312,13 +1312,13 @@ class CutoutsSettings(State):
         default=0.3,
         gt=0,
         le=1,
-        description="How much a cut-out must overlap the last one kept, from 0 to 1, "
+        description="Where every frame is searched, how much a cut-out must overlap the last one kept, from 0 to 1, "
         "for the same subject to be followed. A frame below it is empty.",
     )
     fill: int = Field(
         default=6,
         ge=0,
-        description="The most empty frames in a row that are filled from the nearer "
+        description="Where every frame is searched, the most empty frames in a row that are filled from the nearer "
         "frame that has a cut-out. Longer gaps stay empty.",
     )
     steady: Seconds = Field(

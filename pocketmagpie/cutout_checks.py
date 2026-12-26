@@ -102,7 +102,8 @@ def require_good(
     if not check.good:
         raise CutoutNotReady(
             f"The cut-out of {named} was judged bad: {check.seen}. Fix: make a better "
-            "one (another point, --also, --without, --guess largest, or --of people or "
+            "one (another point, --also, --without, --guess largest, --every-frame for "
+            "people who come in later, or --of people or "
             "things instead; or another moment of the clip), put the same choice in the "
             "piece or in object-keys, and check it, or leave it out."
         )
