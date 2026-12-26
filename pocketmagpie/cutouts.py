@@ -623,6 +623,8 @@ def shape_between(
         (pair for pair in moved if not any(map(_is_flat, pair))),
         key=lambda pair: np.count_nonzero(pair[0] & pair[1]),
     )
+    if not 0 <= share <= 1:
+        return np.asarray((one if share < 0 else other) * np.uint8(255))
     from_one, from_other = _signed_distances(one), _signed_distances(other)
     distance = from_one + (from_other - from_one) * share
     found = np.asarray(np.clip(127.5 + 127.5 * distance, 0, 255), np.uint8)

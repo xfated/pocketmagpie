@@ -28,6 +28,7 @@ from pocketmagpie.cutouts import (
     smooth_edged,
     unpack,
 )
+from pocketmagpie.mattes.edge import crossing, shown_up_to
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import scan
 from pocketmagpie.state import CutoutsSettings, UserError, open_folder
@@ -833,3 +834,23 @@ def test_a_made_picture_beside_the_saved_ones_goes_on_with_their_movement():
     ):
         columns = np.flatnonzero((saved.matte_at(place) > 127).any(axis=0))
         assert columns[0] == pytest.approx(left, abs=1), place
+
+
+def test_a_speck_on_the_last_saved_picture_does_not_grow_past_it():
+    body = boxed(100, 100)
+    speck = boxed(400, 8, 300, 8)
+    assert (between(body, body | speck, 1.9) & ~body).sum() <= speck.sum()
+
+
+def test_an_edge_that_crosses_goes_on_before_and_after_its_saved_pictures():
+    body = [boxed(0, wide, 0, 360) for wide in (300, 320, 340, 360)]
+    bits = np.stack([np.packbits(each) for each in body])
+    saved = SavedCutouts(bits, np.ones(4, bool), (360, 640), 10, 0)
+    crossed = crossing(saved, 0, 0)
+    shares = [
+        (shown_up_to([crossed], [number], (360, 640), 0) > 127).mean()
+        for number in (-0.7, 0, 1, 3, 3.7)
+    ]
+    steps = np.diff(shares)
+    assert 0 < min(shares) and max(shares) < 1
+    assert (np.sign(steps) == np.sign(steps[1])).all()

@@ -148,7 +148,8 @@ def _span(shot: Shot, from_: Seconds | None, to: Seconds | None, fps: float) -> 
 
 
 def _anchor_in_clip(cut: SavedCutouts, number: float, anchor: Anchor) -> Point:
-    if found := cut.neighbours(number):
+    found = cut.neighbours(number)
+    if found and 0 <= found[2] <= 1:
         *frames, share = found
         before, after = (
             np.array(_anchor_in_clip(cut, each, anchor)) for each in frames

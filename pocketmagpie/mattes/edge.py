@@ -1,4 +1,4 @@
-from math import ceil, floor
+from math import floor
 from typing import NamedTuple
 
 import cv2
@@ -120,7 +120,8 @@ def _at_rows(edge: Edges, rows: int) -> Edges:
 
 
 def _edge_since(edges: Edges, since: float) -> Edges:
-    low, high = floor(since), min(ceil(since), len(edges) - 1)
+    low = max(0, min(floor(since), len(edges) - 2))
+    high = min(low + 1, len(edges) - 1)
     return np.asarray(edges[low] + (edges[high] - edges[low]) * (since - low))
 
 
@@ -133,7 +134,7 @@ def shown_up_to(
     entered = [
         (each, number - each.first_seen)
         for each, number in zip(crossings, numbers, strict=True)
-        if each and number >= each.first_seen
+        if each and (number >= each.first_seen or not each.first_seen)
     ]
     if not entered:
         return np.full(shape, WHITE, np.uint8)

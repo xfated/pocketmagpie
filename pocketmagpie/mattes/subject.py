@@ -354,7 +354,7 @@ def _written(
 
 
 @matte(
-    version=11,
+    version=12,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inset_only="it cuts objects out of the inset's own clip",
