@@ -44,7 +44,7 @@ from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.project import Look, ProjectSettings
 from pocketmagpie.proxies import make_proxies
-from pocketmagpie.render import planned_sizes
+from pocketmagpie.render import PIECES_BEGIN_SECONDS, planned_sizes
 from pocketmagpie.scan import File, Video, library, scan
 from pocketmagpie.sheets import CAPTION_PIXELS, GAP_PIXELS, GRADE_COLUMNS, SHEET_PIXELS
 from pocketmagpie.sound import mix
@@ -696,7 +696,9 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
     outside = [*range(7), *range(24, 33)]
     assert faded[outside] == pytest.approx(plain[outside], abs=0.6)
     assert faded[23] < 2
-    assert seen[0] == (360, DRAFT_LONG_EDGE, 30, 0.233333, 0.8, ("cache", "effects"))
+    hour = PIECES_BEGIN_SECONDS
+    times = (hour + 0.233333, hour + 0.8)
+    assert seen[0] == (360, DRAFT_LONG_EDGE, 30, *times, ("cache", "effects"))
     four = [8, 12, 18]
     assert faded[four] == pytest.approx(plain[four] * [0.94, 0.69, 0.31], rel=0.08)
     assert middle_brightness("final") == pytest.approx(faded, abs=2)

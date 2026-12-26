@@ -19,6 +19,7 @@ from pocketmagpie.effects.base import (
     colour_channels,
     covered_frames,
     enabled_on,
+    enabled_while_covered,
     flat_colour,
     just_before_each_frame,
     on_reel_time,
@@ -322,10 +323,7 @@ def from_proxy(part_pixels: tuple[float, float], proxy: Proxy, cell: Pixels) -> 
 
 def background_chain(on: Canvas, background: str, *, cells_follow: bool) -> str:
     fill = background.replace("#", "0x")
-    box = (
-        f"drawbox=x=0:y=0:w=iw:h=ih:color={fill}:t=fill:"
-        f"{enabled_on(covered_frames(on), on.fps)}"
-    )
+    box = f"drawbox=x=0:y=0:w=iw:h=ih:color={fill}:t=fill:{enabled_while_covered(on)}"
     return box if cells_follow else ",".join(_as_rgb24([box]))
 
 

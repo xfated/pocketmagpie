@@ -8,7 +8,7 @@ from helpers import build_two_shots, fails, pmag
 from test_cutouts import finder_finds
 from typer.testing import CliRunner
 
-from pocketmagpie import cli, sheets
+from pocketmagpie import cli, draft, sheets
 from pocketmagpie.cli import app
 from pocketmagpie.cutout_checks import set_check
 from pocketmagpie.state import Busy
@@ -152,6 +152,57 @@ def test_the_pages_of_a_draft_are_cut_from_one_answer_without_building_again(
     assert [page["pages"] for page in pages] == [first["pages"]] * len(pages)
     assert [page["build"]["revision"] for page in pages] == [2] * len(pages)
     assert len([cut for page in pages for cut in page["review"]["cuts"]]) == 1
+
+
+def set_draft_close_ups(value):
+    pmag("set-folder", f"checks.draft_close_ups={value}")
+
+
+def draw_no_close_ups(*_, **__):
+    raise AssertionError("pmag draft drew close-up sheets")
+
+
+def test_a_draft_without_close_ups_gives_no_vet_and_draws_none(two_shots, monkeypatch):
+    set_draft_close_ups("false")
+    monkeypatch.setattr(draft, "vet_sheets", draw_no_close_ups)
+    monkeypatch.setattr(cli, "PAGE_LIMIT", 100)
+
+    first = pmag("draft")
+    second = pmag("draft", "--page", "2")
+    printed = CliRunner().invoke(app, ["draft"])
+
+    assert first["pages"] > 1
+    assert "vet" not in first and "vet" not in second
+    assert "review" in first and first["next"]
+    assert printed.exit_code == 0, printed.stderr
+    assert "Revision 2a" in printed.stdout
+
+
+def test_a_rough_draft_without_close_ups_does_not_count_as_one_to_judge(two_shots):
+    set_draft_close_ups("false")
+
+    pmag("draft", "--rough")
+    after_rough = draft._had_a_draft_to_judge(two_shots)
+    pmag("draft")
+    pmag("draft", "--rough")
+
+    assert not after_rough
+    assert draft._had_a_draft_to_judge(two_shots)
+
+
+@pytest.mark.parametrize("page", [(), ("--page", "2")], ids=["next draft", "page 2"])
+def test_close_ups_turned_on_again_come_back(two_shots, finder, monkeypatch, page):
+    set_draft_close_ups("false")
+    pmag("draft", edit_with_a_new_cut_out(), "--rough")
+    set_draft_close_ups("true")
+    if page:
+        monkeypatch.setattr(cli, "PAGE_LIMIT", 100)
+
+    shown = pmag("draft", "--rough", *page)
+
+    assert "vet" in shown
+    if not page:
+        assert all(Path(each["sheet"]).exists() for each in shown["vet"]["places"])
 
 
 def test_build_takes_changes_to_the_printed_edit_but_not_with_a_whole_edit(two_shots):

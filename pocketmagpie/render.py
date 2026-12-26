@@ -65,7 +65,7 @@ from pocketmagpie.effects.base import DIFFERENCE_VERSION
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
-from pocketmagpie.keys import Key
+from pocketmagpie.keys import Key, moved_in_time
 from pocketmagpie.layers import paint
 from pocketmagpie.machines import (
     PieceCount,
@@ -158,6 +158,10 @@ from pocketmagpie.windows import (
 )
 
 REVERSED_PIECE_FRAMES = 64
+# A piece with effects is drawn as if it began this far into the reel, so that its filters
+# stay the same when it moves. Not at zero: ffmpeg's fade takes no negative start, and an
+# effect may start long before the piece.
+PIECES_BEGIN_SECONDS = 3600
 
 type SegmentMaker = Callable[
     [Folder, str, list[tuple[Path, str, Speed]], list[str], float], Path
@@ -1823,9 +1827,41 @@ def _zone_versions(*shown: Clip) -> dict[str, int | str]:
     return {"zones": zones.ZONES_VERSION} if used else {}
 
 
+def piece_begins_at(first: int, fps: float, uses: Sequence[effects.Use]) -> int:
+    begins_at = round(PIECES_BEGIN_SECONDS * fps)
+    if first > begins_at or any(map(effects.needs_reel_time, uses)):
+        return first
+    return begins_at
+
+
+def moved_to_piece(
+    use: effects.Use, first: int, begins_at: int, fps: float
+) -> effects.Use:
+    if begins_at == first:
+        return use
+
+    def moved(seconds: float) -> float:
+        frames_into_the_piece = round(seconds * fps - first, 4)
+        return round((begins_at + frames_into_the_piece) / fps, 6)
+
+    return use.model_copy(
+        update={
+            "from_": moved(use.from_),
+            "to": moved(use.to),
+            "settings": moved_in_time(use.settings, moved),
+        }
+    )
+
+
+def _shows_in(use: effects.Use, piece: range, fps: float) -> bool:
+    covered = effects.frames_between(use.from_, use.to, fps)
+    return bool(effects.overlap(covered, piece))
+
+
 class Drawn(NamedTuple):
     under_insets: Sequence[str] = ()
     over_all: Sequence[str] = ()
+    begins_at: int = 0
 
     @property
     def every(self) -> list[str]:
@@ -1923,18 +1959,18 @@ def _filters(
     )
     stop_at_the_last_frame = f",trim=end_frame={span[1]}" if span[1] else ""
     if scene and scene.over:
-        behind = timed(before, drawn.under_insets) if drawn.under_insets else ""
+        behind = ""
+        if drawn.under_insets:
+            behind = timed(drawn.begins_at, drawn.under_insets)
         stages, label = compose.stack("base", scene, 1, before, under_insets=behind)
-        tail = timed(before, drawn.over_all) if drawn.over_all else "null"
+        tail = timed(drawn.begins_at, drawn.over_all) if drawn.over_all else "null"
         around = compose.fitted(size, surround, label="base_", mask=mask)
         base = f"[0:V:0]{filters}{around}{stop_at_the_last_frame},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", "-filter_complex", graph]
     if drawn.every:
         around = compose.fitted(size, surround, mask=mask)
-        filters += (
-            f"{around}{stop_at_the_last_frame},{RGB},{timed(before, drawn.every)},{OUT}"
-        )
+        filters += f"{around}{stop_at_the_last_frame},{RGB},{timed(drawn.begins_at, drawn.every)},{OUT}"
     else:
         filters += compose.converted_and_fitted(size, surround, mask)
         filters += stop_at_the_last_frame
@@ -2141,45 +2177,45 @@ class Shoot:
         plate_of: Callable[..., str] | None = None,
     ) -> tuple[Drawn, dict[str, int | str]]:
         width, height = self.size
-        canvases = [
-            (
-                use,
-                effects.Canvas(
-                    width,
-                    height,
-                    self.style.fps,
-                    use.from_,
-                    use.to,
-                    self.cache,
-                    first,
-                    frames,
-                    f"effect{number}",
-                    matte_of,
-                    partial(self._object_in_shot, use),
-                    partial(self._scenery, use),
-                    plate_of and partial(plate_of, f"effect{number}"),
-                ),
-            )
-            for number, use in enumerate(self.uses)
-        ]
-        touching = [(use, c) for use, c in canvases if effects.touches(c)]
+        fps = self.style.fps
+        piece = range(first, first + frames)
+        uses = [use for use in self.uses if _shows_in(use, piece, fps)]
         gathered = self._collages(first, frames)
+        begins_at = first if gathered else piece_begins_at(first, fps, uses)
+        canvases = []
+        for number, use in enumerate(uses):
+            moved = moved_to_piece(use, first, begins_at, fps)
+            canvas = effects.Canvas(
+                width,
+                height,
+                fps,
+                moved.from_,
+                moved.to,
+                self.cache,
+                begins_at,
+                frames,
+                f"effect{number}",
+                matte_of,
+                partial(self._object_in_shot, use),
+                partial(self._scenery, use),
+                plate_of and partial(plate_of, f"effect{number}"),
+            )
+            canvases.append((moved, canvas))
         under_insets, over_all = (
             [
                 effects.filters(use, canvas)
-                for use, canvas in touching
+                for use, canvas in canvases
                 if use.settings.get("under_insets", False) == under
             ]
             for under in (True, False)
         )
         versions: dict[str, int | str] = {
-            use.effect: effects.find(use.effect).version for use, _ in touching
+            use.effect: effects.find(use.effect).version for use in uses
         }
         if gathered:
             versions["collage"] = collage.VERSION
-        used = [use for use, _ in touching]
-        drawn = Drawn(under_insets, [*gathered, *over_all])
-        return drawn, versions | effects.matte_versions(used)
+        drawn = Drawn(under_insets, [*gathered, *over_all], begins_at)
+        return drawn, versions | effects.matte_versions(uses)
 
     def _collages(self, first: int, frames: int) -> list[str]:
         chains = []
@@ -2857,12 +2893,14 @@ class Shoot:
             len(shots) + insets_before,
             first,
             insets_before,
-            timed(first, drawn.under_insets) if drawn.under_insets else "",
+            timed(drawn.begins_at, drawn.under_insets) if drawn.under_insets else "",
         )
         sources += [compose.fed(each, fps) for each in over]
         inset_chains = stages[: len(on_top)]
         overlays = stages[len(on_top) :]
-        tail = f",{timed(first, drawn.over_all)}" if drawn.over_all else ""
+        tail = ""
+        if drawn.over_all:
+            tail = f",{timed(drawn.begins_at, drawn.over_all)}"
         if on_top or drawn.under_insets:
             last = [
                 f"{graph},fps={fps}:start_time=0[window]",

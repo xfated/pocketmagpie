@@ -17,8 +17,8 @@ from test_insets import (
 from test_string_matte import keys
 from typer.testing import CliRunner
 
-from pocketmagpie import techniques
 from pocketmagpie.cli import app
+from pocketmagpie.keys import moved_in_time
 
 __all__ = ["folder", "trip"]
 
@@ -117,5 +117,5 @@ def test_a_technique_moves_the_key_times_inside_within_but_not_its_pace():
         settings = {"x": keys((at, 0.2)), "from": 0.2, "to": 0.8}
         return [{"within": {"matte": "wipe", "settings": settings}}]
 
-    moved = techniques._moved(fragment(5.5), lambda time: time - 5)
+    moved = moved_in_time(fragment(5.5), lambda time: time - 5)
     assert moved == fragment(0.5)
