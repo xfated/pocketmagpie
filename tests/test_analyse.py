@@ -110,7 +110,8 @@ def test_a_clip_shorter_than_a_second_is_measured(tmp_path):
     subprocess.run(
         [find_tool("ffmpeg"), "-v", "error", *source, tmp_path / "a.mp4"], check=True
     )
-    [frames] = analyse._seconds(tmp_path / "a.mp4", clip(0.5), 3, 10)
+    chunks = analyse._grey_chunks(tmp_path / "a.mp4", clip(0.5), 3, 0)
+    [frames] = analyse._seconds(chunks, 10)
     assert frames.shape == (5, 180, 320)
 
 
@@ -199,22 +200,37 @@ def test_clips_of_one_size_are_looked_at_together_and_keep_their_own_subjects(
     assert (looks_alone, looks_together) == (4, 2)
 
 
-def test_a_damaged_proxy_is_named_whichever_read_finds_it(folder, monkeypatch):
+def test_one_read_gives_the_same_frames_as_two(tmp_path):
+    # ffmpeg repeats a frame of this rate at a later start, unless it is told not to.
+    fps, seconds = 100 / 9, 130
+    proxy = tmp_path / "a.mp4"
+    source = ["-f", "lavfi", "-i", f"testsrc2=s=320x180:r=100/9:d={seconds}"]
+    subprocess.run([find_tool("ffmpeg"), "-v", "error", *source, proxy], check=True)
+    file, pictures = clip(seconds), []
+    read_once = analyse._grey_chunks_with_pictures(proxy, file, 1, tmp_path, pictures)
+    together = list(analyse._seconds(read_once, fps))
+    alone = list(analyse._seconds(analyse._grey_chunks(proxy, file, 1, 0), fps))
+    assert len(together) == seconds
+    assert np.array_equal(np.concatenate(together), np.concatenate(alone))
+    assert np.array_equal(pictures, list(analyse.pictures_per_second(proxy, file)))
+
+
+def test_a_damaged_proxy_is_named(folder):
     pmag("proxies")
     proxies = {file.clip: analyse.proxy_path(folder, file) for file in clips(folder)}
-    whole = proxies["c002"].read_bytes()
     proxies["c002"].write_bytes(b"damaged")
     with pytest.raises(UserError, match=rf"of c002 .* delete {proxies['c002']},"):
         analyse.analyse(folder)
-    proxies["c002"].write_bytes(whole)
 
-    def fails_on_the_second_clip(proxy, file):
-        if file.clip == "c002":
-            raise ToolError("cut off")
-        yield np.zeros((180, 320, 3), np.uint8)
 
-    monkeypatch.setattr(analyse, "pictures_per_second", fails_on_the_second_clip)
-    with pytest.raises(UserError, match=rf"of c002 .* delete {proxies['c002']},"):
+def test_a_full_disk_is_not_called_a_damaged_proxy(folder, monkeypatch):
+    pmag("proxies")
+
+    def full(*args, **options):
+        raise ToolError("ffmpeg failed: No space left on device")
+
+    monkeypatch.setattr(analyse, "run_tool", full)
+    with pytest.raises(UserError, match="The disk is full, so c00"):
         analyse.analyse(folder)
 
 

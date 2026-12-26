@@ -25,6 +25,7 @@
 import gc
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -216,28 +217,36 @@ def detect(folder: Path, frames: Any, count: int, device: str) -> list[list[Any]
     model = AutoModelForObjectDetection.from_pretrained(folder, local_files_only=True)
     model = model.to(device).eval()
     height, width = frames.shape[1:3]
-    found = []
-    with torch.inference_mode():
-        for number in range(count):
-            picture = np.array(frames[number])
-            inputs = processor(images=picture, return_tensors="pt").to(device)
+
+    def look(number: int) -> list[Any]:
+        with torch.inference_mode():
+            inputs = processor(images=np.array(frames[number]), return_tensors="pt")
             [result] = processor.post_process_object_detection(
-                model(**inputs),
+                model(**inputs.to(device)),
                 threshold=SUREST_DETECTION,
                 target_sizes=[(height, width)],
             )
-            found.append(
-                [
-                    {
-                        "kind": kind_of(model.config.id2label[label]),
-                        "box": inside(box, width, height),
-                    }
-                    for label, box in zip(
-                        result["labels"].tolist(), result["boxes"].tolist()
-                    )
-                ]
-            )
-    return found
+        return [
+            {
+                "kind": kind_of(model.config.id2label[label]),
+                "box": inside(box, width, height),
+            }
+            for label, box in zip(result["labels"].tolist(), result["boxes"].tolist())
+        ]
+
+    if device != "cpu":
+        return [look(number) for number in range(count)]
+    # On 4 cores, 4 frames at a time with one thread each took half the time of one frame
+    # with 4 threads.
+    cores = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        with ThreadPoolExecutor(
+            cores, initializer=torch.set_num_threads, initargs=(1,)
+        ) as pool:
+            return list(pool.map(look, range(count)))
+    finally:
+        torch.set_num_threads(cores)
 
 
 # The detector's name for anything but a person can be wrong, so it is not passed on.
