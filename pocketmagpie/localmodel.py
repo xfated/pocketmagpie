@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pocketmagpie import health
 from pocketmagpie.download import keep_pinned
-from pocketmagpie.machine_budget import shared_turn_at_models
+from pocketmagpie.machine_budget import refuse_if_the_render_ends, shared_turn_at_models
 from pocketmagpie.state import (
     Busy,
     HealthSettings,
@@ -202,7 +202,9 @@ def run_model(
     settings: HealthSettings,
     **options: Path,
 ) -> None:
-    health.wait_for_room(f"the {what}", settings)
+    health.wait_for_room(
+        f"the {what}", settings, refuse_if_ending=refuse_if_the_render_ends
+    )
     with shared_turn_at_models(_turn_at_models):
         health.require_room(settings)
         run(

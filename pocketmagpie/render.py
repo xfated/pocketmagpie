@@ -1011,7 +1011,7 @@ def _prepared(
 
 
 def _failure_that_ended(preparing: Sequence[Future[_Prepared]]) -> BaseException | None:
-    errors = [each.exception() for each in preparing if not each.cancelled()]
+    errors = [each.exception() for each in preparing]
     after_effects = (NotStarted, CutoutNotReady)
     return next((e for e in errors if e and not isinstance(e, after_effects)), None)
 
@@ -1063,7 +1063,7 @@ def _prepared_at_once(
                 stopped.set()
             budget.close()
             places.preparing.release(processors)
-            threads.shutdown(cancel_futures=True)
+            threads.shutdown()
             in_reel_order = [preparing[number] for number in sorted(preparing)]
             if isinstance(error, NotStarted) and (
                 failure := _failure_that_ended(in_reel_order)

@@ -136,6 +136,11 @@ def room_for(need: int, processors: int = 1) -> AbstractContextManager[None]:
     return budget.holding(need, processors) if budget else nullcontext()
 
 
+def refuse_if_the_render_ends() -> None:
+    if budget := budget_in_use.get():
+        budget.refuse_if_ending()
+
+
 def shared_turn_at_models(turn: TurnAtModels) -> AbstractContextManager[None]:
     budget = budget_in_use.get()
     return budget.using_models(turn) if budget else turn(tools.stop_if_asked)

@@ -28,7 +28,7 @@ from pocketmagpie.machine_budget import (
     budget_in_use,
     budget_of_this_machine,
 )
-from pocketmagpie.state import is_locked, open_folder
+from pocketmagpie.state import HealthSettings, is_locked, open_folder
 
 GIB = 1024**3
 SOON_SECONDS = 5
@@ -494,3 +494,16 @@ def test_the_longest_parts_are_prepared_first(while_rendering, monkeypatch):
         segments = [path_of() for path_of in prepared]
     assert order == [90, 30, 5]
     assert segments == [Path("5"), Path("90"), Path("30")]
+
+
+def test_a_model_that_waits_for_memory_ends_after_a_failure(
+    while_rendering, monkeypatch
+):
+    monkeypatch.setattr(health, "_reason", lambda *_: "other apps use it")
+    budget_in_use.get().close()
+    with pytest.raises(NotStarted):
+        health.wait_for_room(
+            "a model",
+            HealthSettings(check_seconds=1, give_up_seconds=2),
+            refuse_if_ending=machine_budget.refuse_if_the_render_ends,
+        )
