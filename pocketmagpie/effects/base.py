@@ -908,6 +908,52 @@ def layer_source(
     )
 
 
+# geq works out its expression for every pixel, so sharp shapes are drawn on strips one pixel thin.
+def _strip(on: Canvas, covers: str, size: str, frames: int) -> str:
+    return (
+        f"color=c=black:s={size}:r={on.fps},trim=end_frame={frames},format=gray"
+        f",{on_reel_time(on, shown_frames(on))}"
+        f",geq=lum='255*({covers})+0.5',scale={on.width}:{on.height}:flags=neighbor"
+    )
+
+
+class CrossedStrips(NamedTuple):
+    across: str
+    down: str
+
+
+def crossed_strips_over_shot(
+    on: Canvas, crossed: list[CrossedStrips], colour: str | list[ColourKey], label: str
+) -> str:
+    shown = shown_frames(on)
+    if not shown:
+        return "null"
+    chains = ["null[shot]"]
+    for number, (across, down) in enumerate(crossed):
+        name = f"{label}{number}"
+        chains += [
+            f"{_strip(on, across, f'{on.width}x1', len(shown))}[{name}_across]",
+            f"{_strip(on, down, f'1x{on.height}', len(shown))}[{name}_down]",
+            f"[{name}_across][{name}_down]blend=all_mode=multiply[{name}]",
+        ]
+    matte = f"{label}0"
+    for number in range(1, len(crossed)):
+        joined = f"{label}_joined{number}"
+        chains.append(f"[{matte}][{label}{number}]blend=all_mode=lighten[{joined}]")
+        matte = joined
+    red, green, blue = channel_expressions(colour, on.fps)
+    chains += [
+        (
+            f"color=c=black:s=1x1:r={on.fps},trim=end_frame={len(shown)},format=gbrp"
+            f",{on_reel_time(on, shown)},geq=r='{red}':g='{green}':b='{blue}'"
+            f",scale={on.width}:{on.height}:flags=neighbor[{label}_colour]"
+        ),
+        f"[{label}_colour][{matte}]alphamerge,{just_before_each_frame(on)}[{label}_layer]",
+        f"[shot][{label}_layer]{LAYER_MIX}",
+    ]
+    return ";".join(chains)
+
+
 def layers_over_shot(
     on: Canvas, layers: list[tuple[Path, str, str]], repeats: int = 0
 ) -> str:

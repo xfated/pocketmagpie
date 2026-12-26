@@ -62,13 +62,8 @@ def mix(
     """Blends one shot into the next, over spare footage of both. Place it with align."""
     if first != "all":
         return _by_luma(on, ease, first, soft, ignore_details)
-    if ease != "linear":
-        weights = eased_weights(on, ease, 0, on.frames - 1, on.frames)
-        return f"{weights}[m];[a][b][m]maskedmerge"
-    # blend truncates to 8 bits, so +0.5 rounds instead.
-    # blend counts its frames from 1, so the time is used.
-    progress = f"T*{on.fps:.6f}/{on.frames - 1}"
-    return f"[a][b]blend=all_expr='A*(1-{progress})+B*{progress}+0.5':shortest=1"
+    weights = eased_weights(on, ease, 0, on.frames - 1, on.frames)
+    return f"{weights}[m];[a][b][m]maskedmerge"
 
 
 def _without_details(on: Window, size: float) -> str:
