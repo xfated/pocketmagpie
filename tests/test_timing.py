@@ -118,3 +118,12 @@ def test_a_ramp_back_to_normal_speed_moves_evenly():
     shown = pictures_on_the_reel(filmed, speed, 70)[36:]
     changes = np.abs(np.diff(shown.astype(int), axis=0)).mean(axis=(1, 2))
     assert changes.max() < 1.3 * changes.min()
+
+
+def test_a_fast_shot_that_brakes_at_once_never_lags_behind():
+    filmed = moving_texture(120)
+    speed = [Key(at=0, value=8), Key(at=0.31, value=0.5, ease="hold")]
+    shown = pictures_on_the_reel(filmed, speed, 30)
+    nearest = distance_to_each_filmed(shown, filmed).argmin(axis=1)
+    due = np.array([timing.clip_time(speed, n / FPS) * FPS for n in range(30)])
+    assert np.abs(nearest - due).max() < 1

@@ -214,10 +214,9 @@ def _snap_filmed_pictures_to_frames(fps: float) -> str:
     nearest_to_a_frame = f"lte(abs({due}-round({due})),{gap}/2+{one_tick})"
     # setpts cuts times off to whole ticks, which can put a picture just before its frame.
     on_the_frame = f"round(round({due})/{fps}/TB)"
-    dropped_as_a_repeat = "PREV_OUTPTS"
+    snapped = f"lt({gap},{CLOSE_ENOUGH_IN_FRAMES})*{nearest_to_a_frame}"
     return (
-        f"setpts='if(lt({gap},{CLOSE_ENOUGH_IN_FRAMES}),"
-        f"if({nearest_to_a_frame},{on_the_frame},{dropped_as_a_repeat}),PTS)',"
+        f"setpts='if({snapped},{on_the_frame},PTS)',"
         "select='isnan(prev_selected_pts)+gt(pts,prev_selected_pts)'"
     )
 
