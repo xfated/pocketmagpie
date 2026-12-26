@@ -4423,7 +4423,8 @@ def object_keys_(
     render. It writes nothing into the edit and runs no model: it reads the cut-out
     that pmag cutouts saved for the part of the clip the span shows, and otherwise
     prints the command to run. empty_share is the part of the cut-out's frames with no
-    mask (they are filled in a straight line, and the ends hold). outside lists the
+    mask (they are filled in a straight line, and the ends hold). warning says when the
+    clip has too few pictures a second for keys to follow it smoothly. outside lists the
     reel spans where the point, after --offset, is off the frame. A shot with moves,
     steady or a crop that follows its subject, and a photo, are refused. Transitions
     and effects that move the whole picture are not followed. With --inset the keys
@@ -4447,6 +4448,8 @@ def object_keys_(
         f"{found.from_}-{found.to} s. "
         f"Empty share {found.empty_share:g}. {found.note}"
     )
+    if found.warning:
+        say(found.warning)
     for name, keys in found.formats.items():
         say(f"{name}:")
         for axis, values in (("x", keys.x), ("y", keys.y)):

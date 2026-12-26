@@ -224,6 +224,16 @@ def one_format_at(folder, fps):
     pmag("set", "framing.default_mode=fit")
 
 
+def test_a_clip_that_shows_pictures_twice_is_warned_about_until_it_is_slowed(folder):
+    edit(shot())
+    assert "warning" not in keys_of(folder, 1)
+    one_format_at(folder, 2 * FPS)
+    edit(shot(in_=0.6))
+    assert "speed of 0.95" in keys_of(folder, 1)["warning"]
+    edit(shot(speed=0.95))
+    assert "warning" not in keys_of(folder, 1)
+
+
 def two_shots_meeting_at(seconds):
     return (
         shot(clip="c002", in_=0.5, until=seconds),
