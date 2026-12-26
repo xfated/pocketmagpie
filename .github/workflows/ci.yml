@@ -87,7 +87,7 @@ jobs:
           checksum: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
       - name: Install exactly what uv.lock lists
         run: uv sync --locked
-      - name: Install ffmpeg and exiftool for the media tests
+      - name: Install ffmpeg and exiftool
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg libimage-exiftool-perl
       - run: uv run --no-sync python -m scripts.effect_speed
 

@@ -6,9 +6,6 @@ from pocketmagpie.keys import UNIT, Key, expression
 # Each stage doubles the copies averaged: 32. On a black to white edge 5 copies step by 51
 # levels, 32 by 8.
 STAGES = 5
-# On 1080x1920, scaling and cropping took a tenth of the time of a cubic perspective, and the
-# larger the zoom the less it saves, because scale draws all of the larger picture.
-SCALED_UP_TO_ZOOM = 2
 # 7 copies showed as repeated edges while playing; 64 steps a black to white edge by 4 of 255.
 STRAIGHT_MOVE_SAMPLES = 64
 
@@ -69,7 +66,6 @@ def radial_zoom(
     height: int,
     fps: float,
     blur: float | list[Key],
-    largest_zoom: float,
     first_frame: int = 0,
     way: Literal["in", "out"] = "in",
     fill: str = "black",
@@ -92,16 +88,7 @@ def radial_zoom(
     clock = f"st(4,(on-1+{first_frame})/{fps:.6f});"
     blurred = f"*gt({by_time.spread},0)" if isinstance(blur, list) else ""
     when = f":enable='{enable}{blurred}'"
-    if largest_zoom <= SCALED_UP_TO_ZOOM:
-        sharp = _scaled_pair(by_time, (width, height))
-        return _growing(label, sharp, clock, by_frame_count, when)
-    grown = _growing(
-        label,
-        _magnified_pair(clock, by_frame_count, when),
-        clock,
-        by_frame_count,
-        when,
-    )
+    grown = _growing(label, clock, by_frame_count, when)
     if not blurred:
         return grown
     # perspective is softer than scale, so a frame whose keys give no blur is scaled.
@@ -165,39 +152,20 @@ def _halved_together(name: str, first: str, second: str, joined: str) -> str:
     )
 
 
-def _mixed(name: str, first: str, second: str) -> str:
-    return _halved_together(name, first, second, "mix=inputs=2")
-
-
-def _scaled_pair(aim: Aim, size: tuple[int, int]) -> tuple[str, str]:
-    near = _nearest("ld(1)", "ld(2)")
-
-    def copy(factor: str) -> str:
-        zoom = f"(st(1,{aim.zoom});st(2,{aim.spread});{factor})"
-        return _scaled(aim._replace(zoom=zoom), *size)
-
-    return copy(near), copy(f"{near}*{_step(1)}")
-
-
-def _magnified_pair(clock: str, aim: Aim, when: str) -> tuple[str, str]:
-    near = _nearest("ld(1)", "ld(2)")
-    return (
-        _magnified(clock, aim, near, when, "cubic"),
-        _magnified(clock, aim, f"{near}*{_step(1)}", when, "cubic"),
-    )
-
-
-def _growing(
-    label: str, sharp: tuple[str, str], clock: str, aim: Aim, when: str
-) -> str:
+def _growing(label: str, clock: str, aim: Aim, when: str) -> str:
     # Linear, perspective's default, on every stage took a barely blurred fine pattern from
     # 57 to 45 (standard deviation at 540x960). Cubic on the first stage keeps 56. Cubic on
     # every stage keeps 57 and took 1.4 times as long on 1080x1920.
     # blend's average took a tenth of the time of mix. It rounds down, so every other stage
-    # averages the negative, which rounds up.
+    # averages the negative, which rounds up. STAGES is odd, so the last one is positive.
     average = f"blend=all_mode=average{when}"
     turned = f"{average},negate{when.replace(':enable', '=enable', 1)}"
-    stages = [_halved_together(f"{label}_s0", *sharp, turned)]
+    near = _nearest("ld(1)", "ld(2)")
+    first, second = (
+        _magnified(clock, aim, factor, when, "cubic")
+        for factor in (near, f"{near}*{_step(1)}")
+    )
+    stages = [_halved_together(f"{label}_s0", first, second, turned)]
     for stage in range(1, STAGES):
         copy = _magnified(clock, aim, _step(2**stage), when)
         joined = average if stage == STAGES - 1 else turned
@@ -211,5 +179,7 @@ def _shrinking(label: str, aim: Aim, width: int, height: int, fill: str) -> str:
     for stage in range(STAGES):
         factor = f"(st(1,{aim.zoom});st(2,{aim.spread});{_step(2**stage)})"
         shrunk_copy = _shrunk(aim, factor, width, height, fill)
-        stages.append(_mixed(f"{label}_s{stage}", "null", shrunk_copy))
+        stages.append(
+            _halved_together(f"{label}_s{stage}", "null", shrunk_copy, "mix=inputs=2")
+        )
     return "," + ",".join(stages)

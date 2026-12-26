@@ -9,6 +9,7 @@ import numpy as np
 
 from pocketmagpie.layers import (
     SUBPIXEL_BITS,
+    box_around,
     cached_layer,
     drawn_once_while_held,
     reached,
@@ -175,11 +176,6 @@ class Torn(NamedTuple):
         return within_the_rim
 
 
-def _box_around(near: np.ndarray) -> tuple[slice, slice]:
-    rows, columns = (np.flatnonzero(near.any(axis=axis)) for axis in (1, 0))
-    return slice(rows[0], rows[-1] + 1), slice(columns[0], columns[-1] + 1)
-
-
 def _projected(du: np.ndarray, dv: np.ndarray, onto: Point) -> np.ndarray:
     if onto[0] == 0:
         return dv * onto[1]
@@ -206,7 +202,7 @@ def torn_along(rip: Rip, edge: Edge, u: np.ndarray, v: np.ndarray) -> Torn:
     near = edge.torn & (np.abs(inside) < reach_of_a_tear(rip))
     if not near.any():
         return Torn(inside, rim, face_jag, softness)
-    band = _box_around(near)
+    band = box_around(near)
     at_the_tear = near[band]
     s = _along_the_edge(edge, du[band], dv[band])
     steps = np.arange(math.floor(s.min()) - 1, s.max() + 1.5, 0.5)

@@ -940,7 +940,7 @@ def _zoomed(on: Placed, scene: Scene, drawn: tuple[int, int], number: int) -> st
     blurred = canvas.blurred(shown, f"motion_inset{number}")
     if blurred:
         blurred = f",premultiply=inplace=1{blurred},unpremultiply=inplace=1"
-    faded = _translucent(on, scene, on.first / scene.fps)
+    faded = _translucent(on, scene, f"inset{number}")
     return f"{zoomed_onto_the_frame(zoom, f'inset{number}_zoom')}{blurred}{faded}"
 
 

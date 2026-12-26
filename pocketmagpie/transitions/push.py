@@ -105,7 +105,7 @@ def _moving(
     spare = room_to_move(on, reach)
     surrounded = _surrounded(spare, fill)
     crops = [
-        _cropped(on, spare, reach, moved, sign, blur * position)
+        _crop_at(on, spare, reach, f"{moved}*{sign * (1 + blur * position):.6f}")
         for position in straight_move_positions(blur)
     ]
     return smeared(label, crops, prefix=f",{surrounded}")
@@ -124,18 +124,6 @@ def _surrounded(spare: tuple[int, int], fill: str) -> str:
         padded = padded_by(spare, "black")
         return f"{padded},fillborders={beside}:{above}:mode=mirror"
     return padded_by(spare, fill.replace("#", "0x"))
-
-
-def _cropped(
-    on: Window,
-    spare: tuple[int, int],
-    reach: tuple[float, float],
-    moved: str,
-    sign: int,
-    shift: float,
-) -> str:
-    factor = f"{sign * (1 + shift):.6f}"
-    return _crop_at(on, spare, reach, f"{moved}*{factor}")
 
 
 def _crop_at(

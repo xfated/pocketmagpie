@@ -4,9 +4,8 @@ from typing import NamedTuple
 
 import cv2
 import numpy as np
-from numpy.typing import NDArray
 
-from pocketmagpie.layers import reached
+from pocketmagpie.layers import box_around, reached
 from pocketmagpie.layers.planned import Picture, Plane, Share, smooth_step
 from pocketmagpie.layers.strokes import BRUSH_MARKS, Stroke
 
@@ -16,8 +15,7 @@ SHADOW_REDUCTION = 4
 GAPS_CLOSE = 0.6, 0.9
 
 
-# Its channels are the cover, the height and the tint.
-type Mark = Plane
+type CoverHeightTint = Plane
 
 
 class Patch(NamedTuple):
@@ -28,11 +26,11 @@ class Patch(NamedTuple):
     along: Plane
 
 
-def brush_marks(chance: np.random.Generator) -> list[Mark]:
+def brush_marks(chance: np.random.Generator) -> list[CoverHeightTint]:
     across = np.linspace(-1, 1, BRISTLE_WIDTH, dtype=np.float32)[:, None]
     along = np.linspace(0, 1, BRISTLE_LENGTH, dtype=np.float32)[None]
 
-    def one() -> Mark:
+    def one() -> CoverHeightTint:
         hairs = chance.random((BRISTLE_WIDTH // 2, 1)).astype(np.float32)
         bristle = cv2.resize(hairs, (1, BRISTLE_WIDTH), interpolation=cv2.INTER_CUBIC)
         bristle = bristle.reshape(-1, 1)
@@ -83,7 +81,9 @@ def _along_and_across(stroke: Stroke, x: Plane, y: Plane) -> tuple[Plane, Plane]
     return along.reshape(shape), across.reshape(shape) / radius
 
 
-def _patch(stroke: Stroke, mark: Mark, size: tuple[int, int]) -> Patch | None:
+def _patch(
+    stroke: Stroke, mark: CoverHeightTint, size: tuple[int, int]
+) -> Patch | None:
     points, margin = stroke.points, stroke.width / 2 + 3
     low, high = points.min(axis=0) - margin, points.max(axis=0) + margin
     where = reached(low.tolist(), high.tolist(), size)
@@ -108,11 +108,6 @@ def _patch(stroke: Stroke, mark: Mark, size: tuple[int, int]) -> Patch | None:
     return Patch(where, drawn[..., 0], drawn[..., 1], drawn[..., 2], along)
 
 
-def _bounds(mask: NDArray[np.bool_]) -> tuple[slice, slice]:
-    left, top, width, height = cv2.boundingRect(mask.view(np.uint8))
-    return slice(top, top + height), slice(left, left + width)
-
-
 @dataclass
 class _Wet:
     stroke: Stroke
@@ -123,7 +118,7 @@ class _Wet:
 @dataclass
 class Easel:
     strokes: list[Stroke]
-    marks: list[Mark]
+    marks: list[CoverHeightTint]
     size: tuple[int, int]
     colour: Picture
     cover: Picture = field(init=False)
@@ -157,7 +152,7 @@ class Easel:
         until = math.inf if reach >= 1 else reach
         now = (patch.along >= wet.reached) & (patch.along < until) & (patch.cover != 0)
         wet.reached = reach
-        part = _bounds(now)
+        part = box_around(now)
         if part[0].start == part[0].stop:
             return
         fresh = patch.cover[part] * now[part]

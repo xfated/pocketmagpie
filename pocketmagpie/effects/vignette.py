@@ -31,7 +31,7 @@ class _Edges(NamedTuple):
     size: Moving
     softness: Moving
 
-    def move(self) -> bool:
+    def moves(self) -> bool:
         return any(isinstance(each, list) for each in self)
 
     def way_through_the_fade(self, on: Canvas, across: str, down: str) -> str:
@@ -66,16 +66,16 @@ def _still_edges(on: Canvas, edges: _Edges, frames: int) -> str:
 # Edges that move are drawn small on every frame. One more pixel on each side keeps the
 # enlarged picture true up to its border. Without a format after it, lut takes 8 bits.
 def _moving_edges(on: Canvas, edges: _Edges, timed: str) -> str:
-    by, past = edges.shrunk_by(on), WAY_KEPT_PAST_THE_FADE
-    width, height = (math.ceil(side / by) + 2 for side in (on.width, on.height))
-    across, down = (f"(({axis}-0.5)*{by}-0.5)" for axis in "XY")
+    shrunk, past = edges.shrunk_by(on), WAY_KEPT_PAST_THE_FADE
+    width, height = (math.ceil(side / shrunk) + 2 for side in (on.width, on.height))
+    across, down = (f"(({axis}-0.5)*{shrunk}-0.5)" for axis in "XY")
     way = edges.way_through_the_fade(on, across, down)
     kept = f"(clip({way},{-past},{1 + past})+{past})/{1 + 2 * past}"
     through = f"clip(val/65535*{1 + 2 * past}-{past},0,1)"
     return (
         f"color=c=black:s={width}x{height}:r={on.fps},format=gray16le,{timed}"
-        f",geq=lum='65535*{kept}',scale={width * by}:{height * by}:flags=bilinear"
-        f",crop={on.width}:{on.height}:{by}:{by}"
+        f",geq=lum='65535*{kept}',scale={width * shrunk}:{height * shrunk}:flags=bilinear"
+        f",crop={on.width}:{on.height}:{shrunk}:{shrunk}"
         f",lut=c0='65535*pow({through},2)',format=gray16le,format=gray"
     )
 
@@ -117,7 +117,7 @@ def vignette(
         return "null"
     timed = on_reel_time(on, shown)
     edges = _Edges(x, y, size, softness)
-    if edges.move():
+    if edges.moves():
         share = _moving_edges(on, edges, f"trim=end_frame={len(shown)},{timed}")
     else:
         share = f"{_still_edges(on, edges, len(shown))},{timed}"

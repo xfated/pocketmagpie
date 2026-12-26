@@ -98,22 +98,22 @@ def grid(
     down_share, across_share = _shares(f"({drawn})", draw_order)
     a, b = f"(X-{left:.6f})", f"(Y-{top:.6f})"
     visible = expression(opacity, on.fps, UNIT, variable="T")
-    shown = f"*gt({drawn},0)*({visible})"
+    while_visible = f"*gt({drawn},0)*({visible})"
     vertical = CrossedStrips(
-        across=f"{_on_a_line(a, across, half, distance(a, across / columns, columns))}{shown}",
+        across=f"{_on_a_line(a, across, half, distance(a, across / columns, columns))}{while_visible}",
         down=f"{_span(b, down_share, down, half, draw_from)}*gt({down_share},0)"
         f"{_inside(b, down, outer)}",
     )
     horizontal = CrossedStrips(
         across=f"{_span(a, across_share, across, half, draw_from)}*gt({across_share},0)"
-        f"{_inside(a, across, outer)}{shown}",
+        f"{_inside(a, across, outer)}{while_visible}",
         down=_on_a_line(b, down, half, distance(b, down / rows, rows)),
     )
     return crossed_strips_over_shot(on, [vertical, horizontal], colour, "grid")
 
 
-def _on_a_line(along: str, length: float, half: str, distance: str) -> str:
-    return f"between({along},-{half},{_added(length, half)})*lt({distance},{half})"
+def _on_a_line(along: str, length: float, half: str, away: str) -> str:
+    return f"between({along},-{half},{_added(length, half)})*lt({away},{half})"
 
 
 def _distance(along: str, cell: float, cells: int) -> str:

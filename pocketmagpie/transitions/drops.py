@@ -224,6 +224,7 @@ def _ripples(
         {"x": 0.7, "y": 0.7, "count": 1, "size": 0.2, "drizzle": 0},
         {"count": 6, "drizzle": 60, "bend": 1, "shine": 0, "seed": 4},
     ],
+    version=2,
     length=1.5,
 )
 def drops(

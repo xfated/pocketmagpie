@@ -9,9 +9,10 @@ import numpy as np
 
 from pocketmagpie.effects.base import Colour, blue_green_red
 from pocketmagpie.layers import cached_layer, crumple, even_up, smooth, text
+from pocketmagpie.layers.paper import blurred
 from pocketmagpie.tools import run_tool
 
-VERSION = 1
+VERSION = 2
 PAGE = Path(__file__).with_name("front_page.html")
 
 # The page's own units, picked by eye on 1080x1920 stills of a front page.
@@ -30,7 +31,6 @@ UNDER_HEADLINE = 30
 LONGEST_SIDE = 6144
 # The camera's and the print's numbers were picked by eye on 2.2 s renders of real clips.
 TABLE_ROUND_THE_PAGE = 0.05
-FEWEST_PIXELS_IN_A_SMALL_BLUR = 4
 SHADOW_BLUR, SHADOW_FALL, SHADOW_DARKNESS = 0.008, 0.006, 0.55
 WHOLE_PAGE_FILLS = 0.93
 PRINTING = 0.08
@@ -431,16 +431,6 @@ def _light_on_the_photo(light: np.ndarray) -> np.ndarray:
     return cv2.merge([white, white, white, cover])
 
 
-def _blurred_small(shade: np.ndarray, sigma: float) -> np.ndarray:
-    times = max(1, int(sigma / FEWEST_PIXELS_IN_A_SMALL_BLUR))
-    height, width = shade.shape
-    small = cv2.resize(
-        shade, (width // times, height // times), interpolation=cv2.INTER_AREA
-    )
-    soft = cv2.GaussianBlur(small, (0, 0), sigma / times)
-    return cv2.resize(soft, (width, height), interpolation=cv2.INTER_LINEAR)
-
-
 def _on_the_table(laid: Plan, look: Sheet, sheet: np.ndarray) -> np.ndarray:
     width, height = laid.canvas
     margin = laid.margin
@@ -449,7 +439,7 @@ def _on_the_table(laid: Plan, look: Sheet, sheet: np.ndarray) -> np.ndarray:
     shade = np.zeros((height, width), np.uint8)
     fall = round(SHADOW_FALL * height)
     shade[margin + fall : -margin + fall, margin + fall : -margin + fall] = 255
-    soft = _blurred_small(shade, SHADOW_BLUR * height)
+    soft = blurred(shade, SHADOW_BLUR * height)
     canvas[..., :3] = cv2.multiply(
         canvas[..., :3],
         cv2.merge([255 - cv2.convertScaleAbs(soft, alpha=SHADOW_DARKNESS)] * 3),

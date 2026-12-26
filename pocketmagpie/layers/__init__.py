@@ -137,6 +137,11 @@ def reached(
     return slice(top, max(top, bottom)), slice(left, max(left, right))
 
 
+def box_around(mask: np.ndarray) -> tuple[slice, slice]:
+    left, top, width, height = cv2.boundingRect(mask.view(np.uint8))
+    return slice(top, top + height), slice(left, left + width)
+
+
 def drawn_once_while_held[P](
     poses: Iterable[P], draw: Callable[[P], np.ndarray]
 ) -> Iterator[bytes]:

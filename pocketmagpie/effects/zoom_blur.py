@@ -68,7 +68,6 @@ def zoom_blur(
         height=on.height,
         fps=on.fps,
         blur=blur,
-        largest_zoom=depth,
         first_frame=on.shot_first_frame,
         enable=inside("t"),
     ).removeprefix(",")

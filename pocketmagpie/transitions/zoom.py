@@ -79,7 +79,6 @@ def zoom(
             height=on.height,
             fps=on.fps,
             blur=blur,
-            largest_zoom=depth,
             way=way,
             fill=fill,
         )

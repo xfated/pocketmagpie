@@ -17,7 +17,7 @@ from pocketmagpie.layers.strokes import (
 from pocketmagpie.layers.strokes import Style, along_the_shapes, areas_of, strokes_for
 from pocketmagpie.layers.subject import subject_of
 
-VERSION = 3
+VERSION = 4
 DARK_LINE, LIGHT_LINE = "#1f1f22", "#f7f4ec"
 READ_AS_DARK_OVER_A_SHOT = "oil", "marker", "watercolour"
 BRUSH_STARTS_IN_SKETCH = 0.7

@@ -22,7 +22,7 @@ WIDTH, HEIGHT = 1080, 1920
 PLAIN = "a plain clip"
 WORK_LIMIT = 3.0
 MEMORY_LIMIT = 3.5
-SEEN_BY_EVERY_TOOL = (
+MEASURED_FOLDERS = (
     "pocketmagpie/effects",
     "pocketmagpie/transitions",
     "pocketmagpie/layers",
@@ -45,7 +45,7 @@ class HigherLimit(NamedTuple):
 
 
 # GitHub's machines have neither the browser nor the fonts that these are drawn with.
-MAY_GO_UNMEASURED = {"front_page", "text"}
+MAY_GO_UNMEASURED = {"front_page", "screen", "text"}
 
 HIGHER_WORK_LIMITS = {
     Sample("front_page", 0): HigherLimit(
@@ -53,6 +53,9 @@ HIGHER_WORK_LIMITS = {
     ),
     Sample("front_page", 1): HigherLimit(
         6, "a browser sets the page, which is then printed"
+    ),
+    Sample("slide", 1): HigherLimit(
+        4, "its smear averages 64 copies, and fewer show as edges"
     ),
     Sample("step", 3): HigherLimit(
         9, "smooth makes new pictures between the filmed ones"
@@ -65,17 +68,21 @@ class Cost(NamedTuple):
     memory_gb: float
 
 
+def _encoded(graph: str, output: Path) -> None:
+    run_tool(
+        "ffmpeg",
+        *("-filter_complex", graph, "-map", "[v]", *samples.ENCODE),
+        output=output,
+        folder=output.parent,
+    )
+
+
 def _draw_clips(folder: Path) -> None:
     # Without grain a drawn clip is far cheaper to read and write than a filmed one.
     grain = f"scale={WIDTH}:{HEIGHT},noise=alls=12:allf=t,{samples.LIMITED_RANGE}[v]"
     for name, drawn in (("before", samples._sunset), ("next", samples._ripples)):
         graph = f"{drawn(samples.EFFECT_FRAMES)},{grain}"
-        run_tool(
-            "ffmpeg",
-            *("-filter_complex", graph, "-map", "[v]", *samples.ENCODE),
-            output=folder / f"{name}.mp4",
-            folder=folder,
-        )
+        _encoded(graph, folder / f"{name}.mp4")
     samples._shots_before(folder)
     run_tool(
         "ffmpeg",
@@ -104,12 +111,7 @@ def _frames_of(clip: Path, frames: int) -> str:
 
 def _make_plain(folder: Path) -> None:
     graph = f"{samples._sunset(samples.EFFECT_FRAMES)},{samples.LIMITED_RANGE}[v]"
-    run_tool(
-        "ffmpeg",
-        *("-filter_complex", graph, "-map", "[v]", *samples.ENCODE),
-        output=folder / "plain.mp4",
-        folder=folder,
-    )
+    _encoded(graph, folder / "plain.mp4")
 
 
 def _keys(first: Any, last: Any) -> list[dict[str, Any]]:
@@ -186,7 +188,8 @@ def _measured(sample: Sample, clips: Path) -> Cost | str:
     command = [sys.executable, "-m", "scripts.effect_speed", "--measure-here", asked]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     if done.returncode:
-        return done.stderr.strip().splitlines()[-1]
+        said = done.stderr.strip().splitlines()
+        return said[-1] if said else f"it ended with code {done.returncode}"
     return Cost(*json.loads(done.stdout))
 
 
@@ -195,9 +198,15 @@ def _limit(sample: Sample) -> float:
     return higher.times if higher else WORK_LIMIT
 
 
+def _times_plain(cost: Cost, plain: Cost) -> tuple[float, float]:
+    return (
+        cost.processor_seconds / plain.processor_seconds,
+        cost.memory_gb / plain.memory_gb,
+    )
+
+
 def too_heavy(sample: Sample, cost: Cost, plain: Cost) -> list[str]:
-    work = cost.processor_seconds / plain.processor_seconds
-    memory = cost.memory_gb / plain.memory_gb
+    work, memory = _times_plain(cost, plain)
     found = []
     if work > _limit(sample):
         found.append(f"{work:.1f} times the work of {PLAIN}, over {_limit(sample):g}")
@@ -219,7 +228,7 @@ def every_example(names: Iterable[str]) -> list[Sample]:
 def samples_for(changed: Iterable[str]) -> list[Sample]:
     known, names, shared = set(samples.names()), set(), False
     for path in map(Path, changed):
-        if not str(path).startswith(SEEN_BY_EVERY_TOOL):
+        if not str(path).startswith(MEASURED_FOLDERS):
             continue
         if path.stem in known and path.parent.name != "layers":
             names.add(path.stem)
@@ -235,7 +244,7 @@ def _changed_since(base: str) -> list[str]:
     return subprocess.check_output(names, text=True).splitlines()
 
 
-def _compared(wanted: list[Sample]) -> Iterator[tuple[Sample, list[str]]]:
+def _checked_against_plain(wanted: list[Sample]) -> Iterator[tuple[Sample, list[str]]]:
     with tempfile.TemporaryDirectory() as folder:
         clips = Path(folder).resolve()
         _draw_clips(clips)
@@ -252,8 +261,7 @@ def _compared(wanted: list[Sample]) -> Iterator[tuple[Sample, list[str]]]:
                     if sample.name not in MAY_GO_UNMEASURED:
                         yield sample, ["not measured"]
                     continue
-                work = cost.processor_seconds / plain.processor_seconds
-                memory = cost.memory_gb / plain.memory_gb
+                work, memory = _times_plain(cost, plain)
                 print(
                     f"{sample}: {work:.1f} times the work, {memory:.1f} the memory",
                     flush=True,
@@ -268,19 +276,23 @@ def main() -> None:
     parser.add_argument(
         "names", nargs="*", help="Left out: all that this branch changed."
     )
-    parser.add_argument("--base", default="origin/main")
     parser.add_argument("--measure-here", help=argparse.SUPPRESS)
     asked = parser.parse_args()
     if asked.measure_here:
         *sample, clips = json.loads(asked.measure_here)
         print(json.dumps(measure_here(Sample(*sample), Path(clips))))
         return
-    changed = _changed_since(asked.base) if not asked.names else []
-    wanted = every_example(asked.names) or samples_for(changed)
+    wanted = (
+        every_example(asked.names)
+        if asked.names
+        else samples_for(_changed_since("origin/main"))
+    )
     if not wanted:
         print("No effect or transition changed.")
         return
-    heavy = [(sample, found) for sample, found in _compared(wanted) if found]
+    heavy = [
+        (sample, found) for sample, found in _checked_against_plain(wanted) if found
+    ]
     for sample, found in heavy:
         print(f"Too heavy: {sample}: {'; '.join(found)}")
     if heavy:
