@@ -2450,6 +2450,10 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `glass_light`: {"default": -150, "description": "Degrees, clockwise from the right, that the light comes from: -90 is above. The edge facing it and the one opposite catch it. Keys move the shine round the letters.", "keyed": true, "maximum": 720, "minimum": -720, "type": "number"}
 - `glass_saturation`: {"default": 1.18, "description": "Strength of the colours seen through the glass: 1 leaves them as they are, 0 is grey.", "maximum": 2, "minimum": 0, "type": "number"}
 - `glass_tint`: {"default": 0.05, "description": "How much of the text's own colours (colour, colour_to, outline) lies on the glass.", "maximum": 1, "minimum": 0, "type": "number"}
+- `neon`: {"anyOf": [{"pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}, {"type": "null"}], "default": null, "description": "The letters are a lit neon tube of this colour: colour is the hot middle of the tube, so keep it white or nearly, and this is its edge and its glow. Not with glass, colour_to, outline, shadow, depth or fill false."}
+- `neon_edge`: {"default": 0.016, "description": "Width of the coloured edge, part of size. Thinner for thin letters.", "maximum": 0.1, "minimum": 0, "type": "number"}
+- `neon_glow`: {"default": 1, "description": "How far the light spreads round the letters.", "maximum": 2, "minimum": 0, "type": "number"}
+- `neon_start`: {"default": 0.7, "description": "Seconds in which the tube blinks twice before it stays lit, counted from delay. Until then the letters are dark glass. 0 is lit at once.", "maximum": 3, "minimum": 0, "type": "number"}
 - Shared: mask, blend, under_insets, object
 
 Examples:
@@ -2459,6 +2463,7 @@ Examples:
 - `{"words": "SHUFFLE", "font": "Helvetica", "size": 0.08, "colour": "white", "piece": "letter", "gap": 0.02, "in_time": 0.1, "order": "random", "seed": 3, "from_scale": 1.6}`
 - `{"words": "ARCH", "font": "Helvetica", "size": 0.1, "colour": "#ffd400", "piece": "letter", "gap": 0.03, "in_time": 0.1, "curve": 120, "outline": 0.04, "shadow": 0.6}`
 - `{"words": "SWING", "font": "Helvetica", "size": 0.1, "colour": "white", "tilt_y": 18, "depth": 0.3}`
+- `{"words": "OPEN", "font": "Helvetica", "size": 0.1, "colour": "white", "neon": "#ff2d78", "neon_start": 0.3}`
 - `{"words": "The end", "font": "Helvetica", "size": 0.07, "colour": "white", "y": 0.3, "in_time": 0.1, "out_time": 0.1, "from_y": 0.03, "to_y": -0.03}`
 
 ### tone
