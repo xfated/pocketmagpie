@@ -163,6 +163,14 @@ def table_by_frame(values: list[str], counter: str = "in", first: int = 1) -> st
     return halved(changes)
 
 
+def corner_tables(on_each: list[list[float]], decimals: int) -> str:
+    names = [f"{axis}{number}" for number in range(4) for axis in "xy"]
+    return ":".join(
+        f"{name}='{table_by_frame([f'{value:.{decimals}f}' for value in values])}'"
+        for name, values in zip(names, zip(*on_each, strict=True), strict=True)
+    )
+
+
 # `perspective` takes no commands, so each corner is a table over the frames.
 def perspective_filter(
     card: Card,
@@ -175,13 +183,8 @@ def perspective_filter(
     on_each = [
         _corners(view, size, distance) for view in _views(card, frame, fps, frames)
     ]
-    names = [f"{axis}{number}" for number in range(4) for axis in "xy"]
-    corners = [
-        f"{name}='{table_by_frame([f'{value:.4f}' for value in values])}'"
-        for name, values in zip(names, zip(*on_each, strict=True), strict=True)
-    ]
     # Cubic overshoots at a clear edge, which unpremultiply turns into a bright rim.
     return (
-        f"perspective={':'.join(corners)}"
+        f"perspective={corner_tables(on_each, decimals=4)}"
         ":sense=destination:interpolation=linear:eval=frame"
     )

@@ -28,7 +28,7 @@ from pocketmagpie.effects.blur import sends_and_blur
 from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
 from pocketmagpie.effects.halftone import print_filters
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
-from pocketmagpie.inset_zoom import Zoom
+from pocketmagpie.inset_zoom import READY_TO_PAD, Zoom, zoomed_onto_the_frame
 from pocketmagpie.insets import (
     OPACITY,
     POSITION,
@@ -619,10 +619,6 @@ def geometry(
     return Geometry(cropping, mask_cropping, working, moving, inner)
 
 
-# On gray, `pad` paints black as 16.
-READY_TO_PAD = "format=gbrp"
-
-
 def mask_over_shot(
     mask: Path,
     placed_as: Geometry,
@@ -893,11 +889,9 @@ def _largest_picture(
 # Drawn as large as it is shown, a cut-out shown four times larger took 5 GB in a draft.
 def _zooms_after_the_crop(inset: Inset, frame: tuple[int, int]) -> bool:
     drawn = box_pixels(inset, frame, inset.box.drawn_scale())
-    cut_out = not inset.matte or (
-        mattes.cut_from_the_inset(inset.matte.matte) and not inset.matte.cells
-    )
     drawn_for_its_own_size = (
-        inset.within
+        (inset.matte and not _cut_from_the_drawn_picture(inset.matte))
+        or inset.within
         or inset.window
         or inset.shadow
         or inset.outline
@@ -908,9 +902,12 @@ def _zooms_after_the_crop(inset: Inset, frame: tuple[int, int]) -> bool:
     )
     return (
         math.prod(drawn) > FRAMES_WORTH_ZOOMING * math.prod(frame)
-        and cut_out
         and not drawn_for_its_own_size
     )
+
+
+def _cut_from_the_drawn_picture(matte: Mask) -> bool:
+    return mattes.cut_from_the_inset(matte.matte) and not matte.cells
 
 
 def _drawn_size(inset: Inset, file: File, scene: Scene) -> tuple[int, int]:
@@ -921,11 +918,11 @@ def _drawn_size(inset: Inset, file: File, scene: Scene) -> tuple[int, int]:
     crop = inset.crops.get(scene.format)
     part = _framing(inset, file, scene, crop, unscaled).part
     clip = source_size(scene.folder, file, reads_original(file, scene.final))
-    of_the_clip = max(
+    scale_of_the_clip = max(
         whole * share / edge
         for whole, share, edge in zip(clip, part[2:], unscaled, strict=True)
     )
-    return box_pixels(inset, scene.frame, min(largest, max(1, of_the_clip)))
+    return box_pixels(inset, scene.frame, min(largest, max(1, scale_of_the_clip)))
 
 
 def _zoomed(on: Placed, scene: Scene, drawn: tuple[int, int], number: int) -> str:
@@ -944,7 +941,7 @@ def _zoomed(on: Placed, scene: Scene, drawn: tuple[int, int], number: int) -> st
     if blurred:
         blurred = f",premultiply=inplace=1{blurred},unpremultiply=inplace=1"
     faded = _translucent(on, scene, on.first / scene.fps)
-    return f"{zoom.filters(f'inset{number}_zoom')}{blurred}{faded}"
+    return f"{zoomed_onto_the_frame(zoom, f'inset{number}_zoom')}{blurred}{faded}"
 
 
 def _drawn_frame_height(inset: Inset, scene: Scene) -> int:
@@ -1672,7 +1669,7 @@ def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
 
 def _cut_out_enlarged(inset: Inset, file: File, framing: Through) -> float:
     assert inset.matte and file.video
-    if inset.matte.cells or not mattes.cut_from_the_inset(inset.matte.matte):
+    if not _cut_from_the_drawn_picture(inset.matte):
         return 1
     held = inset.steady.enlarge if isinstance(inset.steady, Held) else 1
     return held * _whole_picture_height(file, framing) / cut_out_size(file.video)[1]

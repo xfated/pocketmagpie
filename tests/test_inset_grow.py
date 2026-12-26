@@ -75,8 +75,13 @@ def test_an_inset_zoomed_after_the_crop_looks_like_one_drawn_large(folder, box):
     drawn_large = {"shadow": {"opacity": 0}}
     zoomed, large = (frames_with(grown(1, box, **more)) for more in ({}, drawn_large))
 
-    a_pixel_of_rounding = 8
-    assert abs(zoomed - large).mean(axis=(1, 2, 3)).max() < a_pixel_of_rounding
+    levels_a_pixel_of_rounding_makes = 8
+    assert (
+        abs(zoomed - large).mean(axis=(1, 2, 3)).max()
+        < levels_a_pixel_of_rounding_makes
+    )
+    beside_it = zoomed[int(0.2 * FPS), 3, 3] - large[int(0.2 * FPS), 3, 3]
+    assert abs(beside_it).max() <= 1
     assert abs(zoomed[int(0.4 * FPS)] - zoomed[int(0.25 * FPS)]).mean() > 5
 
 
