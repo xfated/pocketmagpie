@@ -117,6 +117,7 @@ from pocketmagpie.shot_object import (
     visible_part,
     zone_in_shot,
 )
+from pocketmagpie.shrunk_copies import ShrunkCopy
 from pocketmagpie.song import analysis_path, load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
@@ -3103,6 +3104,9 @@ def _play_into(
     return output
 
 
+COPIES_AT_ONCE = 2
+
+
 class _SceneRead(NamedTuple):
     sources: list[tuple[Path, str, Speed]]
     sizes: list[tuple[int, int]]
@@ -3123,7 +3127,8 @@ def _reading_shrunk_copies(
         return
     with tempfile.TemporaryDirectory(prefix="work-", dir=folder.state) as made:
         scene = _SceneRead(list(sources), sizes, shrunk_copies.reading(copies, options))
-        for copy in copies:
+
+        def make(copy: ShrunkCopy) -> None:
             number = copy.source
             video = Path(made, f"{number}.mkv")
             _save_pictures(
@@ -3138,6 +3143,11 @@ def _reading_shrunk_copies(
             )
             scene.sources[number] = video, "0", 1
             scene.sizes[number] = copy.size
+
+        with ThreadPoolExecutor(COPIES_AT_ONCE) as threads:
+            making = [threads.submit(copy_context().run, make, each) for each in copies]
+        for each in making:
+            each.result()
         yield scene
 
 
