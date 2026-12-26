@@ -66,6 +66,19 @@ def test_an_inset_enlarged_after_it_is_cut_looks_like_one_drawn_whole(
     assert abs(whole[int(0.4 * FPS)] - whole[int(0.25 * FPS)]).mean() > 5
 
 
+@pytest.mark.parametrize(
+    "box",
+    [{}, MOVED | TURNED, MOVED | FADED, MOVED | {"motion_blur": 1}],
+    ids=["plain", "turned", "faded", "blurred"],
+)
+def test_an_inset_zoomed_after_the_crop_looks_like_one_drawn_large(folder, box):
+    drawn_large = {"shadow": {"opacity": 0}}
+    zoomed, large = (frames_with(grown(1, box, **more)) for more in ({}, drawn_large))
+
+    assert abs(zoomed - large).mean(axis=(1, 2, 3)).max() < 3
+    assert abs(zoomed[int(0.4 * FPS)] - zoomed[int(0.25 * FPS)]).mean() > 5
+
+
 def test_the_shadow_of_an_enlarged_inset_stays_with_it(folder):
     cut, whole = (
         frames_with(
