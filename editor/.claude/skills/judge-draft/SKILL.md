@@ -61,7 +61,7 @@ run `pmag vet --json` until `left` is 0.
      its own, a run of plain cuts, cuts between beats, song hits in a row with no cut and nothing landing, an even
      pace, a clip that keeps coming back, unused moments,
      many kinds of transition, one kind with different lengths or angles. They need no answer and
-     no reason. A run of plain cuts can show that a move of the plan got lost: then put it back;
+     no reason, but a cut between beats (`off_beat_cuts`) stays only when it is meant. A run of plain cuts can show that a move of the plan got lost: then put it back;
    - for the edit itself, `pmag build --outline` gives each part with its
      time, and `pmag build --show <parts>` the ones you need (build-edit);
    - `cuts`: `at`, each cut's time on the draft frame it lands on, the step of a beat it
@@ -135,8 +135,8 @@ run `pmag vet --json` until `left` is 0.
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
   said and no more often than its `budget`. Every sound goes with something seen (effects).
-- Every cut and the landing of every transition sits on the song: read `off_by` of all `cuts` (`off_hit` in
-  a fast burst) and the `off_beat_cuts` note, and fix what is off without a reason in the plan.
+- Every cut and the landing of every transition sits on the song: read `off_by` of all `cuts` (in a
+  fast burst `off_hit` will do too), and fix what is more than a frame off without a reason in the plan.
 - Each change in `song_parts` is seen as well as heard, unless the plan holds a shot through it.
 - The ending gives closure: the last picture makes the video feel complete, is sharp, holds long
   enough to be taken in, and ends with the song instead of being cut off by it.
