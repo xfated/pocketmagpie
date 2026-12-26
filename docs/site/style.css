@@ -44,7 +44,7 @@ header a { pointer-events: auto; }
 .say .row { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 .say .small, .say .hint { font-size: 15px; color: var(--soft); }
 .say .hint { display: none; font-weight: 600; }
-.on-the-go { display: inline-block; margin: -13px 0; padding: 13px 0; font-weight: 700; color: var(--ink); text-underline-offset: 4px; }
+.on-the-go { position: relative; display: inline-block; margin: -13px 0; padding: 13px 0; font-weight: 700; color: var(--ink); text-underline-offset: 4px; }
 
 .js #story { height: 400vh; height: 400svh; padding-top: 0; }
 .js .pin { position: sticky; top: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); height: 100vh; height: 100svh; overflow: hidden; }
@@ -126,7 +126,7 @@ code { font: 0.9em ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
   .js .say h2 { font-size: 30px; }
   .js .say p { font-size: 14.5px; line-height: 1.4; }
   .js .say .small { font-size: 13px; }
-  .js .say .hint, .js .say .quiet { display: none; }
+  .js .say .hint, .js .say .quiet, .js .say .phone-way { display: none; }
   .say .button { min-height: 44px; padding: 0 18px; font-size: 16px; }
 }
 
