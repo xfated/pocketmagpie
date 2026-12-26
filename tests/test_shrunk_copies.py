@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -108,6 +109,12 @@ def test_a_scene_drawn_from_copies_is_the_same_to_the_pixel(folder, monkeypatch)
     monkeypatch.setattr(render, "_save_pictures", spy)
     [segment] = (folder.state / "cache/segments").iterdir()
     segment.unlink()
+    monkeypatch.setattr(shrunk_copies, "BYTES_LEFT_FREE", math.inf)
+    assert np.array_equal(pictures_of_the_final(), from_the_clips)
+    assert not copied
+
+    segment.unlink()
+    monkeypatch.setattr(shrunk_copies, "BYTES_LEFT_FREE", 0)
     assert np.array_equal(pictures_of_the_final(), from_the_clips)
     assert len(copied) == 4
     assert not any(video.exists() for video in copied)

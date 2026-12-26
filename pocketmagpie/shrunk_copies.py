@@ -57,13 +57,14 @@ class RoomOnDisk:
         with self._lock:
             free = shutil.disk_usage(folder).free - self._promised
             fits = free - needed >= BYTES_LEFT_FREE
-            promised = needed if fits else 0
-            self._promised += promised
+            if fits:
+                self._promised += needed
         try:
             yield fits
         finally:
-            with self._lock:
-                self._promised -= promised
+            if fits:
+                with self._lock:
+                    self._promised -= needed
 
 
 def copies_worth_making(
