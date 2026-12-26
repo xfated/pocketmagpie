@@ -676,3 +676,45 @@ def test_every_job_has_an_effect_for_every_place():
         for job in effects_fit.JOBS
     }
     assert wanted - offered == NO_BOLD_EFFECT_DOES_IT
+
+
+def test_a_text_style_says_which_other_titles_it_fits(planned, index):
+    index(Neon=NEON)
+    found = fit(*(titled("dark", at=str(number)) for number in range(5)))
+    assert found["text_styles"][0]["also_at"] == ["1", "2", "3", "4"]
+
+
+def test_a_loved_text_style_is_not_measured_against_effects(planned, index):
+    index(Neon=NEON, Slam={"jobs": ["hit"]})
+    note("Neon")
+    found = fit(titled("dark", at="1"), titled("dark", at="2") | {"job": "hit"})
+    assert found["loved"][0]["also_at"] == ["2"]
+
+
+def test_moments_with_the_same_name_do_not_hide_each_other(planned, index):
+    index(Slam={"jobs": ["hit"]})
+    assert fit(with_job("hit"), with_job("soft"))["nothing_for"] == ["1"]
+
+
+def test_a_helper_for_joins_and_moments_is_offered_only_at_the_join(planned, index):
+    index(Flare={"places": ["join", "moment"], "bold": 1})
+    found = fit(join("1"), moment("2"))
+    assert (names(found["transitions"]), found["effects"]) == (["Flare"], [])
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        (with_job("carry", place="ending"), "no next picture"),
+        (join() | {"behind": "dark"}, "a moment of their own"),
+    ],
+)
+def test_words_that_mean_nothing_at_a_place_are_refused(planned, given, said):
+    assert said in refusal(json.dumps([given]))
+
+
+def test_without_json_a_row_says_where_else_it_fits(planned, index):
+    index(Slam={"jobs": ["hit"]})
+    given = json.dumps([with_job("hit", at="1"), with_job("hit", at="2")])
+    printed = CliRunner().invoke(app, ["effects-fit", "--moments", given]).output
+    assert "also at 2" in printed

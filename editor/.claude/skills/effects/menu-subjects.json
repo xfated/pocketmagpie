@@ -56,7 +56,6 @@
   "Skyline light": ["landmark", "wide"],
   "Call-out that follows": ["animal", "person", "thing"],
   "Sticker from the footage": ["animal", "thing"],
-  "Flying light brings in a title": ["light"],
   "Video inside a word": "any",
   "Grid lines": ["wide", "landmark"],
   "Clip windows": ["person"],

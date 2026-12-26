@@ -210,7 +210,9 @@ Read `cut-outs.md` first.
 - **Sticker from the footage**: a thing out of a clip as a picture of its own
 
 ### Text styles
-How the letters look. One for a title, on any font. It can go with a text animation: put the settings of both in one `text`.
+How the letters look. One for a title, on any font. It can go with a text animation: put the settings of both in one `text`,
+or in each one where the recipe has several. **Knockout stack** uses `mask`, so nothing that wipes goes with it, and glass
+turns only with `depth` 0.
 - **Hollow echo**: hollow copies stack above and below a filled word
 - **Inverting word**: letters that turn the picture behind them to its opposite
 - **Gradient word**: a word that fades from one colour to another
