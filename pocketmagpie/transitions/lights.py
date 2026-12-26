@@ -43,7 +43,7 @@ def lights(
         return dark * frame / max(1, here - 1)
 
     def coming_on(frame: int) -> float:
-        risen = 1 - (rising - 1 - frame) / max(1, rising - 1)
+        risen = frame / (rising - 1) if rising > 1 else 1
         return dark * (1 - eased_value("cubic-out", risen))
 
     before = _exposed(on, "out", range(here), going_out, colour)

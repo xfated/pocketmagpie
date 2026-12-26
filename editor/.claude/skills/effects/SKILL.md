@@ -99,7 +99,7 @@ names is explained in the list, `pmag effects` or `pmag transitions`.
   picture), paper, path (any line), rain, screen, shape, text, trace (the outline of a real thing).
 - **Change the picture:** blur, colour_map, echo, erase, fade, flicker, glitch, glow, grain, halftone, lens,
   mirror, pixelate, rays, rgb_split, step, tape, tone, vignette, zoom_blur.
-- **Moves of the view:** frame (zoom, pan, turn), lean (towards a spot, never an edge), shake.
+- **Moves of the view:** frame (zoom, pan, turn), lean (towards a spot, never shows the picture's edge), shake.
 - **Most settings take keys**, an effect can have a `mask`, and an inset can have two mattes at once. In a
   chain, the next move starts from what the last one left: the same place, direction and speed.
 - **Layers:** an inset is a clip over the shot in a box that can move, turn, be cut out, filled or

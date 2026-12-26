@@ -7,8 +7,7 @@ NAMES = list(moves.MOVES)
 EXAMPLES = [(name, n) for name in NAMES for n in range(len(moves.MOVES[name].examples))]
 PLAIN = moves.Pose(zoom=1, x=0.5, y=0.5, angle=0)
 PLAIN_WHERE_NOT_BY_DEFAULT = {"lean": {"pull": 0}}
-# A lean holds its spot inside the picture, so only a deep one shows every spot as keyed.
-SHOWS_EVERY_KEY = {"lean": {"zoom": 8}}
+DEEP_ENOUGH_TO_SHOW_EVERY_KEY = {"lean": {"zoom": 8}}
 
 
 def use(name: str, settings: dict) -> moves.Use:
@@ -53,7 +52,7 @@ def test_a_key_lands_on_its_frame(name):
     on = moves.Canvas(checks.EDGE, checks.EDGE, checks.FPS, 0, checks.CLIP_FRAMES)
 
     def make(settings: dict) -> moves.base.View:
-        settings = SHOWS_EVERY_KEY.get(name, {}) | settings
+        settings = DEEP_ENOUGH_TO_SHOW_EVERY_KEY.get(name, {}) | settings
         return tool.make(on, **dict(tool.settings.model_validate(settings)))
 
     for setting, (low, high) in checks.keyed_numbers(tool).items():

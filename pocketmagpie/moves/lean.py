@@ -71,12 +71,14 @@ def lean(
             0,
         )
 
-    magnified = f"(1+{zoom - 1:.6f}*({keys.expression(pull, on.fps, PULL, time)}))"
+    magnified_expression = (
+        f"(1+{zoom - 1:.6f}*({keys.expression(pull, on.fps, PULL, time)}))"
+    )
 
     def centred(spot: float | list[Key]) -> str:
         said = keys.expression(spot, on.fps, UNIT, time)
         held = f"min(max({said},{nearest_edge:.6f}),{1 - nearest_edge:.6f})"
-        return f"(0.5+({held}-0.5)*(1-1/{magnified})/{1 - 1 / zoom:.6f})"
+        return f"(0.5+({held}-0.5)*(1-1/{magnified_expression})/{1 - 1 / zoom:.6f})"
 
     keyed_frames = (
         range(frame_at(pull[0].at, on.fps), frame_at(pull[-1].at, on.fps) + 1)
@@ -84,7 +86,7 @@ def lean(
         else range(1)
     )
     return View(
-        zoom=magnified,
+        zoom=magnified_expression,
         x=centred(x),
         y=centred(y),
         angle="0",
