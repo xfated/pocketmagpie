@@ -105,7 +105,7 @@ The values here are made up. Only the keys are fixed.
   or with things passing close by: there it can add shake.
 - Lamps and LEDs that flicker are evened out by themselves in shots, insets and collage cells
   filmed at about 50 pictures a second or more, so leave `remove_flicker` out. Shots where the
-  camera pans or follows something are left as filmed, because the background would show
+  camera pans fast or follows something are left as filmed, because the background would show
   several times. If something fast still gets too soft, set `"off"`. If lamps still flicker, as
   in a clip of 30 pictures a second, give the seconds that each mean covers, such as `0.1`, and
   check on the draft that moving things don't show twice. Collage cells have no such setting.

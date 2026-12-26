@@ -4694,7 +4694,7 @@ def flicker_(
     A camera and a lamp on 50 or 60 Hz power can be out of step, so that a lamp is dark in
     some pictures. Drafts and finals even this out by themselves in the shots, insets and
     collage cells where it is found and the picture hardly moves, so nothing needs to be set.
-    Where the camera pans or follows something, averaging would show the background several
+    Where the camera pans fast or follows something, averaging would show the background several
     times, so those are left as filmed. Gives lamp (how often a second
     the lamps go dark, 100 or 120, or null when no flicker was found), share (the part of
     the picture that flickers), edges_kept (how sharp averaging leaves the picture, 0 to 1),

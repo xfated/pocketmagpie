@@ -66,20 +66,28 @@ FEWEST_PICTURES_TO_MEASURE = 24
 # A slower pulse looks like a cloud passing, and moving things change at that pace too.
 SLOWEST_PACE: Hertz = 6
 # How far from that pace movement is measured, which changes at every pace alike. A window
-# of a second can't tell paces apart that are closer. In passing leaves one pace stands out
-# by chance in 0.13% of the picture with four paces to compare with, and in 0.003% with ten.
+# of a second can't tell paces apart that are closer. Where leaves pass the camera, one pace
+# stands out by chance in 0.13% of the picture with four paces to compare with, and in 0.003%
+# with ten.
 BESIDE_THE_PACE: tuple[Hertz, ...] = (
     *(-9.5, -8, -6.5, -5, -3.5),
     *(3.5, 5, 6.5, 8, 9.5),
 )
+# A lamp that is lit for a short part of its turn also pulses at two, three and four times its
+# pace: at 50 pictures a second a lamp of 120 Hz shows at 20 Hz and at 10 Hz.
+OVERTONES = (2, 3, 4)
+CLOSE_TO_AN_OVERTONE: Hertz = 2
 LEVELS_OF_A_PULSE = 3
 TIMES_THE_MOVEMENT = 3
-# In footage without lamps, most with a moving camera, at most 0.00003 of
-# the picture seemed to pulse. 0.0016 or more did where a clip showed a tree full of small LEDs.
+# In footage without lamps, most with a moving camera, at most 0.00003 of the picture seemed
+# to pulse. 0.0014 or more did where a clip showed a tree full of small LEDs.
 SHARE_OF_THE_PICTURE = 0.001
-# The mean keeps 0.93 or more of the edges of a hand-held clip of LEDs, and 0.68 or less where
+# The mean keeps 0.94 or more of the edges of a hand-held clip of LEDs, and 0.70 or less where
 # a camera follows a train and the leaves behind it show three times.
 LEAST_EDGES_KEPT = 0.8
+# Sensor noise in dark clips measured 1 to 15, clips with things to see 190 or more. A mean
+# takes noise away, which is no sign of movement.
+EDGES_OF_NOISE = 40
 
 # A longer mean shows moving things more than once.
 LONGEST_MEAN: Seconds = 0.06
@@ -169,7 +177,13 @@ def pulsing_pixels(pictures: Pictures, fps: float, lamp: Hertz) -> Pixels:
     pace = pace_seen(lamp, fps)
     if pace < SLOWEST_PACE or len(pictures) < FEWEST_PICTURES_TO_MEASURE:
         return np.zeros(pictures.shape[1:], bool)
-    beside = [pace + away for away in BESIDE_THE_PACE if 2 < pace + away < fps / 2]
+    overtones = [pace_seen(lamp * times, fps) for times in OVERTONES]
+    beside = [
+        other
+        for other in (pace + away for away in BESIDE_THE_PACE)
+        if 2 < other < fps / 2
+        and all(abs(other - tone) > CLOSE_TO_AN_OVERTONE for tone in overtones)
+    ]
     found, *others = _pulses(pictures, fps, [pace, *beside])
     movement = np.max(others, axis=0)
     pulsing = (found > LEVELS_OF_A_PULSE) & (found > TIMES_THE_MOVEMENT * movement)
@@ -179,20 +193,23 @@ def pulsing_pixels(pictures: Pictures, fps: float, lamp: Hertz) -> Pixels:
 
 def _edges(pictures: Pictures, looked_at: Pixels) -> float:
     across, down = looked_at[:, 1:] & looked_at[:, :-1], looked_at[1:] & looked_at[:-1]
-    return sum(
+    total = sum(
         float(np.square(np.diff(picture, axis=1))[across].sum())
         + float(np.square(np.diff(picture, axis=0))[down].sum())
         for picture in pictures
-    ) / len(pictures)
+    )
+    compared = len(pictures) * int(across.sum() + down.sum())
+    return total / max(compared, 1)
 
 
 def edges_kept(pictures: Pictures, in_a_mean: int, pulsing: Pixels) -> float:
     means = len(pictures) // in_a_mean
     filmed = pictures[: means * in_a_mean]
-    if not means or not (edges := _edges(filmed, ~pulsing)):
+    if not means:
         return 1.0
     evened = filmed.reshape(means, in_a_mean, *filmed.shape[1:]).mean(axis=1)
-    return min(1.0, _edges(evened, ~pulsing) / edges)
+    kept = _edges(evened, ~pulsing) + EDGES_OF_NOISE
+    return min(1.0, kept / (_edges(filmed, ~pulsing) + EDGES_OF_NOISE))
 
 
 def _lamps_to_look_for(fps: float) -> list[Hertz]:
@@ -232,10 +249,12 @@ def _pictures(
 def _measured(
     folder: Folder, file: File, start: Seconds, end: Seconds, fps: float
 ) -> Flicker:
-    means = {lamp: pictures_to_even(lamp, fps) or 1 for lamp in _lamps_to_look_for(fps)}
-    shares, kept = dict.fromkeys(means, 0.0), dict.fromkeys(means, 1.0)
+    in_means = {
+        lamp: pictures_to_even(lamp, fps) or 1 for lamp in _lamps_to_look_for(fps)
+    }
+    shares, kept = dict.fromkeys(in_means, 0.0), dict.fromkeys(in_means, 1.0)
     for pictures in _pictures(folder, file, start, end, fps):
-        for lamp, in_a_mean in means.items():
+        for lamp, in_a_mean in in_means.items():
             pulsing = pulsing_pixels(pictures, fps, lamp)
             shares[lamp] = max(shares[lamp], float(pulsing.mean()))
             kept[lamp] = min(kept[lamp], edges_kept(pictures, in_a_mean, pulsing))
@@ -247,7 +266,7 @@ def _measured(
     )
 
 
-def _pictures_auto_evens(found: Flicker, fps: float) -> int | None:
+def _auto_pictures_in_a_mean(found: Flicker, fps: float) -> int | None:
     if not found.lamp or found.edges_kept < LEAST_EDGES_KEPT:
         return None
     return pictures_to_even(found.lamp, fps)
@@ -305,7 +324,9 @@ def mean_of_pictures(
         movie, fps = ready_proxy(folder, file), proxy_fps(folder, file)
         skips_pictures = False
     if chosen == AUTO:
-        pictures = _pictures_auto_evens(flicker_in(folder, file, start, end, fps), fps)
+        pictures = _auto_pictures_in_a_mean(
+            flicker_in(folder, file, start, end, fps), fps
+        )
     else:
         pictures = max(2, round(chosen * min(fps, MOST_PICTURES_A_SECOND)))
     if pictures is None:
@@ -331,5 +352,5 @@ def clip_flicker(
         start=start,
         end=end,
         looked=bool(_lamps_to_look_for(fps)),
-        pictures=_pictures_auto_evens(found, fps),
+        pictures=_auto_pictures_in_a_mean(found, fps),
     )

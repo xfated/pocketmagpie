@@ -348,7 +348,6 @@ def test_moving_things_are_not_taken_for_a_lamp():
 
 
 def passing_leaves(pixels_a_picture, pictures=60):
-    # Smoothed noise passes at a speed that no pixel's brightness repeats with.
     leaves = np.random.default_rng(3).normal(0, 60, (200, 1200))
     leaves = (leaves[:, 2:] + leaves[:, 1:-1] + leaves[:, :-2]) / 2 + 128
     starts = [round(n * pixels_a_picture) for n in range(pictures)]
@@ -363,11 +362,35 @@ def test_leaves_that_pass_the_camera_are_not_taken_for_a_lamp(pixels_a_picture):
     assert share < flicker.SHARE_OF_THE_PICTURE / 4
 
 
-def test_a_mean_loses_the_edges_of_what_moves_but_not_of_what_stands_in_noise():
-    noise = np.random.default_rng(4).normal(0, 3, (60, 200, 300)).astype(np.float32)
-    nothing_pulses = np.zeros((200, 300), bool)
-    moving, still = passing_leaves(5), passing_leaves(0) + noise
-    black = np.zeros_like(still)
-    assert flicker.edges_kept(moving, 3, nothing_pulses) < 0.5
-    assert flicker.edges_kept(still, 3, nothing_pulses) > 0.95
-    assert flicker.edges_kept(black, 3, nothing_pulses) == 1
+def sensor_noise(levels):
+    noise = np.random.default_rng(4).normal(0, levels, (60, 200, 300))
+    return noise.astype(np.float32)
+
+
+def pulse(lamp, fps, lit):
+    turns = lamp * np.arange(fps) / fps
+    return ((turns % 1) < lit).astype(np.float32)[:, None, None]
+
+
+def edges_kept(pictures):
+    pulsing = flicker.pulsing_pixels(pictures, 60, 100)
+    return flicker.edges_kept(pictures, 3, pulsing)
+
+
+def test_a_mean_loses_the_edges_of_what_moves():
+    assert edges_kept(passing_leaves(5)) < 0.5
+    assert edges_kept(passing_leaves(1.6)) < flicker.LEAST_EDGES_KEPT
+
+
+def test_noise_and_strong_lamps_are_not_taken_for_movement():
+    leaves = passing_leaves(0)
+    dark = 26 + sensor_noise(2.5)
+    lit_by_a_lamp = leaves * (0.3 + 0.7 * pulse(100, 60, 0.5)) + sensor_noise(1)
+    for still in (leaves + sensor_noise(3), dark, lit_by_a_lamp, np.zeros_like(leaves)):
+        assert edges_kept(still) > flicker.LEAST_EDGES_KEPT
+
+
+@pytest.mark.parametrize("lit", [0.2, 0.8])
+def test_a_lamp_that_is_lit_for_a_short_time_is_found_in_a_clip_of_50_fps(lit):
+    lamps = 100 + 80 * pulse(120.3, 50, lit) + np.zeros((1, 40, 60), np.float32)
+    assert flicker.pulsing_pixels(lamps, 50, 120).mean() > 0.9
