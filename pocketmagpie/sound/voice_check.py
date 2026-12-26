@@ -8,9 +8,16 @@ import numpy as np
 
 from pocketmagpie.download import keep_pinned
 from pocketmagpie.sound import yamnet
-from pocketmagpie.sound.timeline import GROUPS, Label, Window, YamnetClassifier
+from pocketmagpie.sound.timeline import (
+    GROUPS,
+    TIMEOUT_BASE_SECONDS,
+    TIMEOUT_SECONDS_PER_SECOND,
+    Label,
+    Window,
+    YamnetClassifier,
+)
 from pocketmagpie.sound.tracks import best_track, probe_sound
-from pocketmagpie.state import UserError
+from pocketmagpie.state import Seconds, UserError, short_fingerprint
 from pocketmagpie.tools import run_tool
 
 MODEL = Path("~/.pocketmagpie/models/sounds/silero_vad.onnx")
@@ -30,12 +37,29 @@ CONTEXT_SAMPLES = 64
 STATE_SHAPE = (2, 1, 128)
 
 VOICE_KINDS: tuple[Label, ...] = ("speech", "chatter", "shouting", "singing")
+VOICES_OUTSIDE_THE_KINDS = {
+    *("child_speech_kid_speaking", "conversation", "narration_monologue"),
+    *("babbling", "speech_synthesizer", "whispering", "bellow", "whoop"),
+    *("child_singing", "synthetic_singing", "rapping", "chant"),
+}
+VOICE_NAMES = VOICES_OUTSIDE_THE_KINDS | {
+    name for kind in VOICE_KINDS for name in GROUPS[kind]
+}
 FAINTEST_VOICE_SCORE = 0.1
 FAINTEST_SPEECH_CHANCE = 0.3
 
 
 def model_path() -> Path:
     return MODEL.expanduser()
+
+
+def version() -> str:
+    return short_fingerprint(
+        [
+            *(MODEL_SHA256, FAINTEST_SPEECH_CHANCE),
+            *(yamnet.MODEL_SHA256, FAINTEST_VOICE_SCORE, sorted(VOICE_NAMES)),
+        ]
+    )
 
 
 def fetch_model() -> None:
@@ -55,7 +79,7 @@ def can_check() -> bool:
     )
 
 
-def has_no_voice(source: Path, scratch: Path) -> bool:
+def has_no_voice(source: Path, duration: Seconds, scratch: Path) -> bool:
     track = best_track(probe_sound(source))
     if track is None:
         return True
@@ -65,18 +89,17 @@ def has_no_voice(source: Path, scratch: Path) -> bool:
         *("-ar", str(RATE), "-ac", "1"),
         output=wav,
         folder=wav.parent,
+        timeout=TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * duration,
     )
-    try:
-        return both_hear_no_voice(
-            YamnetClassifier().classify(wav), speech_chances(_samples(wav))
-        )
-    finally:
-        wav.unlink()
+    return both_hear_no_voice(
+        YamnetClassifier().classify(wav), speech_chances(_samples(wav))
+    )
 
 
 def both_hear_no_voice(windows: list[Window], chances: list[float]) -> bool:
-    names = {name for kind in VOICE_KINDS for name in GROUPS[kind]}
-    voice = max((each.scores.get(n, 0.0) for each in windows for n in names), default=0)
+    voice = max(
+        (each.scores.get(n, 0.0) for each in windows for n in VOICE_NAMES), default=0
+    )
     return voice < FAINTEST_VOICE_SCORE and (
         max(chances, default=0) < FAINTEST_SPEECH_CHANCE
     )

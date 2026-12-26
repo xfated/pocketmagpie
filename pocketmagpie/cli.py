@@ -1970,9 +1970,9 @@ def captions(
 ) -> None:
     """Turn the speech in the cut's clips and placed voices into text, with its time in the reel.
 
-    Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
-    once. Where the voice check is installed, a clip without a voice is skipped and
-    named in without_voice. A placed sound with voice has its words too: a generated one brings them, and a
+    A clip is heard even when the cut turns its own sound off, and only once. Where the
+    voice check is installed, a clip without a voice is skipped and named in
+    without_voice. A placed sound with voice has its words too: a generated one brings them, and a
     recorded one is heard once. With no speech model, a cut whose shots are all silent and
     whose voices are all generated gets the voices' words, and not_heard names the clips.
     The text is kept in the project, and is out of date when a clip, its times, its speed,
@@ -2009,7 +2009,7 @@ def captions(
     if found.without_voice:
         say(
             f"Skipped, with no voice in them: {' '.join(found.without_voice)}. "
-            "If words are missing: pmag captions --every-clip"
+            f"If words are missing: pmag captions --every-clip --language {found.language}"
         )
     if made.not_heard:
         say(

@@ -43,16 +43,14 @@ from pocketmagpie.timing import Speed
 from pocketmagpie.tools import find_tool, run_tool
 
 DEFAULT_MODEL = Path("~/.pocketmagpie/models/whisper/ggml-large-v3-turbo-q5_0.bin")
-WHISPER_URL = (
+WHISPER_REPO_URL = (
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
-    "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"
+    "5359861c739e955e79d9a303bcbc70fb988958b1"
 )
+WHISPER_URL = f"{WHISPER_REPO_URL}/{DEFAULT_MODEL.name}"
 WHISPER_SHA256 = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 LANGUAGE_MODEL = DEFAULT_MODEL.with_name("ggml-base-q5_1.bin")
-LANGUAGE_URL = (
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
-    "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin"
-)
+LANGUAGE_URL = f"{WHISPER_REPO_URL}/{LANGUAGE_MODEL.name}"
 LANGUAGE_SHA256 = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
 FETCH_COMMAND = "pmag models fetch whisper"
 SECONDS_PER_CENTISECOND = 1e-2
@@ -85,7 +83,6 @@ class Segment(Spoken):
 
 class Transcript(State):
     segments: list[Segment]
-    skipped_without_voice: bool = False
 
 
 class Caption(State):
@@ -162,26 +159,26 @@ class WhisperCli:
         if language in (None, AUTO_LANGUAGE) and length <= WINDOW_SECONDS:
             language = self._sure_language(wav, timeout)
         steps = steps_to_hear(length)
-        raw = self._words(wav, language, steps, timeout)
+        raw = self._whisper_output(wav, language, steps, timeout)
         if steps != WHOLE_WINDOW and repeats_itself(raw):
-            language = _spoken(raw)["result"]["language"]
-            raw = self._words(wav, language, WHOLE_WINDOW, timeout)
+            language = _whisper_json(raw)["result"]["language"]
+            raw = self._whisper_output(wav, language, WHOLE_WINDOW, timeout)
         return lines_of_words(raw, length)
 
-    def _words(
+    def _whisper_output(
         self, wav: Path, language: str | None, steps: int, timeout: Seconds
     ) -> bytes:
-        words = wav.with_name("words")
+        output_stem = wav.with_name("words")
         # -nfa: the word times need flash attention off. -mc 0: with earlier text as
         # context it skipped spoken intros and merged lines on a real song.
         self.run(
             *("whisper-cli", "-m", self.model, "-f", wav),
-            *("-l", language or AUTO_LANGUAGE, "-ojf", "-of", str(words)),
+            *("-l", language or AUTO_LANGUAGE, "-ojf", "-of", str(output_stem)),
             *("-nfa", "-dtw", dtw_preset(self.model), "-mc", "0", "-np"),
             *("-ac", str(steps)),
             timeout=timeout,
         )
-        found = words.with_suffix(".json")
+        found = output_stem.with_suffix(".json")
         if not found.exists():
             raise UserError(
                 "whisper-cli wrote no speech text. Fix: update it with: "
@@ -227,7 +224,7 @@ def steps_to_hear(length: Seconds) -> int:
 def repeats_itself(raw: bytes) -> bool:
     times = [
         token["t_dtw"]
-        for each in _spoken(raw)["transcription"]
+        for each in _whisper_json(raw)["transcription"]
         for token in each["tokens"]
         if not token["text"].startswith("[_")
     ]
@@ -236,7 +233,7 @@ def repeats_itself(raw: bytes) -> bool:
     )
 
 
-def _spoken(raw: bytes) -> dict[str, Any]:
+def _whisper_json(raw: bytes) -> dict[str, Any]:
     done: dict[str, Any] = json.loads(
         raw.decode("utf-8", errors="surrogateescape"), strict=False
     )
@@ -308,7 +305,7 @@ def _split_at_gaps(heard: list[HeardWord]) -> list[list[HeardWord]]:
 
 
 def lines_of_words(raw: bytes, length: Seconds) -> list[Segment]:
-    done = _spoken(raw)
+    done = _whisper_json(raw)
     spaceless = done["result"]["language"] in SPACELESS_LANGUAGES
     lines = [
         line
@@ -548,20 +545,42 @@ class Result(NamedTuple):
     not_heard: Sequence[str] = ()
 
 
-def _to_hear(
+def _uncached(
     folder: Folder,
     files: dict[str, tuple[File, Video]],
     transcriber: Transcriber,
     language: str,
-    every_clip: bool,
 ) -> dict[str, tuple[File, Video]]:
-    def is_heard(file: File) -> bool:
-        path = _cache_path(folder, file.id, transcriber, language)
-        if not path.exists():
-            return False
-        return not (every_clip and Transcript.load(path).skipped_without_voice)
+    return {
+        id: found
+        for id, found in files.items()
+        if not _cache_path(folder, found[0].id, transcriber, language).exists()
+    }
 
-    return {id: found for id, found in files.items() if not is_heard(found[0])}
+
+class VoiceVerdict(State):
+    has_voice: bool
+
+
+def _verdict_path(folder: Folder, file: File) -> Path:
+    name = f"{file.id}-voice-{voice_check.version()}.json"
+    return folder.analysis / "captions" / name
+
+
+def _known_without_voice(folder: Folder, file: File) -> bool:
+    path = _verdict_path(folder, file)
+    return path.exists() and not VoiceVerdict.load(path).has_voice
+
+
+def _is_without_voice(folder: Folder, file: File, video: Video, scratch: Path) -> bool:
+    if not voice_check.can_check():
+        return False
+    path = _verdict_path(folder, file)
+    if not path.exists():
+        source = original(folder, file)
+        has_voice = not voice_check.has_no_voice(source, video.duration, scratch)
+        VoiceVerdict(has_voice=has_voice).save(path)
+    return _known_without_voice(folder, file)
 
 
 def pending(
@@ -574,11 +593,13 @@ def pending(
     language = chosen_language(language)
     cut = load_revision(folder)
     files = _cut_files(folder, cut.clips)
-    todo = _to_hear(folder, files, transcriber, language, every_clip)
+    todo = _uncached(folder, files, transcriber, language)
     unheard = _unheard(folder, _placed_voices(cut), transcriber, language)
-    return [file.clip or id for id, (file, _) in todo.items()] + [
-        each.use.sound for each in unheard.values()
-    ]
+    return [
+        file.clip or id
+        for id, (file, _) in todo.items()
+        if every_clip or not _known_without_voice(folder, file)
+    ] + [each.use.sound for each in unheard.values()]
 
 
 def make_captions(
@@ -592,19 +613,25 @@ def make_captions(
     cut = load_revision(folder)
     done = stored(folder)
     source = _source(transcriber)
-    kept = done and not (every_clip and done.without_voice)
-    if done and kept and (done.language, done.source) == (language, source):
+    if (
+        done
+        and (done.language, done.source) == (language, source)
+        and not done.without_voice
+    ):
         return Result(done, 0, reused=True)
     files = _cut_files(folder, cut.clips)
     voices = _placed_voices(cut)
-    todo = _to_hear(folder, files, transcriber, language, every_clip)
+    todo = _uncached(folder, files, transcriber, language)
     unheard = _unheard(folder, voices, transcriber, language)
     heard = {
-        id: Transcript.load(_cache_path(folder, file.id, transcriber, language))
+        id: Transcript.load(
+            _cache_path(folder, file.id, transcriber, language)
+        ).segments
         for id, (file, _) in files.items()
         if id not in todo
     }
     not_heard: list[str] = []
+    without_voice: list[str] = []
     if todo or unheard:
         try:
             transcriber.check_ready()
@@ -620,29 +647,30 @@ def make_captions(
 
             def transcribe(
                 key: str, source: Path, start: Seconds, end: Seconds
-            ) -> Transcript:
-                segments = transcriber.transcribe(
+            ) -> list[Segment]:
+                found = transcriber.transcribe(
                     source,
                     start,
                     end,
                     None if language == AUTO_LANGUAGE else language,
                     Path(scratch),
                 )
-                return keep(key, Transcript(segments=segments))
-
-            def keep(key: str, found: Transcript) -> Transcript:
-                found.save(_cache_path(folder, key, transcriber, language))
+                Transcript(segments=found).save(
+                    _cache_path(folder, key, transcriber, language)
+                )
                 return found
 
-            checks_voice = not every_clip and voice_check.can_check()
             for id, (file, video) in todo.items():
-                path = original(folder, file)
-                if checks_voice and voice_check.has_no_voice(path, Path(scratch)):
-                    silent = Transcript(segments=[], skipped_without_voice=True)
-                    heard[id] = keep(file.id, silent)
+                if not every_clip and _is_without_voice(
+                    folder, file, video, Path(scratch)
+                ):
+                    without_voice.append(file.clip or id)
                     continue
                 heard[id] = transcribe(
-                    file.id, path, video.start, video.start + video.duration
+                    file.id,
+                    original(folder, file),
+                    video.start,
+                    video.start + video.duration,
                 )
             for key, voice in unheard.items():
                 transcribe(key, voice.path, 0, read_sound(voice.path))
@@ -660,14 +688,9 @@ def make_captions(
         language=language,
         model=transcriber.model.stem,
         source="" if not_heard else source,
-        captions=to_reel(
-            cut.clips, {id: each.segments for id, each in heard.items()}, spoken
-        ),
-        without_voice=[
-            files[id][0].clip or id
-            for id, each in heard.items()
-            if each.skipped_without_voice
-        ],
+        captions=to_reel(cut.clips, heard, spoken),
+        without_voice=without_voice,
     )
     found.save(_captions_path(folder))
-    return Result(found, len(todo) + len(unheard), reused=False, not_heard=not_heard)
+    transcribed = len(todo) - len(without_voice) + len(unheard)
+    return Result(found, transcribed, reused=False, not_heard=not_heard)

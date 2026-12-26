@@ -103,7 +103,9 @@ def voiceless(monkeypatch):
     names = set()
     monkeypatch.setattr(voice_check, "can_check", lambda: True)
     monkeypatch.setattr(
-        voice_check, "has_no_voice", lambda source, scratch: source.name in names
+        voice_check,
+        "has_no_voice",
+        lambda source, duration, scratch: source.name in names,
     )
     return names
 
@@ -111,12 +113,11 @@ def voiceless(monkeypatch):
 def test_a_clip_without_a_voice_is_not_heard_and_is_named(folder, voiceless):
     voiceless.add("b.mov")
     fake = Fake(HEARD)
-    found = run(folder, fake).captions
+    found = run(folder, fake)
     assert [call[0] for call in fake.calls] == ["a.mp4"]
-    assert found.without_voice == ["c002"]
-    assert [c.text for c in found.captions] == ["one", "two", "three"]
-    run(folder, fake)
-    assert len(fake.calls) == 1
+    assert found.transcribed == 1
+    assert found.captions.without_voice == ["c002"]
+    assert [c.text for c in found.captions.captions] == ["one", "two", "three"]
 
 
 def test_every_clip_can_be_heard_after_the_voice_check_skipped_one(folder, voiceless):
@@ -129,8 +130,33 @@ def test_every_clip_can_be_heard_after_the_voice_check_skipped_one(folder, voice
     assert [call[0] for call in fake.calls] == ["a.mp4", "b.mov"]
     assert again.captions.without_voice == []
     assert "mid" in [c.text for c in again.captions.captions]
+
+
+def test_words_that_another_workflow_heard_replace_a_skip(folder, voiceless):
+    voiceless.add("b.mov")
+    fake = Fake(HEARD)
     run(folder, fake)
+    skipped = (folder.artifacts / "captions.json").read_bytes()
+    run(folder, fake, every_clip=True)
+    (folder.artifacts / "captions.json").write_bytes(skipped)
+    again = run(folder, fake).captions
+    assert again.without_voice == []
+    assert "mid" in [c.text for c in again.captions]
     assert len(fake.calls) == 2
+
+
+def test_a_clip_is_checked_for_a_voice_once_for_all_languages(folder, monkeypatch):
+    checked = []
+
+    def check(source, duration, scratch):
+        checked.append(source.name)
+        return True
+
+    monkeypatch.setattr(voice_check, "can_check", lambda: True)
+    monkeypatch.setattr(voice_check, "has_no_voice", check)
+    run(folder, Fake(HEARD))
+    run(folder, Fake(HEARD), language="de")
+    assert sorted(checked) == ["a.mp4", "b.mov"]
 
 
 def test_captions_are_placed_in_the_reel_across_clips_with_trims_and_speed(folder):

@@ -21,6 +21,7 @@ def windows(**scores):
         (windows(speech=0.1), [0.1], False),
         (windows(singing=0.5), [0.1], False),
         (windows(crowd=0.5), [0.1], False),
+        (windows(rapping=0.5), [0.1], False),
         (windows(bird=0.9), [0.3, 0.1], False),
         ([], [], True),
     ],
@@ -70,15 +71,15 @@ def test_both_checks_hear_the_sound_of_the_clip(tmp_path, monkeypatch, chance):
     monkeypatch.setattr(voice_check, "speech_chances", chances)
     scratch = tmp_path / "work"
     scratch.mkdir()
-    assert voice_check.has_no_voice(clip, scratch) is (chance == 0.0)
+    assert voice_check.has_no_voice(clip, 2, scratch) is (chance == 0.0)
     assert heard["samples"] == pytest.approx(2 * 16000, abs=2048)
-    assert heard["wav"].parent == scratch.resolve() and not list(scratch.iterdir())
+    assert heard["wav"].parent == scratch.resolve()
 
 
 def test_a_clip_without_a_sound_track_has_no_voice(tmp_path):
     clip = tmp_path / "clip.mp4"
     ffmpeg("-f", "lavfi", "-i", "color=duration=1", clip)
-    assert voice_check.has_no_voice(clip, tmp_path)
+    assert voice_check.has_no_voice(clip, 1, tmp_path)
 
 
 def test_the_check_needs_both_models_and_what_runs_them(tmp_path, monkeypatch):
@@ -110,4 +111,26 @@ def test_the_voice_check_is_fetched_only_as_pinned(tmp_path, monkeypatch):
         voice_check, "MODEL_SHA256", hashlib.sha256(b"genuine").hexdigest()
     )
     voice_check.fetch_model()
-    assert Path(target).read_bytes() == b"genuine"
+    assert target.read_bytes() == b"genuine"
+
+
+def test_a_long_clip_gets_more_time_to_be_read(tmp_path, monkeypatch):
+    clip = tmp_path / "clip.mp4"
+    ffmpeg("-f", "lavfi", "-i", "sine=duration=1", clip)
+    limits = []
+
+    def reading(*args, timeout, **more):
+        limits.append(timeout)
+        raise UserError("stop here")
+
+    monkeypatch.setattr(voice_check, "run_tool", reading)
+    for duration in (10, 600):
+        with pytest.raises(UserError, match="stop here"):
+            voice_check.has_no_voice(clip, duration, tmp_path)
+    assert limits == [70, 660]
+
+
+def test_the_extra_voices_are_names_that_yamnet_has():
+    classes = (Path(__file__).parent / "yamnet_sound_classes.txt").read_text()
+    known = {voice_check.yamnet.apple_name(each) for each in classes.splitlines()}
+    assert known >= voice_check.VOICES_OUTSIDE_THE_KINDS
