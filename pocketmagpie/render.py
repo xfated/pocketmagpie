@@ -21,7 +21,7 @@ from datetime import datetime
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from threading import Condition, Event, Lock
+from threading import Condition, Event, Lock, Semaphore
 from typing import NamedTuple
 
 import numpy as np
@@ -952,10 +952,16 @@ def _segments_of_the_reel(
 
 
 @contextmanager
-def _turn_at_cut_outs(earlier: Sequence["Future[_Prepared]"]) -> Iterator[None]:
-    wait(earlier)
-    with _room_for(BYTES_A_CUT_OUT, PROCESSORS_A_CUT_OUT):
-        yield
+def _turn_at_cut_outs(
+    earlier: Sequence["Future[_Prepared]"], places: Semaphore
+) -> Iterator[None]:
+    places.release()
+    try:
+        wait(earlier)
+        with _room_for(BYTES_A_CUT_OUT, PROCESSORS_A_CUT_OUT):
+            yield
+    finally:
+        places.acquire()
 
 
 class _Prepared(NamedTuple):
@@ -964,9 +970,10 @@ class _Prepared(NamedTuple):
 
 
 def _prepared(
-    part: Callable[[], Path], earlier: Sequence[Future[_Prepared]]
+    part: Callable[[], Path], earlier: Sequence[Future[_Prepared]], places: Semaphore
 ) -> _Prepared:
-    with made_in_turn(partial(_turn_at_cut_outs, earlier)) as unjudged:
+    turn = partial(_turn_at_cut_outs, earlier, places)
+    with places, made_in_turn(turn) as unjudged:
         return _Prepared(part(), unjudged)
 
 
@@ -984,12 +991,15 @@ def _prepared_at_once(
     if not budget:
         yield list(parts)
         return
-    with ThreadPoolExecutor(os.cpu_count()) as threads:
+    places = Semaphore(os.cpu_count() or 1)
+    with ThreadPoolExecutor(max(1, len(parts))) as threads:
         preparing: list[Future[_Prepared]] = []
         try:
             for part in parts:
                 preparing.append(
-                    threads.submit(copy_context().run, _prepared, part, [*preparing])
+                    threads.submit(
+                        copy_context().run, _prepared, part, [*preparing], places
+                    )
                 )
             yield [partial(_path_of, each) for each in preparing]
         except BaseException as error:

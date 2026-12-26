@@ -1,11 +1,15 @@
+import math
 import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from helpers import build_two_shots
 from test_health import LINUX_FILES, MAC_SYSCTL, Look
 from test_render import folder, trip  # noqa: F401
 
-from pocketmagpie import health, render, timing, tools
+from pocketmagpie import cutouts, health, render, timing, tools
+from pocketmagpie.layers import cached_layer
 from pocketmagpie.state import is_locked, open_folder
 
 GIB = 1024**3
@@ -13,18 +17,18 @@ SOON_SECONDS = 5
 
 
 class Running:
-    def __init__(self, budget, need, name, started):
+    def __init__(self, budget, need, name, started, processors=1):
         self.leave = threading.Event()
         self.inside = threading.Event()
         self.failed = None
         self.thread = threading.Thread(
-            target=self.run, args=(budget, need, name, started), daemon=True
+            target=self.run, args=(budget, need, name, started, processors), daemon=True
         )
         self.thread.start()
 
-    def run(self, budget, need, name, started):
+    def run(self, budget, need, name, started, processors):
         try:
-            with budget.holding(need):
+            with budget.holding(need, processors):
                 started.append(name)
                 self.inside.set()
                 self.leave.wait(SOON_SECONDS)
@@ -208,3 +212,102 @@ def test_the_memory_of_a_mac_is_read_from_sysctl():
     look = Look(sysctl=MAC_SYSCTL | {"hw.memsize": f"{16 * GIB}\n"})
     assert health.total_memory(look, mac=True) == 16 * GIB
     assert health.total_memory(Look(sysctl={}), mac=True) is None
+
+
+def test_a_render_waits_until_processors_are_free():
+    budget, started = render.MachineBudget(math.inf, processors=4), []
+    first = Running(budget, 1, "first", started, processors=3)
+    assert first.inside.wait(SOON_SECONDS)
+    second = Running(budget, 1, "second", started, processors=2)
+    queued(budget, 1)
+    assert not second.inside.is_set()
+    first.end()
+    assert second.inside.wait(SOON_SECONDS)
+    second.end()
+
+
+@pytest.fixture
+def budget_in_use():
+    reset = render._budget.set(render.MachineBudget(math.inf))
+    yield
+    render._budget.reset(reset)
+
+
+def test_cut_outs_of_parts_prepared_at_once_are_made_in_the_order_of_the_reel(
+    budget_in_use,
+):
+    made = []
+    later_asks = threading.Event()
+
+    def earlier():
+        assert later_asks.wait(SOON_SECONDS)
+        with cutouts._turn.get()():
+            made.append("earlier")
+        return Path("earlier")
+
+    def later():
+        later_asks.set()
+        with cutouts._turn.get()():
+            made.append("later")
+        return Path("later")
+
+    with render._prepared_at_once([earlier, later]) as prepared:
+        assert [path_of() for path_of in prepared] == [Path("earlier"), Path("later")]
+    assert made == ["earlier", "later"]
+
+
+def test_cut_outs_to_judge_are_listed_in_the_order_of_the_reel(budget_in_use):
+    second_is_noted = threading.Event()
+
+    def first():
+        assert second_is_noted.wait(SOON_SECONDS)
+        cutouts.note_unjudged({"first": None})
+        return Path("first")
+
+    def second():
+        cutouts.note_unjudged({"second": None})
+        second_is_noted.set()
+        return Path("second")
+
+    with (
+        cutouts.made_when_missing() as unjudged,
+        render._prepared_at_once([first, second]) as prepared,
+    ):
+        for path_of in prepared:
+            path_of()
+    assert list(unjudged) == ["first", "second"]
+
+
+def test_two_shots_with_the_same_layer_draw_it_once(tmp_path):
+    drawn = []
+
+    def frames():
+        drawn.append("drawn")
+        yield bytes(16 * 16)
+
+    def layer(_):
+        return cached_layer("dot", "same", frames(), (16, 16), 30, tmp_path / "cache")
+
+    with ThreadPoolExecutor(4) as threads:
+        [layer_file] = set(threads.map(layer, range(4)))
+    assert layer_file.exists()
+    assert drawn == ["drawn"]
+
+
+def test_parts_that_wait_for_a_cut_out_leave_their_place_to_others(
+    budget_in_use, monkeypatch
+):
+    monkeypatch.setattr(render.os, "cpu_count", lambda: 1)
+    last_ran = threading.Event()
+
+    def cuts_out():
+        with cutouts._turn.get()():
+            return Path(str(last_ran.wait(SOON_SECONDS)))
+
+    def last():
+        last_ran.set()
+        return Path("last")
+
+    with render._prepared_at_once([cuts_out, cuts_out, last]) as prepared:
+        found = [path_of() for path_of in prepared]
+    assert found == [Path("True"), Path("True"), Path("last")]
