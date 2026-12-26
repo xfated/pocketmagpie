@@ -249,10 +249,10 @@ def test_the_song_is_told_in_seconds_of_the_video(folder, monkeypatch):
         "ends_at": 5,
         "beats": [0, 2, 4],
         "hits": [
-            {"at": 0.2, "strength": 20, "band": "low", "on_beat": False},
-            {"at": 2.08, "strength": 20, "band": "low", "on_beat": True},
-            {"at": 3.91, "strength": 20, "band": "low", "on_beat": False},
-            {"at": 4.5, "strength": 20, "band": "low", "on_beat": False},
+            {"at": 0.2, "strength": 20, "band": "low", "between_beats": True},
+            {"at": 2.08, "strength": 20, "band": "low", "between_beats": False},
+            {"at": 3.91, "strength": 20, "band": "low", "between_beats": True},
+            {"at": 4.5, "strength": 20, "band": "low", "between_beats": True},
         ],
         "bars": [
             {"start": 0, "loudness": 0.5, "band": "low"},

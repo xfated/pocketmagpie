@@ -1,10 +1,12 @@
+from bisect import bisect_right
 from collections.abc import Sequence
 from itertools import accumulate
 
 from pocketmagpie.assemble import Revision
 from pocketmagpie.presets import presets
 from pocketmagpie.project import SongSettings
-from pocketmagpie.song import Beats, load_song, song_path
+from pocketmagpie.song import Beats, Song, load_song, song_path
+from pocketmagpie.song_changes import longest_beat_gap
 from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import Folder, Seconds, State, frame_at
 
@@ -29,9 +31,13 @@ def nearest_off(marks: Sequence[Seconds], time: Seconds) -> Seconds | None:
     return round(min(marks, key=lambda mark: abs(mark - time)) - time, 3)
 
 
-def is_on_beat(time: Seconds, beats: Sequence[Seconds]) -> bool:
-    off = nearest_off(beats, time)
-    return off is not None and abs(off) <= ON_BEAT_SECONDS
+def falls_between_beats(time: Seconds, beats: Sequence[Seconds]) -> bool:
+    later = bisect_right(beats, time)
+    if not 0 < later < len(beats):
+        return False
+    before, after = beats[later - 1], beats[later]
+    nearest = min(time - before, after - time)
+    return after - before <= longest_beat_gap(beats) and nearest > ON_BEAT_SECONDS
 
 
 def cuts_on_beats(
@@ -62,10 +68,15 @@ def hits_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
     return [each.at for each in reel_onsets(folder, song)]
 
 
+def reel_beats(song: Song, settings: SongSettings) -> list[Seconds]:
+    heard = Beats.counted(song, settings.start)
+    return [beat - settings.reel_start for beat in heard]
+
+
 def beats_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
     if not song_path(folder).exists():
         return []
-    return [beat - song.reel_start for beat in load_song(folder).beats]
+    return reel_beats(load_song(folder), song)
 
 
 def cuts_of(folder: Folder, cut: Revision, fps: float) -> list[CutOnBeat]:

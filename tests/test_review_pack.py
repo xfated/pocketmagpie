@@ -958,6 +958,16 @@ def test_a_cut_where_the_song_has_no_beats_is_not_named(beats):
     assert off_beat_cuts(cuts_at(1.2, 1.2, 1.0), beats) == []
 
 
+def test_footage_that_runs_on_over_a_split_has_no_cut_there():
+    split = cuts_at(1.2, 1.2, 1.0)
+    split.clips[1] = split.clips[1].model_copy(
+        update={"in_": split.clips[0].out, "out": split.clips[0].out + 1.2}
+    )
+    [entry] = off_beat_cuts(split, checks=CheckSettings(off_beat_cuts=0))
+    assert (entry.at, entry.shots) == (2.4, [3])
+    assert entry.detail.startswith("1 of 1 cuts")
+
+
 def test_cuts_between_beats_are_not_named_while_a_reference_is_followed():
     followed = ReferenceCheck(
         name="liked_reel",

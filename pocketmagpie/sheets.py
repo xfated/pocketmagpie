@@ -19,6 +19,7 @@ from pocketmagpie.assemble import (
     Clip,
     Revision,
     begin,
+    footage_runs_on,
     footage_span,
     load_revision,
     used_files,
@@ -872,20 +873,12 @@ def moment_frames(cut: Revision, fps: float, footage: dict[str, Seconds]) -> lis
     return spread_frames(wanted)
 
 
-def _continues(before: Clip, after: Clip) -> bool:
-    return (
-        before.file == after.file
-        and not (before.reverse or after.reverse)
-        and abs(after.in_ - before.out) <= 1e-3
-    )
-
-
 def _run_ends(clips: list[Clip]) -> list[tuple[int, Clip]]:
     ends: list[tuple[int, Clip]] = []
     for number, clip in enumerate(clips, 1):
         if clip.freeze:
             continue
-        if ends and _continues(ends[-1][1], clip):
+        if ends and footage_runs_on(ends[-1][1], clip):
             ends[-1] = (number, clip)
         else:
             ends.append((number, clip))

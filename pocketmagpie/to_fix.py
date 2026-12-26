@@ -7,13 +7,12 @@ from itertools import groupby, pairwise
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
-from pocketmagpie.assemble import Clip, Revision, footage_span
-from pocketmagpie.beat_cuts import is_on_beat
+from pocketmagpie.assemble import Clip, Revision, footage_runs_on, footage_span
+from pocketmagpie.beat_cuts import falls_between_beats
 from pocketmagpie.colour import Grade
 from pocketmagpie.effects import Use
 from pocketmagpie.presets import built_in_vibes
 from pocketmagpie.project import Look, ProjectSettings
-from pocketmagpie.song_changes import longest_beat_gap
 from pocketmagpie.state import (
     ROUNDED_TIME_SECONDS,
     CheckSettings,
@@ -201,7 +200,7 @@ def optional_notes(
         *(
             []
             if reference
-            else _off_beat_cuts(borders, fps, beats, checks.off_beat_cuts)
+            else _off_beat_cuts(cut, borders, fps, beats, checks.off_beat_cuts)
         ),
         *_hits_alone(cut, borders, joined, fps, hits, beats, checks.hits_alone),
         *_even_pace(song_parts, checks.even_pace),
@@ -481,7 +480,7 @@ def _hits_alone(
 
 
 def _hits_told_apart(hits: Sequence[Seconds], beats: Sequence[Seconds]) -> str:
-    between = [at for at in hits if _falls_between_beats(at, beats)]
+    between = [at for at in hits if falls_between_beats(at, beats)]
     others = [at for at in hits if at not in between]
 
     def detail(named: str, named_between: str) -> str:
@@ -497,14 +496,18 @@ def _hits_told_apart(hits: Sequence[Seconds], beats: Sequence[Seconds]) -> str:
 
 
 def _off_beat_cuts(
-    borders: Sequence[int], fps: float, beats: Sequence[Seconds], most: int
+    cut: Revision,
+    borders: Sequence[int],
+    fps: float,
+    beats: Sequence[Seconds],
+    most: int,
 ) -> Iterator[CheckEntry]:
-    cuts = [border / fps for border in borders[1:-1]]
-    off = {
-        shot: at
-        for shot, at in enumerate(cuts, start=2)
-        if _falls_between_beats(at, beats)
+    cuts = {
+        number + 2: borders[number + 1] / fps
+        for number, (clip, later) in enumerate(pairwise(cut.clips))
+        if not footage_runs_on(clip, later)
     }
+    off = {shot: at for shot, at in cuts.items() if falls_between_beats(at, beats)}
     if len(off) <= most:
         return
     times = list(off.values())
@@ -516,14 +519,6 @@ def _off_beat_cuts(
         _as_times(times),
     )
     yield _entry("off_beat_cuts", detail, times[0], list(off))
-
-
-def _falls_between_beats(time: Seconds, beats: Sequence[Seconds]) -> bool:
-    later = bisect_right(beats, time)
-    if not 0 < later < len(beats):
-        return False
-    in_a_break = beats[later] - beats[later - 1] > longest_beat_gap(beats)
-    return not in_a_break and not is_on_beat(time, beats)
 
 
 def _as_times(times: Sequence[Seconds]) -> list[str]:
