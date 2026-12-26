@@ -1579,6 +1579,13 @@ class CheckSettings(State):
         "reel whose person asked for cuts that match the song more, the shot over the "
         "busiest part of the song held through 4.",
     )
+    off_beat_cuts: int = Field(
+        default=1,
+        ge=0,
+        description="The most hard cuts and transitions between two beats of the song "
+        "before the draft check gives an optional note on them. In five edits that a "
+        "person liked, at most one cut each was more than 0.07 s from a beat.",
+    )
     plain_joins: int = Field(
         default=2,
         ge=0,

@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -752,6 +753,7 @@ def test_faults_and_optional_notes_are_listed_apart(cut, facts, found):
 OPTIONAL = (
     "no_look",
     "plain_run",
+    "off_beat_cuts",
     "even_pace",
     "clip_returns",
     "unused_moments",
@@ -904,6 +906,123 @@ def test_plain_cuts_are_not_named_while_a_reference_is_followed():
         transitions=Transitions(reference={}, draft={}),
     )
     assert plain_runs(separate_files(*[CUT] * 4), reference=followed) == []
+
+
+HALF_SECOND_BEATS = [0.5 * number for number in range(20)]
+
+
+def off_beat_cuts(cut, beats=HALF_SECOND_BEATS, **more):
+    found = noted(cut, beats=beats, **more)
+    return [each for each in found if each.what == "off_beat_cuts"]
+
+
+def cuts_at(*lengths):
+    return reel(lengths, [CUT] * len(lengths))
+
+
+def test_cuts_between_two_beats_are_named_once_there_are_two():
+    [entry] = off_beat_cuts(cuts_at(1.2, 1.2, 0.6, 1.0))
+    assert (entry.at, entry.shots) == (1.2, [2, 3])
+    assert entry.detail == (
+        "2 of 3 cuts fall between two beats, where they feel early: 1.20, 2.40"
+    )
+    one = cuts_at(1.2, 0.8, 1.0)
+    assert off_beat_cuts(one) == []
+    assert off_beat_cuts(one, checks=CheckSettings(off_beat_cuts=0))
+    two = cuts_at(1.2, 1.2, 1.0)
+    assert off_beat_cuts(two, checks=CheckSettings(off_beat_cuts=2)) == []
+
+
+def test_a_cut_within_reach_of_a_beat_is_on_it():
+    beats = [0, 0.7, 1.4, 2.1, 2.8, 3.5]
+    none_allowed = CheckSettings(off_beat_cuts=0)
+    assert off_beat_cuts(cuts_at(23 / FPS, 0.7, 1.0), beats, checks=none_allowed) == []
+    at_the_limit = [0, 0.92, 1.84]
+    assert off_beat_cuts(cuts_at(1.0, 1.0), at_the_limit, checks=none_allowed) == []
+    [entry] = off_beat_cuts(cuts_at(0.8, 1.0), [0, 0.9, 1.8], checks=none_allowed)
+    assert entry.at == 0.8
+
+
+def test_a_transition_between_two_beats_counts_as_a_cut():
+    cut = reel([1.2, 1.2, 1.0], [then("push"), then("push"), CUT])
+    [entry] = off_beat_cuts(cut)
+    assert (entry.at, entry.shots) == (1.2, [2, 3])
+
+
+@pytest.mark.parametrize(
+    "beats",
+    [[], [0, 0.5, 1.0, 3.0, 3.5, 4.0], [2.5, 3.0, 3.5], [0, 0.5, 1.0]],
+    ids=["no-beats", "a-break", "before-the-first", "after-the-last"],
+)
+def test_a_cut_where_the_song_has_no_beats_is_not_named(beats):
+    assert off_beat_cuts(cuts_at(1.2, 1.2, 1.0), beats) == []
+
+
+def test_cuts_between_beats_are_not_named_while_a_reference_is_followed():
+    followed = ReferenceCheck(
+        name="liked_reel",
+        same_song=True,
+        words=None,
+        transitions=Transitions(reference={}, draft={}),
+    )
+    assert off_beat_cuts(cuts_at(1.2, 1.2, 1.0), reference=followed) == []
+
+
+def test_many_cuts_between_beats_are_cut_to_fit():
+    [entry] = off_beat_cuts(cuts_at(1.2, *[0.5] * 30), [0.5 * n for n in range(40)])
+    assert len(json.dumps(entry.detail)) <= 162
+    assert re.search(r"1\.20, .* and \d+ more$", entry.detail)
+
+
+def hits_detail(hits, beats):
+    cut = reel([20.0, 1.0], [CUT] * 2)
+    [entry] = [
+        each for each in noted(cut, hits=hits, beats=beats) if each.what == "hits_alone"
+    ]
+    return entry.detail
+
+
+def test_song_hits_between_beats_are_told_apart_from_those_on_them():
+    head = "4 song hits in a row with no cut and nothing landing or leaving"
+    assert hits_detail((1.0, 1.25, 1.5, 1.75), HALF_SECOND_BEATS) == (
+        f"{head}: 1.00, 1.50. Between beats, so an accent and not a cut: 1.25, 1.75"
+    )
+    assert hits_detail((1.0, 1.5, 2.0, 2.55), HALF_SECOND_BEATS) == (
+        f"{head}: 1.00, 1.50, 2.00, 2.55"
+    )
+    assert hits_detail((1.25, 1.75, 2.25, 2.75), HALF_SECOND_BEATS) == (
+        f"{head}. Between beats, so an accent and not a cut: 1.25, 1.75, 2.25, 2.75"
+    )
+    assert hits_detail(FOUR_HITS, []) == f"{head}: 1.20, 1.40, 1.60, 1.80"
+
+
+def test_both_kinds_of_many_song_hits_fit_one_detail():
+    hits = [1 + 0.25 * number for number in range(40)]
+    detail = hits_detail(hits, HALF_SECOND_BEATS)
+    assert len(json.dumps(detail)) <= 162
+    assert re.search(
+        r": 1\.00, .*and \d+ more\. Between beats, .*: 1\.25, .*and \d+ more$", detail
+    )
+
+
+def test_the_pack_judges_cuts_against_the_beats_of_its_song(folder, monkeypatch):
+    two_shots(folder, monkeypatch, CUT)
+    off_the_cut = [0.25 + 0.5 * number for number in range(20)]
+    monkeypatch.setattr(
+        song, "find_beats", lambda samples: (off_the_cut, off_the_cut[::4])
+    )
+    write_wav(folder.root / "tone.wav", tones(220, seconds=10))
+    pmag("song", folder.root / "tone.wav")
+    pmag("set-folder", "checks.off_beat_cuts=0")
+
+    def noted_cuts():
+        notes = pmag("review-pack")["optional_notes"]
+        return [note for note in notes if note["what"] == "off_beat_cuts"]
+
+    [note] = noted_cuts()
+    assert note["shots"] == [2]
+    pmag("set", "song.start=0.25")
+    assert noted_cuts() == []
 
 
 def clip_returns(entries):

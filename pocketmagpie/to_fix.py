@@ -8,10 +8,12 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
 from pocketmagpie.assemble import Clip, Revision, footage_span
+from pocketmagpie.beat_cuts import is_on_beat
 from pocketmagpie.colour import Grade
 from pocketmagpie.effects import Use
 from pocketmagpie.presets import built_in_vibes
 from pocketmagpie.project import Look, ProjectSettings
+from pocketmagpie.song_changes import longest_beat_gap
 from pocketmagpie.state import (
     ROUNDED_TIME_SECONDS,
     CheckSettings,
@@ -54,6 +56,7 @@ type What = Literal[
     "reference_place",
     "reference_ink",
     "plain_run",
+    "off_beat_cuts",
     "hits_alone",
     "even_pace",
     "no_look",
@@ -181,6 +184,7 @@ def optional_notes(
     song_parts: Sequence[SongPart],
     unused_moments: Sequence[UnusedMoment],
     hits: Sequence[Seconds] = (),
+    beats: Sequence[Seconds] = (),
     reference: ReferenceCheck | None = None,
     clip_names: Mapping[str, str] | None = None,
 ) -> list[CheckEntry]:
@@ -194,7 +198,12 @@ def optional_notes(
             if reference
             else _plain_runs(cut, borders, joined, fps, checks.plain_joins)
         ),
-        *_hits_alone(cut, borders, joined, fps, hits, checks.hits_alone),
+        *(
+            []
+            if reference
+            else _off_beat_cuts(borders, fps, beats, checks.off_beat_cuts)
+        ),
+        *_hits_alone(cut, borders, joined, fps, hits, beats, checks.hits_alone),
         *_even_pace(song_parts, checks.even_pace),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_unused(unused_moments),
@@ -246,22 +255,26 @@ def _not_vetted(vetted: Sequence[Vetted]) -> Iterator[CheckEntry]:
     yield _entry(
         "not_vetted",
         _naming_what_fits(
-            ids,
             lambda named: (
                 f"{len(ids)} {noun} nobody has looked at: {named}. Run pmag vet."
             ),
+            ids,
         ),
     )
 
 
-def _naming_what_fits(names: Sequence[str], detail: Callable[[str], str]) -> str:
-    named = len(names)
+def _naming_what_fits(detail: Callable[..., str], *lists: Sequence[str]) -> str:
+    most = max(map(len, lists))
     while True:
-        more = f" and {len(names) - named} more" if named < len(names) else ""
-        text = detail(f"{', '.join(names[:named])}{more}")
-        if named == 1 or _json_characters(text) <= DETAIL_JSON_CHARACTERS:
+        text = detail(*(_first_named(names, most) for names in lists))
+        if most == 1 or _json_characters(text) <= DETAIL_JSON_CHARACTERS:
             return text
-        named -= 1
+        most -= 1
+
+
+def _first_named(names: Sequence[str], most: int) -> str:
+    more = f" and {len(names) - most} more" if most < len(names) else ""
+    return f"{', '.join(names[:most])}{more}"
 
 
 def _vetted_bad(vetted: Sequence[Vetted]) -> Iterator[CheckEntry]:
@@ -451,6 +464,7 @@ def _hits_alone(
     joined: dict[int, Joined],
     fps: float,
     hits: Sequence[Seconds],
+    beats: Sequence[Seconds],
     most: int,
 ) -> Iterator[CheckEntry]:
     a_frame = _over_a_frame(fps)
@@ -460,12 +474,60 @@ def _hits_alone(
         if len(alone) > most:
             yield _entry(
                 "hits_alone",
-                f"{len(alone)} song hits in a row with no cut and nothing landing or "
-                f"leaving, only what moves inside the shot: "
-                f"{', '.join(f'{at:.2f}' for at in alone)}",
+                _hits_told_apart(alone, beats),
                 alone[0],
                 [bisect_right(borders[:-1], frame_at(alone[0], fps))],
             )
+
+
+def _hits_told_apart(hits: Sequence[Seconds], beats: Sequence[Seconds]) -> str:
+    between = [at for at in hits if _falls_between_beats(at, beats)]
+    others = [at for at in hits if at not in between]
+
+    def detail(named: str, named_between: str) -> str:
+        text = f"{len(hits)} song hits in a row with no cut and nothing landing or "
+        text += "leaving"
+        if others:
+            text += f": {named}"
+        if between:
+            text += f". Between beats, so an accent and not a cut: {named_between}"
+        return text
+
+    return _naming_what_fits(detail, _as_times(others), _as_times(between))
+
+
+def _off_beat_cuts(
+    borders: Sequence[int], fps: float, beats: Sequence[Seconds], most: int
+) -> Iterator[CheckEntry]:
+    cuts = [border / fps for border in borders[1:-1]]
+    off = {
+        shot: at
+        for shot, at in enumerate(cuts, start=2)
+        if _falls_between_beats(at, beats)
+    }
+    if len(off) <= most:
+        return
+    times = list(off.values())
+    detail = _naming_what_fits(
+        lambda named: (
+            f"{len(off)} of {len(cuts)} cuts fall between two beats, where they feel "
+            f"early: {named}"
+        ),
+        _as_times(times),
+    )
+    yield _entry("off_beat_cuts", detail, times[0], list(off))
+
+
+def _falls_between_beats(time: Seconds, beats: Sequence[Seconds]) -> bool:
+    later = bisect_right(beats, time)
+    if not 0 < later < len(beats):
+        return False
+    in_a_break = beats[later] - beats[later - 1] > longest_beat_gap(beats)
+    return not in_a_break and not is_on_beat(time, beats)
+
+
+def _as_times(times: Sequence[Seconds]) -> list[str]:
+    return [f"{time:.2f}" for time in times]
 
 
 def _starts_and_ends_on_screen(
@@ -694,8 +756,8 @@ def _clip_returns(
     counted = "1 clip is" if len(often) == 1 else f"{len(often)} clips are"
     times = "time" if most == 1 else "times"
     detail = _naming_what_fits(
-        [f"{names.get(file, file)} {len(runs)}" for file, runs in often],
         lambda named: f"{counted} shown more than {most} {times}: {named}.",
+        [f"{names.get(file, file)} {len(runs)}" for file, runs in often],
     )
     runs = often[0][1]
     shots = [number for run in runs for number in run]
