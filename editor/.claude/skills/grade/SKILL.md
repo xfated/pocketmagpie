@@ -191,7 +191,8 @@ highlights -0.2, and a `colour_map` strength of 0.25 to 0.35. At 0.45 snow and w
 turned beige. Bright and fresh: exposure 0.6, contrast 0.2, highlights -0.35, which made
 four sunny shots about a tenth brighter with nothing clipped.
 
-Then, on the draft, because `pmag contact-sheet --grade` shows no effects:
+Then, on the draft, because `pmag contact-sheet --grade` shows no effects (`pmag look-pairs
+--json` does: each shot without and with the look):
 
 4. **Each shot again.** One look never suits all of them. Lift a shot that was dark before, hold
    back one that turned grey, muddy or beige, and give the shots that stay longest, the opening
