@@ -314,14 +314,7 @@ def test_a_long_song_keeps_every_line_and_the_words_heard_in_the_reel(
     monkeypatch.setattr(fake, "transcribe", lambda *args: sung)
     change = dict.fromkeys(("level", "low", "mid", "high", "notes"), -12.3)
     changes = [
-        ReelChange(
-            at=100.5 + n,
-            reel=80.5 + n,
-            beat="123b",
-            sure=0.123,
-            strength=12.3,
-            **change,
-        )
+        ReelChange(at=100.5 + n, reel=80.5 + n, beat="123b", strength=12.3, **change)
         for n in range(15)
     ]
     monkeypatch.setattr("pocketmagpie.cli.reel_changes", lambda folder: changes)

@@ -1756,24 +1756,15 @@ class SongChangesSettings(State):
     reach: int = Field(
         default=16,
         ge=4,
-        description="How many beats before and after a change are compared for its "
-        "strength, level, bands and notes. Tried on one real song only.",
+        description="How many beats before and after each beat are compared to find "
+        "where the song changes. Tried on one real song only.",
     )
-    least_sure: float = Field(
-        default=0.08,
+    least_db: float = Field(
+        default=4,
         ge=0,
-        le=1,
-        description="How sure, from 0 to 1, pmag must be that a person would hear the "
-        "song change at a beat to list it. Fitted on 130 songs whose sections people "
-        "marked.",
+        description="How different, in dB, the two sides of a beat must be for the "
+        "song to change there. Tried on one real song only.",
     )
-
-    @model_validator(mode="before")
-    @classmethod
-    def _drop_the_removed_loudness_limit(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        return {key: value for key, value in data.items() if key != "least_db"}
 
 
 class FolderSettings(State):

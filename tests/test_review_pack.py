@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import test_transitions
 from helpers import pmag
-from test_song_changes import at_level, noise, tones, write_wav
+from test_song_changes import tones, write_wav
 from typer.testing import CliRunner
 
 from pocketmagpie import beat_cuts, cli, sheets, song
@@ -330,7 +330,7 @@ def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
 
 def change(at):
     levels = dict.fromkeys(("level", "low", "mid", "high", "notes"), 0)
-    return ReelChange(at=at, reel=at, beat=None, sure=0.5, strength=9, **levels)
+    return ReelChange(at=at, reel=at, beat=None, strength=9, **levels)
 
 
 def test_the_reel_is_split_at_its_changes_with_the_pace_of_each_part():
@@ -395,10 +395,10 @@ def test_insets_and_collages_are_on_screen_and_used_only_before_the_reel_ends():
 
 def test_an_assembled_reel_cuts_on_a_change_and_its_pack_shows_it(folder, monkeypatch):
     beats = [0.5 * number for number in range(20)]
-    monkeypatch.setattr(song, "find_beats", lambda samples: (beats, beats[2::4]))
+    monkeypatch.setattr(song, "find_beats", lambda samples: (beats, beats[::4]))
     chords = [
         tones(220, 277.2, 329.6, seconds=5),
-        at_level(tones(233.1, 293.7, 349.2, seconds=5) + noise(seconds=5)),
+        tones(233.1, 293.7, 349.2, seconds=5),
     ]
     write_wav(folder.root / "two chords.wav", np.concatenate(chords))
     pmag("song", folder.root / "two chords.wav")
@@ -423,7 +423,7 @@ def test_an_assembled_reel_cuts_on_a_change_and_its_pack_shows_it(folder, monkey
     assert "song_changes" not in step.stamp().inputs
     assert step.status(needs={}).status == "ready"
 
-    pmag("set-folder", "song_changes.least_sure=1")
+    pmag("set-folder", "song_changes.least_db=100")
     assert assemble_step(folder).status(needs={}).status == "stale"
     assert pmag("song")["changes"] == []
 
