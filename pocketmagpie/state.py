@@ -1534,7 +1534,18 @@ class HighlightsSettings(State):
     )
 
 
+LEAST_LOOK_SIDE = 160
+MOST_LOOK_SIDE = 1920
+
+
 class CheckSettings(State):
+    look_side: int = Field(
+        default=720,
+        ge=LEAST_LOOK_SIDE,
+        le=MOST_LOOK_SIDE,
+        description="The longest side of the pictures of pmag look-pairs, in pixels. "
+        "A smaller draft is not enlarged.",
+    )
     # Actions in c015 of the first user report lasted 1 to 3 s.
     gap: Seconds = Field(
         default=0.5,

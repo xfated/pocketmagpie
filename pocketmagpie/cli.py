@@ -203,6 +203,7 @@ from pocketmagpie.sheets import (
     draft_sheet,
     edit_sheet,
     frame_sheet,
+    look_pairs,
     moments_to_check,
     places_left,
     reference_frames,
@@ -228,6 +229,8 @@ from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
 from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     CLEANABLE,
+    LEAST_LOOK_SIDE,
+    MOST_LOOK_SIDE,
     MOST_PATHS,
     Brief,
     Config,
@@ -5035,6 +5038,35 @@ def _say_unchecked_cutouts(cutouts: list[UncheckedCutout]) -> None:
     for each in cutouts:
         say(f"Cut-out of {each.clip}  {each.start:g}-{each.end:g} s: {each.sheet}")
         say(f"  Not checked yet: {check_command(each.id)}")
+
+
+@app.command("look-pairs")
+def look_pairs_(
+    side: Annotated[
+        int | None,
+        typer.Option(
+            min=LEAST_LOOK_SIDE,
+            max=MOST_LOOK_SIDE,
+            help="The longest side of each picture, in pixels. Left out: the setting "
+            "checks.look_side.",
+        ),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Show the middle frame of each shot without and with its look, as two pictures.
+
+    with is the frame of the draft of the current edit, in the first format. without is
+    the same frame drawn with no grades, zones, look, inset grades, nor effects that
+    only change how the picture looks. Words, zooms, cut-outs and insets are in both.
+    start and end are the seconds of the shot in the reel, at those of the frame.
+    """
+    found = look_pairs(announced_folder(), side)
+    if as_json:
+        _print_page(found.model_dump(), page, "shots")
+        return
+    for each in found.shots:
+        say(f"Shot {each.shot} at {each.at:g} s: {each.without}  {each.drawn_with}")
 
 
 @app.command()

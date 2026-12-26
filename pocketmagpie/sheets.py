@@ -97,6 +97,7 @@ from pocketmagpie.render import (
     planned_sizes,
     reel_frames,
     render,
+    render_inputs,
     render_lock,
     render_step,
     rendered,
@@ -115,6 +116,7 @@ from pocketmagpie.state import (
     State,
     UserError,
     clip_fix,
+    fingerprint,
     folder_settings,
     frame_at,
     replace_file,
@@ -602,6 +604,7 @@ def _video_stills(
 
 LIGHT_SAMPLE_PIXELS = 64
 GRADING_EFFECTS = {"tone", "colour_map", "vignette", "glow", "grain"}
+LOOK_EFFECTS = GRADING_EFFECTS | {"flicker", "halftone", "lens", "tape"}
 SPOT_PIXELS = 960
 SPOT_RED = (0, 0, 255)
 
@@ -1982,7 +1985,7 @@ def _with_neutral_zones(clip: Clip) -> Clip:
     return clip.model_copy(update={"grade": Grade(), "zones": zones})
 
 
-def _without_grading(cut: Revision) -> Revision:
+def _without_grading(cut: Revision, removed: Collection[str]) -> Revision:
     plain = ungraded_reel(cut)
     return plain.model_copy(
         update={
@@ -1990,11 +1993,36 @@ def _without_grading(cut: Revision) -> Revision:
             "insets": [
                 inset.model_copy(update={"grade": Grade()}) for inset in cut.insets
             ],
-            "effects": [
-                use for use in cut.effects if use.effect not in GRADING_EFFECTS
-            ],
+            "effects": [use for use in cut.effects if use.effect not in removed],
         }
     )
+
+
+class ShotMiddles(NamedTuple):
+    counts: list[int]
+    borders: list[int]
+    frames: list[int]
+
+
+def _shot_middles(cut: Revision, fps: float) -> ShotMiddles:
+    counts, borders = shot_frames(cut.clips, fps)
+    middles = [
+        first + count // 2 for first, count in zip(borders, counts, strict=False)
+    ]
+    return ShotMiddles(counts, borders, middles)
+
+
+def _ungraded_frames(
+    folder: Folder,
+    cut: Revision,
+    removed: Collection[str],
+    size: PlannedSize,
+    frames: list[int],
+    holder: str,
+) -> dict[int, Still]:
+    step = render_step(folder, final=False)
+    with cancellable(step.stamps), render_lock(folder, step, holder):
+        return reel_frames(folder, _without_grading(cut, removed), size.format, frames)
 
 
 MEASURING_HOLDS_THE_RENDER_LOCK = (
@@ -2004,20 +2032,97 @@ MEASURING_HOLDS_THE_RENDER_LOCK = (
 
 def brightness(folder: Folder, cut: Revision, draft: Path) -> Brightness:
     size, fps = _draft_format(folder)
-    counts, borders = shot_frames(cut.clips, fps)
-    middles = [
-        first + count // 2 for first, count in zip(borders, counts, strict=False)
-    ]
-    step = render_step(folder, final=False)
-    with (
-        cancellable(step.stamps),
-        render_lock(folder, step, MEASURING_HOLDS_THE_RENDER_LOCK),
-    ):
-        plain = reel_frames(folder, _without_grading(cut), size.format, middles)
+    counts, _, middles = _shot_middles(cut, fps)
+    plain = _ungraded_frames(
+        folder, cut, GRADING_EFFECTS, size, middles, MEASURING_HOLDS_THE_RENDER_LOCK
+    )
     return Brightness(
         ungraded=_average_light([plain[frame] for frame in middles], fps, counts),
         draft=_average_light([Still(draft, frame) for frame in middles], fps, counts),
     )
+
+
+class LookPair(State):
+    shot: int
+    start: Seconds
+    end: Seconds
+    at: Seconds
+    without: str
+    drawn_with: str = Field(serialization_alias="with")
+
+
+class LookPairs(State):
+    shots: list[LookPair]
+    warnings: list[str]
+
+
+LOOK_PAIRS_HOLD_THE_RENDER_LOCK = (
+    "pmag look-pairs is drawing the edit without its look. Fix: try again in a moment"
+)
+NO_DRAFT_OF_THE_EDIT = "There is no draft of the current edit. Fix: pmag draft"
+
+
+def look_pairs(folder: Folder, side: int | None) -> LookPairs:
+    cut = load_revision(folder)
+    size, fps = _draft_format(folder)
+    draft = _current_draft(folder, cut, size.format)
+    _, borders, middles = _shot_middles(cut, fps)
+    plain = _ungraded_frames(
+        folder, cut, LOOK_EFFECTS, size, middles, LOOK_PAIRS_HOLD_THE_RENDER_LOCK
+    )
+    box = _within_side(size, side or folder_settings(folder).checks.look_side)
+    without = _write_frames(
+        folder, cut, "without", [plain[frame] for frame in middles], fps, box
+    )
+    drawn_with = _write_frames(
+        folder, cut, "with", [Still(draft, frame) for frame in middles], fps, box
+    )
+    pairs = [
+        LookPair(
+            shot=number,
+            start=round(borders[number - 1] / fps, 3),
+            end=round(borders[number] / fps, 3),
+            at=round(middle / fps, 3),
+            without=plain_picture,
+            drawn_with=drawn_picture,
+        )
+        for number, (middle, plain_picture, drawn_picture) in enumerate(
+            zip(middles, without, drawn_with, strict=True), 1
+        )
+    ]
+    return LookPairs(shots=pairs, warnings=[])
+
+
+def _current_draft(folder: Folder, cut: Revision, name: str) -> Path:
+    made_from = fingerprint(render_inputs(folder, cut))
+    for video, made in rendered(folder, made_from).items():
+        if made.current and not made.final and made.format == name:
+            return video
+    raise UserError(NO_DRAFT_OF_THE_EDIT)
+
+
+def _within_side(size: PlannedSize, longest: int) -> tuple[int, int]:
+    scale = min(1, longest / max(size.width, size.height))
+    return round(size.width * scale), round(size.height * scale)
+
+
+def _write_frames(
+    folder: Folder,
+    cut: Revision,
+    half: str,
+    stills: list[Still],
+    fps: float,
+    box: tuple[int, int],
+) -> list[str]:
+    scaled = ["-vf", f"scale={box[0]}:{box[1]}:flags=area"]
+
+    def written(number: int, still: Still) -> str:
+        picture = first_frame(still.video, _moment(still.frame, fps), scaled, box)
+        name = f"look-{cut.alternative}-{cut.revision}-shot{number}-{half}.jpg"
+        return write_sheet(folder, name, picture)
+
+    with ThreadPoolExecutor() as threads:
+        return [*threads.map(written, range(1, len(stills) + 1), stills)]
 
 
 def _average_light(stills: list[Still], fps: float, weights: list[int]) -> float:
