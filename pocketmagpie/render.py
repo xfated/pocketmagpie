@@ -68,12 +68,7 @@ from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key, moved_in_time
-from pocketmagpie.layers import (
-    NotMadeYet,
-    made_by_one_thread,
-    only_what_is_made,
-    paint,
-)
+from pocketmagpie.layers import made_by_one_thread, paint
 from pocketmagpie.machine_budget import (
     MachineBudget,
     NotStarted,
@@ -157,9 +152,11 @@ from pocketmagpie.state import (
 from pocketmagpie.steady import Held, HeldPicture, Reading, Stabilising, Steadying
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import (
+    NotMadeYet,
     ToolError,
     colour_tags,
     ffmpeg_reads_options_from_files,
+    only_what_is_made,
     required_tools,
     run_tool,
     stream_values,
@@ -1139,22 +1136,26 @@ def reel_frames(
 FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL = 45
 
 
-def _only_if_drawn(
-    _make_what_it_reads: Callable[[], None], folder: Folder, made: str, *_: object
-) -> Path:
-    segment = _segment_file(folder, made)
-    if not segment.exists():
-        raise NotMadeYet(segment.name)
+def _no_cut_outs_for_other_moments(_: Folder) -> AbstractContextManager[None]:
+    raise NotMadeYet
+
+
+def _whole_piece(
+    reel_plan: _ReelPlan, number: int, piece: _Piece, stills: int, make: SegmentMaker
+) -> Path | None:
+    shot = partial(reel_plan.shoot.shot, number, *piece)
+    is_as_quick = piece.frames <= stills * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
+    try:
+        with made_in_turn(_no_cut_outs_for_other_moments) as unjudged:
+            if is_as_quick:
+                segment = shot(make)
+            else:
+                with only_what_is_made():
+                    segment = shot()
+    except (NotMadeYet, UserError):
+        return None
+    note_unjudged(unjudged)
     return segment
-
-
-def _is_drawn(reel_plan: _ReelPlan, number: int, piece: _Piece) -> bool:
-    with only_what_is_made():
-        try:
-            reel_plan.shoot.shot(number, *piece, _only_if_drawn)
-        except (NotMadeYet, CutoutNotReady):
-            return False
-    return True
 
 
 def _stills_of_piece(
@@ -1166,14 +1167,12 @@ def _stills_of_piece(
     shared_with_drafts: bool,
 ) -> dict[int, Still]:
     shoot = reel_plan.shoot
-    whole_is_as_quick = (
-        piece.frames <= len(wanted) * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
-    )
-    if reel_plan.in_pieces(number) or (
-        shared_with_drafts
-        and (whole_is_as_quick or _is_drawn(reel_plan, number, piece))
-    ):
+    video = None
+    if reel_plan.in_pieces(number):
         video = shoot.shot(number, *piece, make)
+    elif shared_with_drafts:
+        video = _whole_piece(reel_plan, number, piece, len(wanted), make)
+    if video:
         return {frame: Still(video, frame - piece.first) for frame in wanted}
     found = {}
     from_the_start = [frame for frame in wanted if shoot.looks_back(frame)]
