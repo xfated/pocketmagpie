@@ -215,6 +215,12 @@ def stream_values(movie: Path, *names: str) -> list[str]:
         raise ToolError(f"{movie.name} doesn't say its {' and '.join(names)}") from None
 
 
+def is_full_range(movie: Path) -> bool:
+    asked = ["-select_streams", "v:0", "-show_entries", "stream=color_range"]
+    shown = json.loads(run_tool("ffprobe", *asked, "-of", "json", movie))
+    return any(stream.get("color_range") == "pc" for stream in shown["streams"])
+
+
 def still_filters(picture: str, filters: str) -> list[str]:
     return ["-filter_complex", f"[0:{picture}]{filters}[picture]", "-map", "[picture]"]
 
