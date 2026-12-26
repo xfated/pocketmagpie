@@ -275,10 +275,10 @@ def add_taste(
         kept_types = given_types
         if gone and not given_types:
             kept_types = _all_video_types([*replaced, *([same] if same else [])])
-        made = same
-        if made is not None:
-            _set_video_types(made, kept_types, now)
-        if made is None:
+        if same:
+            _set_video_types(same, kept_types, now)
+            made = same
+        else:
             if len(saved.tastes) - len(gone) >= MAX_TASTES:
                 raise _too_many_notes()
             number = _next_number(saved)

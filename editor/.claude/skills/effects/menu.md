@@ -15,9 +15,7 @@ Run it once, when the plan is saved: `pmag effects-fit --moments '<JSON>' --json
    Say the kind of this video with `--video-type`, such as `--video-type cinematic`, so that what they like and
    dislike for that kind counts.
 
-When they say that they like or don't want one effect or transition, keep it with `pmag effect-choice like`,
-`sometimes` or `dislike` (taste); what they say about videos in general is a taste note. An effect that you made
-up and they liked is kept with `--own-name` and a general `--guide` (taste).
+When they say that they like or don't want one effect or transition, keep it as the taste skill says.
 
 `loved` is what the user likes and what they saved. Use one that is `sometimes` only where its `condition` holds.
 One with a `guide`, or saved from a video, is made anew for this video, with its own shapes, clips and timing:
