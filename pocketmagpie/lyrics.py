@@ -18,7 +18,13 @@ from pocketmagpie.songs import (
     songs,
 )
 from pocketmagpie.sound.labels import computed_once
-from pocketmagpie.state import AUTO_LANGUAGE, Folder, UserError, locked
+from pocketmagpie.state import (
+    AUTO_LANGUAGE,
+    Folder,
+    UserError,
+    locked,
+    short_fingerprint,
+)
 
 LYRICS_ON = "the whole mix"
 
@@ -69,6 +75,17 @@ def lyrics_of_song(name: str, language: str | None, *, again: bool) -> Lyrics:
     return saved
 
 
+def _lyrics_shared_by_workflows(folder: Folder, sound_hash: str) -> Path:
+    transcriber = chosen_transcriber()
+    made_from = [
+        sound_hash,
+        transcriber.name,
+        transcriber.model.name,
+        chosen_language(None),
+    ]
+    return folder.state / "cache/lyrics" / f"{short_fingerprint(made_from)}.json"
+
+
 def lyrics_of_placed_song(folder: Folder) -> Lyrics:
     song = placed(folder)
     if song is None:
@@ -78,7 +95,14 @@ def lyrics_of_placed_song(folder: Folder) -> Lyrics:
         )
     if song.record.lyrics:
         return song.record.lyrics
+    shared = _lyrics_shared_by_workflows(folder, song.record.sound_hash)
     lock = folder.state / "song-lyrics.lock"
     longest = TIMEOUT_BASE_SECONDS + TIMEOUT_SECONDS_PER_SECOND * song.record.length
     with locked(lock, patience=longest):
-        return lyrics_of_song(song.name, None, again=False)
+        if shared.exists():
+            found = Lyrics.load(shared)
+            edit_song(song.name, lambda now: now.model_copy(update={"lyrics": found}))
+            return found
+        found = lyrics_of_song(song.name, None, again=False)
+        found.save(shared)
+        return found

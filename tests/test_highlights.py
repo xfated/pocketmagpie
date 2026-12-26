@@ -1,5 +1,6 @@
 # ruff: noqa: F811
 import json
+import shutil
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -19,6 +20,7 @@ from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song
 from pocketmagpie.song_changes import ReelChange
+from pocketmagpie.songs import songs
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset
 from pocketmagpie.state import FolderSettings, HighlightsSettings
@@ -341,6 +343,32 @@ def test_the_words_of_the_song_are_written_down_once(folder, tmp_path, fake):
     first = pmag("highlights", "c001")["song"]["lyrics"]
     assert pmag("highlights", "c001")["song"]["lyrics"] == first
     assert fake.calls == 1
+
+
+def forget_the_song_library():
+    shutil.rmtree(songs.folder)
+
+
+def test_a_new_machine_reuses_the_words_that_another_workflow_wrote_down(
+    folder, tmp_path, fake
+):
+    place_a_kept_song(tmp_path)
+    first = pmag("highlights", "c001")["song"]["lyrics"]
+    forget_the_song_library()
+    pmag("workflow", "new", "Second")
+    place_a_kept_song(tmp_path)
+    assert pmag("highlights", "c001")["song"]["lyrics"] == first
+    assert pmag("songs", "lyrics", "tune")["lyrics"]["lines"]
+    assert fake.calls == 1
+
+
+def test_another_song_gets_words_of_its_own(folder, tmp_path, fake):
+    place_a_kept_song(tmp_path)
+    pmag("highlights", "c001")
+    keep_song(tmp_path, "other", frequency=550)
+    pmag("song", "--kept", "other")
+    pmag("highlights", "c001")
+    assert fake.calls == 2
 
 
 def test_without_a_speech_model_the_song_is_told_with_the_reason(
