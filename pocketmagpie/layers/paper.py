@@ -9,6 +9,7 @@ import numpy as np
 
 from pocketmagpie.layers import (
     SUBPIXEL_BITS,
+    box_around,
     cached_layer,
     drawn_once_while_held,
     reached,
@@ -126,14 +127,10 @@ def _value_noise(rip: Rip, u: np.ndarray, v: np.ndarray, salt: int) -> np.ndarra
     return grid
 
 
-def _jag(
-    rip: Rip, du: np.ndarray, dv: np.ndarray, near: np.ndarray, salt: int
-) -> np.ndarray:
-    rows, columns = (np.flatnonzero(near.any(axis=axis)) for axis in (1, 0))
-    box = slice(rows[0], rows[-1] + 1), slice(columns[0], columns[-1] + 1)
+def _jag(rip: Rip, du: np.ndarray, dv: np.ndarray, salt: int) -> np.ndarray:
     cell = max(1.0, JAG_CELL * rip.height)
-    noise = _value_noise(rip, du[0, box[1]] / cell, dv[box[0], 0] / cell, salt)
-    jag: np.ndarray = JAG * rip.height * (0.3 + rip.detail) * noise[near[box]]
+    noise = _value_noise(rip, du[0] / cell, dv[:, 0] / cell, salt)
+    jag: np.ndarray = JAG * rip.height * (0.3 + rip.detail) * noise
     return jag
 
 
@@ -179,24 +176,53 @@ class Torn(NamedTuple):
         return within_the_rim
 
 
+def _projected(du: np.ndarray, dv: np.ndarray, onto: Point) -> np.ndarray:
+    if onto[0] == 0:
+        return dv * onto[1]
+    if onto[1] == 0:
+        return du * onto[0]
+    projected: np.ndarray = du * onto[0] + dv * onto[1]
+    return projected
+
+
+def _along_the_edge(edge: Edge, du: np.ndarray, dv: np.ndarray) -> np.ndarray:
+    if edge.along[0] == 0:
+        du, dv = du[:, :1], dv[:, :1]
+    elif edge.along[1] == 0:
+        du, dv = du[:1], dv[:1]
+    return _projected(du, dv, edge.along)
+
+
 def torn_along(rip: Rip, edge: Edge, u: np.ndarray, v: np.ndarray) -> Torn:
     du, dv = u - edge.origin[0], v - edge.origin[1]
-    inside = (du * edge.into[0] + dv * edge.into[1]).astype(np.float32)
+    inside = _projected(du, dv, edge.into).astype(np.float32)
     rim = np.zeros_like(inside)
     face_jag = np.zeros_like(inside)
     softness = np.ones_like(inside)
     near = edge.torn & (np.abs(inside) < reach_of_a_tear(rip))
     if not near.any():
         return Torn(inside, rim, face_jag, softness)
-    s = du[near] * edge.along[0] + dv[near] * edge.along[1]
-    low = math.floor(s.min()) - 1
-    steps = np.arange(low, s.max() + 1.5, 0.5)
-    inside[near] -= np.interp(s, steps, _offsets(rip, edge, steps))
-    inside[near] += _jag(rip, du, dv, near, JAGGED * 100 + edge.number)
+    band = box_around(near)
+    at_the_tear = near[band]
+    s = _along_the_edge(edge, du[band], dv[band])
+    steps = np.arange(math.floor(s.min()) - 1, s.max() + 1.5, 0.5)
+
+    def along(values: np.ndarray) -> np.ndarray:
+        there: np.ndarray = np.interp(s, steps, values)
+        return there
+
+    def jag(salt: int) -> np.ndarray:
+        return _jag(rip, du[band], dv[band], salt * 100 + edge.number)
+
+    def change(plane: np.ndarray, to: np.ndarray) -> None:
+        np.copyto(plane[band], to, where=at_the_tear, casting="same_kind")
+
+    change(inside, inside[band] - along(_offsets(rip, edge, steps)))
+    change(inside, inside[band] + jag(JAGGED))
     if rip.rim:
-        rim[near] = np.interp(s, steps, _rim_widths(rip, edge, steps))
-        face_jag[near] = _jag(rip, du, dv, near, FACE_JAGGED * 100 + edge.number)
-        softness[near] = np.interp(s, steps, _feathering(rip, edge, steps))
+        change(rim, along(_rim_widths(rip, edge, steps)))
+        change(face_jag, jag(FACE_JAGGED))
+        change(softness, along(_feathering(rip, edge, steps)))
     return Torn(inside, rim, face_jag, softness)
 
 
@@ -519,7 +545,8 @@ def frame_of(drawn: Drawn, pose: Pose, size: tuple[int, int]) -> np.ndarray:
             region[..., channel] = np.minimum(paper[..., channel] * straight + 0.5, 255)
         region[..., 3] = total + 0.5
     if pose.opacity < 1:
-        frame[..., 3] = np.rint(frame[..., 3] * pose.opacity)
+        fainter = np.rint(np.arange(256) * pose.opacity).astype(np.uint8)
+        frame[..., 3] = fainter[frame[..., 3]]
     return frame
 
 

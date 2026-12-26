@@ -5,15 +5,13 @@ from pydantic import Field
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
+    CrossedStrips,
     KeyedColour,
     KeyedFraction,
-    channel_expressions,
+    crossed_strips_over_shot,
     effect,
-    enabled_while_covered,
 )
 from pocketmagpie.keys import UNIT, WIDTH, Key, expression
-
-COVER = "st(1,{opacity}*between(X+0.5,({x}-{width}/2)*{frame_width},({x}+{width}/2)*{frame_width})*between(Y+0.5,({y}-{height}/2)*{frame_height},({y}+{height}/2)*{frame_height}))"
 
 
 @effect(
@@ -54,17 +52,23 @@ def flat(
     ] = 1,
 ) -> str:
     """Fill the frame, or a box of it, with one flat colour: a colour scene or a bar."""
-    cover = COVER.format(
-        opacity=expression(opacity, on.fps, UNIT, variable="T"),
-        x=expression(x, on.fps, UNIT, variable="T"),
-        y=expression(y, on.fps, UNIT, variable="T"),
-        width=expression(width, on.fps, WIDTH, variable="T"),
-        height=expression(height, on.fps, WIDTH, variable="T"),
-        frame_width=on.width,
-        frame_height=on.height,
+    solid = expression(opacity, on.fps, UNIT, variable="T")
+    across = _inside("X", on.width, x, width, on.fps)
+    down = _inside("Y", on.height, y, height, on.fps)
+    box = CrossedStrips(across=f"({solid})*{across}", down=down)
+    return crossed_strips_over_shot(on, [box], colour, "flat")
+
+
+def _inside(
+    pixel: str,
+    frame_side: int,
+    centre: float | list[Key],
+    length: float | list[Key],
+    fps: float,
+) -> str:
+    middle = expression(centre, fps, UNIT, variable="T")
+    whole = expression(length, fps, WIDTH, variable="T")
+    return (
+        f"between({pixel}+0.5,({middle}-{whole}/2)*{frame_side}"
+        f",({middle}+{whole}/2)*{frame_side})"
     )
-    mixed = ":".join(
-        f"{plane}='{cover};{plane}(X,Y)*(1-ld(1))+{level}*ld(1)'"
-        for plane, level in zip("rgb", channel_expressions(colour, on.fps), strict=True)
-    )
-    return f"format=gbrp,geq={mixed}:{enabled_while_covered(on)}"

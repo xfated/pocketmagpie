@@ -9,9 +9,10 @@ import numpy as np
 
 from pocketmagpie.effects.base import Colour, blue_green_red
 from pocketmagpie.layers import cached_layer, crumple, even_up, smooth, text
+from pocketmagpie.layers.paper import blurred
 from pocketmagpie.tools import run_tool
 
-VERSION = 1
+VERSION = 2
 PAGE = Path(__file__).with_name("front_page.html")
 
 # The page's own units, picked by eye on 1080x1920 stills of a front page.
@@ -438,7 +439,7 @@ def _on_the_table(laid: Plan, look: Sheet, sheet: np.ndarray) -> np.ndarray:
     shade = np.zeros((height, width), np.uint8)
     fall = round(SHADOW_FALL * height)
     shade[margin + fall : -margin + fall, margin + fall : -margin + fall] = 255
-    soft = cv2.GaussianBlur(shade, (0, 0), SHADOW_BLUR * height)
+    soft = blurred(shade, SHADOW_BLUR * height)
     canvas[..., :3] = cv2.multiply(
         canvas[..., :3],
         cv2.merge([255 - cv2.convertScaleAbs(soft, alpha=SHADOW_DARKNESS)] * 3),

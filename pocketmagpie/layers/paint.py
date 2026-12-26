@@ -6,7 +6,7 @@ import numpy as np
 
 from pocketmagpie.effects.base import colour_channels
 from pocketmagpie.insets import Paint
-from pocketmagpie.layers import cached_layer
+from pocketmagpie.layers import cached_layer, one_opencv_thread
 from pocketmagpie.layers.drawing import Drawn, patchwork
 from pocketmagpie.layers.easel import Easel, brush_marks
 from pocketmagpie.layers.kinds import KINDS, TIERS, Scene, first_sketch
@@ -17,7 +17,7 @@ from pocketmagpie.layers.strokes import (
 from pocketmagpie.layers.strokes import Style, along_the_shapes, areas_of, strokes_for
 from pocketmagpie.layers.subject import subject_of
 
-VERSION = 3
+VERSION = 4
 DARK_LINE, LIGHT_LINE = "#1f1f22", "#f7f4ec"
 READ_AS_DARK_OVER_A_SHOT = "oil", "marker", "watercolour"
 BRUSH_STARTS_IN_SKETCH = 0.7
@@ -118,7 +118,8 @@ def painted_frames(
         chance,
     )
     if paint.kind == "oil":
-        yield from _in_oil(picture, scene, frames, painted_by, paint, canvas)
+        with one_opencv_thread():
+            yield from _in_oil(picture, scene, frames, painted_by, paint, canvas)
         return
     layers = KINDS[paint.kind](scene)
     ends = max(1.0, *(each.settles + 1 for each in layers))

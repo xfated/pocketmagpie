@@ -940,7 +940,7 @@ def _zoomed(on: Placed, scene: Scene, drawn: tuple[int, int], number: int) -> st
     blurred = canvas.blurred(shown, f"motion_inset{number}")
     if blurred:
         blurred = f",premultiply=inplace=1{blurred},unpremultiply=inplace=1"
-    faded = _translucent(on, scene, on.first / scene.fps)
+    faded = _translucent(on, scene, f"inset{number}")
     return f"{zoomed_onto_the_frame(zoom, f'inset{number}_zoom')}{blurred}{faded}"
 
 
@@ -1001,7 +1001,7 @@ def _shadow_chain(
     chain += f",{shadows.inked(inset.shadow, label)}"
     base = _shadow_base(inset, scene, shape, size)
     resized = _resized(on, scene, offset, label, shadows.canvas(size, shape), base)
-    faded = "" if isinstance(opacity, list) else _translucent(on, scene, offset)
+    faded = "" if isinstance(opacity, list) else _translucent(on, scene, label)
     spread = ""
     if canvas.needed:
         picture = _largest_picture(on, scene, base, shadows.canvas(size, shape))
@@ -1070,25 +1070,31 @@ def _keyed_share(opacity: list[Key], fps: float, offset: float) -> str:
     return expression(opacity, fps, OPACITY, variable=f"(T+{offset:.6f})")
 
 
-def _translucent(on: Placed, scene: Scene, offset: float) -> str:
+def _translucent(on: Placed, scene: Scene, name: str) -> str:
     opacity = on.layer.inset.box.opacity
     if isinstance(opacity, list):
-        alpha = _keyed_share(opacity, scene.fps, offset)
-        return (
-            f",format=gbrap,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{alpha}'"
+        opacity_on = on_frames(opacity, scene.fps, OPACITY)
+        target = f"colorchannelmixer@{name}_opacity"
+        script = sendcmd_script(
+            range(_last_frame_made(on, scene) + 1 - on.first),
+            scene.fps,
+            target,
+            lambda number: {"aa": opacity_on(on.first + number)},
         )
+        first = opacity_on(on.first)
+        return f",format=gbrap,sendcmd=c='{script}',{target}=aa={first:.6f}"
     if opacity < 1:
         return f",format=gbrap,colorchannelmixer=aa={opacity:.6f}"
     return ""
 
 
-# geq keeps the size of the first frame it is given, so keyed opacity goes before a keyed
-# scale.
+# colorchannelmixer keeps the size of the first frame it is given, so keyed opacity goes
+# before a keyed scale.
 def _scaled_and_faded(
     on: Placed, scene: Scene, offset: float, name: str, drawn: tuple[int, int]
 ) -> str:
     resized = _resized(on, scene, offset, name, drawn)
-    faded = _translucent(on, scene, offset)
+    faded = _translucent(on, scene, name)
     if isinstance(on.layer.inset.box.opacity, list):
         return faded + resized
     return resized + faded

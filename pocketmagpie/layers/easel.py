@@ -5,7 +5,7 @@ from typing import NamedTuple
 import cv2
 import numpy as np
 
-from pocketmagpie.layers import reached
+from pocketmagpie.layers import box_around, reached
 from pocketmagpie.layers.planned import Picture, Plane, Share, smooth_step
 from pocketmagpie.layers.strokes import BRUSH_MARKS, Stroke
 
@@ -15,10 +15,7 @@ SHADOW_REDUCTION = 4
 GAPS_CLOSE = 0.6, 0.9
 
 
-class Mark(NamedTuple):
-    cover: Plane
-    height: Plane
-    tint: Plane
+type CoverHeightTint = Plane
 
 
 class Patch(NamedTuple):
@@ -29,11 +26,11 @@ class Patch(NamedTuple):
     along: Plane
 
 
-def brush_marks(chance: np.random.Generator) -> list[Mark]:
+def brush_marks(chance: np.random.Generator) -> list[CoverHeightTint]:
     across = np.linspace(-1, 1, BRISTLE_WIDTH, dtype=np.float32)[:, None]
     along = np.linspace(0, 1, BRISTLE_LENGTH, dtype=np.float32)[None]
 
-    def one() -> Mark:
+    def one() -> CoverHeightTint:
         hairs = chance.random((BRISTLE_WIDTH // 2, 1)).astype(np.float32)
         bristle = cv2.resize(hairs, (1, BRISTLE_WIDTH), interpolation=cv2.INTER_CUBIC)
         bristle = bristle.reshape(-1, 1)
@@ -51,56 +48,64 @@ def brush_marks(chance: np.random.Generator) -> list[Mark]:
         ridge = (0.55 + 0.45 * bristle + 0.25 * load) * (1 + 0.35 * across**4)
         height = ridge * (1 + 0.5 * np.exp(-along * 14)) * (1 - 0.4 * along) * cover
         tint = np.repeat(bristle - 0.5, BRISTLE_LENGTH, axis=1)
-        return Mark(*(np.asarray(each, np.float32) for each in (cover, height, tint)))
+        return np.stack([cover, height, tint], axis=2).astype(np.float32)
 
     return [one() for _ in range(BRUSH_MARKS)]
 
 
-def _patch(stroke: Stroke, mark: Mark, size: tuple[int, int]) -> Patch | None:
+def _along_and_across(stroke: Stroke, x: Plane, y: Plane) -> tuple[Plane, Plane]:
     points, radius = stroke.points, stroke.width / 2
-    margin = radius + 3
+    steps = np.diff(points, axis=0)
+    lengths = np.hypot(steps[:, 0], steps[:, 1]) + 1e-6
+    ways = steps / lengths[:, None]
+    way_x, way_y = ways[:, 0, None], ways[:, 1, None]
+    from_start_x = x - points[:-1, 0, None]
+    from_start_y = y - points[:-1, 1, None]
+    ahead = (from_start_y * way_y)[..., None] + (from_start_x * way_x)[:, None]
+    beside = (from_start_y * way_x)[..., None] - (from_start_x * way_y)[:, None]
+    first, last = np.zeros_like(lengths), lengths.copy()
+    first[0] = -radius
+    last[-1] += radius
+    inside = np.maximum(ahead, first[:, None, None])
+    np.minimum(inside, last[:, None, None], out=inside)
+    ahead -= inside
+    away = beside * beside + ahead * ahead
+    shape = away.shape[1:]
+    pixels = away[0].size
+    closest = away.reshape(len(steps), pixels).argmin(axis=0) * pixels
+    closest += np.arange(pixels)
+    walked = radius + np.concatenate([[0], np.cumsum(lengths[:-1])])
+    inside += walked.astype(np.float32)[:, None, None]
+    along = inside.ravel()[closest] / (float(lengths.sum()) + 2 * radius)
+    across = np.copysign(np.sqrt(away.ravel()[closest]), beside.ravel()[closest])
+    return along.reshape(shape), across.reshape(shape) / radius
+
+
+def _patch(
+    stroke: Stroke, mark: CoverHeightTint, size: tuple[int, int]
+) -> Patch | None:
+    points, margin = stroke.points, stroke.width / 2 + 3
     low, high = points.min(axis=0) - margin, points.max(axis=0) + margin
     where = reached(low.tolist(), high.tolist(), size)
     (top, bottom), (left, right) = ((each.start, each.stop) for each in where)
     if left >= right or top >= bottom:
         return None
     skip = 2 if stroke.width > HALF_SIZE_ABOVE else 1
-    x, y = np.meshgrid(
+    along, across = _along_and_across(
+        stroke,
         np.arange(left, right, skip, dtype=np.float32),
         np.arange(top, bottom, skip, dtype=np.float32),
     )
-    steps = np.diff(points, axis=0)
-    lengths = np.hypot(steps[:, 0], steps[:, 1]) + 1e-6
-    total = float(lengths.sum()) + 2 * radius
-    nearest = np.full(x.shape, np.inf, np.float32)
-    along, across = np.zeros_like(x), np.zeros_like(x)
-    walked = radius
-    for number, (length, step) in enumerate(zip(lengths.tolist(), steps, strict=True)):
-        (from_x, from_y), (to_x, to_y) = (
-            points[number].tolist(),
-            (step / length).tolist(),
-        )
-        ahead = (x - from_x) * to_x + (y - from_y) * to_y
-        beside = (y - from_y) * to_x - (x - from_x) * to_y
-        first = -radius if number == 0 else 0.0
-        last = length + (radius if number == len(steps) - 1 else 0.0)
-        inside = np.clip(ahead, first, last)
-        away = beside * beside + (ahead - inside) ** 2
-        closer = away < nearest
-        nearest = np.where(closer, away, nearest)
-        along = np.where(closer, (walked + inside) / total, along)
-        signed = np.copysign(np.sqrt(away), beside) / radius
-        across = np.where(closer, signed, across)
-        walked += length
     from_x = np.asarray(along * (BRISTLE_LENGTH - 1), np.float32)
     from_y = np.asarray((across + 1) * (BRISTLE_WIDTH - 1) / 2, np.float32)
-    planes = [cv2.remap(each, from_x, from_y, cv2.INTER_LINEAR) for each in mark]
-    planes[0] = planes[0] * (np.abs(across) < 1)
-    planes.append(along)
+    drawn = np.asarray(cv2.remap(mark, from_x, from_y, cv2.INTER_LINEAR), np.float32)
+    drawn[..., 0] *= np.abs(across) < 1
     if skip > 1:
         whole = right - left, bottom - top
-        planes = [cv2.resize(each, whole) for each in planes]
-    return Patch(where, *(np.asarray(each, np.float32) for each in planes))
+        drawn, along = (
+            np.asarray(cv2.resize(each, whole), np.float32) for each in (drawn, along)
+        )
+    return Patch(where, drawn[..., 0], drawn[..., 1], drawn[..., 2], along)
 
 
 @dataclass
@@ -113,7 +118,7 @@ class _Wet:
 @dataclass
 class Easel:
     strokes: list[Stroke]
-    marks: list[Mark]
+    marks: list[CoverHeightTint]
     size: tuple[int, int]
     colour: Picture
     cover: Picture = field(init=False)
@@ -145,19 +150,27 @@ class Easel:
         stroke, patch = wet.stroke, wet.patch
         reach = min((time - stroke.starts) / stroke.lasts, 1.0)
         until = math.inf if reach >= 1 else reach
-        fresh = patch.cover * ((patch.along >= wet.reached) & (patch.along < until))
+        now = (patch.along >= wet.reached) & (patch.along < until) & (patch.cover != 0)
         wet.reached = reach
-        where = patch.where
+        part = box_around(now)
+        if part[0].start == part[0].stop:
+            return
+        fresh = patch.cover[part] * now[part]
+        rows, columns = (
+            slice(whole.start + within.start, whole.start + within.stop)
+            for whole, within in zip(patch.where, part, strict=True)
+        )
+        where = rows, columns
         finest = self.finest[where]
         around_finer_work = finest <= stroke.fineness
         fresh = fresh * around_finer_work
         finest[fresh > 0.5] = stroke.fineness
         share = fresh[..., None]
-        streaked = stroke.colour + patch.tint[..., None] * 20
+        streaked = stroke.colour + patch.tint[part][..., None] * 20
         mixed = self.colour[where] * (1 - share) + streaked * share
         self.colour[where] = np.clip(mixed, 0, 255)
         self.cover[where] = np.maximum(self.cover[where], fresh * 255)
-        thick = np.clip(patch.height * stroke.thickness * 150, 0, 255)
+        thick = np.clip(patch.height[part] * stroke.thickness * 150, 0, 255)
         self.height[where] = self.height[where] * (1 - fresh) + thick * fresh
 
     def close_gaps(self, time: Share) -> None:

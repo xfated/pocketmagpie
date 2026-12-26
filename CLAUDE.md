@@ -27,6 +27,9 @@ sections the issue names. To work on an issue, use the `pmag-task` skill.
   is saved so that it looks once.
 - Where the spec says **verify in M0**, **not verified** or **still open**, don't build on
   it until it is measured and recorded there.
+- After adding or changing an effect or a transition, run `just effect-speed`. It may take at
+  most 3 times the work and 3.5 times the memory of a plain clip. Fix a slow one instead of raising its limit in
+  `scripts/effect_speed.py`: draw what stands still once, and only what is seen.
 - After changing a command, run `pmag docs --for-editor`, update the affected editor skills
   and run the editor kit tests (once task 40 has added them).
 - `editor/` holds instructions for editor sessions only. Never put builder rules there.

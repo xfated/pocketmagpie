@@ -100,7 +100,7 @@ def _mark_layer(
         return []
     size = (on.width, on.height)
     made = film.layer(name, draw, seed, amounts, covered.start, size, on.fps, on.cache)
-    return [(made, name, coloured_on_reel(colour, on.fps))]
+    return [(made, name, coloured_on_reel(on, name, colour))]
 
 
 @effect(

@@ -14,7 +14,15 @@ from pocketmagpie.effects.base import (
     over_the_shot,
     shown_frames,
 )
-from pocketmagpie.keys import TURN, UNIT, WIDTH, Key, expression
+from pocketmagpie.keys import (
+    TURN,
+    UNIT,
+    WIDTH,
+    Key,
+    expression,
+    first_value,
+    sendcmd_prefix,
+)
 from pocketmagpie.library import digest
 from pocketmagpie.pictures import PICTURE_NAME, pictures, read_picture
 from pocketmagpie.state import replace_file
@@ -55,8 +63,9 @@ def _rounding(tilted: bool, turned_by_keys: bool) -> str:
 
 def _translucent(on: Canvas, opacity: float | list[Key]) -> str:
     if isinstance(opacity, list):
-        alpha = expression(opacity, on.fps, UNIT, variable="T")
-        return f",geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{alpha}'"
+        name = f"colorchannelmixer@{on.instance}"
+        sent = sendcmd_prefix(opacity, on.fps, shown_frames(on), name, ["aa"], UNIT)
+        return f",{sent}{name}=aa={first_value(opacity):.6f}"
     return f",colorchannelmixer=aa={opacity:.6f}" if opacity < 1 else ""
 
 

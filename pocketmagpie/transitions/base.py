@@ -8,7 +8,7 @@ from numpy.typing import NDArray
 from pydantic import AfterValidator, BeforeValidator, Field
 
 from pocketmagpie import colour as colours
-from pocketmagpie.effects.base import looped_still
+from pocketmagpie.effects.base import GRAY_TO_RGB, looped_still
 from pocketmagpie.keys import (
     UNIT,
     Ease,
@@ -137,6 +137,21 @@ def off_the_frame(angle: float) -> tuple[float, float]:
     return across / longest, down / longest
 
 
+STANDS_STILL_WITHIN_PIXELS = 1e-6
+
+
+# Every pixel round the frame costs as much as one inside it, so there are none along a side
+# that a move leaves alone.
+def room_to_move(on: Window, reach: tuple[float, float]) -> tuple[int, int]:
+    across, down = (abs(each) > STANDS_STILL_WITHIN_PIXELS for each in reach)
+    return on.width * across, on.height * down
+
+
+def padded_by(spare: tuple[int, int], colour: str) -> str:
+    across, down = spare
+    return f"pad=w=iw+{2 * across}:h=ih+{2 * down}:x={across}:y={down}:color={colour}"
+
+
 # A curve ends just short of 1, and overlay and crop cut down to whole pixels.
 CURVE_STEPS = 10000
 
@@ -224,7 +239,7 @@ def eased_weights(on: Window, ease: Ease, first: int, last: int, frames: int) ->
     weight = expression(keys, on.fps, UNIT, variable="N", exact=True)
     return (
         f"{one_pixel},trim=end_frame={frames},geq=lum='255*{weight}+0.5',"
-        f"scale={on.width}:{on.height}:flags=neighbor,format=gbrp"
+        f"scale={on.width}:{on.height}:flags=neighbor,{GRAY_TO_RGB}"
     )
 
 
