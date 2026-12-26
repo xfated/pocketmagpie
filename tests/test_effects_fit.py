@@ -6,13 +6,13 @@ from datetime import datetime
 from typing import get_args
 
 import pytest
-from helpers import disc_clip, every_page, fails, pmag
+from helpers import disc_clip, every_page, fails, ffmpeg, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie import analyse, effects_fit, effects_menu, techniques
 from pocketmagpie.cli import app
 from pocketmagpie.motion import STEP_SECONDS, MotionStep
-from pocketmagpie.scan import library
+from pocketmagpie.scan import library, scan
 from pocketmagpie.state import open_folder
 from pocketmagpie.taste import add_taste
 
@@ -165,12 +165,9 @@ def test_what_a_shot_asks_for_counts_more_than_a_need_that_is_met(planned, index
 
 
 @pytest.fixture
-def measured(tmp_path):
-    folder = tmp_path / "trip"
-    folder.mkdir()
-    disc_clip(folder)
-    pmag("plan", "save", "A walk to the lake")
-    folder = open_folder(folder)
+def measured(planned, tmp_path):
+    disc_clip(tmp_path / "trip")
+    folder = open_folder(tmp_path / "trip")
     [file] = library(folder).files
     features = analyse.clip_features(folder, file)
 
@@ -216,25 +213,47 @@ def test_the_camera_is_what_was_measured(measured, index, step, camera):
     assert row["why"] == [f"shot: camera {camera}"]
 
 
-@pytest.mark.parametrize(
-    "time, ends, begins",
-    [(1, "still", "forward"), (1.1, "still", "forward"), (0.9, "still", "forward")],
-)
-def test_a_join_looks_back_from_the_end_and_ahead_from_the_start(
-    measured, index, time, ends, begins
-):
+ANY_CAMERA = {"camera": list(get_args(effects_fit.Camera))}
+
+
+@pytest.mark.parametrize("time", [0.8, 1, 1.2])
+def test_a_join_looks_back_from_the_end_and_ahead_from_the_start(measured, index, time):
     measured(STILL, STILL, PUSH, PUSH)
-    cameras = {"camera": list(get_args(effects_fit.Camera))}
-    index(Tide={"places": ["join"], "asks": {"shot": cameras, "next": cameras}})
+    index(Tide={"places": ["join"], "asks": {"shot": ANY_CAMERA, "next": ANY_CAMERA}})
     at = {"clip": "c001", "time": time}
     [row] = fit(join(first=at, then=at))["transitions"]
-    assert row["why"] == [f"shot: camera {ends}", f"next: camera {begins}"]
+    assert row["why"] == ["shot: camera still", "next: camera forward"]
+
+
+def test_the_first_and_the_last_moment_of_a_clip_are_measured_too(measured, index):
+    measured(STILL, PUSH, PUSH)
+    index(
+        Tide={"places": ["join"], "asks": {"shot": ANY_CAMERA}},
+        Clones={"asks": {"shot": ANY_CAMERA}},
+    )
+    start, end = ({"clip": "c001", "time": time} for time in (0, 2))
+    found = fit(join("1", first=start), moment("2", **end))
+    assert found["transitions"][0]["why"] == ["shot: camera still"]
+    assert found["effects"][0]["why"] == ["shot: camera forward"]
+
+
+def test_a_photo_holds_still_at_any_time(planned, tmp_path, index):
+    index(Tide={"asks": {"shot": ANY_CAMERA}})
+    folder = tmp_path / "trip"
+    ffmpeg("-f", "lavfi", "-i", "color=s=320x240", "-frames:v", 1, folder / "p.jpg")
+    scan(open_folder(folder))
+    [row] = fit(moment(clip="c001", time=9))["effects"]
+    assert row["why"] == ["shot: camera still"]
 
 
 def test_a_camera_that_was_not_measured_is_to_check(planned, index):
-    index(Tide={"needs": {"shot": {"camera": ["still"]}}})
-    [row] = fit()["effects"]
-    assert row["why"] == ["check that shot has camera still"]
+    still = {"camera": ["still"]}
+    index(Tide={"places": ["join"], "needs": {"shot": still, "next": still}})
+    [row] = fit(join())["transitions"]
+    assert row["why"] == [
+        "check that shot has camera still",
+        "check that next has camera still",
+    ]
 
 
 def test_a_shot_must_name_a_known_clip_and_a_time_in_it(measured):
@@ -242,6 +261,7 @@ def test_a_shot_must_name_a_known_clip_and_a_time_in_it(measured):
         ({"clip": "c009", "time": 1}, "c009 isn't a clip"),
         ({"clip": "c001", "time": 9}, "2 seconds long"),
         ({"clip": "c001"}, "clip and time go together"),
+        ({"time": 1}, "clip and time go together"),
     ):
         assert said in refusal(json.dumps([moment(**wrong)]))
 
@@ -258,7 +278,16 @@ def test_a_shot_must_name_a_known_clip_and_a_time_in_it(measured):
 def test_effects_for_another_video_shape_are_left_out(planned, index, formats, fitting):
     index(Tide={"shape": "wide"}, Clones={"shape": "upright"})
     pmag("set", f"formats={formats}")
-    assert set(names(fit()["effects"])) == fitting
+    found = fit()["effects"]
+    assert set(names(found)) == fitting
+    if len(fitting) == 2:
+        assert {row["why"][0] for row in found} == {
+            "only for the wide format",
+            "only for the upright format",
+        }
+    note("Tide")
+    note("Clones")
+    assert set(names(fit()["loved"])) == fitting
 
 
 def test_every_moment_gets_its_best_before_any_gets_a_second(planned, index):
@@ -296,16 +325,15 @@ def test_no_moment_goes_without_when_there_are_many(planned):
     assert found["nothing_for"] == []
 
 
-def test_the_same_look_is_not_suggested_again_when_another_fits_as_well(planned, index):
+def test_a_look_that_was_used_makes_room_for_another(planned, index):
+    papers = ["Clones", "Mirror", "Landing", "Snap-in", "Counter", "Route"]
     index(
-        Tide={"looks": ["paper"]},
-        Clones={"looks": ["paper"]},
+        Tide={"places": ["opening"], "looks": ["paper"]},
         Echo={"looks": ["glow"]},
+        **{name: {"looks": ["paper"]} for name in papers},
     )
-    looks = {"Tide": "paper", "Clones": "paper", "Echo": "glow"}
-    found = fit(moment("1"), moment("2"))["effects"]
-    best = {row["at"]: looks[row["name"]] for row in reversed(found)}
-    assert best["1"] != best["2"]
+    found = fit(moment("1", place="opening"), moment("2"))["effects"]
+    assert names(found)[:2] == ["Tide", "Echo"]
 
 
 def test_a_liked_look_comes_first_only_where_it_can_work(planned, index):
@@ -456,7 +484,7 @@ def test_without_json_the_rows_are_printed(planned, index):
     given = json.dumps([moment("1", water="calm"), moment("2")])
     result = CliRunner().invoke(app, ["effects-fit", "--moments", given])
     assert "1: Tide: About Tide [shot: water calm]" in result.stdout
-    assert "Nothing fits: 2" in result.stdout
+    assert "No effect for: 2" in result.stdout
 
 
 def test_a_long_answer_comes_in_pages(planned, index):

@@ -10,7 +10,7 @@ from pocketmagpie.analyse import saved_movements
 from pocketmagpie.chat import KIT
 from pocketmagpie.edit import wrong_fields
 from pocketmagpie.motion import Move
-from pocketmagpie.presets import presets
+from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import moving_video
@@ -74,6 +74,8 @@ POINTS_FOR_A_LIKED_LOOK = 2
 POINTS_LOST_FOR_A_REPEATED_LOOK = 0.5
 SECONDS_FROM_THE_CUT = 0.25
 ONE_INSTANT = 0.001
+LONGEST_UNMEASURED_END: Seconds = 1
+ROUNDED_TIME: Seconds = 0.01
 INDEX = f"{effects_menu.EFFECTS_SKILL}/effects-index.json"
 CAMERA_OF_MOVE: dict[Move, Camera] = {
     "static": "still",
@@ -245,6 +247,7 @@ def _checked_looks(given: Sequence[str], option: str) -> set[str]:
 def _shapes_of_the_video(folder: Folder) -> set[VideoShape]:
     found = presets(folder)
     names = project_settings(folder).formats or found.defaults.formats
+    check_formats(found, names)
     sizes = [found.formats[name].shape() for name in names]
     return {"wide" if width > height else "upright" for width, height in sizes}
 
@@ -258,17 +261,19 @@ def _measured_camera(folder: Folder, shot: Shot, at_its_end: bool) -> Camera | N
     if file.kind == "photo":
         return "still"
     length = moving_video(file).duration
-    if shot.time > length:
+    if shot.time > length + ROUNDED_TIME:
         raise UserError(
             f"{shot.clip} is {length:g} seconds long, so it has no {shot.time:g}. "
             "Fix: give a time inside the clip"
         )
     away = -SECONDS_FROM_THE_CUT if at_its_end else SECONDS_FROM_THE_CUT
-    instant = min(max(0, shot.time + away), length - ONE_INSTANT)
-    [movement] = saved_movements(folder, [(shot.clip, instant, instant + ONE_INSTANT)])
+    instant = min(max(0, shot.time + away), length)
+    since = max(0, instant - LONGEST_UNMEASURED_END)
+    [movement] = saved_movements(folder, [(shot.clip, since, instant + ONE_INSTANT)])
     if movement is None or movement.camera is None:
         return None
-    return CAMERA_OF_MOVE[movement.camera[0]]
+    _, last_measured = movement.camera
+    return CAMERA_OF_MOVE[last_measured]
 
 
 Seen = dict[Side, dict[str, str | None]]
@@ -320,12 +325,15 @@ def _match(
     return Match(score, moment, why)
 
 
-def _row(name: str, entry: Entry, match: Match) -> dict[str, Any]:
+def _row(
+    name: str, entry: Entry, match: Match, has_both_shapes: bool
+) -> dict[str, Any]:
+    only_for = [f"only for the {entry.shape} format"] if entry.shape else []
     return {
         "at": match.moment.at,
         "name": name,
         "plain": entry.plain,
-        "why": match.why,
+        "why": match.why + (only_for if has_both_shapes else []),
         "bold": entry.bold,
         "recipe": effects_menu.recipe_row(name, entry.plain)["recipe"],
     }
@@ -339,18 +347,25 @@ def _picked_in_turn(
     picked: dict[str, Match] = {}
     used: Counter[str] = Counter()
 
-    def worth(name: str, match: Match) -> float:
-        repeats = max((used[look] for look in looks_of(name)), default=0)
-        return match.score - POINTS_LOST_FOR_A_REPEATED_LOOK * repeats
+    def left(matches: dict[str, Match]) -> list[str]:
+        return [name for name in matches if name not in picked]
 
-    offered = {name for matches in of_each_moment for name in matches}
-    while len(picked) < min(wanted, len(offered)):
-        for matches in sorted(of_each_moment, key=len):
-            left = {name: each for name, each in matches.items() if name not in picked}
-            if left and len(picked) < wanted:
-                best = max(left, key=lambda name: worth(name, left[name]))
-                picked[best] = left[best]
-                used.update(looks_of(best))
+    def pick_the_best_of(matches: dict[str, Match]) -> None:
+        def worth(name: str) -> float:
+            repeats = max((used[look] for look in looks_of(name)), default=0)
+            return matches[name].score - POINTS_LOST_FOR_A_REPEATED_LOOK * repeats
+
+        best = max(left(matches), key=worth)
+        picked[best] = matches[best]
+        used.update(looks_of(best))
+
+    while len(picked) < wanted and any(map(left, of_each_moment)):
+        waiting = list(of_each_moment)
+        while waiting and len(picked) < wanted:
+            scarcest = min(waiting, key=lambda matches: len(left(matches)))
+            waiting = [matches for matches in waiting if matches is not scarcest]
+            if left(scarcest):
+                pick_the_best_of(scarcest)
     return picked
 
 
@@ -415,7 +430,10 @@ def fit(
     suggestions = [*transitions.values(), *effects.values()]
 
     def rows(matches: dict[str, Match]) -> list[dict[str, Any]]:
-        return [_row(name, entries[name], match) for name, match in matches.items()]
+        return [
+            _row(name, entries[name], match, len(shapes) > 1)
+            for name, match in matches.items()
+        ]
 
     def in_the_plans_order(matches: dict[str, Match]) -> dict[str, Match]:
         order = [id(moment) for moment in moments]
