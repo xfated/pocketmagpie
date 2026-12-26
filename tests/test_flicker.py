@@ -304,6 +304,12 @@ def test_a_clip_of_too_many_pictures_a_second_cant_fill_the_memory(folder, monke
     assert longest.pictures <= 63
 
 
+@pytest.mark.parametrize("clip", ["c001", "c004"])
+def test_a_draft_evens_a_lamp_without_the_original(folder, clip):
+    (folder.root / library(folder).files[int(clip[1:]) - 1].path).unlink()
+    assert pulsing(rendered(shot(clip=clip))) < 2
+
+
 def test_flicker_is_looked_for_once_for_the_same_seconds(folder, monkeypatch):
     file = library(folder).files[0]
     first = flicker.flicker_in(folder, file, 0.3, 1.2, 60)
