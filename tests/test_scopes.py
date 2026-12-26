@@ -1,12 +1,13 @@
 import json
 import shutil
+from threading import Barrier
 
 import numpy as np
 import pytest
 from helpers import ffmpeg, pmag, song_and_lengths
 from typer.testing import CliRunner
 
-from pocketmagpie import cli
+from pocketmagpie import cli, scopes
 from pocketmagpie.cli import app
 from pocketmagpie.colour import Grade, grade, neutralising_balance
 from pocketmagpie.proxies import clips, make_proxies
@@ -110,6 +111,21 @@ def test_every_clip_arrives_over_the_pages(project, monkeypatch):
     assert [each["clip"] for page in pages for each in page["clips"]] == list(
         range(1, 13)
     )
+
+
+def test_scopes_measure_clips_at_the_same_time(project, monkeypatch):
+    shots = [{"clip": "c001", "in": n / 2, "until": n / 2 + 0.5} for n in range(2)]
+    pmag("build", json.dumps({"clips": shots}))
+    both_have_begun = Barrier(2, timeout=10)
+    measure = scopes.clip_scopes
+
+    def measured_beside_another(*args):
+        both_have_begun.wait()
+        return measure(*args)
+
+    monkeypatch.setattr(scopes, "clip_scopes", measured_beside_another)
+    monkeypatch.setattr(scopes, "processors_of_this_machine", lambda: 2)
+    assert [each["clip"] for each in pmag("scopes")["clips"]] == [1, 2]
 
 
 def test_the_balance_of_a_point_neutralises_it_when_it_is_graded(project):

@@ -1,4 +1,6 @@
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import Context, copy_context
 from statistics import median
 from typing import NamedTuple
 
@@ -21,6 +23,7 @@ from pocketmagpie.colour import (
 from pocketmagpie.compose import inner_size
 from pocketmagpie.cutouts import Point
 from pocketmagpie.edit import clip_and_file
+from pocketmagpie.machine_budget import processors_of_this_machine
 from pocketmagpie.presets import fit, presets
 from pocketmagpie.project import Framing
 from pocketmagpie.proxies import clips, kept_clips
@@ -121,13 +124,14 @@ def scopes(folder: Folder, number: int | None, spot: Spot | None) -> Scopes:
     files = {file.id: file for file in clips(folder)}
     whole = size_of_whole_pictures(folder)
     bare = without_framing(cut)
-    return Scopes(
-        clips=[
-            clip_scopes(folder, bare, whole, files, each, each, spot)
-            for each in numbers
-        ],
-        project=project_tones(folder),
-    )
+
+    def measured(context: Context, each: int) -> ClipScopes:
+        return context.run(clip_scopes, folder, bare, whole, files, each, each, spot)
+
+    contexts = [copy_context() for _ in numbers]
+    with ThreadPoolExecutor(processors_of_this_machine()) as threads:
+        measured_clips = list(threads.map(measured, contexts, numbers))
+    return Scopes(clips=measured_clips, project=project_tones(folder))
 
 
 def size_of_whole_pictures(folder: Folder) -> PlannedSize:
