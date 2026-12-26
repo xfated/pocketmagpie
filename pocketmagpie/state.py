@@ -1551,6 +1551,11 @@ class CheckSettings(State):
         "pmag draft again without a change, gets further. pmag draft counts from "
         "its own start.",
     )
+    draft_close_ups: bool = Field(
+        default=True,
+        description="pmag draft also draws the close-up sheets of pmag vet. false: only "
+        "pmag vet draws them, and a draft is ready sooner.",
+    )
     reading_seconds: int = Field(
         default=90,
         ge=1,

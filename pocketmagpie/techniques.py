@@ -10,7 +10,7 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie import edit
 from pocketmagpie.assemble import SOUND_EDGES, load_revision
-from pocketmagpie.keys import TIMES_FROM_THE_EFFECT
+from pocketmagpie.keys import MATTE_KEYS, moved_in_time
 from pocketmagpie.library import MOST_NAME_LENGTH, name_rule
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
@@ -32,10 +32,6 @@ TECHNIQUE_NAME = name_rule("a-z0-9_")
 ABOUT_LENGTH = 300
 EXAMPLE_LONG_EDGE = 480
 EXAMPLE_STILLS = 6
-REEL_TIMES = frozenset({"from", "to", "until", "lands", "at"})
-MATTE_TIMES = frozenset({"lands", "at", "until"})
-MATTE_KEYS = frozenset({"matte", "within"})
-OWN_TIMES = frozenset({"then", "mask"})
 SAME_TIME = 1e-6
 SUFFIXES = (".json", ".mp4", ".jpg")
 SHOTS = re.compile(r"([0-9]+)(?:-([0-9]+))?")
@@ -147,26 +143,6 @@ def _shot_range(text: str, count: int) -> tuple[int, int]:
             "Fix: give one shot such as 3, or a range such as 3-5"
         )
     return first, last
-
-
-def _moved(
-    value: Any, change: Callable[[float], float], times: frozenset[str] = REEL_TIMES
-) -> Any:
-    if isinstance(value, list):
-        return [_moved(each, change, times) for each in value]
-    if not isinstance(value, dict):
-        return value
-    own = OWN_TIMES | (TIMES_FROM_THE_EFFECT if "part" in value else set())
-    return {
-        key: (
-            each
-            if key in own
-            else change(each)
-            if key in times and isinstance(each, int | float)
-            else _moved(each, change, MATTE_TIMES if key in MATTE_KEYS else times)
-        )
-        for key, each in value.items()
-    }
 
 
 class _Holes:
@@ -315,7 +291,9 @@ def _cut_out(plan: dict[str, Any], first: int, last: int) -> _Cut:
             {key: value for key, value in each.items() if key != "typing_of"}
             for each in sounds
         ]
-    from_zero = _moved(fragment, lambda time: round(max(0.0, time - span.start), 6))
+    from_zero = moved_in_time(
+        fragment, lambda time: round(max(0.0, time - span.start), 6)
+    )
     return _Cut(from_zero, holes.described(), left_out, span)
 
 
@@ -469,7 +447,7 @@ def place(
         if stretch and beat and found.seconds_per_beat
         else 1.0
     )
-    moved = _moved(found.fragment, lambda time: round(start + time * ratio, 6))
+    moved = moved_in_time(found.fragment, lambda time: round(start + time * ratio, 6))
     if ratio != 1.0:
         moved = _stretched_lengths(moved, ratio)
     open_holes = found.holes[len(clips) :]

@@ -10,8 +10,7 @@ from pocketmagpie.effects.base import (
     channel_expressions,
     channels_on_frames,
     colour_channels,
-    covered_frames,
-    enabled_on,
+    enabled_while_covered,
 )
 from pocketmagpie.keys import UNIT, on_frames, sendcmd_script
 
@@ -127,7 +126,7 @@ def highlights(
 
 def screened_over_shot(on: Canvas, light: str, commands: list[str]) -> str:
     name = f"{on.instance}_shot"
-    enabled = enabled_on(covered_frames(on), on.fps)
+    enabled = enabled_while_covered(on)
     return (
         f"split[{name}_keep][{name}_in];"
         f"[{name}_in]{sent(commands)}{light},format=gbrp"

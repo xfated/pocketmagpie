@@ -9,15 +9,16 @@ from pocketmagpie.effects.base import (
     KeyedColour,
     KeyedFraction,
     channel_expressions,
-    covered_frames,
     effect,
-    enabled_on,
+    enabled_while_covered,
 )
 from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
 MINIMUM_HALF_LINE = 0.5
 LINE = Keyed(0, 0.2)
 NO_LINE = "1e9"
+# A line drawn up to exactly a pixel lost or gained that row with the last digit of the time.
+EDGE_SLACK_PIXELS = 0.01
 DrawFrom = Literal["start", "end", "middle"]
 DrawOrder = Literal["together", "columns-first", "rows-first"]
 
@@ -114,7 +115,7 @@ def grid(
         f"{plane}='{plane}(X,Y)*(1-{covered})+{value}*{covered}'"
         for plane, value in zip("rgb", channel_expressions(colour, on.fps), strict=True)
     )
-    return f"format=gbrp,geq={mixed}:{enabled_on(covered_frames(on), on.fps)}"
+    return f"format=gbrp,geq={mixed}:{enabled_while_covered(on)}"
 
 
 def _distance(along: str, cell: float, cells: int) -> str:
@@ -151,8 +152,11 @@ def _added(length: float, half: str) -> str:
 def _span(along: str, share: str, length: float, half: str, draw_from: DrawFrom) -> str:
     if draw_from == "end":
         reach = f"{share}*{_added(length, half)}"
-        return f"between({along},{length:.6f}-{reach},{_added(length, half)})"
-    if draw_from == "middle":
+        low = f"{length:.6f}-{reach}"
+        high = _added(length, half)
+    elif draw_from == "middle":
         reach = f"{share}*{_added(length / 2, half)}"
-        return f"between({along},{length / 2:.6f}-{reach},{length / 2:.6f}+{reach})"
-    return f"between({along},-{half},{share}*{length:.6f})"
+        low, high = f"{length / 2:.6f}-{reach}", f"{length / 2:.6f}+{reach}"
+    else:
+        low, high = f"-{half}", f"{share}*{length:.6f}"
+    return f"between({along},{low}-{EDGE_SLACK_PIXELS},{high}+{EDGE_SLACK_PIXELS})"

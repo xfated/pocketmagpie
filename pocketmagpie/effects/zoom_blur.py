@@ -5,7 +5,7 @@ from pydantic import Field
 from pocketmagpie.effects.base import (
     Canvas,
     KeyedFraction,
-    covered_frames,
+    covered_near_the_shot,
     effect,
 )
 from pocketmagpie.keys import UNIT, expression
@@ -50,7 +50,7 @@ def zoom_blur(
     ] = 0.6,
 ) -> str:
     """Punch in and blur outwards from a point, for a few frames on a hit."""
-    covered = covered_frames(on)
+    covered = covered_near_the_shot(on)
     first, stop = ((edge - 0.5) / on.fps for edge in (covered.start, covered.stop))
 
     def inside(seconds: str) -> str:
