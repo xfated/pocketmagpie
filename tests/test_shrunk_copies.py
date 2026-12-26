@@ -73,7 +73,7 @@ def test_a_scene_drawn_from_copies_is_the_same_to_the_pixel(folder, monkeypatch)
     growing = inset(0.5)
     growing["box"] |= zoom
     insets = [inset(0.2, freeze=True), growing, inset(0.8, speed=2)]
-    clips = [{"clip": "c001", "in": 0.3, "until": 0.3}]
+    clips = [{"clip": "c001", "in": 0.3, "until": 1}]
     pmag("build", json.dumps({"clips": clips, "insets": insets}))
     from_the_clips = pictures_of_the_final()
 
