@@ -108,11 +108,12 @@ def test_a_small_render_does_not_go_ahead_of_one_that_waits():
 
 def test_a_waiting_render_ends_when_the_render_is_stopped():
     budget, stopped = MachineBudget(10), threading.Event()
-    stopped.set()
     token = tools.stop.set(stopped)
     try:
-        with budget.holding(10), pytest.raises(KeyboardInterrupt), budget.holding(1):
-            pass
+        with budget.holding(10), pytest.raises(KeyboardInterrupt):
+            stopped.set()
+            with budget.holding(1):
+                pass
     finally:
         tools.stop.reset(token)
 

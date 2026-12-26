@@ -27,6 +27,9 @@ TILTING = (
 )
 FONT_NAME = re.compile(r"^[\w .\-]{1,80}$")
 MOST_SECONDS_WITHOUT_WORK = 180
+# One render, with its browser and ffmpeg, took up to 750 MB.
+BYTES_AN_ENGINE_RENDER = 800 * 1024**2
+PROCESSORS_AN_ENGINE_RENDER = 2
 # Keeps the words from ending the script or starting an entity in the page.
 SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
 ANY_POINT_SIZE = 12

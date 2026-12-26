@@ -68,8 +68,17 @@ def uv() -> str:
     return found
 
 
+# The threads of PyTorch on Linux wait for each other in a busy loop. Beside one ffmpeg on
+# 4 processors a cut-out took 80 s, with this shorter loop 57 s, and alone 31 and 33 s.
+SHORT_WAITING_LOOP = {"GOMP_SPINCOUNT": "10000"}
+
+
 def environment(*, offline: bool) -> dict[str, str]:
-    env = {"HOME": str(Path.home()), "HF_HUB_DISABLE_TELEMETRY": "1"}
+    env = {
+        "HOME": str(Path.home()),
+        "HF_HUB_DISABLE_TELEMETRY": "1",
+        **SHORT_WAITING_LOOP,
+    }
     if offline:
         env |= OFFLINE
     else:
