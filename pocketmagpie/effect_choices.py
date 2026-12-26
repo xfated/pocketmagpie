@@ -2,7 +2,7 @@ import difflib
 import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -12,17 +12,21 @@ from pocketmagpie.state import State, UserError, config_path, locked
 from pocketmagpie.taste import checked_video_types, type_set
 
 NAME_LENGTH = 60
-ABOUT_LENGTH = 200
+CONDITION_LENGTH = 200
+GUIDE_LENGTH = 1500
 MAX_CHOICES = 300
+
+Answer = Literal["liked", "sometimes", "disliked"]
 
 
 class EffectChoice(State):
     effect: str
-    is_liked: bool
+    choice: Answer
+    condition: str = Field(default="", exclude_if=lambda condition: not condition)
     video_types: list[str] = Field(
         default_factory=list, exclude_if=lambda all_: not all_
     )
-    about: str = Field(default="", exclude_if=lambda about: not about)
+    guide: str = Field(default="", exclude_if=lambda guide: not guide)
 
 
 class EffectChoices(State):
@@ -84,29 +88,76 @@ def _named(names: Sequence[str], is_own_name: bool) -> list[str]:
     return list(by_key.values())
 
 
+def _checked_condition(answer: Answer, condition: str) -> str:
+    kept = checked_text(condition, CONDITION_LENGTH, "A condition")
+    if answer == "sometimes" and not kept:
+        raise UserError(
+            "An effect that is only liked sometimes needs to say when. Fix: add "
+            '--condition, such as "Only on places, never on people"'
+        )
+    return kept
+
+
+def _checked_guide(guide: str, names: Sequence[str], is_own_name: bool) -> str:
+    filled = "\n".join(line.rstrip() for line in guide.splitlines() if line.strip())
+    kept = checked_text(filled, GUIDE_LENGTH, "A guide", lines=True)
+    if not kept:
+        return kept
+    listed = {name.casefold() for name in effect_recipes.recipes()}
+    if not is_own_name or any(name.casefold() in listed for name in names):
+        raise UserError(
+            "A guide is only for an effect that isn't in the effects skill. Fix: give "
+            "it with --own-name and a name of its own, or leave it out"
+        )
+    if len(names) > 1:
+        raise UserError("A guide is for one effect. Fix: name one with --guide")
+    return kept
+
+
+def _refuse_without_guide(made: Sequence[EffectChoice]) -> None:
+    known = _known_names()
+    for each in made:
+        is_own = each.effect.casefold() not in known
+        if is_own and each.choice != "disliked" and not each.guide:
+            raise UserError(
+                f"{each.effect} isn't in the effects skill, so it needs a guide to make "
+                "it again. Fix: add --guide with the idea, when it works, the steps and "
+                "what to adapt"
+            )
+
+
 def choose(
     names: Sequence[str],
-    is_liked: bool,
+    answer: Answer,
     video_types: Sequence[str] = (),
-    about: str = "",
+    condition: str = "",
+    guide: str = "",
     *,
     is_own_name: bool = False,
 ) -> list[EffectChoice]:
     kinds = checked_video_types(video_types)
-    kept_about = checked_text(about, ABOUT_LENGTH, "About")
-    made = [
-        EffectChoice(
-            effect=name, is_liked=is_liked, video_types=kinds, about=kept_about
-        )
-        for name in _named(names, is_own_name)
-    ]
+    kept_condition = _checked_condition(answer, condition)
+    given = _named(names, is_own_name)
+    kept_guide = _checked_guide(guide, given, is_own_name)
     with locked(_path().with_suffix(".lock")):
         by_key = {each.effect.casefold(): each for each in every()}
+        made = [
+            EffectChoice(
+                effect=name,
+                choice=answer,
+                condition=kept_condition,
+                video_types=kinds,
+                guide=kept_guide
+                or (old.guide if (old := by_key.get(name.casefold())) else ""),
+            )
+            for name in given
+        ]
+        _refuse_without_guide(made)
         by_key |= {each.effect.casefold(): each for each in made}
         if len(by_key) > MAX_CHOICES:
             raise UserError(
-                f"At most {MAX_CHOICES} effects can be liked or disliked. Fix: forget "
-                "some with pmag effect-choice forget"
+                f"At most {MAX_CHOICES} effects can be kept. Fix: forget some with "
+                "pmag effect-choice forget"
             )
         EffectChoices(choices=list(by_key.values())).save(_path())
     return made
@@ -118,8 +169,7 @@ def forget(name: str) -> str:
         gone = [each for each in kept if each.effect.casefold() == name.casefold()]
         if not gone:
             raise UserError(
-                "No like or dislike is kept for that effect. Fix: pmag effect-choice "
-                "list"
+                "Nothing is kept for that effect. Fix: pmag effect-choice list"
             )
         EffectChoices(choices=[each for each in kept if each not in gone]).save(_path())
     return gone[0].effect

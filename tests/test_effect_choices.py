@@ -20,12 +20,19 @@ TRIED = [
     "Snap zoom",
 ]
 NEVER_ON_PEOPLE = "On places, vehicles and things, never on people"
+GUIDE = (
+    "Small pictures sit inside things of the place.\n"
+    "Works where one shot has a shape that repeats.\n"
+    "Cut the shapes out, then land a clip in each on the beat.\n"
+    "Change the number of pictures and the shape."
+)
 MOMENT = {"at": "1", "place": "moment", "shot": {"subject": "view", "cut_out": "no"}}
 
 
-def choose(answer, *names, video_types=(), about="", own=False):
+def choose(answer, *names, video_types=(), condition="", guide="", own=False):
     more = [part for each in video_types for part in ("--video-type", each)]
-    more += ["--about", about] if about else []
+    more += ["--condition", condition] if condition else []
+    more += ["--guide", guide] if guide else []
     more += ["--own-name"] if own else []
     return pmag("effect-choice", answer, *names, *more)["choices"]
 
@@ -85,29 +92,39 @@ def keep_technique(name, about="A door opens"):
 
 def choose_the_tried_ones():
     choose("like", "Match cut", "Freeze and introduce")
-    choose("like", "Speed ramp", about=NEVER_ON_PEOPLE)
+    choose("sometimes", "Speed ramp", condition=NEVER_ON_PEOPLE)
     choose("dislike", "Slide over", "Whip", "Negative whip")
     choose("dislike", "Zoom-through", "Snap zoom", video_types=["cinematic"])
 
 
 def test_the_file_holds_each_answer_and_leaves_out_what_is_empty():
     choose_the_tried_ones()
+    choose("like", "Pictures inside things", guide=GUIDE, own=True)
 
     assert effect_choices._path().name == "effect-choices.json"
     assert file() == {
         "choices": [
-            {"effect": "Match cut", "is_liked": True},
-            {"effect": "Freeze and introduce", "is_liked": True},
-            {"effect": "Speed ramp", "is_liked": True, "about": NEVER_ON_PEOPLE},
-            {"effect": "Slide over", "is_liked": False},
-            {"effect": "Whip", "is_liked": False},
-            {"effect": "Negative whip", "is_liked": False},
+            {"effect": "Match cut", "choice": "liked"},
+            {"effect": "Freeze and introduce", "choice": "liked"},
+            {
+                "effect": "Speed ramp",
+                "choice": "sometimes",
+                "condition": NEVER_ON_PEOPLE,
+            },
+            {"effect": "Slide over", "choice": "disliked"},
+            {"effect": "Whip", "choice": "disliked"},
+            {"effect": "Negative whip", "choice": "disliked"},
             {
                 "effect": "Zoom-through",
-                "is_liked": False,
+                "choice": "disliked",
                 "video_types": ["cinematic"],
             },
-            {"effect": "Snap zoom", "is_liked": False, "video_types": ["cinematic"]},
+            {
+                "effect": "Snap zoom",
+                "choice": "disliked",
+                "video_types": ["cinematic"],
+            },
+            {"effect": "Pictures inside things", "choice": "liked", "guide": GUIDE},
         ]
     }
     assert kept() == file()["choices"]
@@ -133,12 +150,16 @@ def test_effects_fit_offers_the_tried_effects_by_the_kind_of_video(
     found = fit(*video_types)
 
     assert offered(found) == set(TRIED) - never_offered
-    loved = {row["name"]: row.get("about") for row in found["loved"]}
-    assert loved == {
-        "Match cut": None,
-        "Freeze and introduce": None,
-        "Speed ramp": NEVER_ON_PEOPLE,
-    }
+    loved = [(row["name"], row["choice"]) for row in found["loved"]]
+    assert sorted(loved[:2]) == [
+        ("Freeze and introduce", "liked"),
+        ("Match cut", "liked"),
+    ]
+    assert loved[2:] == [("Speed ramp", "sometimes")]
+    last = found["loved"][-1]
+    assert last["condition"] == NEVER_ON_PEOPLE
+    assert last["use"] == effects_fit.ONLY_WHERE
+    assert "use" not in found["loved"][0]
 
 
 def test_the_tried_effects_are_ones_that_pmag_has():
@@ -147,16 +168,114 @@ def test_the_tried_effects_are_ones_that_pmag_has():
 
 def test_a_name_is_kept_with_the_capitals_of_the_list_and_once():
     assert choose("like", "slide OVER", "Slide over") == [
-        {"effect": "Slide over", "is_liked": True}
+        {"effect": "Slide over", "choice": "liked"}
     ]
 
 
-def test_a_new_answer_replaces_the_whole_old_one():
-    choose("like", "Whip", video_types=["cinematic"], about="On hard hits")
+def test_a_new_answer_replaces_the_old_one_with_its_condition_and_kinds():
+    choose("sometimes", "Whip", video_types=["cinematic"], condition="On hard hits")
 
     choose("dislike", "whip")
 
-    assert kept() == [{"effect": "Whip", "is_liked": False}]
+    assert kept() == [{"effect": "Whip", "choice": "disliked"}]
+
+
+@pytest.mark.parametrize("condition", [(), ("--condition", "  ")])
+def test_sometimes_needs_a_condition(condition):
+    said = fails("effect-choice", "sometimes", "Whip", *condition)
+
+    assert "needs to say when. Fix: add --condition" in said
+    assert kept() == []
+
+
+@pytest.mark.parametrize("answer", ["like", "dislike"])
+def test_like_and_dislike_take_no_condition(answer):
+    args = ["effect-choice", answer, "Whip", "--condition", "Indoors"]
+
+    result = CliRunner().invoke(app, args)
+
+    assert result.exit_code != 0
+    assert kept() == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["like"], ["sometimes", "--condition", "Indoors"]],
+)
+def test_a_liked_effect_of_their_own_needs_a_guide(args):
+    said = fails("effect-choice", *args, "Gold wall", "--own-name")
+
+    assert "needs a guide" in said
+    assert "Fix: add --guide" in said
+    assert kept() == []
+
+
+def test_a_disliked_own_name_and_a_saved_technique_need_no_guide():
+    keep_technique("slow_door")
+
+    choose("dislike", "Gold wall", own=True)
+    choose("like", "slow_door")
+
+    assert [each["effect"] for each in kept()] == ["Gold wall", "slow_door"]
+
+
+@pytest.mark.parametrize(
+    "names, own, said",
+    [
+        (["Whip"], False, "only for an effect that isn't in the effects skill"),
+        (["whip"], True, "only for an effect that isn't in the effects skill"),
+        (["Gold wall"], False, "There is no effect called Gold wall"),
+        (["Gold wall", "Tin roof"], True, "A guide is for one effect"),
+    ],
+)
+def test_a_guide_is_for_one_effect_that_is_not_in_the_list(names, own, said):
+    more = ["--own-name"] if own else []
+
+    assert said in fails("effect-choice", "like", *names, "--guide", GUIDE, *more)
+    assert kept() == []
+
+
+def test_a_guide_stays_until_another_is_given():
+    choose("like", "Gold wall", guide=GUIDE, own=True)
+
+    choose("sometimes", "gold WALL", condition="At the end", own=True)
+
+    assert kept() == [
+        {
+            "effect": "gold WALL",
+            "choice": "sometimes",
+            "condition": "At the end",
+            "guide": GUIDE,
+        }
+    ]
+    choose("like", "Gold wall", guide="A new way", own=True)
+    assert kept()[0]["guide"] == "A new way"
+
+
+def test_a_guide_keeps_single_line_breaks_and_drops_empty_lines():
+    choose("like", "Gold wall", guide="Idea.  \r\n\n\nSteps.\n", own=True)
+
+    assert kept()[0]["guide"] == "Idea.\nSteps."
+
+
+@pytest.mark.parametrize(
+    "guide, said",
+    [
+        ("x" * 1501, "A guide has"),
+        ("Stand at 1.3521, 103.8198", "never says where"),
+    ],
+)
+def test_a_guide_that_is_too_long_or_says_where_is_refused(guide, said):
+    args = ["effect-choice", "like", "Gold wall", "--own-name", "--guide", guide]
+
+    assert said in fails(*args)
+    assert kept() == []
+
+
+def test_a_guide_of_1500_characters_is_kept():
+    choose("like", "Gold wall", guide="x" * 1500, own=True)
+
+    assert len(kept()[0]["guide"]) == 1500
 
 
 def test_an_unknown_name_is_refused_with_the_closest_and_nothing_is_kept():
@@ -168,26 +287,28 @@ def test_an_unknown_name_is_refused_with_the_closest_and_nothing_is_kept():
 
 
 def test_an_own_name_is_kept_as_written_and_can_be_answered_again():
-    choose("like", "Gold frame wall", own=True)
+    choose("dislike", "Gold frame wall", own=True)
     choose("dislike", "gold frame WALL", own=True)
 
-    assert kept() == [{"effect": "gold frame WALL", "is_liked": False}]
+    assert kept() == [{"effect": "gold frame WALL", "choice": "disliked"}]
 
 
 @pytest.mark.parametrize(
     "args, said",
     [
         (["x" * 61, "--own-name"], "An effect name has 1 to 60 characters"),
-        (["Whip", "--about", "x" * 201], "About has"),
+        (["Whip", "--condition", "x" * 201], "A condition has"),
         (["Whip", "--video-type", " "], "A video type has 1 to 40 characters"),
     ],
 )
 def test_what_is_too_long_or_empty_is_refused(args, said):
-    assert said in fails("effect-choice", "like", *args)
+    assert said in fails("effect-choice", "sometimes", "--condition", "x", *args)
 
 
 def test_at_most_300_are_kept_and_one_of_them_can_still_change():
-    effect_choices.choose([f"own {n}" for n in range(300)], True, is_own_name=True)
+    effect_choices.choose(
+        [f"own {n}" for n in range(300)], "disliked", is_own_name=True
+    )
 
     assert "At most 300" in fails("effect-choice", "like", "Whip")
     choose("dislike", "own 7", own=True)
@@ -200,7 +321,7 @@ def test_forgetting_takes_one_answer_out_whatever_its_capitals():
     assert pmag("effect-choice", "forget", "whip") == {"forgot": "Whip"}
 
     assert [each["effect"] for each in kept()] == ["Snap zoom"]
-    assert "No like or dislike" in fails("effect-choice", "forget", "Whip")
+    assert "Nothing is kept" in fails("effect-choice", "forget", "Whip")
 
 
 def test_a_disliked_name_takes_the_saved_technique_of_that_name_out(planned, index):
@@ -212,30 +333,96 @@ def test_a_disliked_name_takes_the_saved_technique_of_that_name_out(planned, ind
     assert fit()["loved"] == []
 
 
-def test_a_saved_technique_and_an_own_name_say_their_about(planned, index):
-    index("Tide")
+def test_liked_ones_come_before_every_sometimes_one(planned, index):
+    index("Tide", "Whip")
     keep_technique("slow_door")
-    choose("like", "slow_door", about="Only indoors")
-    choose("like", "Gold frame wall", about="For the ending", own=True)
-    choose("like", "Plain zoom", own=True)
+    keep_technique("paper_flip", about="Paper turns")
+    choose("sometimes", "Tide", condition="By water")
+    choose("sometimes", "slow_door", condition="Only indoors")
+    choose("sometimes", "Gold wall", condition="At the end", guide=GUIDE, own=True)
+    choose("like", "Tin roof", guide="Rain on tin", own=True)
+    choose("like", "Whip")
     choose("dislike", "Glitter", own=True)
+
+    loved = fit()["loved"]
+
+    assert [(row["name"], row["choice"]) for row in loved] == [
+        ("Whip", "liked"),
+        ("paper_flip", "liked"),
+        ("Tin roof", "liked"),
+        ("Tide", "sometimes"),
+        ("slow_door", "sometimes"),
+        ("Gold wall", "sometimes"),
+    ]
+    assert loved[1] == {
+        "name": "paper_flip",
+        "about": "Paper turns",
+        "show": "pmag technique show paper_flip --json",
+        "choice": "liked",
+        "use": effects_fit.MAKE_ANEW,
+    }
+    assert loved[2] == {
+        "name": "Tin roof",
+        "choice": "liked",
+        "guide": "Rain on tin",
+        "use": effects_fit.MAKE_ANEW,
+    }
+    assert loved[4]["condition"] == "Only indoors"
+    assert loved[4]["use"] == f"{effects_fit.ONLY_WHERE} {effects_fit.MAKE_ANEW}"
+    assert loved[5] == {
+        "name": "Gold wall",
+        "choice": "sometimes",
+        "condition": "At the end",
+        "guide": GUIDE,
+        "use": f"{effects_fit.ONLY_WHERE} {effects_fit.MAKE_ANEW}",
+    }
+
+
+@pytest.mark.parametrize("about", ["Pictures inside THINGS", GUIDE])
+def test_a_saved_part_and_the_effect_it_shows_are_one(planned, index, about):
+    index("Tide")
+    keep_technique("wall_of_pictures", about=about)
+    choose("like", "Pictures inside things", guide=GUIDE, own=True)
 
     assert fit()["loved"] == [
         {
-            "name": "slow_door",
-            "about": "A door opens Only indoors",
-            "show": "pmag technique show slow_door --json",
-        },
-        {"name": "Gold frame wall", "about": "For the ending"},
-        {"name": "Plain zoom", "about": ""},
+            "name": "Pictures inside things",
+            "about": "",
+            "show": "pmag technique show wall_of_pictures --json",
+            "choice": "liked",
+            "guide": GUIDE,
+            "use": effects_fit.MAKE_ANEW,
+        }
     ]
+
+    choose("dislike", "Pictures inside things", own=True)
+
+    assert fit()["loved"] == []
+
+
+def test_a_sometimes_one_counts_only_for_its_kinds_of_video(planned, index):
+    index("Tide")
+    choose("sometimes", "Tide", condition="By water", video_types=["cinematic"])
+
+    assert fit()["loved"] == []
+    assert fit("Cinematic")["loved"][0]["choice"] == "sometimes"
+
+
+def test_a_sometimes_one_that_does_not_fit_is_not_loved(planned, index):
+    index("Whip")
+    choose("sometimes", "Whip", condition="Indoors")
+    moment = MOMENT | {"place": "ending"}
+
+    found = pmag("effects-fit", "--moments", json.dumps([moment]))
+
+    assert found["loved"] == []
 
 
 def test_a_liked_recipe_that_fits_nowhere_is_not_listed(planned, index):
     index("Tide")
     choose("like", "Whip")
 
-    assert fit()["loved"] == [{"name": "Whip", "about": ""}]
+    assert fit()["loved"] == [{"name": "Whip", "choice": "liked"}]
 
     index("Tide", "Whip")
     moment = MOMENT | {"place": "ending"}
@@ -243,13 +430,14 @@ def test_a_liked_recipe_that_fits_nowhere_is_not_listed(planned, index):
     assert found["loved"] == []
 
 
-def test_without_json_the_answers_and_the_own_names_are_printed(planned, index):
+def test_without_json_the_answers_conditions_and_guides_are_printed(planned, index):
     index("Tide")
     said = CliRunner().invoke(app, ["effect-choice"]).stdout
     assert "None yet" in said
     CliRunner().invoke(
         app,
-        ["effect-choice", "like", "Gold wall", "--own-name", "--about", "At the end"],
+        ["effect-choice", "sometimes", "Gold wall", "--own-name"]
+        + ["--condition", "At the end", "--guide", "Idea.\nSteps."],
     )
     CliRunner().invoke(
         app, ["effect-choice", "dislike", "Whip", "--video-type", "cinematic"]
@@ -260,14 +448,18 @@ def test_without_json_the_answers_and_the_own_names_are_printed(planned, index):
         app, ["effects-fit", "--moments", json.dumps([MOMENT])]
     )
 
-    assert "like  Gold wall: At the end" in listed
-    assert "dislike  [only cinematic]  Whip" in listed
-    assert "  Gold wall: At the end\n" in printed.stdout
+    assert "sometimes  Gold wall: At the end\n    guide: Idea.\n      Steps." in listed
+    assert "disliked  [only cinematic]  Whip" in listed
+    assert (
+        "  Gold wall\n    condition: At the end\n    guide: Idea.\n      Steps.\n"
+        f"    use: {effects_fit.ONLY_WHERE} {effects_fit.MAKE_ANEW}\n"
+    ) in printed.stdout
 
 
-def test_the_log_keeps_no_name_or_about():
+def test_the_log_keeps_no_name_condition_or_guide():
     said = logged(
-        ["effect-choice", "like", "Gold wall", "--about", "At the end", "--own-name"]
+        ["effect-choice", "sometimes", "Gold wall", "--condition", "At the end"]
+        + ["--guide", "Idea", "--own-name"]
     )
 
-    assert said == "effect-choice like <text> --about --own-name"
+    assert said == "effect-choice sometimes <text> --condition --guide --own-name"

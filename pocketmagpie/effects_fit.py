@@ -99,6 +99,11 @@ ONE_INSTANT = 0.001
 LONGEST_UNMEASURED_END: Seconds = 1
 ROUNDED_TIME: Seconds = 0.01
 INDEX = f"{effect_recipes.EFFECTS_SKILL}/effects-index.json"
+ONLY_WHERE = "Use it only where the condition holds."
+MAKE_ANEW = (
+    "An idea to make anew for this video, with its own shapes, clips and timing. "
+    "Never paste saved settings."
+)
 CAMERA_OF_MOVE: dict[Move, Camera] = {
     "static": "still",
     "pan_left": "sideways",
@@ -413,26 +418,63 @@ def _picked_in_turn(
     return picked
 
 
-def _saved_parts(choices: dict[str, EffectChoice]) -> list[effect_recipes.Row]:
-    found = []
+def _answered(choice: EffectChoice | None) -> dict[str, str]:
+    if choice is None:
+        return {"choice": "liked"}
+    said = {
+        "choice": choice.choice,
+        "condition": choice.condition,
+        "guide": choice.guide,
+    }
+    return {key: value for key, value in said.items() if value}
+
+
+def _with_how_to_use(row: dict[str, Any]) -> dict[str, Any]:
+    said = [ONLY_WHERE] if row["choice"] == "sometimes" else []
+    if "guide" in row or "show" in row:
+        said.append(MAKE_ANEW)
+    return row | ({"use": " ".join(said)} if said else {})
+
+
+def _saved_parts(
+    choices: dict[str, EffectChoice],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    by_text = {
+        effect_choices.part_key(text): each
+        for each in choices.values()
+        for text in (each.effect, each.guide)
+        if text
+    }
+    found: list[dict[str, Any]] = []
+    taken = []
     for row in effect_recipes.saved_rows():
-        choice = choices.get(effect_choices.part_key(row["name"]))
+        name, about = map(effect_choices.part_key, (row["name"], row["about"]))
+        choice = choices.get(name) or by_text.get(about)
         if choice is None:
-            found.append(row)
-        elif choice.is_liked:
-            about = " ".join(part for part in (row["about"], choice.about) if part)
-            found.append(row | {"about": about})
-    return found
+            found.append(row | _answered(choice))
+            continue
+        taken.append(choice.effect)
+        if choice.choice == "disliked":
+            continue
+        chosen_texts = {
+            effect_choices.part_key(text) for text in (choice.effect, choice.guide)
+        }
+        if about in chosen_texts:
+            row = row | {"about": ""}
+        if name != effect_choices.part_key(choice.effect):
+            row = row | {"name": choice.effect}
+        found.append(row | _answered(choice))
+    return found, taken
 
 
 def _liked_own_names(
     choices: dict[str, EffectChoice], listed_elsewhere: Sequence[str]
-) -> list[effect_recipes.Row]:
+) -> list[dict[str, Any]]:
     elsewhere = set(map(effect_choices.part_key, listed_elsewhere))
     return [
-        {"name": each.effect, "about": each.about}
+        {"name": each.effect} | _answered(each)
         for key, each in choices.items()
-        if each.is_liked and key not in elsewhere
+        if each.choice != "disliked" and key not in elsewhere
     ]
 
 
@@ -457,12 +499,9 @@ def fit(
     def choice_of(name: str) -> EffectChoice | None:
         return choices.get(effect_choices.part_key(name))
 
-    loved_names = {
-        name for name in entries if (found := choice_of(name)) and found.is_liked
-    }
-    unwanted = {
-        name for name in entries if (found := choice_of(name)) and not found.is_liked
-    }
+    answers = {name: found.choice for name in entries if (found := choice_of(name))}
+    unwanted = {name for name, answer in answers.items() if answer == "disliked"}
+    loved_names = answers.keys() - unwanted
 
     offered = [
         name
@@ -583,17 +622,16 @@ def fit(
         )
 
     best_first = dict(sorted(loved.items(), key=lambda each: -each[1].score))
-    saved_parts = _saved_parts(choices)
-    own_names = _liked_own_names(
-        choices, [*entries, *(row["name"] for row in saved_parts)]
-    )
-    loved_rows = [
-        row | ({"about": about} if (about := choices[key].about) else {})
-        for row in rows(best_first)
-        for key in [effect_choices.part_key(row["name"])]
+    saved_parts, taken = _saved_parts(choices)
+    recipe_rows = [row | _answered(choice_of(row["name"])) for row in rows(best_first)]
+    all_loved = [
+        *recipe_rows,
+        *saved_parts,
+        *_liked_own_names(choices, [*entries, *taken]),
     ]
+    all_loved.sort(key=lambda row: row["choice"] == "sometimes")
     return {
-        "loved": loved_rows + saved_parts + own_names,
+        "loved": [_with_how_to_use(row) for row in all_loved],
         **{kind: rows(in_the_plans_order(found)) for kind, found in chosen.items()},
         "nothing_for": [
             moment.at

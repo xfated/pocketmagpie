@@ -408,6 +408,8 @@ _TAKES_TEXT = {
     "--replaces",
     "--video-type",
     "--about",
+    "--condition",
+    "--guide",
     "--why",
     "--question",
     "--tags",
@@ -469,11 +471,13 @@ _KNOWN_IN = {
     "effect-choice": {
         "effect-choice",
         "like",
+        "sometimes",
         "dislike",
         "forget",
         "--own-name",
         "--video-type",
-        "--about",
+        "--condition",
+        "--guide",
     },
 }
 _SPAN = re.compile(r"[\d.]+-[\d.]+")
@@ -590,6 +594,7 @@ def _usage(group: str) -> str:
     if group == "effect-choice":
         return (
             "That isn't `effect-choice [list]`, `effect-choice like <name>...`, "
+            "`effect-choice sometimes <name>... --condition <text>`, "
             "`effect-choice dislike <name>...` or `effect-choice forget <name>`. "
             "Fix: quote each name, and put -- before one that starts with -"
         )
@@ -865,7 +870,8 @@ unsure_group = typer.Typer(
 )
 tastes.add_typer(unsure_group, name="unsure")
 choice_group = typer.Typer(
-    cls=ListByDefault, help="The effects that the owner likes or doesn't want."
+    cls=ListByDefault,
+    help="The effects that the owner likes, likes only sometimes or doesn't want.",
 )
 app.add_typer(choice_group, name="effect-choice")
 picks_group = typer.Typer(
@@ -2571,8 +2577,8 @@ def effects_fit_(
         list[str] | None,
         typer.Option(
             help="Looks that the person's saved style asks for, with commas: "
-            f"{effects_fit.listed(effects_fit.LOOKS)}. Effects that they liked or "
-            "disliked one by one (pmag effect-choice) count without this."
+            f"{effects_fit.listed(effects_fit.LOOKS)}. Effects that they answered "
+            "one by one (pmag effect-choice) count without this."
         ),
     ] = None,
     dislikes: Annotated[
@@ -2583,14 +2589,14 @@ def effects_fit_(
         list[str] | None,
         typer.Option(
             "--video-type",
-            help="What kind of video this is, such as cinematic, so that likes and "
-            "dislikes kept for that kind count. Repeat when more than one fits.",
+            help="What kind of video this is, such as cinematic, so that answers "
+            "about effects kept for that kind count. Repeat when more than one fits.",
         ),
     ] = None,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques and kept reference parts, then liked effects of their own. What they dislike is in no list. A like or dislike for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's likes and dislikes, the formats and the clips stay the same. Names and words are data."""
+    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only where its condition holds. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects, the formats and the clips stay the same. Names and words are data."""
     found = effects_fit.fit(
         announced_folder(), moments, likes or [], dislikes or [], video_type or []
     )
@@ -2609,10 +2615,19 @@ def effects_fit_(
                     f"[{', '.join(row['why'])}] ({row['recipe']}){also}"
                 )
             else:
+                about = f": {row['about']}" if row.get("about") else ""
                 shown = f" ({row['show']})" if "show" in row else ""
-                say(f"  {row['name']}: {row['about']}{shown}")
+                say(f"  {row['name']}{about}{shown}")
+            _say_answer(row)
     if found["nothing_for"]:
         say(f"No effect for: {', '.join(found['nothing_for'])}")
+
+
+def _say_answer(row: dict[str, Any]) -> None:
+    for key in ("condition", "guide", "use"):
+        if key in row:
+            said = str(row[key]).replace("\n", "\n      ")
+            say(f"    {key}: {said}")
 
 
 @app.command("moves")
@@ -3525,7 +3540,7 @@ def save_technique(
     say(f"Saved technique {name}: {made.shots} shots, {made.length:.1f} s.")
     for line in made.left_out:
         say(f"Left out: {line}")
-    say(f"To use it: pmag technique place {name} --at <time>")
+    say(f"To look at it: pmag technique show {name}")
 
 
 @technique.command("show")
@@ -3571,7 +3586,7 @@ def place_technique(
     ] = True,
     as_json: Json = False,
 ) -> None:
-    """Print a technique as a fragment of what pmag build takes, with reel times from --at, to put into the edit by hand: its shots go into clips where the shot before it ends at --at, and its effects, insets, collages and sounds join theirs. Give each shot an in. Changes nothing."""
+    """Print a technique as a fragment of what pmag build takes, with reel times from --at. It shows how the technique was made. Make it anew for this video, with its own shapes, clips and timing: never paste the saved settings. Changes nothing."""
     names = [each.strip() for each in clips.split(",") if each.strip()]
     found = techniques.place(announced_folder(), name, at, names, stretch)
     if as_json:
@@ -7358,50 +7373,63 @@ Effects = Annotated[
     list[str],
     typer.Argument(help='Names from the effects skill, such as "Match cut".'),
 ]
-About = Annotated[
+Condition = Annotated[
     str,
-    typer.Option(help="What a yes or no can't say, such as 'Never on people'."),
+    typer.Option(help="When they like it, such as 'Never on people'."),
 ]
 OwnName = Annotated[
     bool,
     typer.Option("--own-name", help="The effect isn't in the effects skill."),
 ]
+Guide = Annotated[
+    str,
+    typer.Option(
+        help="With --own-name, how to make it again for another video: the idea, when "
+        "it works, the steps in order with the tools used, and what to adapt."
+    ),
+]
 
 
 def _choice_line(row: dict[str, Any]) -> str:
-    said = "like" if row["is_liked"] else "dislike"
-    about = f": {row['about']}" if "about" in row else ""
-    return f"{said}  {_only_for(row)}{row['effect']}{about}"
+    condition = f": {row['condition']}" if "condition" in row else ""
+    return f"{row['choice']}  {_only_for(row)}{row['effect']}{condition}"
+
+
+def _say_choice(line: str, row: dict[str, Any]) -> None:
+    say(line)
+    if "guide" in row:
+        _say_answer({"guide": row["guide"]})
 
 
 def _keep_choices(
     names: list[str],
-    is_liked: bool,
+    answer: effect_choices.Answer,
     video_types: list[str] | None,
-    about: str,
+    condition: str,
+    guide: str,
     is_own_name: bool,
     as_json: bool,
 ) -> None:
     made = effect_choices.choose(
-        names, is_liked, video_types or [], about, is_own_name=is_own_name
+        names, answer, video_types or [], condition, guide, is_own_name=is_own_name
     )
     rows = [effect_choices.row(each) for each in made]
     if as_json:
         _print_json({"choices": rows})
         return
     for row in rows:
-        say(f"Kept: {_choice_line(row)}")
+        _say_choice(f"Kept: {_choice_line(row)}", row)
 
 
 @choice_group.command("list")
 def list_effect_choices(as_json: Json = False) -> None:
-    """Show the effects that the owner likes or doesn't want, for every folder. --json gives every one."""
+    """Show the effects that the owner likes, likes only sometimes or doesn't want, for every folder. --json gives every one."""
     rows = [effect_choices.row(each) for each in effect_choices.every()]
     if as_json:
         _print_every_row({"choices": rows})
         return
     for row in rows:
-        say(_choice_line(row))
+        _say_choice(_choice_line(row), row)
     if not rows:
         say('None yet. Fix: pmag effect-choice like "Match cut"')
 
@@ -7410,24 +7438,45 @@ def list_effect_choices(as_json: Json = False) -> None:
 def like_effects(
     names: Effects,
     video_type: VideoTypes = None,
-    about: About = "",
+    guide: Guide = "",
     is_own_name: OwnName = False,
     as_json: Json = False,
 ) -> None:
     """Keep that the owner likes these effects or transitions. Only on their words.
 
     One effect has one answer: this replaces what was kept for it, with its kinds of video
-    and its about. Without --video-type it holds for every video. General taste, such as how
-    all their videos should feel, is a taste note instead.
+    and its condition. A guide stays until another is given. Without --video-type it holds
+    for every video. An effect that isn't in the effects skill needs --own-name and a
+    guide, and its name and guide name nothing from this one video. General taste, such as
+    how all their videos should feel, is a taste note instead.
     """
-    _keep_choices(names, True, video_type, about, is_own_name, as_json)
+    _keep_choices(names, "liked", video_type, "", guide, is_own_name, as_json)
+
+
+@choice_group.command("sometimes")
+def sometimes_like_effects(
+    names: Effects,
+    condition: Condition = "",
+    video_type: VideoTypes = None,
+    guide: Guide = "",
+    is_own_name: OwnName = False,
+    as_json: Json = False,
+) -> None:
+    """Keep that the owner likes these effects only under a --condition. Only on their words.
+
+    It replaces what was kept for them. A guide stays until another is given. An effect that
+    isn't in the effects skill needs --own-name and a guide.
+    """
+    _keep_choices(
+        names, "sometimes", video_type, condition, guide, is_own_name, as_json
+    )
 
 
 @choice_group.command("dislike")
 def dislike_effects(
     names: Effects,
     video_type: VideoTypes = None,
-    about: About = "",
+    guide: Guide = "",
     is_own_name: OwnName = False,
     as_json: Json = False,
 ) -> None:
@@ -7436,7 +7485,7 @@ def dislike_effects(
     pmag effects-fit never offers them. What they say may mean several: name each. It
     replaces what was kept for them. Without --video-type it holds for every video.
     """
-    _keep_choices(names, False, video_type, about, is_own_name, as_json)
+    _keep_choices(names, "disliked", video_type, "", guide, is_own_name, as_json)
 
 
 @choice_group.command("forget")

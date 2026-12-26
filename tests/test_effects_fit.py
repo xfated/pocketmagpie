@@ -84,11 +84,11 @@ def names(rows):
 
 
 def like(name):
-    effect_choices.choose([name], True)
+    effect_choices.choose([name], "liked")
 
 
 def dislike(name):
-    effect_choices.choose([name], False)
+    effect_choices.choose([name], "disliked")
 
 
 def test_every_recipe_has_an_entry_and_no_entry_is_without_a_recipe():
@@ -518,7 +518,7 @@ def test_without_json_the_rows_are_printed(planned, index):
 def test_a_long_answer_comes_in_pages(planned, index):
     recipes = list(effect_recipes.recipes())
     index(**{name: {"plain": "word " * 60} for name in recipes})
-    effect_choices.choose(recipes, True)
+    effect_choices.choose(recipes, "liked")
     pages = every_page("effects-fit", "--moments", json.dumps([moment()]))
     assert len(pages) > 1
     assert sum(len(page["loved"]) for page in pages) == len(recipes)
@@ -708,7 +708,7 @@ def test_a_text_style_says_which_other_titles_it_fits(planned, index):
 
 def test_a_loved_text_style_is_not_measured_against_effects(planned, index):
     index(Neon=NEON, Slam={"jobs": ["hit"]})
-    effect_choices.choose(["Neon"], True, is_own_name=True)
+    effect_choices.choose(["Neon"], "liked", guide="Letters glow", is_own_name=True)
     found = fit(titled("dark", at="1"), titled("dark", at="2") | {"job": "hit"})
     assert found["loved"][0]["also_at"] == ["2"]
 

@@ -15,10 +15,13 @@ Run it once, when the plan is saved: `pmag effects-fit --moments '<JSON>' --json
    Say the kind of this video with `--video-type`, such as `--video-type cinematic`, so that what they like and
    dislike for that kind counts.
 
-When they say that they like or don't want one effect or transition, keep it with `pmag effect-choice like` or
-`dislike` (taste); what they say about videos in general is a taste note.
+When they say that they like or don't want one effect or transition, keep it with `pmag effect-choice like`,
+`sometimes` or `dislike` (taste); what they say about videos in general is a taste note. An effect that you made
+up and they liked is kept with `--own-name` and a general `--guide` (taste).
 
-`loved` is what the user likes, with their `about`, and what they saved. What they dislike is never listed. `transitions` fit the joins, `effects` the other
+`loved` is what the user likes and what they saved. Use one that is `sometimes` only where its `condition` holds.
+One with a `guide`, or saved from a video, is made anew for this video, with its own shapes, clips and timing:
+never paste saved settings. What they dislike is never listed. `transitions` fit the joins, `effects` the other
 moments, and `also_at` names other moments that an effect fits as well. `text_styles` say how letters
 can look and `text_animations` how they arrive or change: one style for a title and, if it helps, one
 animation, or plain letters. `at` says where, and `why` what fits. Read the `recipe` file before you use one, and check the

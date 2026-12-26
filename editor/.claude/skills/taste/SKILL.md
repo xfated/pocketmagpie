@@ -16,9 +16,11 @@ There is no fixed style. What the user likes is kept in three places:
   remove it. Each note has `by`, who kept it. The first time in a session you use a note whose
   `by` is `claude`, tell the user in one line. Follow a note with `video_types` only when this
   video is of that kind.
-- Effects they like or don't want, one by one, for every folder: `pmag effect-choice --json`.
-  `pmag effects-fit` follows them, with `--video-type` for the kind of this video. Never use one
-  that they dislike for this kind of video, and follow the `about` of one they like.
+- Effects they like, like only sometimes or don't want, one by one, for every folder:
+  `pmag effect-choice --json`. `pmag effects-fit` follows them, with `--video-type` for the kind
+  of this video. Never use one that they dislike for this kind of video, and use one that is
+  `sometimes` only where its `condition` holds. One with a `guide` is made anew for this video,
+  never pasted from saved settings.
 
 ## Learning it
 
@@ -35,11 +37,17 @@ There is no fixed style. What the user likes is kept in three places:
 - When their words hold only for one kind of video, save the note with `--video-type <kind>`,
   such as `--video-type cinematic`.
 - When they like or don't want one particular effect or transition, keep it as a choice and not
-  as a note: `pmag effect-choice like "Speed ramp" --about "On vehicles, never on people"`, or
-  `dislike`. One sentence can mean several effects, such as "no swipes": name each with its name
-  from the effects skill. Add `--own-name` for one that isn't there, and `--video-type <kind>`
+  as a note: `pmag effect-choice like "Match cut"`, `dislike`, or
+  `sometimes "Speed ramp" --condition "On vehicles, never on people"`. One sentence can mean
+  several effects, such as "no swipes": name each with its name from the effects skill. Add `--own-name` for one that isn't there, and `--video-type <kind>`
   when it holds only for that kind. `pmag effect-choice forget <name>` only on the user's words.
   What they say about videos or effects in general stays a note.
+- An effect that you made up and they liked: keep it with `--own-name` and a `--guide` of at most
+  1,500 characters. The name and the guide are general and name nothing from this one video: no
+  people, places, words on screen or file names. The guide has the idea and what one sees, when
+  it works, the steps in order with the tools used, and what to adapt, without exact settings.
+  Save the part too, as an example to look at: `pmag technique save <name> --shots <shots>
+  --about "<the effect's name>"`.
 - When the user likes a motif, in a pitch, a draft or a comment, keep it with
   `pmag taste add --kind like --topic sound --source "<where they liked it>" "<motif and its
   sound, where it returns>"`.

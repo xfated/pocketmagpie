@@ -38,7 +38,9 @@ list holds, so the plan is made by someone who hasn't seen it.
 Read the plan with `pmag plan show <id> --json`. The planner has already refined it with the taste
 notes. Read them too (`pmag taste --json`), only to choose what the plan leaves open and to avoid what
 the user dislikes. Follow a note with `video_types` only when this video is of that kind. The effects
-they like or don't want are in `pmag effect-choice --json`. Then open the effects skill, run its menu (`menu.md`), and go
+they like, like only sometimes (where the `condition` holds) or don't want are in
+`pmag effect-choice --json`; one with a `guide` is made anew for this video. Then open the
+effects skill, run its menu (`menu.md`), and go
 through the plan move by move. For each one write
 down what makes it: an effect, a recipe, or several together. Cut-outs, drawn shapes, mattes, split
 pictures and animated positions combine into most of what a plan can ask for.

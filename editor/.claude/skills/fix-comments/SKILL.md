@@ -72,8 +72,9 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
      for that kind of video. Write the cause you found and
      not only the thing they named, so that the next video avoids it. A comment can be both.
      When they like or don't want one particular effect or transition, keep that with `pmag
-     effect-choice like` or `dislike` (taste) instead of a note, with `--video-type <kind>` when it
-     holds only for that kind of video; what they say in general is the note.
+     effect-choice like`, `sometimes` or `dislike` (taste) instead of a note, with `--video-type <kind>`
+     when it holds only for that kind of video; what they say in general is the note. One that you
+     made up and they liked needs `--own-name` and a general `--guide` (taste).
    - Unsure whether it is general: keep it for this video and ask once in the chat.
    - A lesson that a skill of this kit should teach every session, not only this user's
      taste (such as a way to use an effect well): ask the user once
