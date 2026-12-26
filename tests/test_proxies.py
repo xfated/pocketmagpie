@@ -324,3 +324,11 @@ def test_proxies_wait_for_room_and_make_nothing_when_memory_stays_short(
     with pytest.raises(ShortOfMemory):
         make_proxies(folder)
     assert not proxy_path(folder, clips(folder)[0]).exists()
+
+
+def test_a_calm_clip_takes_far_less_room_than_the_bitrate(folder):
+    add(folder, "landscape.mp4")
+    make_proxies(folder)
+    [clip] = clips(folder)
+    megabits = proxy_path(folder, clip).stat().st_size * 8 / 1e6
+    assert megabits < 0.5 * presets(folder).proxy.bitrate_mbps * clip.video.duration
