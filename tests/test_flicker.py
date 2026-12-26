@@ -373,21 +373,42 @@ def pulse(lamp, fps, lit):
 
 
 def edges_kept(pictures):
-    pulsing = flicker.pulsing_pixels(pictures, 60, 100)
-    return flicker.edges_kept(pictures, 3, pulsing)
+    return flicker.edges_kept(pictures, 60, 100, 3)
+
+
+def lit_by_a_lamp(pictures):
+    return pictures * (0.1 + 0.9 * pulse(100, 60, 0.2)) + sensor_noise(1)
 
 
 def test_a_mean_loses_the_edges_of_what_moves():
+    limit = flicker.LEAST_EDGES_KEPT
     assert edges_kept(passing_leaves(5)) < 0.5
-    assert edges_kept(passing_leaves(1.6)) < flicker.LEAST_EDGES_KEPT
+    assert edges_kept(passing_leaves(1.6)) < limit
+    assert edges_kept(lit_by_a_lamp(passing_leaves(5))) < limit
 
 
 def test_noise_and_strong_lamps_are_not_taken_for_movement():
     leaves = passing_leaves(0)
     dark = 26 + sensor_noise(2.5)
-    lit_by_a_lamp = leaves * (0.3 + 0.7 * pulse(100, 60, 0.5)) + sensor_noise(1)
-    for still in (leaves + sensor_noise(3), dark, lit_by_a_lamp, np.zeros_like(leaves)):
+    corner = leaves.copy()
+    corner[:, :80, :120] = lit_by_a_lamp(leaves)[:, :80, :120]
+    stills = (leaves + sensor_noise(3), dark, lit_by_a_lamp(leaves), corner)
+    for still in (*stills, np.zeros_like(leaves)):
         assert edges_kept(still) > flicker.LEAST_EDGES_KEPT
+
+
+def test_the_second_that_moves_most_decides(folder, monkeypatch):
+    moving, still = passing_leaves(5), passing_leaves(0)
+    monkeypatch.setattr(flicker, "_pictures", lambda *_: iter([still, moving, still]))
+    found = flicker._measured(folder, None, 0, 3, 60)
+    assert found.edges_kept == pytest.approx(edges_kept(moving), abs=0.001)
+
+
+def test_every_rate_leaves_paces_to_compare_a_lamp_with():
+    nothing = np.zeros((250, 1, 1), np.float32)
+    for fps in np.arange(24, 250, 0.1):
+        for lamp in flicker.LAMPS:
+            assert not flicker.pulsing_pixels(nothing, fps, lamp).any()
 
 
 @pytest.mark.parametrize("lit", [0.2, 0.8])

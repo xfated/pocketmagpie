@@ -73,10 +73,9 @@ BESIDE_THE_PACE: tuple[Hertz, ...] = (
     *(-9.5, -8, -6.5, -5, -3.5),
     *(3.5, 5, 6.5, 8, 9.5),
 )
-# A lamp that is lit for a short part of its turn also pulses at two, three and four times its
-# pace: at 50 pictures a second a lamp of 120 Hz shows at 20 Hz and at 10 Hz.
-OVERTONES = (2, 3, 4)
-CLOSE_TO_AN_OVERTONE: Hertz = 2
+# A lamp that is lit for a short part of its turn also pulses at twice its pace: at 50 pictures
+# a second a lamp of 120 Hz shows at 20 Hz and at 10 Hz.
+CLOSE_TO_THE_OVERTONE: Hertz = 2
 LEVELS_OF_A_PULSE = 3
 TIMES_THE_MOVEMENT = 3
 # In footage without lamps, most with a moving camera, at most 0.00003 of the picture seemed
@@ -177,18 +176,25 @@ def pulsing_pixels(pictures: Pictures, fps: float, lamp: Hertz) -> Pixels:
     pace = pace_seen(lamp, fps)
     if pace < SLOWEST_PACE or len(pictures) < FEWEST_PICTURES_TO_MEASURE:
         return np.zeros(pictures.shape[1:], bool)
-    overtones = [pace_seen(lamp * times, fps) for times in OVERTONES]
+    overtone = pace_seen(2 * lamp, fps)
     beside = [
         other
         for other in (pace + away for away in BESIDE_THE_PACE)
-        if 2 < other < fps / 2
-        and all(abs(other - tone) > CLOSE_TO_AN_OVERTONE for tone in overtones)
+        if 2 < other < fps / 2 and abs(other - overtone) > CLOSE_TO_THE_OVERTONE
     ]
     found, *others = _pulses(pictures, fps, [pace, *beside])
     movement = np.max(others, axis=0)
     pulsing = (found > LEVELS_OF_A_PULSE) & (found > TIMES_THE_MOVEMENT * movement)
     pixels: Pixels = pulsing.reshape(pictures.shape[1:])
     return pixels
+
+
+def _rows_evened(pictures: Pictures) -> Pictures:
+    # A phone's camera reads one row after another, so a lamp that lights a whole room
+    # dims each row at its own time.
+    rows = pictures.mean(axis=2, keepdims=True) + 1
+    evened: Pictures = pictures * (rows.mean(axis=0) / rows)
+    return evened
 
 
 def _edges(pictures: Pictures, looked_at: Pixels) -> float:
@@ -202,20 +208,22 @@ def _edges(pictures: Pictures, looked_at: Pixels) -> float:
     return total / max(compared, 1)
 
 
-def edges_kept(pictures: Pictures, in_a_mean: int, pulsing: Pixels) -> float:
+def edges_kept(pictures: Pictures, fps: float, lamp: Hertz, in_a_mean: int) -> float:
     means = len(pictures) // in_a_mean
-    filmed = pictures[: means * in_a_mean]
     if not means:
         return 1.0
+    pictures = _rows_evened(pictures)
+    steady = ~pulsing_pixels(pictures, fps, lamp)
+    filmed = pictures[: means * in_a_mean]
     evened = filmed.reshape(means, in_a_mean, *filmed.shape[1:]).mean(axis=1)
-    kept = _edges(evened, ~pulsing) + EDGES_OF_NOISE
-    return min(1.0, kept / (_edges(filmed, ~pulsing) + EDGES_OF_NOISE))
+    kept = _edges(evened, steady) + EDGES_OF_NOISE
+    return min(1.0, kept / (_edges(filmed, steady) + EDGES_OF_NOISE))
 
 
-def _lamps_to_look_for(fps: float) -> list[Hertz]:
+def _pictures_in_a_mean_by_lamp(fps: float) -> dict[Hertz, int]:
     if fps > MOST_PICTURES_A_SECOND:
-        return []
-    return [lamp for lamp in LAMPS if pictures_to_even(lamp, fps)]
+        return {}
+    return {lamp: n for lamp in LAMPS if (n := pictures_to_even(lamp, fps))}
 
 
 def _windows(start: Seconds, end: Seconds) -> list[Seconds]:
@@ -249,15 +257,14 @@ def _pictures(
 def _measured(
     folder: Folder, file: File, start: Seconds, end: Seconds, fps: float
 ) -> Flicker:
-    in_means = {
-        lamp: pictures_to_even(lamp, fps) or 1 for lamp in _lamps_to_look_for(fps)
-    }
-    shares, kept = dict.fromkeys(in_means, 0.0), dict.fromkeys(in_means, 1.0)
+    in_a_mean_by_lamp = _pictures_in_a_mean_by_lamp(fps)
+    shares = dict.fromkeys(in_a_mean_by_lamp, 0.0)
+    kept = dict.fromkeys(in_a_mean_by_lamp, 1.0)
     for pictures in _pictures(folder, file, start, end, fps):
-        for lamp, in_a_mean in in_means.items():
-            pulsing = pulsing_pixels(pictures, fps, lamp)
-            shares[lamp] = max(shares[lamp], float(pulsing.mean()))
-            kept[lamp] = min(kept[lamp], edges_kept(pictures, in_a_mean, pulsing))
+        for lamp, in_a_mean in in_a_mean_by_lamp.items():
+            share = float(pulsing_pixels(pictures, fps, lamp).mean())
+            shares[lamp] = max(shares[lamp], share)
+            kept[lamp] = min(kept[lamp], edges_kept(pictures, fps, lamp, in_a_mean))
     lamp = max(shares, key=shares.__getitem__)
     return Flicker(
         lamp=lamp if shares[lamp] >= SHARE_OF_THE_PICTURE else None,
@@ -282,7 +289,7 @@ def _seconds_reused_when_a_cut_moves(
 def flicker_in(
     folder: Folder, file: File, start: Seconds, end: Seconds, fps: float
 ) -> Flicker:
-    if not _lamps_to_look_for(fps):
+    if not _pictures_in_a_mean_by_lamp(fps):
         return Flicker(lamp=None, share=0, edges_kept=1)
     first, last = _seconds_reused_when_a_cut_moves(
         start, end, moving_video(file).duration
@@ -351,6 +358,6 @@ def clip_flicker(
         clip=clip,
         start=start,
         end=end,
-        looked=bool(_lamps_to_look_for(fps)),
+        looked=bool(_pictures_in_a_mean_by_lamp(fps)),
         pictures=_auto_pictures_in_a_mean(found, fps),
     )
