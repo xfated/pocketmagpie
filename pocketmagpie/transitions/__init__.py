@@ -1,6 +1,7 @@
 from pocketmagpie import toolkit
 from pocketmagpie.transitions.base import (
     CUT,
+    SOFT_JOINS,
     TRANSITIONS,
     Finished,
     Side,
@@ -22,6 +23,7 @@ toolkit.load_tools(__name__)
 
 __all__ = [
     "CUT",
+    "SOFT_JOINS",
     "TRANSITIONS",
     "Finished",
     "Side",
