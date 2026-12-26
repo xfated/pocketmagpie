@@ -13,7 +13,7 @@ from pocketmagpie import pipeline
 from pocketmagpie.cli import app
 from pocketmagpie.colour import quote, to_rgb
 from pocketmagpie.health import SHORT_OF_MEMORY, ShortOfMemory
-from pocketmagpie.presets import HARDWARE, fit, presets
+from pocketmagpie.presets import fit, presets
 from pocketmagpie.proxies import (
     clips,
     keeps_every_frame,
@@ -326,7 +326,6 @@ def test_proxies_wait_for_room_and_make_nothing_when_memory_stays_short(
     assert not proxy_path(folder, clips(folder)[0]).exists()
 
 
-@pytest.mark.skipif(HARDWARE, reason="a Mac's own encoder has no such setting")
 def test_a_calm_clip_takes_far_less_room_than_the_bitrate(folder):
     add(folder, "landscape.mp4")
     make_proxies(folder)
