@@ -5,13 +5,15 @@ from typing import Any
 import numpy as np
 import pytest
 from contracts import checks
-from helpers import build_two_shots, ffmpeg, pmag
+from helpers import build_two_shots, ffmpeg, pmag, save_fake_cutouts
 
-from pocketmagpie import effects, keys, maps, render
-from pocketmagpie.proxies import make_proxies
-from pocketmagpie.scan import scan
+from pocketmagpie import cutouts, effects, keys, maps, render
+from pocketmagpie.cutouts import Of
+from pocketmagpie.health import ShortOfMemory
+from pocketmagpie.proxies import clips, make_proxies, ready_proxy
+from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import FolderSettings, open_folder
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import ToolError, run_tool
 
 FPS = 30
 LONG_EDGE = 128
@@ -295,3 +297,115 @@ def test_a_time_between_two_frames_stays_between_them():
     moved = render.moved_to_piece(use, FIRST_FRAME, 3600 * FPS, FPS)
     [key] = moved.settings["opacity"]
     assert key["at"] == pytest.approx(3600 + 0.25 / FPS, abs=1e-5)
+
+
+def stills(count):
+    return pmag("frames", "--edit", "--count", count)
+
+
+def test_stills_of_a_drafted_edit_come_from_its_shots(folder, monkeypatch):
+    monkeypatch.setattr(render, "FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL", 0)
+    drawn_layer = effect("rain", 0.1, 1.5)
+    pmag("build", json.dumps(reel(effects_=[drawn_layer, *whole_reel_looks(1.7)])))
+    pmag("render", "--draft")
+    kept = segments(folder)
+    stills(3)
+    assert segments(folder) == kept
+
+
+def test_a_draft_uses_the_shots_drawn_for_a_close_look(folder):
+    pmag("build", json.dumps(reel(effects_=whole_reel_looks(1.7))))
+    stills(6)
+    kept = segments(folder)
+    assert sorted(map(frames_in, kept)) == [15, 18, 18]
+    pmag("render", "--draft")
+    assert segments(folder) == kept
+
+
+def test_a_still_of_a_long_shot_does_not_draw_all_of_it(folder, monkeypatch):
+    monkeypatch.setattr(render, "FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL", 5)
+    pmag("build", json.dumps(reel(effects_=[effect("rain", 0.1, 1.5)])))
+    stills(3)
+    assert max(map(frames_in, segments(folder))) < 15
+
+
+def traced_late_in_the_first_shot(folder, good):
+    file = next(each for each in clips(folder) if each.clip == "c001")
+    proxy = read_video(ready_proxy(folder, file))
+    shape = proxy.height, proxy.width
+    everything = np.ones(shape, bool)
+    saved = save_fake_cutouts(
+        *(folder, "c001", 1, 1.5, Of.things, (0.5, 0.5), shape),
+        lambda _: everything,
+        good=good,
+    )
+    trace = effect("trace", 0.3, 0.45, around={"at": [0.5, 0.5]})
+    pmag("build", json.dumps(reel(effects_=[trace])))
+    return saved
+
+
+def first_still():
+    return pmag("frames", "--edit", "--start", 0, "--end", 0, "--count", 1)
+
+
+@pytest.mark.parametrize("frames_a_still", [0, 45])
+def test_a_bad_cut_out_later_in_the_shot_does_not_refuse_a_still(
+    folder, monkeypatch, frames_a_still
+):
+    monkeypatch.setattr(render, "FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL", frames_a_still)
+    traced_late_in_the_first_shot(folder, good=False)
+    first_still()
+    with pytest.raises(AssertionError, match="judged bad"):
+        pmag("frames", "--edit", "--start", 0.4, "--end", 0.4, "--count", 1)
+
+
+@pytest.mark.parametrize("frames_a_still", [0, 45])
+def test_a_missing_cut_out_later_in_the_shot_is_not_made_for_a_still(
+    folder, monkeypatch, frames_a_still
+):
+    monkeypatch.setattr(render, "FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL", frames_a_still)
+    traced_late_in_the_first_shot(folder, good=True).unlink()
+    made = []
+    monkeypatch.setattr(cutouts, "clip_cutouts", lambda *_: made.append(1))
+    first_still()
+    assert not made
+
+
+def test_asking_if_a_shot_is_drawn_makes_nothing(folder, monkeypatch):
+    monkeypatch.setattr(render, "FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL", 0)
+    plan = reel()
+    square = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]
+    shape = {"points": square, "at": 1.0}
+    plan["clips"][0]["zones"] = [{"shape": shape, "grade": {"exposure": 0.5}}]
+    pmag("build", json.dumps(plan))
+    first_still()
+    masks = (folder.state / "cache/effects/zones").glob("*.mkv")
+    assert max(map(frames_in, masks)) < 15
+
+
+def test_a_shot_that_fails_as_a_whole_still_gives_single_stills(folder, monkeypatch):
+    play = render._play_into
+
+    def fails_for_whole_shots(folder, output, sources, options, timeout):
+        if options[options.index("-frames:v") + 1] == "15":
+            raise ToolError("ffmpeg failed")
+        return play(folder, output, sources, options, timeout)
+
+    monkeypatch.setattr(render, "_play_into", fails_for_whole_shots)
+    pmag("build", json.dumps(reel()))
+    first_still()
+    assert max(map(frames_in, segments(folder))) < 15
+
+
+def test_stills_are_not_tried_again_after_a_long_wait(folder, monkeypatch):
+    tried = []
+
+    def waits_in_vain(*_, **__):
+        tried.append(1)
+        raise ShortOfMemory("too little memory")
+
+    monkeypatch.setattr(render, "reel_frames", waits_in_vain)
+    pmag("build", json.dumps(reel()))
+    with pytest.raises(AssertionError, match="too little memory"):
+        first_still()
+    assert len(tried) == 1
