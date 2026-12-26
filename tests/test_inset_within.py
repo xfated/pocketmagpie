@@ -17,7 +17,6 @@ from test_insets import (
 from test_string_matte import keys
 from typer.testing import CliRunner
 
-from pocketmagpie import techniques
 from pocketmagpie.cli import app
 from pocketmagpie.keys import moved_in_time
 
