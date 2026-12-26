@@ -121,7 +121,7 @@ def trace(
             description="Rounds off steps and small detail of the outline, part of "
             "the height.",
         ),
-    ] = 0.002,
+    ] = 0.0015,
     holes: Annotated[
         bool, Field(description="Also go round the holes in the object.")
     ] = False,

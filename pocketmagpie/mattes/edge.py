@@ -1,3 +1,4 @@
+from math import ceil, floor
 from typing import NamedTuple
 
 import cv2
@@ -118,22 +119,41 @@ def _at_rows(edge: Edges, rows: int) -> Edges:
     return np.asarray(cv2.resize(edge[:, None], (1, rows)), np.float32).ravel()
 
 
+def _edge_since(edges: Edges, since: float) -> Edges:
+    last = len(edges) - 1
+    if since < 0:
+        return np.asarray(edges[0] + _steady_step(edges[:3]) * since)
+    if since > last:
+        return np.asarray(edges[last] + _steady_step(edges[-3:]) * (since - last))
+    low, high = floor(since), ceil(since)
+    return np.asarray(edges[low] + (edges[high] - edges[low]) * (since - low))
+
+
+def _steady_step(edges: Edges) -> Edges:
+    steps = np.diff(edges, axis=0)
+    if not len(steps):
+        return np.zeros_like(edges[0])
+    keeps_on = (np.sign(steps) == np.sign(steps[0])).all(axis=0)
+    slowest = np.sign(steps[0]) * np.abs(steps).min(axis=0)
+    return np.where(keeps_on, slowest, 0).astype(np.float32)
+
+
 def shown_up_to(
     crossings: list[Crossing | None],
-    numbers: list[int],
+    numbers: list[float],
     shape: tuple[int, int],
     grown_pixels: int,
 ) -> NDArray[np.uint8]:
     entered = [
         (each, number - each.first_seen)
         for each, number in zip(crossings, numbers, strict=True)
-        if each and number >= each.first_seen
+        if each and (number >= each.first_seen or not each.first_seen)
     ]
     if not entered:
         return np.full(shape, WHITE, np.uint8)
     rows, columns = shape
     still_crossing = [
-        _at_rows(each.edges[since], rows)
+        _at_rows(_edge_since(each.edges, since), rows)
         for each, since in entered
         if since < len(each.edges)
     ]
