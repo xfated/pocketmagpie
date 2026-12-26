@@ -1,91 +1,179 @@
-import math
 import random
+import re
 from collections import Counter
-from collections.abc import Callable, Iterable
-from typing import Annotated, Any, NamedTuple
+from collections.abc import Callable, Sequence
+from typing import Annotated, Any, Literal, NamedTuple, get_args
 
-from pydantic import AfterValidator, Field, TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError
 
 from pocketmagpie import effects_menu
+from pocketmagpie.analyse import saved_movements
 from pocketmagpie.chat import KIT
 from pocketmagpie.edit import wrong_fields
-from pocketmagpie.state import Folder, State, UserError
+from pocketmagpie.motion import Move
+from pocketmagpie.presets import presets
+from pocketmagpie.project import project_settings
+from pocketmagpie.proxies import clips
+from pocketmagpie.state import (
+    Folder,
+    Seconds,
+    State,
+    UserError,
+    refuse_unknown_clip,
+)
 
-PLACES = ("opening", "join", "moment", "ending", "stretch")
-FACTS = {
-    "person": "a person",
-    "animal": "an animal",
-    "thing": "one object that is the subject",
-    "landmark": "a known building or sight",
-    "sky": "open sky",
-    "water": "sea, lake, river or pool",
-    "light": "the sun or another strong light",
-    "opening": "a window, door or arch to look through",
-    "lines": "long clear lines or fine shapes, as of a bridge or branches",
-    "wide": "a wide view",
-    "outline": "one whole, clear subject to cut out",
-    "crossing": "someone or something close passes across the whole picture",
-    "still": "the camera holds still",
-    "skyline": "mountains or buildings against the sky",
-    "mirror": "still water that mirrors the view",
-    "rain": "rain or puddles",
-    "night": "it is night",
-    "lamps": "lamps or other small bright lights",
-    "fast": "fast movement",
-    "new_light": "the next shot has another light, such as dusk after day",
-    "colours": "several clearly different colours",
-    "many": "many different clips to show at once",
-    "aerial": "seen from high up",
-    "driving": "filmed from a moving vehicle",
-    "screen": "it is about something on a phone or computer screen",
+Place = Literal["opening", "join", "moment", "ending", "stretch"]
+YesNo = Literal["yes", "no"]
+Side = Literal["shot", "next"]
+Camera = Literal["still", "sideways", "up_down", "forward", "back", "shaky"]
+VideoShape = Literal["wide", "upright"]
+Has = Literal[
+    "words",
+    "place_names",
+    "numbers",
+    "many_clips",
+    "screen",
+    "same_framing",
+    "empty_place",
+]
+HAS: dict[Has, str] = {
+    "words": "words to put on screen",
     "place_names": "names of places to show or say",
     "numbers": "a number to tell",
-    "words": "words to put on screen",
-    "same_framing": "two shots framed the same",
-    "dark_shape": "a large dark shape, such as a silhouette",
-    "falling_water": "a waterfall or pouring water",
-    "pieces": "two or more separate whole things to cut out",
-    "empty_place": "the same take also shows the place without them there",
-    "upright_video": "the finished video is upright",
-    "wide_video": "the finished video is wide",
+    "many_clips": "many different clips to show at once",
+    "screen": "it is about something on a phone or computer screen",
+    "same_framing": "both shots are framed the same",
+    "empty_place": "the same take also shows the place without them",
 }
-KNOWN = f"places are {', '.join(PLACES)}; facts are " + ", ".join(
-    f"{fact} ({meaning})" for fact, meaning in FACTS.items()
-)
+LOOKS = {
+    "clean": "simple and smooth",
+    "glow": "light, flares and flashes",
+    "glass": "clear glass",
+    "film": "old film, tape or cinema",
+    "camera": "seen through a camera or its screen",
+    "paper": "paper, print and stickers",
+    "drawn": "drawn or painted lines",
+    "tiles": "tiles, blocks and pieces",
+    "collage": "several clips at once",
+    "cutouts": "people or things cut out",
+    "colour": "play with colour",
+    "words": "lettering",
+    "maps": "maps and routes",
+    "magic": "something impossible happens in the place itself",
+    "punchy": "hard hits on the beat",
+    "dreamy": "soft and slow",
+}
 MOST_MOMENTS = 12
-SHOWN = 8
+SHOWN_OF_A_KIND = 6
 LEAST_OTHERS = 3
 HELPER = 1
+POINTS_FOR_A_NEED = 0.5
+POINTS_FOR_A_LIKED_LOOK = 2
+POINTS_LOST_FOR_A_REPEATED_LOOK = 0.5
+STEP: Seconds = 0.5
 INDEX = f"{effects_menu.EFFECTS_SKILL}/effects-index.json"
+CAMERA_OF_MOVE: dict[Move, Camera] = {
+    "static": "still",
+    "pan_left": "sideways",
+    "pan_right": "sideways",
+    "tilt_up": "up_down",
+    "tilt_down": "up_down",
+    "push_in": "forward",
+    "pull_out": "back",
+    "jolt": "shaky",
+}
 
 
-def _one_of(kind: str, known: tuple[str, ...]) -> Callable[[str], str]:
-    def check(value: str) -> str:
-        if value not in known:
-            raise ValueError(f"'{value}' isn't a {kind}")
-        return value
+class Shown(State):
+    subject: Literal[
+        "person",
+        "people",
+        "animal",
+        "vehicle",
+        "food",
+        "object",
+        "building",
+        "view",
+        "water",
+        "sky",
+    ] = Field(
+        description="what one looks at first. people: two or more. food: also drinks. "
+        "vehicle: also its inside. building: also a bridge or monument. object: any "
+        "other single thing. view: a street, room, crowd, land or city as a whole"
+    )
+    cut_out: Literal["whole", "part", "several", "no"] = Field(
+        description="whole: one thing or person, all of it in the picture, uncovered, "
+        "with a clear edge. part: the same, but a bit is cut off or covered. several: "
+        "two or more separate ones, each at least a quarter of the picture high or "
+        "wide. no: tiny, tangled, blurred, or a view, water or sky"
+    )
+    room: Literal["above", "below", "beside", "none"] = Field(
+        default="none",
+        description="where, seen from the subject, a big word would fit on a plain area",
+    )
+    horizon: Literal["none", "flat", "shaped"] = Field(
+        default="none",
+        description="land, sea or city against open sky. shaped: hills, towers or roofs",
+    )
+    lines: YesNo = Field(
+        default="no",
+        description="two or more long lines, side by side or towards one point, across "
+        "half the picture",
+    )
+    opening: YesNo = Field(
+        default="no",
+        description="a window, door, arch or tunnel at least a quarter of the picture "
+        "high, with another place or the sky in it",
+    )
+    water: Literal["none", "mirror", "calm", "wild", "falling"] = Field(
+        default="none",
+        description="mirror: something is upside down in it, also in a wet street",
+    )
+    light: Literal["none", "sun", "flame", "lamps", "neon", "glints"] = Field(
+        default="none",
+        description="the strongest light that is itself in the picture. neon: also "
+        "coloured signs and stage lights. glints: sparkles on water, metal or glass",
+    )
+    dark_shape: YesNo = Field(
+        default="no",
+        description="something large and nearly black against something bright",
+    )
+    colours: Literal["one", "many", "no"] = Field(
+        default="no",
+        description="one: one strong colour covers half the picture. many: three or "
+        "more strong colours in separate areas",
+    )
+    crosser: YesNo = Field(
+        default="no",
+        description="someone or a vehicle close by passes across most of the picture",
+    )
 
-    return check
 
-
-Place = Annotated[str, AfterValidator(_one_of("place", PLACES))]
-Fact = Annotated[str, AfterValidator(_one_of("fact", tuple(FACTS)))]
-
-
-class Entry(State):
-    at: list[Place]
-    needs: list[Fact] = Field(default_factory=list)
-    next: list[Fact] = Field(default_factory=list)
-    suits: list[Fact] = Field(default_factory=list)
-    bold: int
-    plain: str
+class Shot(Shown):
+    clip: str | None = None
+    time: Seconds = Field(default=0, ge=0)
 
 
 class Moment(State):
     at: str
     place: Place
-    shows: list[Fact]
-    next: list[Fact] = Field(default_factory=list)
+    shot: Shot
+    next: Shot | None = None
+    has: list[Has] = Field(default_factory=list)
+
+
+Conditions = dict[Side, dict[str, list[str]]]
+
+
+class Entry(State):
+    places: list[Place] = Field(min_length=1)
+    needs: Conditions = Field(default_factory=dict)
+    asks: Conditions = Field(default_factory=dict)
+    has: list[Has] = Field(default_factory=list)
+    shape: VideoShape | None = None
+    looks: list[str] = Field(default_factory=list)
+    bold: int = Field(ge=HELPER, le=3)
+    plain: str = Field(min_length=1)
 
 
 class Match(NamedTuple):
@@ -97,6 +185,22 @@ class Match(NamedTuple):
 MOMENTS = TypeAdapter(
     Annotated[list[Moment], Field(min_length=1, max_length=MOST_MOMENTS)]
 )
+EXAMPLE = (
+    '[{"at": "2.68", "place": "join", "shot": {"clip": "c004", "time": 4.2, '
+    '"subject": "view", "cut_out": "no", "water": "mirror"}, "next": {"clip": '
+    '"c011", "time": 1, "subject": "building", "cut_out": "part"}, "has": ["words"]}]'
+)
+
+
+def words_for_a_shot() -> str:
+    return "; ".join(
+        f"{name} ({', '.join(get_args(field.annotation))}): {field.description}"
+        for name, field in Shown.model_fields.items()
+    )
+
+
+def listed(meanings: dict[Any, str]) -> str:
+    return ", ".join(f"{word} ({meaning})" for word, meaning in meanings.items())
 
 
 def index() -> dict[str, Entry]:
@@ -105,39 +209,101 @@ def index() -> dict[str, Entry]:
 
 def _checked_moments(given: str) -> list[Moment]:
     try:
-        return MOMENTS.validate_json(given)
+        moments = MOMENTS.validate_json(given)
     except ValidationError as error:
         said = "; ".join(wrong_fields(error, ["moments"]))
         raise UserError(
-            f"{said}. Fix: give a list such as "
-            '[{"at": "2.68", "place": "join", "shows": ["sky"], "next": ["water"]}]; '
-            f"{KNOWN}"
+            f"{said}. Fix: give a list such as {EXAMPLE}. Places are "
+            f"{', '.join(get_args(Place))}. A shot has {words_for_a_shot()}. has takes "
+            f"{listed(HAS)}"
         ) from None
+    for moment in moments:
+        if (moment.place == "join") != (moment.next is not None):
+            raise UserError(
+                f"{moment.at}: a join has shot and next, any other place only shot. "
+                "Fix: say how the shot after the join begins in next, or leave it out"
+            )
+    return moments
 
 
-def _rarity(entries: dict[str, Entry]) -> dict[str, float]:
-    carried = Counter(
-        fact
-        for entry in entries.values()
-        for fact in {*entry.needs, *entry.next, *entry.suits}
-    )
-    return {fact: math.log(len(entries) / count) for fact, count in carried.items()}
+def _checked_looks(given: Sequence[str], option: str) -> set[str]:
+    looks = {word.strip() for each in given for word in each.split(",")}
+    if not looks <= LOOKS.keys():
+        raise UserError(f"{option} takes {listed(LOOKS)}. Fix: name one or more")
+    return looks
 
 
-def _match(entry: Entry, moment: Moment, rarity: dict[str, float]) -> Match | None:
-    either = {*moment.shows, *moment.next}
-    suiting = [fact for fact in entry.suits if fact in either]
+def _shape_of_the_video(folder: Folder) -> VideoShape:
+    found = presets(folder)
+    [name, *_] = project_settings(folder).formats or found.defaults.formats
+    format_ = found.formats[name]
+    width, height = map(int, re.split("[:x]", format_.size or format_.aspect or "1:1"))
+    return "wide" if width > height else "upright"
+
+
+def _measured_camera(folder: Folder, shot: Shot, at_its_end: bool) -> Camera | None:
+    if shot.clip is None:
+        return None
+    refuse_unknown_clip(shot.clip, [file.clip for file in clips(folder)])
+    start = max(0, shot.time - STEP) if at_its_end else shot.time
+    [movement] = saved_movements(folder, [(shot.clip, start, start + STEP)])
+    if movement is None or movement.camera is None:
+        return None
+    return CAMERA_OF_MOVE[movement.camera[1 if at_its_end else 0]]
+
+
+Seen = dict[Side, dict[str, str | None]]
+
+
+def _seen(folder: Folder, moment: Moment) -> Seen:
+    is_join = moment.next is not None
+    seen: Seen = {
+        "shot": {
+            **moment.shot.model_dump(include=set(Shown.model_fields)),
+            "camera": _measured_camera(folder, moment.shot, at_its_end=is_join),
+        }
+    }
+    if moment.next:
+        seen["next"] = {
+            **moment.next.model_dump(include=set(Shown.model_fields)),
+            "camera": _measured_camera(folder, moment.next, at_its_end=False),
+        }
+    return seen
+
+
+def _match(
+    entry: Entry, moment: Moment, seen: Seen, liked_looks: set[str]
+) -> Match | None:
+    def met(conditions: Conditions) -> list[str]:
+        return [
+            f"{side}: {word} {seen[side][word]}"
+            for side, wanted in conditions.items()
+            for word, values in wanted.items()
+            if side in seen and seen[side][word] in values
+        ]
+
+    unmeasured = [
+        f"check that {side} has camera {' or '.join(wanted['camera'])}"
+        for side, wanted in entry.needs.items()
+        if "camera" in wanted and side in seen and seen[side]["camera"] is None
+    ]
+    needed = met(entry.needs)
     if (
-        moment.place not in entry.at
-        or not set(entry.needs) <= set(moment.shows)
-        or not set(entry.next) <= set(moment.next)
-        or (entry.suits and not suiting)
+        moment.place not in entry.places
+        or not set(entry.has) <= set(moment.has)
+        or len(needed) + len(unmeasured) < sum(map(len, entry.needs.values()))
     ):
         return None
-    needed = [rarity[fact] for fact in entry.needs + entry.next]
-    half_the_rarest = max((rarity[fact] for fact in suiting), default=0) / 2
-    why = list(dict.fromkeys(entry.needs + entry.next + suiting))
-    return Match(math.fsum([*needed, half_the_rarest]), moment, why)
+    asked = met(entry.asks)
+    loved = [f"they like {look}" for look in entry.looks if look in liked_looks]
+    has = [f"has {each}" for each in entry.has]
+    score = (
+        POINTS_FOR_A_NEED * (len(needed) + len(has))
+        + len(asked)
+        + (POINTS_FOR_A_LIKED_LOOK if loved else 0)
+    )
+    why = list(dict.fromkeys([*loved, *needed, *asked, *has, *unmeasured]))
+    return Match(score, moment, why)
 
 
 def _row(name: str, entry: Entry, match: Match) -> dict[str, Any]:
@@ -151,59 +317,101 @@ def _row(name: str, entry: Entry, match: Match) -> dict[str, Any]:
     }
 
 
-def _in_turn(queues: list[list[str]], wanted: int) -> list[tuple[int, str]]:
-    picked: dict[str, int] = {}
+def _picked_in_turn(
+    of_each_moment: Sequence[dict[str, Match]],
+    looks_of: Callable[[str], list[str]],
+    wanted: int,
+) -> dict[str, Match]:
+    picked: dict[str, Match] = {}
+    used: Counter[str] = Counter()
+
+    def worth(name: str, match: Match) -> float:
+        repeats = max((used[look] for look in looks_of(name)), default=0)
+        return match.score - POINTS_LOST_FOR_A_REPEATED_LOOK * repeats
+
     while len(picked) < wanted:
         before = len(picked)
-        for number, queue in enumerate(queues):
-            name = next((each for each in queue if each not in picked), None)
-            if name and len(picked) < wanted:
-                picked[name] = number
+        for matches in of_each_moment:
+            left = {name: each for name, each in matches.items() if name not in picked}
+            if left and len(picked) < wanted:
+                best = max(left, key=lambda name: worth(name, left[name]))
+                picked[best] = left[best]
+                used.update(looks_of(best))
         if len(picked) == before:
             break
-    return [(number, name) for name, number in picked.items()]
+    return picked
 
 
-def _best(matches: Iterable[Match | None]) -> Match | None:
-    return max(filter(None, matches), key=lambda match: match.score, default=None)
-
-
-def fit(folder: Folder, given: str) -> dict[str, list[Any]]:
+def fit(
+    folder: Folder,
+    given: str,
+    likes: Sequence[str] = (),
+    dislikes: Sequence[str] = (),
+) -> dict[str, list[Any]]:
     moments = _checked_moments(given)
-    tie = random.Random(effects_menu.plan_seed(folder))
+    liked_looks = _checked_looks(likes, "--likes")
+    disliked_looks = _checked_looks(dislikes, "--dislikes")
+    seed = effects_menu.plan_seed(folder)
+    shape = _shape_of_the_video(folder)
     entries = index()
-    rarity = _rarity(entries)
-    ties = {name: tie.random() for name in sorted(entries)}
     loved_names = effects_menu.liked(entries)
     unwanted = effects_menu.disliked(entries)
-    found = {
-        name: [_match(entry, moment, rarity) for moment in moments]
-        for name, entry in entries.items()
-        if name not in unwanted and (name in loved_names or entry.bold > HELPER)
-    }
 
-    def ranked(matches: dict[str, Match | None]) -> dict[str, Match]:
-        fitting = {name: match for name, match in matches.items() if match}
-        return dict(
-            sorted(fitting.items(), key=lambda each: (-each[1].score, ties[each[0]]))
+    def is_offered(name: str) -> bool:
+        entry = entries[name]
+        if name in unwanted or entry.shape not in (None, shape):
+            return False
+        return name in loved_names or (
+            not disliked_looks & set(entry.looks)
+            and (entry.bold > HELPER or bool(liked_looks & set(entry.looks)))
         )
 
-    loved = ranked({name: _best(found[name]) for name in found.keys() & loved_names})
-    others = [
-        ranked({name: found[name][number] for name in found.keys() - loved_names})
-        for number in range(len(moments))
+    offered = [name for name in sorted(entries) if is_offered(name)]
+    random.Random(seed).shuffle(offered)
+    seen = [_seen(folder, moment) for moment in moments]
+    fitting = [
+        {
+            name: match
+            for name in offered
+            if (match := _match(entries[name], moment, what, liked_looks))
+        }
+        for moment, what in zip(moments, seen, strict=True)
     ]
-    wanted = max(SHOWN - len(loved), LEAST_OTHERS)
+    loved = {
+        name: max(
+            (matches[name] for matches in fitting if name in matches),
+            key=lambda match: match.score,
+        )
+        for name in offered
+        if name in loved_names and any(name in matches for matches in fitting)
+    }
+
+    def suggested(joins: bool) -> dict[str, Match]:
+        others = [
+            {name: each for name, each in matches.items() if name not in loved}
+            for moment, matches in zip(moments, fitting, strict=True)
+            if (moment.place == "join") == joins
+        ]
+        loved_here = sum(
+            (match.moment.place == "join") == joins for match in loved.values()
+        )
+        wanted = max(SHOWN_OF_A_KIND - loved_here, LEAST_OTHERS, len(others))
+        return _picked_in_turn(others, lambda name: entries[name].looks, wanted)
+
+    transitions, effects = suggested(joins=True), suggested(joins=False)
+    ranked = dict(sorted(loved.items(), key=lambda each: -each[1].score))
+    shown = [*ranked.values(), *transitions.values(), *effects.values()]
+
+    def rows(matches: dict[str, Match]) -> list[dict[str, Any]]:
+        return [_row(name, entries[name], match) for name, match in matches.items()]
+
     return {
-        "loved": [_row(name, entries[name], match) for name, match in loved.items()]
-        + effects_menu.saved_rows(),
-        "suggested": [
-            _row(name, entries[name], others[number][name])
-            for number, name in _in_turn([list(each) for each in others], wanted)
-        ],
+        "loved": rows(ranked) + effects_menu.saved_rows(),
+        "transitions": rows(transitions),
+        "effects": rows(effects),
         "nothing_for": [
             moment.at
-            for number, moment in enumerate(moments)
-            if not any(matches[number] for matches in found.values())
+            for moment in moments
+            if not any(match.moment is moment for match in shown)
         ],
     }

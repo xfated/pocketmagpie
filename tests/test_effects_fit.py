@@ -1,12 +1,18 @@
 import json
+import os
+import subprocess
+import sys
 from datetime import datetime
+from typing import get_args
 
 import pytest
-from helpers import every_page, fails, pmag
+from helpers import disc_clip, every_page, fails, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import effects_fit, effects_menu, techniques
+from pocketmagpie import analyse, effects_fit, effects_menu, techniques
 from pocketmagpie.cli import app
+from pocketmagpie.motion import STEP_SECONDS, MotionStep
+from pocketmagpie.scan import library
 from pocketmagpie.state import open_folder
 from pocketmagpie.taste import add_taste
 
@@ -28,7 +34,7 @@ def index(monkeypatch):
     def use(**entries):
         made = {
             name.replace("_", " "): effects_fit.Entry.model_validate(
-                {"at": ["moment"], "bold": 2, "plain": f"About {name}"} | entry
+                {"places": ["moment"], "bold": 2, "plain": f"About {name}"} | entry
             )
             for name, entry in entries.items()
         }
@@ -37,16 +43,31 @@ def index(monkeypatch):
     return use
 
 
-def moment(shows=(), place="moment", at="1", **more):
-    return {"at": at, "place": place, "shows": list(shows)} | more
+def shot(**shown):
+    return {"subject": "view", "cut_out": "no"} | shown
 
 
-def fit(*moments):
-    return pmag("effects-fit", "--moments", json.dumps(moments or [moment()]))
+def moment(at="1", place="moment", has=(), **shown):
+    return {"at": at, "place": place, "shot": shot(**shown), "has": list(has)}
 
 
-def refusal(given):
-    return fails("effects-fit", "--moments", given)
+def join(at="1", first=None, then=None, has=()):
+    return {
+        "at": at,
+        "place": "join",
+        "shot": shot(**(first or {})),
+        "next": shot(**(then or {})),
+        "has": list(has),
+    }
+
+
+def fit(*moments, **looks):
+    given = [part for name, look in looks.items() for part in (f"--{name}", look)]
+    return pmag("effects-fit", "--moments", json.dumps(moments or [moment()]), *given)
+
+
+def refusal(given, *more):
+    return fails("effects-fit", "--moments", given, *more)
 
 
 def names(rows):
@@ -61,93 +82,175 @@ def test_every_recipe_has_an_entry_and_no_entry_is_without_a_recipe():
     assert set(effects_fit.index()) == set(effects_menu.recipes())
 
 
-def test_the_index_holds_only_known_facts_and_places():
-    for entry in effects_fit.index().values():
-        assert entry.at and set(entry.at) <= set(effects_fit.PLACES)
-        assert set(entry.needs + entry.next + entry.suits) <= set(effects_fit.FACTS)
-        assert entry.bold in (1, 2, 3)
-        assert entry.plain
+def test_the_index_asks_only_for_what_a_shot_can_have():
+    known = {
+        name: set(get_args(field.annotation))
+        for name, field in effects_fit.Shown.model_fields.items()
+    } | {"camera": set(get_args(effects_fit.Camera))}
+    for name, entry in effects_fit.index().items():
+        assert set(entry.looks) <= effects_fit.LOOKS.keys(), name
+        for conditions in (entry.needs, entry.asks):
+            assert "next" not in conditions or "join" in entry.places, name
+            for wanted in conditions.values():
+                for word, values in wanted.items():
+                    assert set(values) <= known[word], name
 
 
-def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(planned):
-    found = fit(moment(["person", "words"], at="2.68"))
-    row = found["suggested"][0]
-    entry = effects_fit.index()[row["name"]]
-    assert row == {
-        "at": "2.68",
-        "name": row["name"],
-        "plain": entry.plain,
-        "why": row["why"],
-        "bold": entry.bold,
-        "recipe": effects_menu.recipe_row(row["name"], "")["recipe"],
-    }
-    assert row["why"] and set(row["why"]) <= {"person", "words"}
+def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
+    planned, index
+):
+    index(
+        Tide={
+            "places": ["join"],
+            "needs": {"next": {"water": ["calm", "wild"]}},
+            "asks": {"shot": {"light": ["sun"]}},
+            "has": ["words"],
+        }
+    )
+    found = fit(join("2.68", {"light": "sun"}, {"water": "wild"}, ["words"]))
+    assert found["transitions"] == [
+        {
+            "at": "2.68",
+            "name": "Tide",
+            "plain": "About Tide",
+            "why": ["next: water wild", "shot: light sun", "has words"],
+            "bold": 2,
+            "recipe": effects_menu.recipe_row("Tide", "")["recipe"],
+        }
+    ]
+    assert found["effects"] == []
 
 
 @pytest.mark.parametrize(
     "entry",
     [
-        {"at": ["join"]},
-        {"needs": ["person", "sky"]},
-        {"next": ["water"]},
-        {"suits": ["rain", "night"]},
+        {"places": ["ending"]},
+        {"needs": {"shot": {"water": ["calm"], "subject": ["view"]}}},
+        {"has": ["words"]},
         {"bold": 1},
+        {"shape": "wide"},
     ],
-    ids=["place", "need", "next", "suits", "helper"],
+    ids=["place", "need", "has", "helper", "shape"],
 )
 def test_an_effect_that_cannot_work_is_ruled_out(planned, index, entry):
     index(Tide=entry)
-    found = fit(moment(["person"]))
-    assert found["suggested"] == []
+    found = fit()
+    assert found["effects"] == []
     assert found["nothing_for"] == ["1"]
 
 
-def test_what_is_needed_next_must_be_in_the_shot_after(planned, index):
-    index(Tide={"next": ["water"]}, Clones={"needs": ["water"]})
-    assert names(fit(moment(["water"]))["suggested"]) == ["Clones"]
-    assert names(fit(moment(next=["water"]))["suggested"]) == ["Tide"]
+def test_a_need_of_one_shot_is_not_met_by_the_other(planned, index):
+    index(
+        Tide={"places": ["join"], "needs": {"next": {"water": ["calm"]}}},
+        Clones={"places": ["join"], "needs": {"shot": {"water": ["calm"]}}},
+    )
+    calm = {"water": "calm"}
+    assert names(fit(join(first=calm))["transitions"]) == ["Clones"]
+    assert names(fit(join(then=calm))["transitions"]) == ["Tide"]
 
 
-def test_a_suiting_fact_may_be_in_either_shot(planned, index):
-    index(Tide={"suits": ["rain", "water"]})
-    for shown in (moment(["water"]), moment(next=["water"])):
-        assert names(fit(shown)["suggested"]) == ["Tide"]
-
-
-def test_a_specific_match_comes_before_a_general_one(planned, index):
+def test_what_a_shot_asks_for_counts_more_than_a_need_that_is_met(planned, index):
+    view, flat = {"subject": ["view"]}, {"horizon": ["flat"]}
     index(
         Tide={},
-        Clones={"needs": ["person"]},
-        Echo={"needs": ["person"]},
-        Mirror={"needs": ["person"], "next": ["rain"]},
-        Landing={"needs": ["sky"]},
-        Counter={"suits": ["sky"]},
+        Clones={"needs": {"shot": view}},
+        Echo={"asks": {"shot": flat}},
+        Mirror={"needs": {"shot": view}, "asks": {"shot": flat}},
+        Landing={"asks": {"shot": {"water": ["wild"]}}},
     )
-    found = fit(moment(["person", "sky"], next=["rain"]))["suggested"]
-    assert names(found)[:2] == ["Mirror", "Landing"]
-    assert names(found)[-2:] == ["Counter", "Tide"]
-    assert found[0]["why"] == ["person", "rain"]
-    assert found[-1]["why"] == []
+    found = names(fit(moment(horizon="flat"))["effects"])
+    assert found[:3] == ["Mirror", "Echo", "Clones"]
+    assert set(found[3:]) == {"Tide", "Landing"}
 
 
-def test_the_best_of_each_moment_comes_before_any_second_best(planned, index):
+def test_the_measured_camera_rules_out_and_an_unmeasured_one_is_to_check(
+    tmp_path, index
+):
+    folder = tmp_path / "trip"
+    folder.mkdir()
+    disc_clip(folder)
+    pmag("plan", "save", "A walk to the lake")
+    still = {"camera": ["still"]}
     index(
-        Tide={"needs": ["water"]},
-        Clones={"needs": ["water"]},
-        Landing={"needs": ["sky"]},
+        Tide={"needs": {"shot": still}},
+        Clones={"places": ["join"], "needs": {"shot": still}},
+        Echo={"places": ["join"], "needs": {"next": still}},
     )
-    found = fit(moment(["water"], at="1"), moment(["sky"], at="2"))["suggested"]
+    unmeasured = fit(moment(clip="c001", time=1))["effects"]
+    assert unmeasured[0]["why"] == ["check that shot has camera still"]
+    file = library(open_folder(folder)).files[0]
+    features = analyse.clip_features(open_folder(folder), file)
+    features.steps = [
+        MotionStep(
+            start=n * STEP_SECONDS, dx=0, dy=0, zoom=1 if n >= 2 else 0, jitter=0
+        )
+        for n in range(4)
+    ]
+    features.save(analyse._features_path(open_folder(folder), file))
+    assert fit(moment(clip="c001", time=0))["effects"][0]["why"] == [
+        "shot: camera still"
+    ]
+    assert fit(moment(clip="c001", time=1))["effects"] == []
+    at_the_turn = {"clip": "c001", "time": 1}
+    assert names(fit(join(first=at_the_turn))["transitions"]) == ["Clones", "Echo"]
+    assert names(fit(join(then=at_the_turn))["transitions"]) == ["Clones"]
+    assert "c009" in refusal(json.dumps([moment(clip="c009")]))
+
+
+def test_every_moment_gets_its_best_before_any_gets_a_second(planned, index):
+    calm = {"needs": {"shot": {"water": ["calm"]}}}
+    index(Tide=calm, Clones=calm, Landing={"needs": {"shot": {"horizon": ["flat"]}}})
+    found = fit(moment("1", water="calm"), moment("2", horizon="flat"))["effects"]
     assert [row["at"] for row in found] == ["1", "2", "1"]
 
 
-def test_8_are_suggested_and_no_effect_twice(planned):
-    moments = [moment(["words", "person"], at=str(number)) for number in range(3)]
-    found = fit(*moments)["suggested"]
-    assert len(found) == 8
-    assert len(set(names(found))) == 8
+def test_joins_and_other_moments_have_a_list_each_and_no_effect_comes_twice(planned):
+    found = fit(join("1"), moment("2"), join("3"), moment("4", has=["words"]))
+    for kind, at in (("transitions", {"1", "3"}), ("effects", {"2", "4"})):
+        assert len(found[kind]) == effects_fit.SHOWN_OF_A_KIND
+        assert len(set(names(found[kind]))) == effects_fit.SHOWN_OF_A_KIND
+        assert {row["at"] for row in found[kind]} == at
 
 
-@pytest.mark.parametrize("liked, others", [(0, 8), (2, 6), (5, 3), (10, 3)])
+def test_no_moment_goes_without_when_there_are_many(planned):
+    found = fit(*[join(str(number)) for number in range(12)])
+    assert len(found["transitions"]) == 12
+    assert found["nothing_for"] == []
+
+
+def test_the_same_look_is_not_suggested_again_when_another_fits_as_well(planned, index):
+    index(
+        Tide={"looks": ["paper"]},
+        Clones={"looks": ["paper"]},
+        Echo={"looks": ["glow"]},
+    )
+    looks = {"Tide": "paper", "Clones": "paper", "Echo": "glow"}
+    found = names(fit(moment("1"), moment("2"))["effects"])
+    assert looks[found[0]] != looks[found[1]]
+
+
+def test_a_liked_look_comes_first_only_where_it_can_work(planned, index):
+    index(
+        Tide={"asks": {"shot": {"subject": ["view"]}}},
+        Clones={"looks": ["glow"]},
+        Echo={"looks": ["glow"], "needs": {"shot": {"water": ["wild"]}}},
+        Whip={"looks": ["glow"], "bold": 1},
+        Mirror={"looks": ["paper"]},
+    )
+    assert names(fit()["effects"])[0] == "Tide"
+    found = fit(likes="glow,film", dislikes="paper")["effects"]
+    assert set(names(found)) == {"Clones", "Whip", "Tide"}
+    assert names(found)[0] in {"Clones", "Whip"}
+    assert found[0]["why"] == ["they like glow"]
+
+
+def test_an_effect_that_a_note_names_stays_even_with_a_disliked_look(planned, index):
+    index(Tide={"looks": ["paper"]})
+    note("Tide")
+    assert names(fit(dislikes="paper")["loved"]) == ["Tide"]
+
+
+@pytest.mark.parametrize("liked, others", [(0, 6), (2, 4), (5, 3), (10, 3)])
 def test_loved_come_first_and_at_least_3_others(planned, index, liked, others):
     entries = list(effects_menu.recipes())[:20]
     index(**{name: {} for name in entries})
@@ -155,12 +258,23 @@ def test_loved_come_first_and_at_least_3_others(planned, index, liked, others):
         note(name)
     found = fit()
     assert sorted(names(found["loved"])) == sorted(entries[:liked])
-    assert len(found["suggested"]) == others
-    assert not set(names(found["suggested"])) & set(entries[:liked])
+    assert len(found["effects"]) == others
+    assert not set(names(found["effects"])) & set(entries[:liked])
+
+
+def test_loved_effects_leave_the_transitions_their_places(planned, index):
+    recipes = list(effects_menu.recipes())
+    index(
+        **{name: {} for name in recipes[:4]},
+        **{name: {"places": ["join"]} for name in recipes[4:14]},
+    )
+    for name in recipes[:4]:
+        note(name)
+    assert len(fit(moment("1"), join("2"))["transitions"]) == 6
 
 
 def test_a_loved_helper_is_listed_but_only_where_it_fits(planned, index):
-    index(Tide={"bold": 1}, Clones={"needs": ["rain"]})
+    index(Tide={"bold": 1}, Clones={"needs": {"shot": {"water": ["wild"]}}})
     note("Tide")
     note("Clones")
     found = fit()
@@ -168,19 +282,32 @@ def test_a_loved_helper_is_listed_but_only_where_it_fits(planned, index):
     assert found["nothing_for"] == []
 
 
-def test_a_loved_effect_is_placed_at_its_best_moment(planned, index):
-    index(Tide={"suits": ["water", "sky"]}, Clones={})
+def test_loved_effects_stand_at_their_best_moment_the_best_match_first(planned, index):
+    index(Tide={}, Clones={"asks": {"shot": {"water": ["calm"]}}})
     note("Tide")
-    found = fit(moment(at="1"), moment(["water"], at="2"))
-    assert [row["at"] for row in found["loved"]] == ["2"]
+    note("Clones")
+    found = fit(moment("1"), moment("2", water="calm"))["loved"]
+    assert [(row["name"], row["at"]) for row in found] == [
+        ("Clones", "2"),
+        ("Tide", "1"),
+    ]
 
 
-def test_saved_techniques_follow_the_loved_recipes(planned, index):
-    index(Tide={})
-    note("Tide")
+def test_saved_techniques_follow_the_loved_recipes_and_take_no_place(planned, index):
+    recipes = list(effects_menu.recipes())[:12]
+    index(**{name: {} for name in recipes})
+    note(recipes[0])
+    keep_technique("slow_door")
+    found = fit()
+    assert names(found["loved"]) == [recipes[0], "slow_door"]
+    assert found["loved"][1] == effects_menu.saved_rows()[0]
+    assert len(found["effects"]) == effects_fit.SHOWN_OF_A_KIND - 1
+
+
+def keep_technique(name):
     techniques.folder().mkdir(parents=True)
     techniques.Technique(
-        name="slow_door",
+        name=name,
         about="A door opens",
         length=1,
         shots=1,
@@ -188,10 +315,7 @@ def test_saved_techniques_follow_the_loved_recipes(planned, index):
         fragment={},
         by="claude",
         at=datetime.now().astimezone(),
-    ).save(techniques.folder() / "slow_door.json")
-    found = fit()
-    assert names(found["loved"]) == ["Tide", "slow_door"]
-    assert found["loved"][1] == effects_menu.saved_rows()[0]
+    ).save(techniques.folder() / f"{name}.json")
 
 
 def test_a_disliked_effect_is_left_out_even_if_liked(planned, index):
@@ -200,52 +324,55 @@ def test_a_disliked_effect_is_left_out_even_if_liked(planned, index):
     note("Never Tide again", "dislike")
     found = fit()
     assert found["loved"] == []
-    assert names(found["suggested"]) == ["Clones"]
+    assert names(found["effects"]) == ["Clones"]
 
 
 def test_asking_again_gives_the_same_list_and_another_workflow_another(planned):
-    shown = moment(["words"])
-    first = fit(shown)
-    assert fit(shown) == first
+    first = fit()
+    assert fit() == first
     pmag("workflow", "new", "second")
     pmag("plan", "save", "A walk to the lake")
-    second = fit(shown)
+    second = fit()
     assert second != first
     pmag("plan", "save", "A later plan")
-    assert fit(shown) == second
+    assert fit() == second
+
+
+def test_the_list_is_the_same_in_every_process(planned):
+    asked = ["effects-fit", "--moments", json.dumps([join("1"), moment("2")]), "--json"]
+    answers = {
+        subprocess.run(
+            [sys.executable, "-m", "pocketmagpie", *asked],
+            env=os.environ | {"PYTHONHASHSEED": seed},
+            capture_output=True,
+            check=True,
+        ).stdout
+        for seed in ("1", "2")
+    }
+    assert len(answers) == 1
 
 
 def test_moments_without_any_effect_are_named(planned, index):
-    index(Tide={"needs": ["water"]})
-    found = fit(moment(["water"], at="1"), moment(at="2"), moment(at="3"))
+    index(Tide={"asks": {"shot": {"water": ["calm"]}}})
+    found = fit(moment("1", water="calm"), moment("2"), join("3"))
+    assert names(found["effects"]) == ["Tide"]
     assert found["nothing_for"] == ["2", "3"]
 
 
-def test_a_moment_that_a_loved_effect_also_fits_has_something(planned, index):
-    index(Tide={"suits": ["water"]})
-    note("Tide")
-    found = fit(moment(["water"], at="1"), moment(["water"], at="2"), moment(at="3"))
-    assert found["nothing_for"] == ["3"]
-
-
 def test_without_json_the_rows_are_printed(planned, index):
-    index(Tide={"needs": ["water"]})
-    result = CliRunner().invoke(
-        app, ["effects-fit", "--moments", json.dumps([moment(["water"]), moment()])]
-    )
-    assert "1: Tide: About Tide [water]" in result.stdout
-    assert "Nothing fits: 1" in result.stdout
+    index(Tide={"needs": {"shot": {"water": ["calm"]}}})
+    given = json.dumps([moment("1", water="calm"), moment("2")])
+    result = CliRunner().invoke(app, ["effects-fit", "--moments", given])
+    assert "1: Tide: About Tide [shot: water calm]" in result.stdout
+    assert "Nothing fits: 2" in result.stdout
 
 
-def test_a_long_answer_comes_in_pages(planned):
+def test_a_long_answer_comes_in_pages(planned, index):
     recipes = list(effects_menu.recipes())
+    index(**{name: {"plain": "word " * 60} for name in recipes})
     for start in range(0, len(recipes), 8):
         add_taste("like", ", ".join(recipes[start : start + 8]), "effects")
-    moments = [
-        moment(list(effects_fit.FACTS), place, next=list(effects_fit.FACTS))
-        for place in effects_fit.PLACES
-    ]
-    pages = every_page("effects-fit", "--moments", json.dumps(moments))
+    pages = every_page("effects-fit", "--moments", json.dumps([moment()]))
     assert len(pages) > 1
     assert sum(len(page["loved"]) for page in pages) == len(recipes)
 
@@ -257,13 +384,15 @@ def test_it_waits_for_a_saved_plan(trip):
 @pytest.mark.parametrize(
     "given, said",
     [
-        ([moment(["snow"])], "snow"),
-        ([moment(next=["snow"])], "snow"),
-        ([moment(place="middle")], "middle"),
+        ([moment(water="snow")], "mirror"),
+        ([moment(place="middle")], "opening"),
+        ([moment(has=["snow"])], "many_clips"),
         ([], "at least 1"),
         ([moment()] * 13, "at most 12"),
-        ([{"at": "1", "place": "join"}], "shows"),
+        ([{"at": "1", "place": "moment"}], "shot"),
         ([moment(extra=1)], "extra"),
+        ([moment(place="join")], "next"),
+        ([join() | {"place": "moment"}], "next"),
     ],
 )
 def test_wrong_moments_are_refused(planned, given, said):
@@ -272,12 +401,10 @@ def test_wrong_moments_are_refused(planned, given, said):
     assert "Fix:" in refused
 
 
-def test_the_refusal_of_a_fact_or_place_names_the_known_ones(planned):
-    for given in (moment(["snow"]), moment(place="middle")):
-        refused = refusal(json.dumps([given]))
-        assert ", ".join(effects_fit.PLACES) in refused
-        for fact, meaning in effects_fit.FACTS.items():
-            assert f"{fact} ({meaning})" in refused
+def test_an_unknown_look_is_refused_with_the_known_ones(planned):
+    given = json.dumps([moment()])
+    for option in ("--likes", "--dislikes"):
+        assert f"{option} takes clean (" in refusal(given, option, "nice")
 
 
 def test_text_that_is_not_json_is_refused(planned):

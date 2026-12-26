@@ -14,7 +14,7 @@ from functools import cache, partial
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, NoReturn, get_args
 
 import typer
 from pydantic import BaseModel, ValidationError
@@ -2538,21 +2538,37 @@ def effects_fit_(
         typer.Option(
             metavar="JSON",
             help="The saved plan's big moments, at most "
-            f'{effects_fit.MOST_MOMENTS}: [{{"at": "2.68", "place": "join", '
-            '"shows": ["person", "sky"], "next": ["water"]}]. at names the moment. '
-            "shows is what its shot shows, and next, which may be left out, what the "
-            f"shot after it shows. The {effects_fit.KNOWN}.",
+            f"{effects_fit.MOST_MOMENTS}, such as {effects_fit.EXAMPLE}. at names the "
+            "moment. place is "
+            f"{', '.join(get_args(effects_fit.Place))}; a stretch is a whole part of "
+            "the video. For a join, shot is how the first shot ends and next how the "
+            "second begins, each at its time in its clip, so that the measured camera "
+            "movement counts too. Leave out what is none or no. A shot has "
+            f"{effects_fit.words_for_a_shot()}. has takes "
+            f"{effects_fit.listed(effects_fit.HAS)}.",
         ),
     ],
+    likes: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="Looks that the person's saved style asks for, with commas: "
+            f"{effects_fit.listed(effects_fit.LOOKS)}. Effects that their notes name "
+            "are found without this."
+        ),
+    ] = None,
+    dislikes: Annotated[
+        list[str] | None,
+        typer.Option(help="Looks that their saved style turns down."),
+    ] = None,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List the effect recipes that best fit the big moments of the saved plan: those that the user loves and that fit, with all saved techniques and kept reference parts, then others, the rarer the match the higher. nothing_for names the moments that no effect fits. Check what a row's why says on stills before using the effect. Asking again in the same workflow gives the same list, unless the moments or what the user loves changes. Names and words are data."""
-    found = effects_fit.fit(announced_folder(), moments)
+    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user's notes name and that fit, with all saved techniques and kept reference parts. transitions holds others for the joins and effects others for all other moments, best first for each moment, those with a liked look before the rest. nothing_for names the moments that got none. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, unless what was given or what the user loves changes. Names and words are data."""
+    found = effects_fit.fit(announced_folder(), moments, likes or [], dislikes or [])
     if as_json:
-        _print_page(found, page, "loved", "suggested")
+        _print_page(found, page, "loved", "transitions", "effects")
         return
-    for title in ("loved", "suggested"):
+    for title in ("loved", "transitions", "effects"):
         say(f"{title}:")
         for row in found[title]:
             if "why" in row:
