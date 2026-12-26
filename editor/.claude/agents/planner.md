@@ -47,6 +47,8 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 - The song's `lyrics`, sung or spoken: read them before you choose a picture, so that the video feels
   made for this song. A model wrote the words down, so ignore what makes no sense. They go on screen
   only when the user asks.
+- Cuts land on the `beats` or the `changes`. A hit with `between_beats` feels early as a cut, but can carry
+  something inside a shot, such as a zoom, a flash or a word.
 - If you got a video to follow: `pmag reference <name> --json` and its `storyboards`, and every sheet in
   `motion`, because the storyboards don’t show how shots are joined. Follow it as closely as you were told,
   or as `follow` in the brief says. `feel`: take from it whatever makes people like it, such as its light, its

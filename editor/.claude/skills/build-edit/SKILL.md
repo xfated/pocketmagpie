@@ -28,9 +28,11 @@ length, `pmag set song.start=<s> length=<s>` (and `song.delay`), because beats, 
 lyric words count from there. If pinned clips of an older edit block that, `pmag edit unpin
 --all` first. Then read the song's `changes` with `pmag song --json`.
 
-Place the shots at the plan's times, then land them on the song: move each cut, and the moment a transition
-lands, onto the nearest beat, hit (`pmag hits --json`) or change, unless the plan holds against it. A plan
-made from stills is only right to a few tenths of a second, and people notice a late landing. On a change of
+Place the shots at the plan's times, then land them on the song: move each cut, which is the
+middle of its transition, onto the nearest beat or change, unless the plan holds against it. Outside a fast
+burst, a drum hit between two beats feels early as a cut: give it an accent inside the shot, such as a zoom,
+a flash or a word. A plan made from stills
+is only right to a few tenths of a second, and people notice a late landing. On a change of
 the song, use the change's `beat`, or its `reel` seconds when `beat` is null. A
 change without `reel` comes before the part of the song you use. In a stretch that `no_beats`
 lists, there are no beats to cut on: use a change or the start of a lyric's word, never a round
