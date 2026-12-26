@@ -2,7 +2,7 @@ import hashlib
 import re
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, wraps
 from pathlib import Path
 
 from pocketmagpie.state import (
@@ -176,11 +176,21 @@ def write_with_record(
         raise
 
 
-@cache
-def _hash_at(path: Path, modified_ns: int, size_bytes: int) -> str:
-    return file_hash(path)
+def read_once_until_changed[Found](
+    read: Callable[[Path], Found],
+) -> Callable[[Path], Found]:
+    @cache
+    def read_at(path: Path, modified_ns: int, size_bytes: int) -> Found:
+        return read(path)
+
+    @wraps(read)
+    def reading(path: Path) -> Found:
+        if not path.exists():
+            return read(path)
+        found = path.stat()
+        return read_at(path, found.st_mtime_ns, found.st_size)
+
+    return reading
 
 
-def hash_of(path: Path) -> str:
-    found = path.stat()
-    return _hash_at(path, found.st_mtime_ns, found.st_size)
+hash_of = read_once_until_changed(file_hash)

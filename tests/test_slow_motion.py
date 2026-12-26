@@ -1,6 +1,9 @@
 import json
+import math
 import shutil
+from contextvars import ContextVar
 from pathlib import Path
+from threading import Event
 
 import cv2
 import numpy as np
@@ -10,11 +13,12 @@ from test_inset_tones import BRIGHT
 from test_insets import CUT_OUT_SHAPE, cached_cutout
 from typer.testing import CliRunner
 
-from pocketmagpie import compose, render, timing
+from pocketmagpie import compose, render, timing, tools
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.render import reel_frames
 from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.tools import run_tool
 
 CLIP_FPS, REEL_FPS, DISC_PIXELS_A_PICTURE = 10, 30, 20
 FROM_THE_LEFT = {"reels_vertical": {"x": 0.3, "y": 0.5, "zoom": 1}}
@@ -151,6 +155,73 @@ def test_a_draft_makes_the_pictures_of_a_slow_shot_once(folder):
     reel_frames(folder, load_revision(folder), "reels_vertical", [7, 20])
     assert [each.name for each in between.parent.iterdir()] == [between.name]
     assert between.stat().st_mtime_ns == made_at
+
+
+def results_of_several_makers(monkeypatch):
+    results, make = [], render._made_by_several
+
+    def spy(folder, between):
+        results.append(make(folder, between))
+        return results[-1]
+
+    monkeypatch.setattr(render, "_made_by_several", spy)
+    return results
+
+
+@pytest.mark.parametrize("start", [0.0, 0.32], ids=["from the first picture", "inside"])
+def test_several_makers_make_the_pictures_that_one_makes(folder, monkeypatch, start):
+    monkeypatch.setattr("os.cpu_count", lambda: 3)
+    by_several = results_of_several_makers(monkeypatch)
+    built = {}
+    for most in (1, 3):
+        monkeypatch.setattr(render, "MOST_MAKERS", most)
+        drafted(shot(speed=0.3, start=start))
+        [between] = (folder.state / "cache/between").iterdir()
+        built[most] = run_tool("ffmpeg", "-i", between, "-f", "framemd5")
+        shutil.rmtree(folder.state / "cache")
+    assert built[1] == built[3]
+    assert built[1].count(b"\n0,") == 30
+    assert by_several == [False, True]
+
+
+def test_one_maker_makes_a_shot_that_its_clip_ends_before(folder, monkeypatch):
+    monkeypatch.setattr("os.cpu_count", lambda: 3)
+    by_several = results_of_several_makers(monkeypatch)
+    monkeypatch.setattr(render, "_count_pictures", lambda _: 1)
+    drafted(shot(speed=0.3))
+    assert by_several == [False]
+    assert len(list((folder.state / "cache/between").iterdir())) == 1
+
+
+def test_stopping_reaches_the_makers_at_once(folder, monkeypatch):
+    monkeypatch.setattr("os.cpu_count", lambda: 3)
+    make, used = render._made_by_several, []
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            render,
+            "_made_by_several",
+            lambda *given: used.append(given) or make(*given),
+        )
+        drafted(shot(speed=0.3))
+
+    def interrupted(_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(render, "_count_pictures", interrupted)
+    stopping = Event()
+    monkeypatch.setattr(tools, "stop", ContextVar("stop", default=stopping))
+    budget = render.MemoryBudget(math.inf)
+    monkeypatch.setattr(render, "_budget", ContextVar("budget", default=budget))
+    with pytest.raises(KeyboardInterrupt):
+        make(*used[0])
+    assert stopping.is_set()
+
+
+def test_pictures_are_made_by_one_when_several_fail(folder, monkeypatch):
+    broken = timing.MadeInTurns(["no_such_filter"] * 2, "no_such_filter")
+    monkeypatch.setattr(timing, "made_in_turns", lambda *_: broken)
+    drafted(shot(speed=0.3))
+    assert len(list((folder.state / "cache/between").iterdir())) == 1
 
 
 def test_a_slow_inset_moves_in_every_frame_and_says_so(folder):
