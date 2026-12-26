@@ -968,23 +968,20 @@ class _Places(NamedTuple):
 # make their cut-outs in the order of the reel.
 @contextmanager
 def _turn_at_cut_outs(
-    earlier: Sequence[Future[_Prepared]], places: _Places, folder: Folder
+    earlier: Sequence[Future[_Prepared]],
+    places: _Places,
+    budget: MachineBudget,
+    folder: Folder,
 ) -> Iterator[None]:
     places.preparing.release()
     try:
         if cutout_checks.some_judged_good_is_gone(folder):
             wait(earlier)
         with places.cutting_out:
-            if any(each.done() and _stops_the_render(each) for each in earlier):
-                raise NotStarted
+            budget.refuse_if_ending()
             yield
     finally:
         places.preparing.acquire()
-
-
-def _stops_the_render(prepared: Future[_Prepared]) -> bool:
-    error = prepared.exception()
-    return error is not None and not isinstance(error, CutoutNotReady)
 
 
 def _prepared(
@@ -993,10 +990,22 @@ def _prepared(
     places: _Places,
     budget: MachineBudget,
 ) -> _Prepared:
-    turn = partial(_turn_at_cut_outs, earlier, places)
+    turn = partial(_turn_at_cut_outs, earlier, places, budget)
     with places.preparing, made_in_turn(turn) as unjudged:
         budget.refuse_if_ending()
-        return _Prepared(part(), unjudged)
+        try:
+            return _Prepared(part(), unjudged)
+        except CutoutNotReady:
+            raise
+        except BaseException:
+            budget.close()
+            raise
+
+
+def _failure_that_ended(preparing: Sequence[Future[_Prepared]]) -> BaseException | None:
+    errors = [each.exception() for each in preparing if not each.cancelled()]
+    after_effects = (NotStarted, CutoutNotReady)
+    return next((e for e in errors if e and not isinstance(e, after_effects)), None)
 
 
 def _segment_noting_unjudged(preparing: Future[_Prepared]) -> Path:
@@ -1040,6 +1049,10 @@ def _prepared_at_once(
                 stopped.set()
             budget.close()
             threads.shutdown(cancel_futures=True)
+            if isinstance(error, NotStarted) and (
+                failure := _failure_that_ended(preparing)
+            ):
+                raise failure from None
             raise
 
 

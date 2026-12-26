@@ -404,8 +404,8 @@ def test_a_closed_budget_starts_nothing_even_with_room():
 
 def test_opencv_gets_its_threads_back_after_the_last_of_two_paintings():
     before = cv2.getNumThreads()
-    with one_opencv_thread:
-        with one_opencv_thread:
+    with one_opencv_thread():
+        with one_opencv_thread():
             assert cv2.getNumThreads() == 1
         assert cv2.getNumThreads() == 1
     assert cv2.getNumThreads() == before
@@ -443,12 +443,30 @@ def test_models_of_one_render_share_the_turn_at_models():
     entered = []
 
     @contextmanager
-    def turn():
+    def turn(_):
         entered.append("entered")
         yield
         entered.append("left")
 
     budget = MachineBudget(math.inf)
-    with budget.using_models(turn()), budget.using_models(turn()):
+    with budget.using_models(turn), budget.using_models(turn):
         assert entered == ["entered"]
     assert entered == ["entered", "left"]
+
+
+def test_a_failure_ends_the_parts_before_it_and_is_the_error_shown(while_rendering):
+    def drawn_later():
+        budget = budget_in_use.get()
+        while True:
+            with budget.holding(1):
+                threading.Event().wait(0.01)
+
+    def fails():
+        raise ValueError("this shot can't be drawn")
+
+    with (
+        pytest.raises(ValueError, match="can't be drawn"),
+        render._prepared_at_once([drawn_later, fails]) as prepared,
+    ):
+        for path_of in prepared:
+            path_of()

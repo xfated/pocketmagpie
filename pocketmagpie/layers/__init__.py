@@ -1,7 +1,7 @@
 import math
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from functools import cache
 from pathlib import Path
 from threading import Lock
@@ -10,6 +10,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from pocketmagpie.machine_budget import SharedTurn
 from pocketmagpie.state import refuse_links, short_fingerprint
 from pocketmagpie.tools import encode_frames
 
@@ -73,27 +74,21 @@ def cached_still(
 
 # OpenCV's threads wait for each other in a busy loop. On thousands of small pictures that
 # doubled the processor time of an oil painting on 4 processors.
-class _OneOpenCvThread:
-    def __init__(self) -> None:
-        self.lock = Lock()
-        self.users = 0
-        self.threads_before = 0
-
-    def __enter__(self) -> None:
-        with self.lock:
-            if self.users == 0:
-                self.threads_before = cv2.getNumThreads()
-                cv2.setNumThreads(1)
-            self.users += 1
-
-    def __exit__(self, *_: object) -> None:
-        with self.lock:
-            self.users -= 1
-            if self.users == 0:
-                cv2.setNumThreads(self.threads_before)
+def one_opencv_thread() -> AbstractContextManager[None]:
+    return _painting_with_one_thread.shared(_opencv_on_one_thread())
 
 
-one_opencv_thread = _OneOpenCvThread()
+_painting_with_one_thread = SharedTurn()
+
+
+@contextmanager
+def _opencv_on_one_thread() -> Iterator[None]:
+    before = cv2.getNumThreads()
+    cv2.setNumThreads(1)
+    try:
+        yield
+    finally:
+        cv2.setNumThreads(before)
 
 
 def even_up(length: float) -> int:

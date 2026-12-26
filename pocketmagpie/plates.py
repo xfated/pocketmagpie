@@ -1,7 +1,7 @@
+import math
 from collections.abc import Callable, Collection, Iterable, Sequence
 from itertools import batched
 from pathlib import Path
-from threading import Lock
 from typing import NamedTuple, NoReturn
 
 import cv2
@@ -17,6 +17,7 @@ from pocketmagpie.cutouts import (
     resized,
 )
 from pocketmagpie.layers import cached_layer, layer_path
+from pocketmagpie.machine_budget import room_for
 from pocketmagpie.pointed import SoftObject
 from pocketmagpie.proxies import ready_proxy
 from pocketmagpie.settling import Deep, Gray, Mask, median_of_seen, settle
@@ -48,8 +49,7 @@ LIGHT_STEP = 8
 FEWEST_TO_MATCH_LIGHT = 100
 FILL_RADIUS = 5
 PIXELS = "gbrp16le"
-# The samples of one 4K plate take over 1 GB.
-_one_painted_plate = Lock()
+BYTES_A_SAMPLED_PIXEL = 6
 UNLIKE = "the picture is unlike the rest of the shot"
 
 Points = NDArray[np.float32]
@@ -195,7 +195,7 @@ def clean_plate(
         views = _held_views(filmed, camera, of_shot, of_empty, needed)
     else:
         views = _lined_up(filmed, cut_object, of_shot, of_empty)
-    with _one_painted_plate:
+    with room_for(MOST_SAMPLES * BYTES_A_SAMPLED_PIXEL * math.prod(source.size)):
         plate = _painted(filmed, cut_object, views, needed, source)
     return cached_layer(
         "plate", made_from, [plate.tobytes()], source.size, filmed.rate, cache, PIXELS

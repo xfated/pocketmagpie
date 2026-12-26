@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from http.client import HTTPException
 from pathlib import Path
 
@@ -186,6 +187,10 @@ def run_engine(
     )
 
 
+def _turn_at_models(while_waiting: Callable[[], None]) -> AbstractContextManager[None]:
+    return locked(model_lock(), WAIT_SECONDS, MODEL_BUSY, while_waiting=while_waiting)
+
+
 def run_model(
     run: Callable[..., None],
     command: list[str | Path],
@@ -198,7 +203,7 @@ def run_model(
     **options: Path,
 ) -> None:
     health.wait_for_room(f"the {what}", settings)
-    with shared_turn_at_models(locked(model_lock(), WAIT_SECONDS, MODEL_BUSY)):
+    with shared_turn_at_models(_turn_at_models):
         health.require_room(settings)
         run(
             command,

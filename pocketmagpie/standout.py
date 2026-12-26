@@ -7,7 +7,7 @@ import numpy as np
 
 from pocketmagpie import localmodel, machine
 from pocketmagpie.localmodel import ModelList
-from pocketmagpie.machine_budget import room_for
+from pocketmagpie.machine_budget import processors_of_this_machine, room_for
 from pocketmagpie.state import HealthSettings
 from pocketmagpie.tools import run_program
 
@@ -54,7 +54,7 @@ def find_seed(
 ) -> bool:
     request = scratch / "standout.json"
     request.write_text(json.dumps({"model": str(model_path()), "frames": str(frames)}))
-    with room_for(BYTES_NEEDED):
+    with room_for(BYTES_NEEDED, processors_of_this_machine()):
         localmodel.run_model(
             run,
             [Path(sys.executable), ENGINE, request, seed],

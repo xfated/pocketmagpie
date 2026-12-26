@@ -1,6 +1,7 @@
 import json
 import sys
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from enum import StrEnum
 from pathlib import Path
 
@@ -121,30 +122,10 @@ def follow_seed(
     )
 
 
-def run_when_there_is_room(
-    run: Callable[..., None],
-    arguments: list[str | Path],
-    *,
-    what: str,
-    failure: str,
-    timeout: float,
-    scratch: Path,
-    limits: HealthSettings,
-    model: CutoutModel = "small",
-) -> None:
+def room_for_the_engine(model: CutoutModel = "small") -> AbstractContextManager[None]:
     # PyTorch starts a thread for each core. That number has to stay: with 2 threads instead
     # of 4, one of 17 cut-outs came out a little different.
-    with room_for(BYTES_NEEDED[model], cores_of_this_machine()):
-        localmodel.run_engine(
-            run,
-            ENGINE,
-            arguments,
-            what=what,
-            failure=failure,
-            timeout=timeout,
-            scratch=scratch,
-            settings=limits,
-        )
+    return room_for(BYTES_NEEDED[model], cores_of_this_machine())
 
 
 def _mattes(
@@ -160,16 +141,17 @@ def _mattes(
     request, reply = scratch / "request.json", scratch / "reply.npz"
     asked = {"model": str(model_path(model)), "frames": str(frames), "count": count}
     request.write_text(json.dumps(asked | more))
-    run_when_there_is_room(
-        run,
-        [mode, request, reply],
-        what=MODEL_NAME,
-        failure="could not cut out",
-        timeout=LOAD_SECONDS + SECONDS_PER_FRAME[model] * count,
-        scratch=scratch,
-        limits=limits,
-        model=model,
-    )
+    with room_for_the_engine(model):
+        localmodel.run_engine(
+            run,
+            ENGINE,
+            [mode, request, reply],
+            what=MODEL_NAME,
+            failure="could not cut out",
+            timeout=LOAD_SECONDS + SECONDS_PER_FRAME[model] * count,
+            scratch=scratch,
+            settings=limits,
+        )
     with np.load(reply) as made:
         bits, present = made["bits"], made["present"]
     if len(present) != count:

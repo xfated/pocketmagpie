@@ -1,7 +1,7 @@
 import math
 import os
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from pathlib import Path
@@ -25,6 +25,9 @@ def budget_of_this_machine(renders_at_once: int) -> float:
 class NotStarted(Exception): ...
 
 
+type TurnAtModels = Callable[[Callable[[], None]], AbstractContextManager[None]]
+
+
 def processors_of_this_machine() -> int:
     return os.cpu_count() or 1
 
@@ -36,6 +39,27 @@ def cores_of_this_machine() -> int:
     return len(cores) or processors_of_this_machine()
 
 
+class SharedTurn:
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._users = 0
+        self._turn = ExitStack()
+
+    @contextmanager
+    def shared(self, turn: AbstractContextManager[None]) -> Iterator[None]:
+        with self._lock:
+            if not self._users:
+                self._turn.enter_context(turn)
+            self._users += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._users -= 1
+                if not self._users:
+                    self._turn.close()
+
+
 class MachineBudget:
     def __init__(self, memory: float, processors: float = math.inf) -> None:
         self.memory = memory
@@ -44,8 +68,8 @@ class MachineBudget:
         self.waiting: deque[object] = deque()
         self._taken: list[tuple[int, int]] = []
         self._closed = False
-        self._making_pictures = _SharedTurn()
-        self._using_models = _SharedTurn()
+        self._making_pictures = SharedTurn()
+        self._using_models = SharedTurn()
 
     def close(self) -> None:
         with self.condition:
@@ -88,34 +112,18 @@ class MachineBudget:
                 self._taken.remove((need, processors))
                 self.condition.notify_all()
 
-    def making_pictures(self, folder: Folder) -> AbstractContextManager[None]:
-        return self._making_pictures.shared(turn_at_making_pictures(folder))
-
-    def using_models(
-        self, turn: AbstractContextManager[None]
-    ) -> AbstractContextManager[None]:
-        return self._using_models.shared(turn)
-
-
-class _SharedTurn:
-    def __init__(self) -> None:
-        self._lock = Lock()
-        self._users = 0
-        self._turn = ExitStack()
+    @contextmanager
+    def making_pictures(self, folder: Folder) -> Iterator[None]:
+        turn = turn_at_making_pictures(folder, self.refuse_if_ending)
+        with self._making_pictures.shared(turn):
+            self.refuse_if_ending()
+            yield
 
     @contextmanager
-    def shared(self, turn: AbstractContextManager[None]) -> Iterator[None]:
-        with self._lock:
-            if not self._users:
-                self._turn.enter_context(turn)
-            self._users += 1
-        try:
+    def using_models(self, turn: TurnAtModels) -> Iterator[None]:
+        with self._using_models.shared(turn(self.refuse_if_ending)):
+            self.refuse_if_ending()
             yield
-        finally:
-            with self._lock:
-                self._users -= 1
-                if not self._users:
-                    self._turn.close()
 
 
 budget_in_use: ContextVar[MachineBudget | None] = ContextVar(
@@ -128,17 +136,15 @@ def room_for(need: int, processors: int = 1) -> AbstractContextManager[None]:
     return budget.holding(need, processors) if budget else nullcontext()
 
 
-def shared_turn_at_models(
-    turn: AbstractContextManager[None],
-) -> AbstractContextManager[None]:
+def shared_turn_at_models(turn: TurnAtModels) -> AbstractContextManager[None]:
     budget = budget_in_use.get()
-    return budget.using_models(turn) if budget else turn
+    return budget.using_models(turn) if budget else turn(tools.stop_if_asked)
 
 
 # Making pictures takes about twice the memory of drawing without, so the renders of a
 # folder take turns at it.
-@contextmanager
-def turn_at_making_pictures(folder: Folder) -> Iterator[None]:
+def turn_at_making_pictures(
+    folder: Folder, while_waiting: Callable[[], None] = tools.stop_if_asked
+) -> AbstractContextManager[None]:
     lock = folder.state / "stamps/making-pictures.lock"
-    with locked(lock, math.inf, while_waiting=tools.stop_if_asked):
-        yield
+    return locked(lock, math.inf, while_waiting=while_waiting)

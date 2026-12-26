@@ -103,15 +103,17 @@ def _ask(
     request = scratch / "request.json"
     asked = {"detector": str(model_path()), "frames": str(frames), "count": count}
     request.write_text(json.dumps(asked | more))
-    sam.run_when_there_is_room(
-        run,
-        [mode, request, reply],
-        what=MODEL_NAME,
-        failure="could not look",
-        timeout=sam.LOAD_SECONDS + SECONDS_PER_FRAME * count,
-        scratch=scratch,
-        limits=limits,
-    )
+    with sam.room_for_the_engine():
+        localmodel.run_engine(
+            run,
+            sam.ENGINE,
+            [mode, request, reply],
+            what=MODEL_NAME,
+            failure="could not look",
+            timeout=sam.LOAD_SECONDS + SECONDS_PER_FRAME * count,
+            scratch=scratch,
+            settings=limits,
+        )
 
 
 def find_in(
