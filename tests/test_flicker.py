@@ -1,0 +1,219 @@
+import json
+import shutil
+from pathlib import Path
+
+import numpy as np
+import pytest
+from helpers import CLICKS, ffmpeg, pmag
+from typer.testing import CliRunner
+
+from pocketmagpie import flicker
+from pocketmagpie.cli import app
+from pocketmagpie.proxies import make_proxies
+from pocketmagpie.scan import library, scan
+from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.tools import run_tool
+
+WIDTH, HEIGHT, CLIP_FPS, REEL_FPS = 180, 320, 60, 30
+LAMP_ROWS = slice(20, 100)
+BLOCK_ROWS = slice(180, 260)
+PIXELS_A_PICTURE = 1
+
+
+HLG = "setparams=range=tv:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc"
+NORMAL = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+
+
+def lamp_clip(path, lamp=100, labels=NORMAL, pixels="yuv420p"):
+    # Each row is read a little later than the one above, as a phone's camera does.
+    pulse = f"130+90*cos(2*PI*({lamp}*N/{CLIP_FPS}+Y/{HEIGHT}))"
+    lamps = f"between(Y,{LAMP_ROWS.start},{LAMP_ROWS.stop})"
+    block = (
+        f"between(Y,{BLOCK_ROWS.start},{BLOCK_ROWS.stop})*lt(X,20+N*{PIXELS_A_PICTURE})"
+    )
+    light = f"if({lamps},{pulse},if({block},220,40))"
+    source = f"color=s={WIDTH}x{HEIGHT}:r={CLIP_FPS},format=gray,geq=lum='{light}'"
+    source += f",format={pixels},{labels}"
+    ffmpeg(*("-f", "lavfi", "-i", source, "-t", 2, "-crf", 10), path)
+
+
+@pytest.fixture(scope="module")
+def lamps(shared_template, tmp_path_factory):
+    def build(made):
+        lamp_clip(made / "a-flickering.mp4")
+        lamp_clip(made / "b-in-step.mp4", lamp=120)
+        lamp_clip(made / "c-hdr.mp4", labels=HLG, pixels="yuv420p10le")
+        folder = open_folder(made)
+        scan(folder)
+        FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
+            folder.state / "folder.json"
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(folder)
+
+    return shared_template("flicker", build)
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch, lamps):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    folder = open_folder(shutil.copytree(lamps, tmp_path / "Lamps"))
+    pmag("song", CLICKS)
+    lengths = {file.id: file.video.duration for file in library(folder).files}
+    (folder.analysis / "shots.json").write_text(
+        json.dumps({"shots": [], "lengths": lengths})
+    )
+    pmag("set", "look.preset=null")
+    return folder
+
+
+def shot(until=1, **more):
+    return {"clip": "c001", "in": 0.3, "until": until, **more}
+
+
+def drafted(*clips, kind="draft", **more):
+    pmag("build", json.dumps({"clips": list(clips), **more}))
+    [video] = pmag("render", f"--{kind}")["files"]
+    raw = run_tool(
+        *("ffmpeg", "-i", Path(video), "-vf", f"scale={WIDTH}:{HEIGHT}:flags=area"),
+        *("-pix_fmt", "gray", "-f", "rawvideo"),
+    )
+    return np.frombuffer(raw, np.uint8).reshape(-1, HEIGHT, WIDTH).astype(float)
+
+
+def pulsing(frames, rows=LAMP_ROWS):
+    return frames[:, rows, 40:140].mean(axis=2).std(axis=0).mean()
+
+
+def block_edges(frames):
+    row = (BLOCK_ROWS.start + BLOCK_ROWS.stop) // 2
+    return np.array([np.count_nonzero(frame[row] > 130) for frame in frames])
+
+
+@pytest.mark.parametrize("kind", ["draft", "final"])
+def test_a_flickering_lamp_is_even_from_the_first_frame_to_the_last(folder, kind):
+    filmed = drafted(shot(remove_flicker="off"), kind=kind)
+    even = drafted(shot(), kind=kind)
+    assert pulsing(filmed) > 30
+    assert pulsing(even) < 3
+    assert len(even) == len(filmed) == REEL_FPS
+
+
+def test_an_evened_hdr_final_keeps_its_colours(folder):
+    filmed = drafted(shot(clip="c003", remove_flicker="off"), kind="final")
+    even = drafted(shot(clip="c003"), kind="final")
+    assert pulsing(even) < 4
+    around = np.s_[1:, 110:170]
+    assert np.abs(even[around] - filmed[around]).mean() < 1
+
+
+def test_evening_keeps_moving_things_at_their_time(folder):
+    filmed = block_edges(drafted(shot(remove_flicker="off")))
+    even = block_edges(drafted(shot()))
+    assert np.abs(even[1:] - filmed[1:]).max() <= PIXELS_A_PICTURE
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        {"reverse": True},
+        {"speed": 0.25},
+        {"speed": 1.5},
+        {"steady": {"smoothing": 1, "edges": "black"}},
+    ],
+    ids=["reverse", "slow", "fast", "steady"],
+)
+def test_a_lamp_is_even_however_the_shot_is_played(folder, how):
+    assert pulsing(drafted(shot(**how))) < 4
+
+
+def test_a_frozen_lamp_has_no_dark_bands(folder):
+    [filmed, even] = [
+        drafted(shot(freeze=True, remove_flicker=how))[5, LAMP_ROWS, 40:140]
+        for how in ("off", "auto")
+    ]
+    assert filmed.mean(axis=1).std() > 30
+    assert even.mean(axis=1).std() < 4
+
+
+def test_a_shot_that_ends_with_its_clip_keeps_every_frame(folder):
+    length = library(folder).files[0].video.duration
+    even = drafted({"clip": "c001", "in": length - 1, "until": 1})
+    assert len(even) == REEL_FPS
+    assert pulsing(even) < 3
+
+
+def test_an_inset_and_a_collage_cell_are_evened_too(folder):
+    box = {"x": 0.5, "y": 0.5, "width": 1, "height": 1}
+    inset = {"clip": "c001", "in": 0.3, "from": 0, "to": 0.5, "box": box}
+    cell = {"clip": "c001", "in": 0.3}
+    collage = {"from": 0.5, "to": 1, "columns": 1, "rows": 1, "cells": [cell]}
+    frames = drafted(shot(clip="c002"), insets=[inset], collages=[collage])
+    assert pulsing(frames[:15]) < 3
+    assert pulsing(frames[16:]) < 3
+    off = drafted(shot(clip="c002"), insets=[inset | {"remove_flicker": "off"}])
+    assert pulsing(off[:15]) > 30
+
+
+def test_seconds_even_a_shot_that_auto_leaves_and_are_printed_back(folder):
+    given = shot(clip="c002", remove_flicker=0.1)
+    softer = block_edges(drafted(given))
+    assert pmag("build")["clips"][0]["remove_flicker"] == 0.1
+    assert "remove_flicker" not in pmag("build", json.dumps({"clips": [shot()]}))
+    assert len(softer) == REEL_FPS
+
+
+def test_the_command_tells_what_flickers_and_what_auto_does(folder):
+    found = pmag("flicker", "c001")
+    assert (found["lamp"], found["pictures"], found["looked"]) == (100, 3, True)
+    assert found["share"] == pytest.approx(80 / HEIGHT, abs=0.03)
+    in_step = pmag("flicker", "c002", "--end", "1")
+    assert (in_step["lamp"], in_step["pictures"], in_step["end"]) == (None, None, 1)
+    text = CliRunner().invoke(app, ["flicker", "c001"]).stdout
+    assert "100 times a second" in text and "mean of 3" in text
+    assert "isn't a clip" in CliRunner().invoke(app, ["flicker", "c9"]).stderr
+
+
+def test_flicker_is_looked_for_once_for_the_same_seconds(folder, monkeypatch):
+    file = library(folder).files[0]
+    first = flicker.flicker_in(folder, file, 0.3, 1.2)
+    monkeypatch.setattr(flicker, "run_tool", None)
+    assert flicker.flicker_in(folder, file, 0.6, 1.9) == first
+
+
+@pytest.mark.parametrize(
+    ("lamp", "fps", "pictures"),
+    [
+        (100, 60, 3),
+        (100, 59.94, 3),
+        (100, 120, 6),
+        (100, 240, 5),
+        (120, 50, 3),
+        (120, 60, None),
+        (100, 50, None),
+        (100, 30, None),
+        (100, 24, None),
+    ],
+)
+def test_the_fewest_pictures_that_even_a_lamp_in_a_short_time(lamp, fps, pictures):
+    assert flicker.pictures_to_even(lamp, fps) == pictures
+
+
+def pictures_of(change, fps=60):
+    across = np.arange(120)
+    rows = [np.tile(change(n, across), (40, 1)) for n in range(fps)]
+    return np.array(rows, np.float32)
+
+
+def test_moving_things_are_not_taken_for_a_lamp():
+    def stripes(n, across):
+        return 128 + 100 * np.sign(np.sin((across + 2.7 * n) / 3))
+
+    def blinking(n, across):
+        return np.full(len(across), 200 if n % 20 < 10 else 40)
+
+    for change in (stripes, blinking):
+        share = flicker.share_flickering(pictures_of(change), 60, 100)
+        assert share < flicker.SHARE_OF_THE_PICTURE

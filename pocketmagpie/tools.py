@@ -217,7 +217,9 @@ def stream_values(movie: Path, *names: str) -> list[str]:
 
 def colour_tags(movie: Path) -> dict[str, str]:
     asked = ["-select_streams", "v:0", "-show_entries"]
-    asked += ["stream=color_range,color_transfer,chroma_location"]
+    asked += [
+        "stream=color_range,color_space,color_transfer,color_primaries,chroma_location"
+    ]
     shown = json.loads(run_tool("ffprobe", *asked, "-of", "json", movie))
     tags: dict[str, str] = shown["streams"][0]
     return tags

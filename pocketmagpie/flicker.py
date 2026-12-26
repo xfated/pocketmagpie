@@ -1,5 +1,7 @@
 import math
 from collections.abc import Iterator
+from functools import cache
+from pathlib import Path
 from typing import Annotated, Literal
 
 import numpy as np
@@ -7,7 +9,13 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie.presets import decoder, fit
-from pocketmagpie.proxies import clips, proxy_fps, proxy_path, reads_original
+from pocketmagpie.proxies import (
+    clips,
+    proxy_fps,
+    proxy_path,
+    reads_original,
+    ready_proxy,
+)
 from pocketmagpie.scan import File, moving_video, original
 from pocketmagpie.state import (
     Folder,
@@ -19,7 +27,7 @@ from pocketmagpie.state import (
     refuse_links,
     short_fingerprint,
 )
-from pocketmagpie.tools import run_tool
+from pocketmagpie.tools import colour_tags, run_tool
 
 type Hertz = float
 type Pictures = NDArray[np.float32]
@@ -104,32 +112,54 @@ def pictures_to_even(lamp: Hertz, fps: float) -> int | None:
     return min(n for n, pulse in left.items() if pulse <= best + AS_GOOD_AS_THE_BEST)
 
 
-def evened(pictures: int, fps: float) -> str:
+# tmix hands on pictures without their colour labels, and zscale refuses those or takes
+# them for something else.
+LABELS_LOST = {
+    "color_range": "range",
+    "color_space": "colorspace",
+    "color_transfer": "color_trc",
+    "color_primaries": "color_primaries",
+}
+
+
+@cache
+def _colour_labels(movie: Path, _changed: int) -> str:
+    tags = colour_tags(movie)
+    kept = [
+        f"{name}={tags[tag]}"
+        for tag, name in LABELS_LOST.items()
+        if tags.get(tag, "unknown") != "unknown"
+    ]
+    return f"setparams={':'.join(kept)}," if kept else ""
+
+
+def evened(pictures: int, fps: float, movie: Path) -> str:
     before = pictures - 1
     return (
         f"tpad=stop={before}:stop_mode=clone,tmix=frames={pictures},"
         f"trim=start_frame={before},"
         f"setpts='if(N,PTS-{before / 2 / fps:.9f}/TB,0)',"
+        f"{_colour_labels(movie, movie.stat().st_mtime_ns)}"
     )
+
+
+def _pulses(pictures: Pictures, fps: float, paces: list[Hertz]) -> Pictures:
+    window = np.hanning(len(pictures))
+    turns = 2 * np.pi * np.outer(paces, np.arange(len(pictures))) / fps
+    waves = np.stack([np.cos(turns), np.sin(turns)]) * window * 2 / window.sum()
+    flat = pictures.reshape(len(pictures), -1)
+    across, along = waves.astype(np.float32) @ (flat - flat.mean(axis=0))
+    strength: Pictures = np.hypot(across, along)
+    return strength
 
 
 def share_flickering(pictures: Pictures, fps: float, lamp: Hertz) -> float:
     pace = beat(lamp, fps)
     if pace < SLOWEST_BEAT or len(pictures) < FEWEST_PICTURES_TO_MEASURE:
         return 0.0
-    moments = np.arange(len(pictures)) / fps
-    window = np.hanning(len(pictures))
-    changes = pictures - pictures.mean(axis=0)
-
-    def pulse(at: Hertz) -> NDArray[np.float64]:
-        wave = window * np.exp(-2j * np.pi * at * moments) * 2 / window.sum()
-        return np.abs(np.tensordot(wave, changes, axes=1))
-
-    beside = [
-        pulse(pace + away) for away in BESIDE_THE_BEAT if 2 < pace + away < fps / 2
-    ]
-    movement = np.max(beside, axis=0)
-    found = pulse(pace)
+    beside = [pace + away for away in BESIDE_THE_BEAT if 2 < pace + away < fps / 2]
+    found, *others = _pulses(pictures, fps, [pace, *beside])
+    movement = np.max(others, axis=0)
     pulsing = (found > LEVELS_OF_A_PULSE) & (found > TIMES_THE_MOVEMENT * movement)
     return float(pulsing.mean())
 
@@ -211,14 +241,16 @@ def evening(
     if file.kind != "video" or file.is_gif or chosen == OFF:
         return ""
     video, seen_fps = moving_video(file), proxy_fps(folder, file)
-    fps = video.fps if reads_original(file, final) else seen_fps
+    direct = reads_original(file, final)
+    fps = video.fps if direct else seen_fps
+    movie = original(folder, file) if direct else ready_proxy(folder, file)
     if chosen != AUTO:
-        return evened(max(2, round(chosen * fps)), fps)
+        return evened(max(2, round(chosen * fps)), fps, movie)
     if not _can_look(seen_fps):
         return ""
     lamp = flicker_in(folder, file, start, end).lamp
     pictures = pictures_to_even(lamp, fps) if lamp else None
-    return evened(pictures, fps) if pictures else ""
+    return evened(pictures, fps, movie) if pictures else ""
 
 
 def clip_flicker(

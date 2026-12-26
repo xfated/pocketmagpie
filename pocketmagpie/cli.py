@@ -2082,9 +2082,13 @@ def build(
     hold, in seconds of the clip, and enlarge, 1 (the default) to 1.5, hides the edges.
     Parts of one clip with the same hold show the place in the same spot. It is refused
     with freeze or reverse, and the first render measures the shot once.
+    `remove_flicker` of a clip or inset is auto (left out), which evens out lamps that
+    flicker where `pmag flicker` finds them, off, or the seconds of the clip that each
+    picture is the mean of, 0.01 to 0.25.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
-    speed, freeze, sound, clean, low_cut, steady, crops, moves, matte, within, matte_over, window, fill,
-    flash, shadow, paint, outline, blend, grade, print, in_shot}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    speed, freeze, sound, clean, low_cut, steady, remove_flicker, crops, moves, matte,
+    within, matte_over, window, fill, flash, shadow, paint, outline, blend, grade,
+    print, in_shot}. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity, rotation, motion_blur, soft}: x and y are the centre
     and width and height are parts of the frame, so two boxes of width 0.5 are side by
