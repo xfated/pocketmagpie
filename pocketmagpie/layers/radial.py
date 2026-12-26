@@ -73,7 +73,7 @@ def radial_zoom(
     enable: str = "1",
 ) -> str:
     by_time = motion("t")
-    if blur == 0 and (way == "out" or by_time.turn == "0"):
+    if blur == 0 and by_time.turn == "0":
         sample = (
             _shrunk(by_time, by_time.zoom, width, height, fill)
             if way == "out"

@@ -244,7 +244,7 @@ How words arrive or change. One for a title, if it helps. A change of colour can
 - **Font flicker**: a held word swaps through fonts
 - **Flying light brings in a title**: a light flies in and writes the words as it goes
 - **Counter**: a number that counts up and settles
-- **Race clock**: a running time and the name of the part in a corner. For a race, a hike or a rapid
+- **Race clock**: a running time and the name of the part at the top. For a race, a hike or a rapid
 
 ### Words with the shot
 - **Video inside a word**: another clip plays inside a short word. Can go on as **Word opens into the next shot**
