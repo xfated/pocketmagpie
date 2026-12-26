@@ -330,6 +330,6 @@ def test_a_saved_technique_moves_until_and_counts_its_own_insets():
             {"clip": "c005", "from": 1, "to": 3},
         ],
     }
-    fragment = techniques._cut_out(plan, 2, 2).fragment
+    fragment = techniques._cut_out(plan, 2, 2, 30).fragment
     line = fragment["insets"][0]["matte"]["settings"]["over"]
     assert line == {"inset": 2, "until": 1.5}

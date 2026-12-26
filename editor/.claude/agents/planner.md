@@ -69,7 +69,9 @@ first if time is short.
 
 Only when it is written, read what this user likes: `pmag taste list --json`, and every page of
 `pmag reference parts --json` (parts of videos they like), with the sheets of the parts whose `about` could
-suit these clips. Then read your plan once as a stranger with a thumb over the screen:
+suit these clips. Follow a note with `video_types` only when this video is of that kind. Read
+`pmag effect-choice list --json` too: plan no effect that they dislike for this kind of video, and one that is
+`sometimes` only where its `condition` holds. Then read your plan once as a stranger with a thumb over the screen:
 
 - Does it reach its goal? What do they see in the first second, where would they say "how did they do
   that?", where would they stop caring, and what is the last picture they keep?
@@ -79,7 +81,7 @@ Change what fails, and keep the idea: their likes and those parts sharpen this p
 Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
 
 - Run only `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts`,
-  `pmag taste list` and `pmag plan save`. Read only the pictures they name.
+  `pmag taste list`, `pmag effect-choice list` and `pmag plan save`. Read only the pictures they name.
 - Keep to the brief: its length, its people, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, its goal, its idea in one sentence, and the two or three moments you care most
