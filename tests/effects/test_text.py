@@ -2245,10 +2245,18 @@ def test_neon_blinks_twice_and_then_stays_lit(chrome, drawn):
     page.close()
 
 
-def test_neon_without_a_start_is_lit_from_its_first_frame(chrome, drawn):
-    page = opened(chrome, **NEON | {"neon_start": 0})
-    assert neon_look(page, 0) == neon_look(page, 59)
+def test_neon_without_a_start_is_lit_from_its_delay(chrome, drawn):
+    page = opened(chrome, **NEON | {"neon_start": 0}, delay=0.1)
+    looks = [neon_look(page, frame) for frame in (2, 3, 59)]
+    assert looks[0] != looks[1] == looks[2]
     page.close()
+
+
+def test_tilted_neon_keeps_its_glow(chrome, drawn):
+    settings = {**SOLID, **NEON, "neon_start": 0, "tilt_y": 18}
+    bare = extent(inked(shown(chrome, **settings, neon_glow=0)))
+    glowing = extent(inked(shown(chrome, **settings)))
+    assert glowing[1] < bare[1] and glowing[3] > bare[3]
 
 
 def test_the_neon_edge_and_glow_grow_with_their_settings(chrome, drawn):
@@ -2266,11 +2274,6 @@ def test_the_neon_edge_and_glow_grow_with_their_settings(chrome, drawn):
     assert edge == pytest.approx(2 * 0.05 * 0.2 * 640, abs=1)
     assert edge_and_reach(neon_edge=0.1)[0] == pytest.approx(2 * edge, abs=1)
     assert edge_and_reach(neon_glow=2)[1] == pytest.approx(2 * reach, rel=0.01)
-
-
-def test_without_neon_the_page_is_as_before(tmp_path, drawn):
-    page = text_effect.layer_settings(effects.check("text", WORDS), canvas(tmp_path))
-    assert not [name for name in page if name.startswith("neon")]
 
 
 @pytest.mark.parametrize(
@@ -2292,5 +2295,7 @@ def test_neon_refuses_what_draws_the_letters_otherwise(drawn, change):
 def test_neon_that_never_stays_lit_is_refused(tmp_path, drawn):
     on = canvas(tmp_path, start=0, end=31)
     make(on, **NEON)
-    with pytest.raises(UserError, match=r"1\.10 s.*has 1\.00 s"):
+    with pytest.raises(UserError, match=r"1\.10 s.*for 1\.00 s"):
         make(on, **NEON, delay=0.1)
+    with pytest.raises(UserError, match=r"for 0\.80 s"):
+        make(on, **NEON, out_time=0.2)

@@ -358,11 +358,13 @@ def _refuse_bad_plate_timing(settings: dict[str, Any], available: Seconds) -> No
 def _refuse_neon_that_never_stays_lit(
     settings: dict[str, Any], available: Seconds
 ) -> None:
-    needed = settings["delay"] + settings["neon_start"]
-    if settings["neon"] is not None and needed > available + SLACK:
+    out_time, delay = settings["out_time"], settings["delay"]
+    leaves = available - (out_time + delay if out_time > 0 else 0)
+    needed = delay + settings["neon_start"]
+    if settings["neon"] is not None and needed > leaves + SLACK:
         raise UserError(
             f"The neon stays lit only after delay and neon_start, {needed:.2f} s, and "
-            f"the effect has {available:.2f} s. Fix: make the effect longer, or "
+            f"the words are whole for {leaves:.2f} s. Fix: make the effect longer, or "
             "neon_start shorter"
         )
 
@@ -479,6 +481,8 @@ def _on_covered_frames(
 
 def _neon_light(settings: dict[str, Any], seconds: Seconds) -> float:
     since = seconds - settings["delay"] + SLACK
+    if since < 0:
+        return 0
     if since >= settings["neon_start"]:
         return 1
     share = since / settings["neon_start"]
@@ -486,9 +490,8 @@ def _neon_light(settings: dict[str, Any], seconds: Seconds) -> float:
 
 
 def _for_the_page(settings: dict[str, Any]) -> dict[str, Any]:
-    unused = ("glass",) if settings["neon"] else ("glass", "neon")
     page = {
-        name: value for name, value in settings.items() if not name.startswith(unused)
+        name: value for name, value in settings.items() if not name.startswith("glass")
     }
     if settings["glass"]:
         page["shadow"] = 0

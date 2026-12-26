@@ -278,7 +278,7 @@ function drawTilted(seconds) {
     ({ ...look, count: layersFor(frame, states, look.members, layout) }));
   const resolution = resolutions(looks, states, layout);
   for (const { opacity, blur, members, count } of looks) {
-    const scene = sceneIn(drawing, [blur, shadowFilter], opacity);
+    const scene = sceneIn(drawing, [blur, shadowFilter, neonGlow], opacity);
     for (let layer = count; layer >= 0; layer--) {
       const behind = layer ? thickness * layer / count : 0;
       const resolutionOf = layer > 0 && layer < count ? resolution.side : resolution.end;

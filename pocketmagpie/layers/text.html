@@ -57,20 +57,23 @@ function writeNumbers(frame) {
 
 const withNumber = (words, number) => words.replaceAll("{number}", number);
 
-const mixed = (from, to, share) => `rgb(${from.map((start, n) => start + (to[n] - start) * share).join(", ")})`;
+const mixedColour = (from, to, share) => `rgb(${from.map((start, n) => start + (to[n] - start) * share).join(", ")})`;
 const UNLIT_GLASS = 0.3;
 const unlit = S.neon ? channelsOf(S.neon).map((channel) => channel * UNLIT_GLASS) : [];
 /* Each glow also spreads the one before it, from a tight rim out to the air round the sign.
    Radii are parts of the font size. Chosen by eye on filmed shots at dusk and at night. */
 const NEON_GLOWS = [[0.03, 1], [0.09, 0.8], [0.26, 0.6], [0.7, 0.5]];
 
+let neonGlow = "";
+
 function lightTheTube(hot, light) {
-  const lit = (colour) => mixed(unlit, channelsOf(colour), light);
+  const lit = (colour) => mixedColour(unlit, channelsOf(colour), light);
   text.style.color = lit(hot);
   text.style.webkitTextStroke = `${2 * S.neon_edge * fontSize}px ${lit(S.neon)}`;
-  where.style.filter = NEON_GLOWS
+  neonGlow = NEON_GLOWS
     .map(([reach, strength]) => `drop-shadow(0 0 ${reach * S.neon_glow * fontSize}px ${withAlpha(S.neon, strength * light)})`)
     .join(" ");
+  where.style.filter = neonGlow;
 }
 
 function placeAt(frame) {
@@ -339,7 +342,7 @@ const reveals = {
 const shadowReach = S.shadow > 0
   ? Math.hypot(S.shadow_x, S.shadow_y) * H + 2 * S.shadow_blur * H : 0;
 const tightestSpacing = Math.min(0, ...[S.spacing].flat());
-const inkRoom = (GLYPH_OVERHANG + S.outline - tightestSpacing) * fontSize;
+const inkRoom = (GLYPH_OVERHANG + S.outline + (S.neon ? S.neon_edge : 0) - tightestSpacing) * fontSize;
 const openSide = -(W + H);
 const sides = ["top", "right", "bottom", "left"];
 
