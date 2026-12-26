@@ -865,9 +865,7 @@ def test_a_thing_that_leaves_the_picture_does_not_jump_back_past_the_saved_ones(
     assert lefts == pytest.approx([560, 590, 620, 640], abs=1)
 
 
-def test_an_arm_that_folds_in_last_does_not_pull_the_edge_into_the_body():
-    edges = np.full((3, 100), 0.7, np.float32)
-    edges[1], edges[2] = 0.67, 0.64
-    edges[1, 40:50] = 0.9
-    arm = _edge_since(edges, 2.9)[40:50]
-    assert arm == pytest.approx(0.64 - 0.03 * 0.9, abs=0.001)
+def test_past_the_saved_ones_an_edge_goes_on_only_where_it_moved_steadily():
+    arm_folds_in, body_gone, leg = [0.9, 0.9, 0.6], [0.3, 0, 0], [0.7, 0.65, 0.6]
+    edges = np.array([arm_folds_in, body_gone, leg], np.float32).T
+    assert _edge_since(edges, 2.8) == pytest.approx([0.6, 0, 0.56], abs=0.001)
