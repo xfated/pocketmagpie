@@ -366,7 +366,7 @@ def test_the_video_model_waits_for_room_before_the_lock_and_is_watched_for_criti
     monkeypatch.setattr(localmodel.shutil, "which", lambda name: "/bin/uv")
     order = []
 
-    def waits(kind, settings):
+    def waits(kind, settings, refuse_if_ending):
         localmodel.model_lock().parent.mkdir(parents=True, exist_ok=True)
         with localmodel.model_lock().open("w") as other:
             fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
