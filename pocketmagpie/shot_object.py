@@ -1,6 +1,7 @@
 from bisect import bisect_right
 from collections.abc import Callable
 from functools import cache
+from math import ceil, floor
 from typing import NamedTuple
 
 import cv2
@@ -8,7 +9,13 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import shape_follow, timing
-from pocketmagpie.assemble import Clip, Revision, begin, reel_starts
+from pocketmagpie.assemble import (
+    Clip,
+    Revision,
+    begin,
+    makes_pictures,
+    reel_starts,
+)
 from pocketmagpie.compose import Surround, shot_spans
 from pocketmagpie.cutouts import (
     SavedCutouts,
@@ -16,6 +23,7 @@ from pocketmagpie.cutouts import (
     frame_shown,
     load_saved,
     picture_frame,
+    place_due,
     rounded,
 )
 from pocketmagpie.effects.base import ObjectInShot, Patch, Scenery
@@ -192,15 +200,17 @@ def held(
     return path[0].left, path[0].top, part[2], part[3]
 
 
-def _shown_frame(shot: Shot, rate: float, slot: int, fps: float) -> int:
+def _shown_frame(shot: Shot, rate: float, slot: int, fps: float) -> float:
     seek = shot.first_picture
     if shot.clip.freeze:
         return picture_frame(0, seek, rate, fps)
+    if makes_pictures(shot.clip, shot.file, fps):
+        return place_due(seek, shot.due(slot / fps), rate)
     start, end = sorted(shot.due(edge / fps) for edge in (slot, slot + 1))
     return frame_shown(seek, timing.last_moment_shown(start, end, fps), rate)
 
 
-def shown_number(shot: Shot, cut: SavedCutouts, slot: int, fps: float) -> int:
+def shown_number(shot: Shot, cut: SavedCutouts, slot: int, fps: float) -> float:
     return cut.number_of(_shown_frame(shot, cut.fps, slot, fps))
 
 
@@ -260,15 +270,26 @@ def object_in_shot(
         cuts = loaded()
         slot = reel_frame - frame_at(shot.starts, fps)
         number = shown_number(shot, cuts, slot, fps)
-        if not cuts.present[number]:
+        if not cuts.present_at(number):
             return None
         return _cropped(cuts.matte(number), part)
 
-    made_from = [cut_out_hash(saved), *_placed(shot, part, region, frame, fps)]
+    made_from = [
+        cut_out_hash(saved),
+        *_placed(shot, part, region, frame, fps),
+        *_places_between(folder, shot, fps),
+    ]
     return ObjectInShot(made_from, region, matte)
 
 
-def _filmed_frames(shot: Shot, filmed: Filmed, fps: float) -> list[int]:
+def _places_between(folder: Folder, shot: Shot, fps: float) -> list[list[float]]:
+    if not makes_pictures(shot.clip, shot.file, fps):
+        return []
+    filmed = Filmed.of(folder, shot.file, shot.clip)
+    return [_filmed_frames(shot, filmed, fps)]
+
+
+def _filmed_frames(shot: Shot, filmed: Filmed, fps: float) -> list[float]:
     slots = range(frame_at(shot.ends, fps) - frame_at(shot.starts, fps))
     return [
         min(_shown_frame(shot, filmed.rate, slot, fps), filmed.last_frame)
@@ -299,7 +320,11 @@ def zone_in_shot(
         found = loaded().at(frames[reel_frame - first])
         return _cropped(found, part) if found.any() else None
 
-    made_from = [*window.made_from, *_placed(shot, part, region, frame, fps)]
+    made_from = [
+        *window.made_from,
+        *_placed(shot, part, region, frame, fps),
+        *_places_between(folder, shot, fps),
+    ]
     return ObjectInShot(made_from, region, matte, zone.object is None)
 
 
@@ -335,13 +360,13 @@ def scenery_in_shot(
         ready_proxy(folder, shot.file),
         followed_size,
         filmed.rate,
-        min(frames),
-        max(frames),
+        floor(min(frames)),
+        min(ceil(max(frames)), filmed.last_frame),
     )
     track = shape_follow.follow(
         folder.state / "cache/zones",
         footage,
-        frames[frame_at(start, fps) - first],
+        round(frames[frame_at(start, fps) - first]),
         inside,
     )
 

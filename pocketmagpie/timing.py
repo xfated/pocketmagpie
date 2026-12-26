@@ -28,6 +28,14 @@ class Playback(NamedTuple):
     frames_before_in: int = 0
     between_starts_at: int | None = None
 
+    @property
+    def makes_pictures(self) -> bool:
+        return self.making_run_up > 0 or self.between_starts_at is not None
+
+    @property
+    def as_filmed(self) -> "Playback":
+        return self._replace(making_run_up=0, between_starts_at=None)
+
 
 class PicturesBetween(NamedTuple):
     video: Path

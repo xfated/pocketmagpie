@@ -1,6 +1,6 @@
 from collections.abc import Callable, Iterator, Sequence
 from itertools import pairwise
-from math import ceil
+from math import ceil, floor
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal, NamedTuple, Self
 
@@ -22,6 +22,7 @@ from pocketmagpie.cutouts import (
     last_picture,
     load_saved,
     picture_frame,
+    place_due,
     resized,
     saved_cutouts,
     smooth_edged,
@@ -220,13 +221,15 @@ def clip_frames(
     span: tuple[int, int],
     fps: float,
     rate: float,
-) -> list[int]:
+) -> list[float]:
     first, frames = span
     if playback.freeze:
         return [picture_frame(0, read_from, rate, fps)]
     ends = timing.played_at_frame_ends(
         playback.speed, first, max(1, frames), fps, playback.reverse
     )
+    if playback.makes_pictures:
+        return [place_due(read_from, read_from + start, rate) for start in ends[:-1]]
     return [
         frame_shown(
             read_from, read_from + timing.last_moment_shown(start, end, fps), rate
@@ -288,16 +291,16 @@ class Window(NamedTuple):
     track: shape_follow.Track | None
     cut_out: SavedCutouts | None
 
-    def at(self, proxy_frame: int) -> Gray:
+    def at(self, place: float) -> Gray:
         width, height = self.size
         found = np.ones((height, width), np.float32)
         if shape := self.shape:
             points = np.array(shape.points) * self.size
             if self.track:
-                points = shape_follow.moved(points, self.track.matrix(proxy_frame))
+                points = shape_follow.moved(points, self.track.matrix(place))
             found *= _polygon(points, self.size, shape.soft * height / SIGMAS_PER_EDGE)
         if (thing := self.object) and self.cut_out:
-            matte = self.cut_out.matte(self.cut_out.number_of(proxy_frame))
+            matte = self.cut_out.matte_at(place)
             matte = grown_matte(resized(matte, self.size), thing.grow)
             sigma = thing.soft * height / SIGMAS_PER_EDGE
             found *= _softened(smooth_edged(matte), sigma)
@@ -345,7 +348,7 @@ class Filmed(NamedTuple):
 
 
 def following(
-    filmed: Filmed, shape: Shape, frames: Sequence[int] = ()
+    filmed: Filmed, shape: Shape, frames: Sequence[float] = ()
 ) -> shape_follow.Track | None:
     if shape.follow == "none" or filmed.file.kind == "photo":
         return None
@@ -355,7 +358,8 @@ def following(
         at,
         filmed.frame(filmed.in_ - FOLLOW_MARGIN),
         filmed.frame(end + FOLLOW_MARGIN),
-        *frames,
+        *map(floor, frames),
+        *map(ceil, frames),
     ]
     footage = shape_follow.Footage(
         ready_proxy(filmed.folder, filmed.file),
@@ -400,7 +404,7 @@ def window_video(
     filmed: Filmed,
     shape: Shape | None,
     thing: SoftObject | None,
-    frames: list[int],
+    frames: list[float],
     fps: float,
 ) -> Path:
     window = window_of(filmed, shape, thing, frames, fps)
@@ -423,7 +427,7 @@ def window_of(
     filmed: Filmed,
     shape: Shape | None,
     thing: SoftObject | None,
-    frames: list[int],
+    frames: list[float],
     fps: float,
 ) -> Windowing:
     track = following(filmed, shape, frames) if shape else None
@@ -461,7 +465,7 @@ def amount_video(cache: Path, amounts: Sequence[float], fps: float) -> Path:
     return output
 
 
-def _drawn(window: Window, frames: list[int]) -> Iterator[bytes]:
+def _drawn(window: Window, frames: list[float]) -> Iterator[bytes]:
     last, picture = None, b""
     for frame in frames:
         if frame != last:
@@ -487,7 +491,7 @@ def _without_its_object(zone: Zone) -> Zone:
 def stages(
     filmed: Filmed,
     zones: Sequence[Zone],
-    frames: list[int],
+    frames: list[float],
     fps: float,
     mask_of_last: bool = False,
 ) -> tuple[Stage, ...]:

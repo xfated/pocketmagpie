@@ -52,6 +52,7 @@ NEEDS_SUBJECT_FINDER = (
 HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
+PLACE_DIGITS = 6
 
 Point = tuple[float, float]
 PixelFormat = Literal["rgb24", "gray"]
@@ -399,6 +400,10 @@ def frame_shown(seek: Seconds, due: Seconds, rate: float) -> int:
     return max(first_frame_from(seek, rate), first_frame_from(due, rate) - 1)
 
 
+def place_due(seek: Seconds, due: Seconds, rate: float) -> float:
+    return round(max(first_frame_from(seek, rate), due * rate), PLACE_DIGITS)
+
+
 def cut_out_size(video: Video) -> tuple[int, int]:
     return fit(video.width, video.height, SUBJECT_EDGE)
 
@@ -545,14 +550,64 @@ class SavedCutouts(NamedTuple):
     fps: float
     start: Seconds
 
-    def number_of(self, proxy_frame: int) -> int:
-        number = proxy_frame - round(self.start * self.fps)
+    def number_of[Place: (int, float)](self, place: Place) -> Place:
+        number = place - round(self.start * self.fps)
         return min(max(0, number), len(self.present) - 1)
 
-    def matte(self, number: int) -> NDArray[np.uint8]:
+    def present_at(self, number: float) -> bool:
+        return bool(self.present[_nearest(number)])
+
+    def matte(self, number: float) -> NDArray[np.uint8]:
+        low, high = floor(number), ceil(number)
+        if low != high and self.present[low] and self.present[high]:
+            return shape_between(self._whole(low), self._whole(high), number - low)
+        return self._whole(_nearest(number))
+
+    def matte_at(self, place: float) -> NDArray[np.uint8]:
+        return self.matte(self.number_of(place))
+
+    def _whole(self, number: int) -> NDArray[np.uint8]:
         if not self.present[number]:
             return np.zeros(self.shape, np.uint8)
         return unpack(self.bits[number], self.shape) * np.uint8(255)
+
+
+def _nearest(number: float) -> int:
+    return floor(number + 0.5)
+
+
+def shape_between(
+    before: NDArray[np.uint8], after: NDArray[np.uint8], share: float
+) -> NDArray[np.uint8]:
+    ends = [cv2.moments(each, binaryImage=True) for each in (before, after)]
+    if not all(each["m00"] for each in ends):
+        return before if share < 0.5 else after
+    first, last = (np.array([each["m10"], each["m01"]]) / each["m00"] for each in ends)
+    middle = first + (last - first) * share
+    one = _signed_distances(_moved(before, middle - first))
+    other = _signed_distances(_moved(after, middle - last))
+    distance = one + (other - one) * share
+    return np.asarray(np.clip(127.5 + 127.5 * distance, 0, 255), np.uint8)
+
+
+def _moved(matte: NDArray[np.uint8], by: NDArray[np.float64]) -> NDArray[np.bool_]:
+    shift = np.array([[1, 0, by[0]], [0, 1, by[1]]])
+    moved = cv2.warpAffine(
+        matte,
+        shift,
+        matte.shape[::-1],
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    return np.asarray(moved > 127)
+
+
+def _signed_distances(inside: NDArray[np.bool_]) -> NDArray[np.float32]:
+    within, outside = (
+        cv2.distanceTransform(each.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        for each in (inside, ~inside)
+    )
+    return np.asarray(within - outside, np.float32)
 
 
 def load_saved(path: Path) -> SavedCutouts:

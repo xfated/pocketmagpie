@@ -1,4 +1,5 @@
 from enum import StrEnum
+from math import ceil, floor
 from typing import NamedTuple
 
 import numpy as np
@@ -147,12 +148,19 @@ def _span(shot: Shot, from_: Seconds | None, to: Seconds | None, fps: float) -> 
     return max(start, shot.starts), min(end, shot.ends)
 
 
-def _anchor_in_clip(cut: SavedCutouts, number: int, anchor: Anchor) -> Point:
-    if not cut.present[number]:
+def _anchor_in_clip(cut: SavedCutouts, number: float, anchor: Anchor) -> Point:
+    low, high = floor(number), ceil(number)
+    if low != high and cut.present[low] and cut.present[high]:
+        before, after = (
+            np.array(_anchor_in_clip(cut, each, anchor)) for each in (low, high)
+        )
+        x, y = (before + (after - before) * (number - low)).tolist()
+        return x, y
+    if not cut.present_at(number):
         return np.nan, np.nan
-    left, top, wide, high = exact_box(cut.matte(number) > 0)
+    left, top, wide, tall = exact_box(cut.matte(number) > 0)
     across, down = ANCHORS[anchor]
-    return left + wide * across, top + high * down
+    return left + wide * across, top + tall * down
 
 
 def _filled(anchors: Positions) -> Positions:

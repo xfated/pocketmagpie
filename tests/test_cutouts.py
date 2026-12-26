@@ -12,6 +12,7 @@ from pocketmagpie import sam, subjects
 from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
     Of,
+    SavedCutouts,
     Target,
     cache_path,
     cutouts_command,
@@ -744,3 +745,12 @@ def test_a_part_counts_only_its_own_filled_frames(pmag_in_folder, monkeypatch):
     assert whole["filled"] == 1
     assert cut_out_people("--start", 0.1, "--end", 1)["filled"] == 1
     assert cut_out_people("--start", 0.5, "--end", 1)["filled"] == 0
+
+
+def test_a_matte_between_two_frames_is_halfway_between_them():
+    mattes = np.stack([blob(2), blob(10)])
+    bits = np.stack([np.packbits(each) for each in mattes])
+    cut = SavedCutouts(bits, np.array([True, True]), SHAPE, 10, 1)
+    halfway = cut.matte_at(10.5) > 127
+    assert halfway.tolist() == blob(6).tolist()
+    assert cut.matte_at(11).tolist() == (blob(10) * 255).tolist()

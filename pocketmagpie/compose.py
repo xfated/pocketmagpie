@@ -1290,7 +1290,10 @@ def _source(on: Placed, scene: Scene, skipped: int, flash: int | None = None) ->
         skipped,
         flash,
         partial(_cut_out_on_frame, scene),
-        inset.playback,
+        inset.playback._replace(
+            making_run_up=on.layer.playback.making_run_up,
+            between_starts_at=on.layer.playback.between_starts_at,
+        ),
         inset.out - inset.in_,
     )
 

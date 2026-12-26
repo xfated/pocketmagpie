@@ -142,7 +142,7 @@ def _plays_as_filmed(playback: Playback) -> bool:
 
 def _frames_shown(
     source: Source, span: tuple[int, int], rate: float, fps: float
-) -> list[int]:
+) -> list[float]:
     # zones imports the effects package, which imports this one.
     from pocketmagpie.zones import clip_frames
 
@@ -155,7 +155,7 @@ def _frames_shown(
 
 def _frames_shown_however_split(
     source: Source, landing: int, rate: float, fps: float
-) -> list[int]:
+) -> list[float]:
     whole = _frames_shown(source, (0, source.frames), rate, fps)[landing:]
     # A piece that starts in the middle of an inset seeks anew and can start one frame later.
     each_alone = (
@@ -175,7 +175,8 @@ def _clip_range(
     begins = frame_at(source.starts, on.fps)
     landing = max(frame_at(lands, on.fps), begins)
     if not _plays_as_filmed(source.playback):
-        shown = _frames_shown_however_split(source, landing - begins, rate, on.fps)
+        filmed = source._replace(playback=source.playback.as_filmed)
+        shown = _frames_shown_however_split(filmed, landing - begins, rate, on.fps)
         return rounded(min(shown) / rate), rounded((max(shown) + 1) / rate)
     landing_in_clip = seek + (landing - begins) / on.fps
     start = frame_at_or_before(landing_in_clip, rate) / rate
@@ -201,7 +202,7 @@ def saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     return found
 
 
-def cut_out_numbers(on: Window, source: Source, cut: SavedCutouts) -> list[int]:
+def cut_out_numbers(on: Window, source: Source, cut: SavedCutouts) -> list[float]:
     if source.freeze:
         return [0] * on.frames
     span = (source.skipped, on.frames)
@@ -332,6 +333,7 @@ def _written(
             *(
                 []
                 if _plays_as_filmed(source.playback)
+                and not source.playback.makes_pictures
                 else [repr(source.playback), source.footage]
             ),
             *([ahead, smooth] if ahead else []),
