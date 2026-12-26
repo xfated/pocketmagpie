@@ -1056,6 +1056,7 @@ MEMORY_SHARE_OF_ALL_RENDERS = 0.8
 # in 36 s. Each takes about 0.6 GB.
 MOST_MAKERS = 4
 PICTURES_A_MAKER = 4
+LOSSLESS = ("-c:v", "ffv1", "-g", "1")
 LOOK_FOR_A_STOP_SECONDS = 0.2
 
 
@@ -3251,31 +3252,44 @@ def _save_pictures(
     levels = ["-color_range", "pc"] if full_range else []
     options = [
         *("-map", "0:V:0", "-an", "-vf", filters),
-        *("-c:v", "ffv1", "-g", "1", *levels),
+        *(*LOSSLESS, *levels),
         *("-frames:v", str(frames)),
     ]
     with _memory_for(memory_needed([source_size], [filters])):
         _play(folder, make, [source], options)
 
 
-def _makers_of(between: timing.PicturesBetween) -> int:
-    return min(MOST_MAKERS, os.cpu_count() or 1, between.frames // PICTURES_A_MAKER)
+def _makers_of(between: timing.PicturesBetween, budget: MemoryBudget) -> int:
+    fit_in_memory = budget.size / memory_needed(
+        [between.source_size], [between.filters]
+    )
+    processors = os.cpu_count() or 1
+    enough_to_make = between.frames // PICTURES_A_MAKER
+    return int(min(MOST_MAKERS, processors, enough_to_make, fit_in_memory))
+
+
+def _count_pictures(video: Path) -> int:
+    count = ("-count_packets", "-show_entries", "stream=nb_read_packets")
+    return int(run_tool("ffprobe", "-v", "error", *count, "-of", "csv=p=0", video))
 
 
 def _made_by_several(folder: Folder, between: timing.PicturesBetween) -> bool:
     budget = _budget.get()
-    turns = timing.made_in_turns(between.filters, between.frames, _makers_of(between))
-    if not budget or not turns or not between.source.is_relative_to(folder.state):
+    if not budget or not between.source.is_relative_to(folder.state):
         return False
-    lossless = ["-c:v", "ffv1", "-g", "1"]
-    room = tempfile.TemporaryDirectory(prefix=".partial-", dir=folder.state)
+    makers = _makers_of(between, budget)
+    turns = timing.made_in_turns(between.filters, between.frames, makers)
+    if not turns:
+        return False
+    room = tempfile.TemporaryDirectory(prefix="work-", dir=folder.state / "cache")
 
     def make(video: Path, filters: str) -> Path:
-        options = ["-map", "0:V:0", "-an", "-vf", filters, *lossless]
+        options = ["-map", "0:V:0", "-an", "-vf", filters, *LOSSLESS]
         with _memory_for(memory_needed([between.source_size], [filters])):
             run_tool(
                 "ffmpeg",
-                *(*decoder(), "-ss", between.start, "-i", between.source),
+                *decoder(),
+                *("-ss", between.start, "-i", between.source),
                 *with_long_filters_in_files(folder, options),
                 output=video,
                 folder=folder.state,
@@ -3295,11 +3309,15 @@ def _made_by_several(folder: Folder, between: timing.PicturesBetween) -> bool:
         ]
         try:
             videos = [each.result() for each in making]
+            # interleave needs the last picture of each maker twice, and the copy would
+            # show if the clip ended before its shot.
+            if sum(map(_count_pictures, videos)) != between.frames:
+                return False
             run_tool(
                 "ffmpeg",
                 "-copyts",
                 *(argument for video in videos for argument in ("-i", video)),
-                *("-filter_complex", turns.joined, "-map", "[made]", *lossless),
+                *("-filter_complex", turns.joined, "-map", "[made]", *LOSSLESS),
                 *("-frames:v", str(between.frames)),
                 output=between.video,
                 folder=folder.state,
@@ -3307,7 +3325,13 @@ def _made_by_several(folder: Folder, between: timing.PicturesBetween) -> bool:
                 while_working=True,
             )
         except ToolError:
+            threads.shutdown(cancel_futures=True)
             return False
+        except BaseException as error:
+            if not isinstance(error, Exception) and (stopped := tools.stop.get()):
+                stopped.set()
+            threads.shutdown(cancel_futures=True)
+            raise
     return True
 
 

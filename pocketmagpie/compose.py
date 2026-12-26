@@ -588,10 +588,10 @@ MOST_ENLARGED_TO_MOVE = 2
 
 
 def _pixels_worth_drawing(
-    in_the_original: tuple[float, float], read: tuple[float, float], shown: list[int]
+    in_the_original: tuple[float, float], read_wide: float, shown_wide: int
 ) -> tuple[float, float]:
     wide, high = in_the_original
-    share = min(1, max(read[0] * MOST_ENLARGED_TO_MOVE, shown[0]) / wide)
+    share = min(1, max(read_wide * MOST_ENLARGED_TO_MOVE, shown_wide) / wide)
     return wide * share, high * share
 
 
@@ -628,13 +628,12 @@ def geometry(
         mask_cropping = stabilised(stabilising, first, scaled) + cropping
     working, moving = tuple(inner), ""
     if shot_moves:
-        read = (
-            stabilising.picture_size
-            if stabilising
-            else source_size(folder, file, reads_original(file, final))
-        )
-        crop_read = read[0] * across, read[1] * down
-        crop = _pixels_worth_drawing(pixels(file, part), crop_read, inner)
+        crop = pixels(file, part)
+        if not final and file.kind == "video":
+            size_read = (
+                stabilising.picture_size if stabilising else proxy_size(folder, file)
+            )
+            crop = _pixels_worth_drawing(crop, size_read[0] * across, inner[0])
         working, moving = moves.stage(shot_moves, crop, inner, fps, first)
     return Geometry(cropping, mask_cropping, working, moving, inner)
 
