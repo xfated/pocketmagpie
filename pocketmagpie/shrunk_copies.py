@@ -1,7 +1,11 @@
 import math
 import re
-from collections.abc import Sequence
+import shutil
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from itertools import pairwise
+from pathlib import Path
+from threading import Lock
 from typing import NamedTuple
 
 # About five 4K pictures. On four processors, ffmpeg kept 0.4 GB for a 4K clip and 1.7 GB
@@ -9,6 +13,10 @@ from typing import NamedTuple
 # more scenes made a real final a fifth slower.
 MOST_PIXELS_READ_AT_ONCE = 40_000_000
 TIMES_LARGER_THAN_SHOWN = 2
+# ffv1 wrote 0.2 to 0.8 bytes a pixel for real 10-bit clips, and 3 to 4 for pure noise.
+BYTES_A_SAVED_PIXEL = 2
+# Google's machine for hosted edits has a disk of 10 GB for everything.
+BYTES_LEFT_FREE = 2 * 1024**3
 
 _CHAIN_UP_TO_ITS_SIZE = re.compile(
     r"\[(?P<number>\d+):V:0\]"
@@ -34,6 +42,29 @@ class ShrunkCopy(NamedTuple):
     frames: int
     read_with: str
 
+    @property
+    def bytes_on_disk(self) -> int:
+        return BYTES_A_SAVED_PIXEL * math.prod(self.size) * self.frames
+
+
+class RoomOnDisk:
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._promised = 0
+
+    @contextmanager
+    def promised(self, folder: Path, needed: int) -> Iterator[bool]:
+        with self._lock:
+            free = shutil.disk_usage(folder).free - self._promised
+            fits = free - needed >= BYTES_LEFT_FREE
+            promised = needed if fits else 0
+            self._promised += promised
+        try:
+            yield fits
+        finally:
+            with self._lock:
+                self._promised -= promised
+
 
 def copies_worth_making(
     clips: Sequence[ClipRead], options: Sequence[str]
@@ -52,11 +83,12 @@ def copies_worth_making(
         if _REEL_FPS.search(chain["chain"])
         and not _CHANGES_ITS_LEVELS.search(chain["chain"])
     ]
-    return [
+    worth_making = [
         copy
         for copy in copies
         if pixels[copy.number] > TIMES_LARGER_THAN_SHOWN * math.prod(copy.size)
     ]
+    return sorted(worth_making, key=lambda copy: pixels[copy.number], reverse=True)
 
 
 def options_reading(copies: Sequence[ShrunkCopy], options: Sequence[str]) -> list[str]:

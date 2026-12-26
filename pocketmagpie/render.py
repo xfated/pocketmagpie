@@ -117,7 +117,7 @@ from pocketmagpie.shot_object import (
     visible_part,
     zone_in_shot,
 )
-from pocketmagpie.shrunk_copies import ClipRead, ShrunkCopy
+from pocketmagpie.shrunk_copies import ClipRead, RoomOnDisk, ShrunkCopy
 from pocketmagpie.song import analysis_path, load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
@@ -3149,6 +3149,9 @@ def _play_into(
     return output
 
 
+_room_for_copies = RoomOnDisk()
+
+
 class _SceneRead(NamedTuple):
     sources: list[tuple[Path, str, Speed]]
     sizes: list[tuple[int, int]]
@@ -3175,7 +3178,11 @@ def _reading_shrunk_copies(
         for copy in copies:
             number = copy.number
             video = Path(scratch, f"{number}.mkv")
-            if _save_copy(folder, video, copy, sources[number], sizes[number], timeout):
+            with _room_for_copies.promised(cache, copy.bytes_on_disk) as fits:
+                is_saved = fits and _save_copy(
+                    folder, video, copy, sources[number], sizes[number], timeout
+                )
+            if is_saved:
                 saved.append(copy)
                 read[number] = video, "0", 1
                 sizes[number] = copy.size

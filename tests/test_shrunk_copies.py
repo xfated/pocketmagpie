@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -27,10 +28,17 @@ def scene(*shown):
     [
         ([SIX_K, SIX_K], [FULL_HD, FULL_HD], [0, 1]),
         ([SIX_K, SIX_K], [SIX_K, FULL_HD], [1]),
+        ([FOUR_K, SIX_K, SIX_K], [FULL_HD] * 3, [1, 2, 0]),
         ([FOUR_K] * 4, [FULL_HD] * 4, []),
         ([SIX_K, SIX_K], [FULL_HD], []),
     ],
-    ids=["large clips", "one shown whole", "small enough", "one not shown"],
+    ids=[
+        "large clips",
+        "one shown whole",
+        "largest first",
+        "small enough",
+        "one not shown",
+    ],
 )
 def test_only_a_scene_with_several_large_clips_is_drawn_from_copies(
     clips, shown, copied
@@ -39,6 +47,17 @@ def test_only_a_scene_with_several_large_clips_is_drawn_from_copies(
         [shrunk_copies.ClipRead(size, None) for size in clips], scene(*shown)
     )
     assert [each.number for each in copies] == copied
+
+
+def test_copies_made_at_once_share_the_free_disk(tmp_path, monkeypatch):
+    free = shrunk_copies.BYTES_LEFT_FREE + 100
+    disk = SimpleNamespace(free=free)
+    monkeypatch.setattr(shrunk_copies.shutil, "disk_usage", lambda folder: disk)
+    room = shrunk_copies.RoomOnDisk()
+    with room.promised(tmp_path, 60) as first, room.promised(tmp_path, 60) as second:
+        assert (first, second) == (True, False)
+    with room.promised(tmp_path, 60) as alone:
+        assert alone
 
 
 @pytest.fixture(params=["tv", "pc"])
