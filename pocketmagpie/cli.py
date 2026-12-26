@@ -4868,7 +4868,8 @@ def draft_(
 
     It is pmag build, pmag review-pack and pmag vet in one call, and it makes the
     cut-outs the draft needs and doesn't have yet. Without an edit or --changes it
-    builds nothing.
+    builds nothing. With the folder setting checks.draft_close_ups=false it draws no
+    close-up sheets and has no vet, so the draft is ready sooner: pmag vet draws them.
 
     Until the workflow has had a draft that wasn't --rough, it refuses while a hard move
     (a join other than a cut, mix or dip, a cut with effects of up to 1.2 s at it, an
@@ -4914,7 +4915,8 @@ def draft_(
         _say_built(made.build, dry_run=False)
     _say_unchecked_cutouts(made.cutouts)
     _say_review_pack(made.review)
-    _say_vet_sheets(made.vet)
+    if made.vet:
+        _say_vet_sheets(made.vet)
     if made.next:
         say(made.next)
 

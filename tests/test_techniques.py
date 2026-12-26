@@ -7,7 +7,7 @@ import pytest
 from helpers import CLICKS, cut, make_trip, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import techniques
+from pocketmagpie import keys, techniques
 from pocketmagpie.assemble import load_revision, revision_path
 from pocketmagpie.cli import app
 from pocketmagpie.effects import Use
@@ -317,7 +317,7 @@ def test_a_technique_moves_the_reel_times_inside_a_matte_but_not_its_pace():
         inset(5, "subject", {"pieces": pieces}),
         inset(5, "wipe", {"from": 0.2, "to": 0.8}),
     ]
-    moved = techniques._moved(fragment, lambda time: time - 5)
+    moved = keys.moved_in_time(fragment, lambda time: time - 5)
     assert moved == [
         inset(0, "string", {"x": [{"at": 0.5, "value": 0.2}]}),
         inset(0, "subject", {"pieces": [pieces[0] | {"lands": 0.5}]}),

@@ -5,7 +5,8 @@ import pytest
 from looks import look_frames, through_effect
 from stand_in_fonts import stand_in
 
-from pocketmagpie import effects, techniques
+from pocketmagpie import effects
+from pocketmagpie.keys import moved_in_time
 from pocketmagpie.layers import screen as drawing
 from pocketmagpie.layers import shape
 from pocketmagpie.state import UserError
@@ -424,7 +425,7 @@ def test_the_times_of_parts_count_from_the_effects_start_and_keys_from_the_reels
 
 def test_a_saved_technique_moves_the_keys_of_a_part_and_not_its_times():
     part = {**DOT, "from": 0.5, "to": 1, "x": keys((2, 0.5))}
-    moved = techniques._moved({"parts": [part]}, lambda at: at + 10)
+    moved = moved_in_time({"parts": [part]}, lambda at: at + 10)
     assert moved == {"parts": [{**DOT, "from": 0.5, "to": 1, "x": keys((12, 0.5))}]}
 
 

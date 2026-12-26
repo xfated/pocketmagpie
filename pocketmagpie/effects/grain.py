@@ -7,9 +7,8 @@ from pocketmagpie.effects.base import (
     OPACITIES,
     Canvas,
     KeyedFraction,
-    covered_frames,
     effect,
-    enabled_on,
+    enabled_while_covered,
     just_before_each_frame,
     on_reel_time,
     over_the_shot,
@@ -50,6 +49,7 @@ def _noise_seed(seed: int, first_frame: int) -> int:
         {"amount": 0.8, "size": 0.003, "colour": True, "seed": 7},
     ],
     version=2,
+    needs_reel_time=True,
 )
 def grain(
     on: Canvas,
@@ -90,6 +90,6 @@ def grain(
     )
     mix = (
         f"{name}=all_mode=overlay:all_opacity={first_value(amount):.6f}:shortest=1:eof_action=pass"
-        f":{enabled_on(covered_frames(on), on.fps)}"
+        f":{enabled_while_covered(on)}"
     )
     return over_the_shot(noise, "grain", mix)

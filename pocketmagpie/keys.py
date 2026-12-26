@@ -27,6 +27,10 @@ SETTLE_DECAY = math.log(500)
 FIRST_FREE_REGISTER = 1
 SETTING_TIMED_FROM_THE_EFFECT = "parts"
 TIMES_FROM_THE_EFFECT = frozenset({"from", "to"})
+REEL_TIMES = frozenset({"from", "to", "until", "lands", "at"})
+MATTE_TIMES = frozenset({"lands", "at", "until"})
+MATTE_KEYS = frozenset({"matte", "within"})
+OWN_TIMES = frozenset({"then", "mask"})
 
 
 def _curve_stays_in_time(curve: list[float]) -> list[float]:
@@ -209,6 +213,28 @@ def _keys_in(
             continue
         for number, each in enumerate(value, 1):
             yield from _keys_in(each, f"{place}{name} {number}: ")
+
+
+def moved_in_time(
+    value: Any, change: Callable[[float], float], times: frozenset[str] = REEL_TIMES
+) -> Any:
+    if isinstance(value, list):
+        return [moved_in_time(each, change, times) for each in value]
+    if not isinstance(value, dict):
+        return value
+    own = OWN_TIMES | (TIMES_FROM_THE_EFFECT if "part" in value else set())
+    return {
+        key: (
+            each
+            if key in own
+            else change(each)
+            if key in times and isinstance(each, int | float)
+            else moved_in_time(
+                each, change, MATTE_TIMES if key in MATTE_KEYS else times
+            )
+        )
+        for key, each in value.items()
+    }
 
 
 def _bezier_y(curve: list[float], x: float) -> float:

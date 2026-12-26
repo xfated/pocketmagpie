@@ -77,6 +77,7 @@ def _ellipse_at(on: Canvas, around: PointedObject | ZoneOutline) -> ObjectInShot
 @effect(
     version=2,
     draws=True,
+    needs_reel_time=True,
     inputs=cutout_inputs,
     examples=[
         {"around": {"at": [0.5, 0.5]}, "line": 0.02, "colour": "white"},
@@ -121,7 +122,7 @@ def trace(
             description="Rounds off steps and small detail of the outline, part of "
             "the height.",
         ),
-    ] = 0.002,
+    ] = 0.0015,
     holes: Annotated[
         bool, Field(description="Also go round the holes in the object.")
     ] = False,
