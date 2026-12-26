@@ -288,3 +288,10 @@ def test_moved_times_cover_the_same_frames_and_do_not_depend_on_the_place(fps):
         assert covered == range(hour, hour + 25)
         made.add((moved.from_, moved.to))
     assert len(made) == 1
+
+
+def test_a_time_between_two_frames_stays_between_them():
+    use = use_of("flat", {"opacity": [{"at": 0.25 / FPS, "value": 1}]}, (0, 25))
+    moved = render.moved_to_piece(use, FIRST_FRAME, 3600 * FPS, FPS)
+    [key] = moved.settings["opacity"]
+    assert key["at"] == pytest.approx(3600 + 0.25 / FPS, abs=1e-5)
