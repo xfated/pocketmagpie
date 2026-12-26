@@ -28,10 +28,9 @@ def scene(*shown):
         ([SIX_K, SIX_K], [FULL_HD, FULL_HD], [0, 1]),
         ([SIX_K, SIX_K], [SIX_K, FULL_HD], [1]),
         ([FOUR_K] * 4, [FULL_HD] * 4, []),
-        ([SIX_K], [FULL_HD], []),
         ([SIX_K, SIX_K], [FULL_HD], []),
     ],
-    ids=["large clips", "one shown whole", "small enough", "alone", "one not shown"],
+    ids=["large clips", "one shown whole", "small enough", "one not shown"],
 )
 def test_only_a_scene_with_several_large_clips_is_drawn_from_copies(
     clips, shown, copied

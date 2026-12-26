@@ -647,6 +647,10 @@ def _between_video(folder: Folder, made_from: list[object]) -> Path:
     return folder.state / "cache/between" / f"{short_fingerprint(made_from, 24)}.mkv"
 
 
+# Without this and a -color_range, ffmpeg squeezes full-range pictures into 220 levels.
+KEEPING_FULL_RANGE = ",scale=out_range=pc"
+
+
 def _steadied_from_pictures_made_once(
     folder: Folder,
     file: File,
@@ -3129,25 +3133,25 @@ def _reading_shrunk_copies(
     cache = folder.state / "cache"
     with tempfile.TemporaryDirectory(prefix="work-", dir=cache) as scratch:
         saved = []
-        scene = _SceneRead(list(sources), sizes, options)
+        read = list(sources)
         for copy in copies:
-            video = Path(scratch, f"{copy.number}.mkv")
-            if _save_copy(folder, video, copy, sources, sizes, timeout):
+            number = copy.number
+            video = Path(scratch, f"{number}.mkv")
+            if _save_copy(folder, video, copy, sources[number], sizes[number], timeout):
                 saved.append(copy)
-                scene.sources[copy.number] = video, "0", 1
-                scene.sizes[copy.number] = copy.size
-        yield scene._replace(options=shrunk_copies.options_reading(saved, options))
+                read[number] = video, "0", 1
+                sizes[number] = copy.size
+        yield _SceneRead(read, sizes, shrunk_copies.options_reading(saved, options))
 
 
 def _save_copy(
     folder: Folder,
     video: Path,
     copy: ShrunkCopy,
-    sources: list[tuple[Path, str, Speed]],
-    sizes: list[tuple[int, int]],
+    source: tuple[Path, str, Speed],
+    source_size: tuple[int, int],
     timeout: float,
 ) -> bool:
-    source = sources[copy.number]
     tags = colour_tags(source[0])
     if _loses_colour_in_matroska(tags):
         return False
@@ -3161,7 +3165,7 @@ def _save_copy(
             filters,
             copy.frames,
             timeout,
-            sizes[copy.number],
+            source_size,
             full_range=full_range,
         )
     except ToolError:
@@ -3174,10 +3178,6 @@ def _loses_colour_in_matroska(tags: dict[str, str]) -> bool:
     # brightness of the screen that a PQ clip was made on, and tonemap reads that.
     at_the_bottom = tags.get("chroma_location", "").startswith("bottom")
     return at_the_bottom or tags.get("color_transfer") == "smpte2084"
-
-
-# Without this and a -color_range, ffmpeg squeezes full-range pictures into 220 levels.
-KEEPING_FULL_RANGE = ",scale=out_range=pc"
 
 
 def _save_pictures(
