@@ -10,9 +10,8 @@ from pocketmagpie.effects.base import (
     Canvas,
     KeyedFraction,
     Moving,
-    covered_frames,
     effect,
-    enabled_on,
+    enabled_while_covered,
     shown_frames,
 )
 from pocketmagpie.keys import UNIT, WIDTH, Key, Keyed, on_frames, sendcmd_script
@@ -153,7 +152,7 @@ def _exposed(on: Canvas, exposure: Moving) -> str:
             **{f"{plane}omax": white_out for plane in PLANES},
         }
 
-    enabled = f":{enabled_on(covered_frames(on), on.fps)}"
+    enabled = f":{enabled_while_covered(on)}"
     # lutrgb clips 16-bit RGB at 65280, below white (ffmpeg 6.1 and 8.0); colorlevels doesn't.
     return _commanded(on, "colorlevels", levels_on, isinstance(exposure, list), enabled)
 
@@ -180,7 +179,7 @@ def _mixed(on: Canvas, saturation: Moving, contrast: Moving) -> list[str]:
     def both(frame: int) -> Options:
         return _gains(saturation_on(frame), contrast_on(frame))
 
-    enabled = f":{enabled_on(covered_frames(on), on.fps)}"
+    enabled = f":{enabled_while_covered(on)}"
     saturation_moves = isinstance(saturation, list)
     contrast_moves = isinstance(contrast, list)
     if all(_fits(both(frame)) for frame in shown_frames(on)):
@@ -252,9 +251,6 @@ def _boxed(
             f"[{name}_copy]{changed}[{name}_changed]",
             f"[{name}_blank]lutrgb=g=0,extractplanes=g,{drawn}[{name}_box]",
             f"[{name}_changed][{name}_box]alphamerge[{name}_layer]",
-            (
-                f"[{name}_shot][{name}_layer]{LAYER_MIX}"
-                f":{enabled_on(covered_frames(on), on.fps)}"
-            ),
+            f"[{name}_shot][{name}_layer]{LAYER_MIX}:{enabled_while_covered(on)}",
         ]
     )

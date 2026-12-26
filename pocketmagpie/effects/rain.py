@@ -30,7 +30,8 @@ from pocketmagpie.layers import rain as drawing
             "blur": 0.002,
             "seed": 3,
         },
-    ]
+    ],
+    needs_reel_time=True,
 )
 def rain(
     on: Canvas,

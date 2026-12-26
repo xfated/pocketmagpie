@@ -763,6 +763,11 @@ def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
     return range(frame_at(start, fps), frame_at(end, fps))
 
 
+def needs_reel_time(use: Use) -> bool:
+    traits = find(use.effect).extra
+    return bool(traits.get("needs_reel_time") or traits.get("by_reel_frame"))
+
+
 def covered_frames(on: Canvas) -> range:
     return frames_between(on.start, on.end, on.fps)
 
@@ -804,17 +809,31 @@ def inside_on_reel(frames: range, fps: float) -> str:
     return f"gte(T*{fps},{first})*lt(T*{fps},{stop})"
 
 
+def overlap(one: range, other: range) -> range:
+    first = max(one.start, other.start)
+    return range(first, max(first, min(one.stop, other.stop)))
+
+
+def _with_room(frames: range) -> range:
+    return range(frames.start - 2, frames.stop + 2)
+
+
 # ffmpeg 6.1 judges `enable` of a two-input filter at the time of the last frame read from
 # any input, so it only saves time and the pixels themselves set the edges
 def enabled_around(frames: range, fps: float) -> str:
-    return enabled_on(range(frames.start - 2, frames.stop + 2), fps)
+    return enabled_on(_with_room(frames), fps)
+
+
+def covered_near_the_shot(on: Canvas) -> range:
+    return overlap(covered_frames(on), _with_room(on.shot))
+
+
+def enabled_while_covered(on: Canvas) -> str:
+    return enabled_on(covered_near_the_shot(on), on.fps)
 
 
 def shown_frames(on: Canvas) -> range:
-    covered = covered_frames(on)
-    first = max(covered.start, on.shot_first_frame)
-    stop = min(covered.stop, on.shot_first_frame + on.shot_frames)
-    return range(first, max(first, stop))
+    return overlap(covered_frames(on), on.shot)
 
 
 def rest_of(share: Moving) -> Moving:
@@ -883,7 +902,7 @@ def screened_plane(on: Canvas, size: tuple[int, int], pixels: str, label: str) -
         f",scale={on.width}:{on.height}:flags=bilinear"
         f",{just_before_each_frame(on)}"
     )
-    enabled = enabled_on(covered_frames(on), on.fps)
+    enabled = enabled_while_covered(on)
     mix = f"blend=all_mode=screen:shortest=1:eof_action=pass:{enabled}"
     return over_the_shot(drawn, label, mix)
 

@@ -1,5 +1,6 @@
 from collections.abc import Iterator
 from itertools import pairwise
+from math import ceil, floor
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -36,9 +37,13 @@ class Track(State):
     from_drawn_in_mask_pixels: list[Affine]
     lost: list[bool]
 
-    def matrix(self, frame: int) -> Matrix:
+    def matrix(self, place: float) -> Matrix:
         found = self.from_drawn_in_mask_pixels
-        return as_square(found[min(max(0, frame - self.first), len(found) - 1)])
+        number = min(max(0, place - self.first), len(found) - 1)
+        before, after = (
+            as_square(found[each]) for each in (floor(number), ceil(number))
+        )
+        return before + (after - before) * (number - floor(number))
 
     @property
     def lost_share(self) -> float:

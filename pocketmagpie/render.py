@@ -50,13 +50,13 @@ from pocketmagpie import (
     zones,
 )
 from pocketmagpie.assemble import (
-    TOLERANCE,
     Clip,
     Revision,
     begin,
     load_revision,
+    makes_pictures,
     reel_starts,
-    slowest,
+    too_slow,
 )
 from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.cutouts import cutout_inputs
@@ -65,7 +65,7 @@ from pocketmagpie.effects.base import DIFFERENCE_VERSION
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
-from pocketmagpie.keys import Key
+from pocketmagpie.keys import Key, moved_in_time
 from pocketmagpie.layers import paint
 from pocketmagpie.machines import (
     PieceCount,
@@ -158,6 +158,10 @@ from pocketmagpie.windows import (
 )
 
 REVERSED_PIECE_FRAMES = 64
+# A piece with effects is drawn as if it began this far into the reel, so that its filters
+# stay the same when it moves. Not at zero: ffmpeg's fade takes no negative start, and an
+# effect may start long before the piece.
+PIECES_BEGIN_SECONDS = 3600
 
 type SegmentMaker = Callable[
     [Folder, str, list[tuple[Path, str, Speed]], list[str], float], Path
@@ -819,7 +823,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     warnings += [
         f"Inset {layer.number} is too slow for the {style.fps:g} pictures per second "
         f"of {name}, so pmag makes the pictures in between. Look for "
-        "smears where something moves fast" + _trailing_cut_out(layer.inset)
+        "smears where something moves fast."
         for layer in layers
         if layer.playback.making_run_up
     ]
@@ -837,8 +841,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
             warnings.append(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
                 f"of {name}, so pmag makes the pictures in between. Look for "
-                "smears where something moves fast"
-                + (", and for its zones trailing behind." if clip.zones else ".")
+                "smears where something moves fast."
             )
         elif too_slow(clip, file, style.fps):
             warnings.append(
@@ -977,15 +980,6 @@ def _stills_of_piece(
             video = shoot.shot(number, frame - warm_up, warm_up + 1, skip, make)
             found[frame] = Still(video, warm_up)
     return found
-
-
-def too_slow(shown: Clip | Inset, file: File, fps: float) -> bool:
-    assert file.video
-    return timing.slowest(shown.speed) < slowest(file.video, fps) / TOLERANCE
-
-
-def makes_pictures(shown: Clip | Inset, file: File, fps: float) -> bool:
-    return not (shown.freeze or shown.reverse) and too_slow(shown, file, fps)
 
 
 def _moves_the_lines_do_not_follow(
@@ -1264,12 +1258,6 @@ def _with_playback(
         mattes.refuse_following(inset.matte.matte)
     playback = _making(inset, layer.file, fps)._replace(follow=path)
     return layer._replace(playback=playback)
-
-
-def _trailing_cut_out(inset: Inset) -> str:
-    if inset.matte and mattes.cut_from_the_inset(inset.matte.matte):
-        return ", and for its cut-out trailing behind."
-    return "."
 
 
 def _pictures_made_once(
@@ -1747,7 +1735,7 @@ class Graded(NamedTuple):
     zoned: zones.Zoned | None
 
 
-def frames_of_shot(
+def places_of_shot(
     clip: Clip,
     file: File,
     fps: float,
@@ -1755,19 +1743,24 @@ def frames_of_shot(
     span: tuple[int, int],
     stabilising: Stabilising | None,
     filmed: zones.Filmed,
-) -> list[int]:
+) -> list[float]:
     assert file.video
     footage = clip.out - clip.in_
     chain_span = stabilising.span if stabilising else span
     offset = compose.seek(
-        playback._replace(making_run_up=0, between_starts_at=None),
+        playback.as_filmed,
         span,
         fps,
         footage,
         stabilising,
     )
     seek = max(0.0, begin(clip.in_, file.video) + offset)
-    return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
+    return zones.clip_places(seek, playback, chain_span, fps, filmed.rate)
+
+
+def _held_within(frames: list[float], joined: list[float]) -> list[float]:
+    low, high = min(joined), max(joined)
+    return [min(max(each, low), high) for each in frames]
 
 
 def clip_grading(
@@ -1776,7 +1769,7 @@ def clip_grading(
     file: File,
     cut: Revision,
     fps: float,
-    frames: Callable[[zones.Filmed], list[int]],
+    frames: Callable[[zones.Filmed], list[float]],
     label: str = "",
     show_mask: bool = False,
     amounts: list[list[float]] | None = None,
@@ -1802,7 +1795,7 @@ def _partly_graded(
     file: File,
     cut: Revision,
     fps: float,
-    frames: Callable[[zones.Filmed], list[int]],
+    frames: Callable[[zones.Filmed], list[float]],
     label: str,
     amounts: list[list[float]],
 ) -> Graded:
@@ -1834,9 +1827,41 @@ def _zone_versions(*shown: Clip) -> dict[str, int | str]:
     return {"zones": zones.ZONES_VERSION} if used else {}
 
 
+def piece_begins_at(first: int, fps: float, uses: Sequence[effects.Use]) -> int:
+    begins_at = round(PIECES_BEGIN_SECONDS * fps)
+    if first > begins_at or any(map(effects.needs_reel_time, uses)):
+        return first
+    return begins_at
+
+
+def moved_to_piece(
+    use: effects.Use, first: int, begins_at: int, fps: float
+) -> effects.Use:
+    if begins_at == first:
+        return use
+
+    def moved(seconds: float) -> float:
+        frames_into_the_piece = round(seconds * fps - first, 4)
+        return round((begins_at + frames_into_the_piece) / fps, 6)
+
+    return use.model_copy(
+        update={
+            "from_": moved(use.from_),
+            "to": moved(use.to),
+            "settings": moved_in_time(use.settings, moved),
+        }
+    )
+
+
+def _shows_in(use: effects.Use, piece: range, fps: float) -> bool:
+    covered = effects.frames_between(use.from_, use.to, fps)
+    return bool(effects.overlap(covered, piece))
+
+
 class Drawn(NamedTuple):
     under_insets: Sequence[str] = ()
     over_all: Sequence[str] = ()
+    begins_at: int = 0
 
     @property
     def every(self) -> list[str]:
@@ -1934,18 +1959,18 @@ def _filters(
     )
     stop_at_the_last_frame = f",trim=end_frame={span[1]}" if span[1] else ""
     if scene and scene.over:
-        behind = timed(before, drawn.under_insets) if drawn.under_insets else ""
+        behind = ""
+        if drawn.under_insets:
+            behind = timed(drawn.begins_at, drawn.under_insets)
         stages, label = compose.stack("base", scene, 1, before, under_insets=behind)
-        tail = timed(before, drawn.over_all) if drawn.over_all else "null"
+        tail = timed(drawn.begins_at, drawn.over_all) if drawn.over_all else "null"
         around = compose.fitted(size, surround, label="base_", mask=mask)
         base = f"[0:V:0]{filters}{around}{stop_at_the_last_frame},{RGB}[base]"
         graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
         return ["-map", "[v]", "-an", "-filter_complex", graph]
     if drawn.every:
         around = compose.fitted(size, surround, mask=mask)
-        filters += (
-            f"{around}{stop_at_the_last_frame},{RGB},{timed(before, drawn.every)},{OUT}"
-        )
+        filters += f"{around}{stop_at_the_last_frame},{RGB},{timed(drawn.begins_at, drawn.every)},{OUT}"
     else:
         filters += compose.converted_and_fitted(size, surround, mask)
         filters += stop_at_the_last_frame
@@ -2152,45 +2177,45 @@ class Shoot:
         plate_of: Callable[..., str] | None = None,
     ) -> tuple[Drawn, dict[str, int | str]]:
         width, height = self.size
-        canvases = [
-            (
-                use,
-                effects.Canvas(
-                    width,
-                    height,
-                    self.style.fps,
-                    use.from_,
-                    use.to,
-                    self.cache,
-                    first,
-                    frames,
-                    f"effect{number}",
-                    matte_of,
-                    partial(self._object_in_shot, use),
-                    partial(self._scenery, use),
-                    plate_of and partial(plate_of, f"effect{number}"),
-                ),
-            )
-            for number, use in enumerate(self.uses)
-        ]
-        touching = [(use, c) for use, c in canvases if effects.touches(c)]
+        fps = self.style.fps
+        piece = range(first, first + frames)
+        uses = [use for use in self.uses if _shows_in(use, piece, fps)]
         gathered = self._collages(first, frames)
+        begins_at = first if gathered else piece_begins_at(first, fps, uses)
+        canvases = []
+        for number, use in enumerate(uses):
+            moved = moved_to_piece(use, first, begins_at, fps)
+            canvas = effects.Canvas(
+                width,
+                height,
+                fps,
+                moved.from_,
+                moved.to,
+                self.cache,
+                begins_at,
+                frames,
+                f"effect{number}",
+                matte_of,
+                partial(self._object_in_shot, use),
+                partial(self._scenery, use),
+                plate_of and partial(plate_of, f"effect{number}"),
+            )
+            canvases.append((moved, canvas))
         under_insets, over_all = (
             [
                 effects.filters(use, canvas)
-                for use, canvas in touching
+                for use, canvas in canvases
                 if use.settings.get("under_insets", False) == under
             ]
             for under in (True, False)
         )
         versions: dict[str, int | str] = {
-            use.effect: effects.find(use.effect).version for use, _ in touching
+            use.effect: effects.find(use.effect).version for use in uses
         }
         if gathered:
             versions["collage"] = collage.VERSION
-        used = [use for use, _ in touching]
-        drawn = Drawn(under_insets, [*gathered, *over_all])
-        return drawn, versions | effects.matte_versions(used)
+        drawn = Drawn(under_insets, [*gathered, *over_all], begins_at)
+        return drawn, versions | effects.matte_versions(uses)
 
     def _collages(self, first: int, frames: int) -> list[str]:
         chains = []
@@ -2442,17 +2467,27 @@ class Shoot:
     ) -> str:
         fps = self.style.fps
         filmed = zones.Filmed.of(self.folder, file, clip)
-        shown = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        frames_of = partial(
+            places_of_shot,
+            clip,
+            file,
+            fps,
+            span=span,
+            stabilising=stabilising,
+            filmed=filmed,
+        )
+        shown = frames_of(playback=playback)
         if of_the_footage_shown and not clip.freeze:
+            whole = frames_of(playback=playback.as_filmed)
             if stabilising:
                 # The trace counts frames from the start of the whole reading, so
                 # frames outside the join are still drawn, from its nearest ones.
                 skipped = span[0] - stabilising.reading.first
-                joined = shown[skipped : skipped + span[1]] or shown
-                low, high = min(joined), max(joined)
-                shown = [min(max(each, low), high) for each in shown]
+                joined = slice(skipped, skipped + span[1])
+                shown = _held_within(shown, shown[joined] or shown)
+                whole = _held_within(whole, whole[joined] or whole)
             filmed = filmed._replace(
-                in_=min(shown) / filmed.rate, out=(max(shown) + 1) / filmed.rate
+                in_=min(whole) / filmed.rate, out=(max(whole) + 1) / filmed.rate
             )
         surround = self._surround(clip)
         bars_too = thing.reaches_blurred_bars and surround.behind == "blur"
@@ -2505,13 +2540,14 @@ class Shoot:
             )
         fps, size = self.style.fps, self.size
         filmed = zones.Filmed.of(self.folder, file, clip)
-        played = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        played = places_of_shot(clip, file, fps, playback, span, stabilising, filmed)
         in_reel_order = played[::-1] if playback.reverse else played
         assert file.video
         turned = reads_original(file, self.final) and file.video.rotation % 180 != 0
         source = footage_of(self.folder, file, self.final)
         last = len(in_reel_order) - 1
-        needed = {in_reel_order[min(slot, last)] for slot in shown}
+        places = [in_reel_order[min(slot, last)] for slot in shown]
+        needed = {whole(place) for place in places for whole in (math.floor, math.ceil)}
         held = None
         if stabilising and stabilising.held:
             held = plates.HeldView(
@@ -2646,7 +2682,7 @@ class Shoot:
             self.cut,
             self.style.fps,
             partial(
-                frames_of_shot,
+                places_of_shot,
                 clip,
                 file,
                 self.style.fps,
@@ -2770,7 +2806,7 @@ class Shoot:
                 file,
                 self.cut,
                 fps,
-                partial(frames_of_shot, each, file, fps, playback, span, stabilising),
+                partial(places_of_shot, each, file, fps, playback, span, stabilising),
                 label,
                 amounts=self._amounts(number + input_number, span),
             )
@@ -2857,12 +2893,14 @@ class Shoot:
             len(shots) + insets_before,
             first,
             insets_before,
-            timed(first, drawn.under_insets) if drawn.under_insets else "",
+            timed(drawn.begins_at, drawn.under_insets) if drawn.under_insets else "",
         )
         sources += [compose.fed(each, fps) for each in over]
         inset_chains = stages[: len(on_top)]
         overlays = stages[len(on_top) :]
-        tail = f",{timed(first, drawn.over_all)}" if drawn.over_all else ""
+        tail = ""
+        if drawn.over_all:
+            tail = f",{timed(drawn.begins_at, drawn.over_all)}"
         if on_top or drawn.under_insets:
             last = [
                 f"{graph},fps={fps}:start_time=0[window]",

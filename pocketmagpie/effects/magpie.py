@@ -148,6 +148,7 @@ def _perch_moves(
 
 @effect(
     draws=True,
+    needs_reel_time=True,
     version=5,
     examples=[
         {"size": 0.3, "x": 0.6, "y": 0.6},

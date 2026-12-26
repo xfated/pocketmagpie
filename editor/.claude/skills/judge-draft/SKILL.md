@@ -26,6 +26,8 @@ With `--changes` or an edit it builds that first (build-edit). When the answer h
 all the others in one call (`pmag draft --json --page 2; pmag draft --json --page 3`), without the
 edit. Each cut-out in `cutouts` was just made and nobody has looked at it: read its sheet and judge
 it with `pmag check-cutout` (effects, `cut-outs.md`), because `pmag render` refuses it until then.
+An answer without `vet` comes from the folder setting `checks.draft_close_ups=false`: run
+`pmag vet --json` for step 2 once nothing is left to fix.
 Then look at the whole draft, before any sheet of `vet`:
 
 **Someone will pause this video anywhere.** Run `pmag frames --draft --whole --json` and start one
