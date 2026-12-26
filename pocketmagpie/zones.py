@@ -12,6 +12,7 @@ from pydantic import Field, TypeAdapter, field_validator, model_validator
 from pocketmagpie import colour, shape_follow, timing
 from pocketmagpie.colour import GRADE_LUT_POINTS, Grade
 from pocketmagpie.cutouts import (
+    ALONG_VERSION,
     SavedCutouts,
     cut_out_hash,
     cut_out_size,
@@ -435,6 +436,7 @@ def window_of(
     proxy = ready_proxy(filmed.folder, filmed.file)
     made_from: list[object] = [
         ZONES_VERSION,
+        ALONG_VERSION,
         shape.model_dump(mode="json") if shape else None,
         track.model_dump(mode="json") if track else None,
         thing.model_dump(mode="json") if thing else None,
@@ -446,8 +448,9 @@ def window_of(
 
     def load() -> Window:
         saved = None
-        if cut_out and (video := filmed.file.video):
-            saved = load_along_the_picture(cut_out, proxy, video)
+        if cut_out:
+            assert filmed.file.video
+            saved = load_along_the_picture(cut_out, proxy, filmed.file.video)
         return Window(shape, thing, filmed.size, track, saved)
 
     return Windowing(made_from, load)

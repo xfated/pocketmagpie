@@ -12,6 +12,7 @@ from pocketmagpie import sam, subjects
 from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
     Of,
+    SavedCutouts,
     Target,
     along_the_picture,
     cache_path,
@@ -748,11 +749,9 @@ def test_a_part_counts_only_its_own_filled_frames(pmag_in_folder, monkeypatch):
     assert cut_out_people("--start", 0.5, "--end", 1)["filled"] == 0
 
 
-def between(before, after):
-    return (
-        shape_between(before.astype(np.uint8) * 255, after.astype(np.uint8) * 255, 0.5)
-        > 127
-    )
+def between(before, after, share=0.5):
+    before, after = (each.astype(np.uint8) * 255 for each in (before, after))
+    return shape_between(before, after, share) > 127
 
 
 def boxed(left, wide, top=100, tall=150):
@@ -777,19 +776,10 @@ def test_a_thin_limb_that_moves_far_stays_on_its_body():
     assert drawn[:, 45:90].any(axis=0).all()
 
 
-def drawn_between(before, after, share):
-    return (
-        shape_between(
-            before.astype(np.uint8) * 255, after.astype(np.uint8) * 255, share
-        )
-        > 127
-    )
-
-
 def test_an_outline_that_moves_far_does_not_jump_at_half_way():
     tall = 150
     before, after = boxed(100, 200, tall=tall), boxed(100, 230, tall=tall)
-    just_before, just_after = (drawn_between(before, after, at) for at in (0.49, 0.51))
+    just_before, just_after = (between(before, after, at) for at in (0.49, 0.51))
     assert (just_before ^ just_after).sum() < 3 * tall
 
 
@@ -797,7 +787,7 @@ def test_a_gap_at_the_side_of_a_thing_that_fills_the_picture_stays():
     before, after = boxed(20, 620, 0, 360), boxed(60, 580, 0, 360)
     for share in (0.25, 0.5, 0.75):
         gap = 20 + 40 * share
-        assert (~drawn_between(before, after, share)).sum() == pytest.approx(
+        assert (~between(before, after, share)).sum() == pytest.approx(
             gap * 360, rel=0.2
         )
 
@@ -828,3 +818,18 @@ def test_a_cut_out_stays_where_the_picture_shows_no_edge():
     picture = blocks.repeat(20, 0).repeat(20, 1)
     found = along_the_picture(coarse, picture)
     assert wrong_pixels(found, sail) < 1.5 * wrong_pixels(coarse > 127, sail)
+
+
+def test_a_made_picture_beside_the_saved_ones_goes_on_with_their_movement():
+    bits = np.stack([np.packbits(boxed(left, 60)) for left in (100, 120, 140)])
+    saved = SavedCutouts(bits, np.ones(3, bool), (360, 640), 10, 0.5)
+    for place, left in (
+        (4.5, 90),
+        (5.5, 110),
+        (7, 140),
+        (7.5, 150),
+        (8, 140),
+        (4, 100),
+    ):
+        columns = np.flatnonzero((saved.matte_at(place) > 127).any(axis=0))
+        assert columns[0] == pytest.approx(left, abs=1), place

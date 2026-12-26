@@ -8,15 +8,15 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from pocketmagpie.cutouts import ALONG_EDGE
 from pocketmagpie.framing import Box
 from pocketmagpie.layers import cached_layer, drawn_once_while_held
 from pocketmagpie.layers import path as drawing
 from pocketmagpie.layers.path import Course, Form, Pose
 
 VERSION = 3
-# Fine enough for cut-outs, which are 1280 pixels on their long edge, and the same for
-# every frame size, so that drafts and finals trace the same outline.
-GRID_LINES = 1280
+# The same for every frame size, so that drafts and finals trace the same outline.
+GRID_LINES = ALONG_EDGE
 HIDDEN_WITHIN_HEIGHTS = 0.01
 SHOWN_BEYOND_HEIGHTS = 0.015
 RUN_OFF_HEIGHTS = 0.01

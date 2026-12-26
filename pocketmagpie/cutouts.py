@@ -526,17 +526,33 @@ def save(
     report: CutoutsReport,
     **more: Any,
 ) -> None:
+    _write_mattes(
+        path,
+        kept,
+        shape,
+        report.fps,
+        report.start,
+        report=report.model_dump_json(),
+        **more,
+    )
+
+
+def _write_mattes(
+    path: Path,
+    kept: list[Packed | None],
+    shape: tuple[int, int],
+    fps: float,
+    start: Seconds,
+    **more: Any,
+) -> None:
     empty = np.zeros(ceil(shape[0] * shape[1] / 8), np.uint8)
-    bits = np.stack([empty if each is None else each for each in kept])
-    present = np.array([each is not None for each in kept])
     _write_npz(
         path,
-        bits=bits,
-        present=present,
+        bits=np.stack([empty if each is None else each for each in kept]),
+        present=np.array([each is not None for each in kept]),
         shape=np.array(shape),
-        fps=report.fps,
-        start=report.start,
-        report=report.model_dump_json(),
+        fps=fps,
+        start=start,
         **more,
     )
 
@@ -561,34 +577,35 @@ class SavedCutouts(NamedTuple):
 
     def number_of(self, place: float) -> float:
         number = place - round(self.start * self.fps)
-        return min(max(0, number), len(self.present) - 1)
+        last = len(self.present) - 1
+        is_made_beside_them = -1 < number < last + 1 and number % 1
+        return number if is_made_beside_them else min(max(0, number), last)
 
     def present_at(self, number: float) -> bool:
-        return bool(self.present[_nearest(number)])
+        return bool(self.present[self._nearest(number)])
 
     def neighbours(self, number: float) -> tuple[int, int, float] | None:
-        low, high = floor(number), ceil(number)
-        if low == high or not (self.present[low] and self.present[high]):
+        low = min(max(0, floor(number)), len(self.present) - 2)
+        if low < 0 or not number % 1 or not self.present[low : low + 2].all():
             return None
-        return low, high, number - low
+        return low, low + 1, number - low
 
     def matte(self, number: float) -> NDArray[np.uint8]:
         if found := self.neighbours(number):
             low, high, share = found
             return shape_between(self._whole(low), self._whole(high), share)
-        return self._whole(_nearest(number))
+        return self._whole(self._nearest(number))
 
     def matte_at(self, place: float) -> NDArray[np.uint8]:
         return self.matte(self.number_of(place))
+
+    def _nearest(self, number: float) -> int:
+        return min(max(0, floor(number + 0.5)), len(self.present) - 1)
 
     def _whole(self, number: int) -> NDArray[np.uint8]:
         if not self.present[number]:
             return np.zeros(self.shape, np.uint8)
         return unpack(self.bits[number], self.shape) * np.uint8(255)
-
-
-def _nearest(number: float) -> int:
-    return floor(number + 0.5)
 
 
 def shape_between(
@@ -678,27 +695,19 @@ def load_saved(path: Path) -> SavedCutouts:
 def load_along_the_picture(path: Path, proxy: Path, video: Video) -> SavedCutouts:
     rough = load_saved(path)
     key = short_fingerprint([ALONG_VERSION, cut_out_hash(path), proxy.name], 24)
-    kept = path.with_name(f"along-{key}.npz")
-    if kept.exists():
-        return load_saved(kept)
-    size = fit(video.width, video.height, ALONG_EDGE)
-    first, total = round(rough.start * rough.fps), len(rough.present)
-    pictures = pictures_of(proxy, size, first, total, rough.fps, "gray")
-    found = [
-        np.packbits(along_the_picture(rough.matte(number), picture[..., 0]))
-        for number, picture in enumerate(pictures)
-    ]
-    # A proxy can hold a frame less than its stated length.
-    present = rough.present[: len(found)]
-    _write_npz(
-        kept,
-        bits=np.stack(found),
-        present=present & [each.any() for each in found],
-        shape=np.array(size[::-1]),
-        fps=rough.fps,
-        start=rough.start,
-    )
-    return load_saved(kept)
+    along_path = path.with_name(f"along-{key}.npz")
+    if not along_path.exists():
+        size = fit(video.width, video.height, ALONG_EDGE)
+        first, total = round(rough.start * rough.fps), len(rough.present)
+        pictures = pictures_of(proxy, size, first, total, rough.fps, "gray")
+        mattes = (
+            along_the_picture(rough.matte(number), picture[..., 0])
+            for number, picture in enumerate(pictures)
+        )
+        found = [np.packbits(each) if each.any() else None for each in mattes]
+        shape = (size[1], size[0])
+        _write_mattes(along_path, found, shape, rough.fps, rough.start)
+    return load_saved(along_path)
 
 
 def along_the_picture(
