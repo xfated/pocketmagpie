@@ -285,6 +285,7 @@ from pocketmagpie.taste import (
     remove_tastes,
     removed_row,
     removed_tastes,
+    said_no_to,
     set_about,
     short_taste_row,
     taste_row,
@@ -7472,10 +7473,18 @@ def about_taste(
 
 @unsure_group.command("list")
 def list_guesses(as_json: Json = False) -> None:
-    """Show the guesses that wait for the owner's answer."""
+    """Show the guesses that wait for the owner's answer.
+
+    With --json, `said_no_to` lists what they turned down.
+    """
     found = guesses()
     if as_json:
-        _print_every_row({"unsure": [each.model_dump() for each in found]})
+        _print_every_row(
+            {
+                "unsure": [each.model_dump() for each in found],
+                "said_no_to": said_no_to(),
+            }
+        )
         return
     for each in found:
         say(f"{each.id}  {each.question}  ({each.kind}, {each.topic}: {each.text})")
