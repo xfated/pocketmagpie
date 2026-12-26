@@ -154,21 +154,17 @@ def _halved_together(name: str, first: str, second: str, joined: str) -> str:
 
 def _growing(label: str, clock: str, aim: Aim, when: str) -> str:
     # Linear, perspective's default, on every stage took a barely blurred fine pattern from
-    # 57 to 45 (standard deviation at 540x960). Cubic on the first stage keeps 56. Cubic on
-    # every stage keeps 57 and took 1.4 times as long on 1080x1920.
-    # blend's average took a tenth of the time of mix. It rounds down, so every other stage
-    # averages the negative, which rounds up. STAGES is odd, so the last one is positive.
+    # 57 to 45 (standard deviation at 540x960). One cubic resize before the stages keeps
+    # nearly all of it. Cubic on every stage took 1.4 times as long on 1080x1920.
+    # blend's average took a tenth of the time of mix. It rounds down, so stages 2 and 3
+    # average the negative, which rounds up.
     average = f"blend=all_mode=average{when}"
     turned = f"{average},negate{when.replace(':enable', '=enable', 1)}"
-    near = _nearest("ld(1)", "ld(2)")
-    first, second = (
-        _magnified(clock, aim, factor, when, "cubic")
-        for factor in (near, f"{near}*{_step(1)}")
-    )
-    stages = [_halved_together(f"{label}_s0", first, second, turned)]
-    for stage in range(1, STAGES):
+    sharp = _magnified(clock, aim, _nearest("ld(1)", "ld(2)"), when, "cubic")
+    stages = [sharp]
+    for stage in range(STAGES):
         copy = _magnified(clock, aim, _step(2**stage), when)
-        joined = average if stage == STAGES - 1 else turned
+        joined = turned if stage in (1, 3) else average
         stages.append(_halved_together(f"{label}_s{stage}", "null", copy, joined))
     return "," + ",".join(stages)
 
