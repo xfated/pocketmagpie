@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import AfterValidator, Field, ValidationInfo
 
 from pocketmagpie.effects.base import Colour, Fraction
 from pocketmagpie.keys import EASES_THAT_STAY_LISTED
@@ -9,11 +9,21 @@ from pocketmagpie.transitions.base import CutEase, Window, transition, travelled
 from pocketmagpie.transitions.cut import first_then_next
 
 
+def _not_out(turn: float, info: ValidationInfo) -> float:
+    if turn and info.data.get("way") == "out":
+        raise ValueError(
+            "turn with way out: a turned shot smaller than the frame is not drawn. "
+            "Fix: use way in, or leave turn at 0"
+        )
+    return turn
+
+
 @transition(
     examples=[
         {},
         {"x": 0.3, "y": 0.6, "depth": 6, "blur": 1},
         {"way": "out", "depth": 2.5, "ease": [0.3, 0, 0.2, 1], "fill": "white"},
+        {"turn": 90},
     ],
     length=0.4,
     version=2,
@@ -62,6 +72,21 @@ def zoom(
             description="What shows around a shot smaller than the frame, with way out."
         ),
     ] = "black",
+    turn: Annotated[
+        float,
+        Field(
+            ge=-360,
+            le=360,
+            description="Degrees, clockwise, that the picture has turned at the cut: "
+            "the shot before turns from 0 to turn as it zooms in, and the next shot "
+            "turns on from -turn to 0. For spinning into something round and out of "
+            "the next round thing. The picture's edge stays out of view with x and y "
+            "near 0.5 and enough depth: with the point in the middle and the default blur, "
+            "on 9:16 and 16:9, 2.8 for 90 degrees, 3.5 for 180 and 4.5 for 360. Not with "
+            "way out.",
+        ),
+        AfterValidator(_not_out),
+    ] = 0,
 ) -> str:
     """Zooms into a point with radial blur, and the next shot comes out of the same point, or out of it with way out. Place it with align."""
 
@@ -70,7 +95,11 @@ def zoom(
             # scale's n does not start at 0 in ffmpeg 8, so the frame is counted from the time.
             moved = travelled(ease, f"({seconds}*{on.fps:.6f})", on, arriving=arriving)
             zoom = f"(1+({depth - 1:.6f})*{moved})"
-            return aim_at(seconds, zoom, x, y, blur, on.fps)
+            aim = aim_at(seconds, zoom, x, y, blur, on.fps)
+            if not turn:
+                return aim
+            at_the_cut = -turn if arriving else turn
+            return aim._replace(turn=f"{at_the_cut:.6f}*pow({moved},2)")
 
         return radial_zoom(
             label=label,

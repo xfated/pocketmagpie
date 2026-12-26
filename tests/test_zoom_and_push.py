@@ -437,3 +437,75 @@ def test_zoom_blur_keys_keep_their_time_in_a_later_shot():
     later = look_frames("zoom_blur", 64, first=15, strength=keys, **settings)[0]
     fixed = look_frames("zoom_blur", 64, first=15, strength=15 / 29, **settings)[0]
     assert np.abs(later - fixed).max() < 3
+
+
+TALL_WIDTH, TALL_HEIGHT = 180, 320
+MARK_RIGHT_OF_THE_MIDDLE = (
+    "format=gbrp,drawbox=x=iw*0.7-4:y=ih/2-4:w=8:h=8:color=white:t=fill,"
+)
+
+
+def zoom_graph(**settings):
+    on = Window(TALL_WIDTH, TALL_HEIGHT, FPS, WINDOW_FRAMES, Path())
+    tool = TRANSITIONS["zoom"]
+    return tool.make(on, **dict(tool.settings.model_validate(settings)))
+
+
+@pytest.mark.parametrize("blur", [0, 0.6])
+def test_a_zoom_without_turn_has_the_graph_of_one_with_turn_zero(blur):
+    assert zoom_graph(turn=0, blur=blur) == zoom_graph(blur=blur)
+
+
+def middle_of_the_mark(frame):
+    down, across = np.nonzero(frame[..., 1] > 60)
+    weights = frame[down, across, 1]
+    return np.average(across, weights=weights), np.average(down, weights=weights)
+
+
+@pytest.mark.parametrize("blur", [0, 0.6])
+def test_a_turning_zoom_turns_clockwise_into_the_cut_and_on_out_of_it(blur):
+    frames = two_colour_frames(
+        zoom_graph(turn=90, blur=blur),
+        TALL_WIDTH,
+        TALL_HEIGHT,
+        WINDOW_FRAMES,
+        colours=("black", "black"),
+        chains=(MARK_RIGHT_OF_THE_MIDDLE + "null",) * 2,
+    )
+    here = cut_frame(WINDOW_FRAMES)
+    middle_across, middle_down = TALL_WIDTH / 2, TALL_HEIGHT / 2
+    across, down = middle_of_the_mark(frames[here - 1])
+    assert down > middle_down + 60 and abs(across - middle_across) < 30
+    across, down = middle_of_the_mark(frames[here])
+    assert down < middle_down - 60 and abs(across - middle_across) < 30
+
+
+def corners_seen(width, height, factor, turn):
+    angle = np.radians(turn)
+    middle = np.array([width, height]) / 2
+    clockwise = np.array(
+        [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+    )
+    corners = np.array([[0, 0], [width, 0], [0, height], [width, height]])
+    return middle + (corners - middle) @ clockwise / factor
+
+
+@pytest.mark.parametrize("width, height", [(9, 16), (1, 1), (16, 9)])
+def test_a_turning_zoom_shows_no_edge_of_the_picture_at_the_default_depth(
+    width, height
+):
+    tool = TRANSITIONS["zoom"]
+    depth, blur = (tool.settings().model_dump()[name] for name in ("depth", "blur"))
+    for moved in np.linspace(0, 1, 200):
+        zoom = 1 + (depth - 1) * moved
+        nearest = 1 + (zoom - 1) * (1 - 0.5 * blur)
+        for factor in (nearest, zoom):
+            share = np.log(factor) / np.log(zoom) if zoom > 1 else 0
+            seen = corners_seen(width, height, factor, 90 * moved**2 * share)
+            assert (seen >= -1e-9).all()
+            assert (seen <= np.array([width, height]) + 1e-9).all()
+
+
+def test_a_turning_zoom_out_is_refused():
+    with pytest.raises(ValidationError, match="turn with way out"):
+        transitions.check("zoom", {"turn": 90, "way": "out"})

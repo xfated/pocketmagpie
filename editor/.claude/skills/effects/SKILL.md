@@ -143,6 +143,7 @@ Where a recipe has **Look for** points, check them in the frames of the draft.
 - **Over the top**: the view climbs, hangs for a moment and drops into the next shot. For two shots with sky at the top, such as a hill and then the sea
 - **Daylight goes out**: the light of this shot dies away and the next one lights up. From day into dusk, night or a dim room
 - **Soft lift**: this place sinks away and the next comes in from above. From the ground into the sky, between calm shots
+- **Spin through**: turns and dives into something round, and out of the next shot still turning. From a wheel, a plate, a drink or a balloon
 
 ### The next shot opens inside this one
 For flying into a real object, or out into one, use the first. The others are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
@@ -208,6 +209,8 @@ Read `cut-outs.md` first.
 - **Colour follows someone**: grey ahead of a walker or car, colour behind
 - **Colour pop, object by object**: a dull shot whose things get their colour back one at a time
 - **Things light up one by one**: each object glares and settles. Good right before **Flying light**
+- **Lights go out one by one**: signs, lamps or candles go dark on the beats, and the next shot comes on. For the end of an evening
+- **Sharp vehicle**: a car, train or boat stays sharp while all round it streaks. Makes a slow ride look fast
 - **Glint on an object**: a bar of light that crosses only the object
 - **Trace**: a line along the edge of a real thing. Leaves an outline that can become a line, a frame or the next shape
 - **Skyline light**: a glowing line runs over a whole landmark from end to end, then goes out, or its lines become three pictures that land on the beats
@@ -240,6 +243,7 @@ How words arrive or change. One for a title, if it helps. A change of colour can
 - **Font flicker**: a held word swaps through fonts
 - **Flying light brings in a title**: a light flies in and writes the words as it goes
 - **Counter**: a number that counts up and settles
+- **Race clock**: a running time and the name of the part in a corner. For a race, a hike or a rapid
 
 ### Words with the shot
 - **Video inside a word**: another clip plays inside a short word. Can go on as **Word opens into the next shot**
@@ -248,6 +252,7 @@ How words arrive or change. One for a title, if it helps. A change of colour can
 - **Cross out**: two strokes over what is wrong
 - **Button**: a plate opens as its words pop, then a tap
 - **Dim for a title**: the shot dims and stays dim under the words
+- **Words on the ground**: a short word lies flat on grass, sand or a road, as if painted there
 
 ### Lines, marks, numbers and maps
 A line can travel: end one where the next thing starts.
@@ -299,7 +304,9 @@ A line can travel: end one where the next thing starts.
 - **Tug**: a short pull towards something that happens, such as hands that meet, and back
 - **Slow push**: leans in over the whole shot. For a quiet moment or the last shot
 - **Climb along**: runs along rails, a road or stairs, fastest at the cut
+- **Follow something**: the view stays with an animal, a boat or a balloon while the world slides past
 - **Held picture**: everything stops for 0.2 s on a beat, then goes on. On a jump, a stroke or a splash
+- **Stutter on the beat**: one short moment plays two or three times, then the shot goes on. On hands that meet, a splash or a clink
 
 ### Light and colour
 - **Halation**: the red-orange fringe of film round bright edges
