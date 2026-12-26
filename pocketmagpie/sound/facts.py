@@ -3,6 +3,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from pocketmagpie.library import read_once_until_changed
 from pocketmagpie.sound import MEASURED_SECONDS
 from pocketmagpie.state import Seconds
 from pocketmagpie.tools import run_tool
@@ -29,6 +30,7 @@ def decode(path: Path) -> np.ndarray:
     return np.frombuffer(raw, dtype="<f4").astype(float)
 
 
+@read_once_until_changed
 def measure(path: Path) -> SoundFacts:
     samples = decode(path)
     if not len(samples) or not np.abs(samples).max():

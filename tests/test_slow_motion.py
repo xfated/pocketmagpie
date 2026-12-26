@@ -15,6 +15,7 @@ from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.render import reel_frames
 from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.tools import run_tool
 
 CLIP_FPS, REEL_FPS, DISC_PIXELS_A_PICTURE = 10, 30, 20
 FROM_THE_LEFT = {"reels_vertical": {"x": 0.3, "y": 0.5, "zoom": 1}}
@@ -151,6 +152,29 @@ def test_a_draft_makes_the_pictures_of_a_slow_shot_once(folder):
     reel_frames(folder, load_revision(folder), "reels_vertical", [7, 20])
     assert [each.name for each in between.parent.iterdir()] == [between.name]
     assert between.stat().st_mtime_ns == made_at
+
+
+@pytest.mark.parametrize("start", [0.0, 0.32], ids=["from the first picture", "inside"])
+def test_several_makers_make_the_pictures_that_one_makes(folder, monkeypatch, start):
+    monkeypatch.setattr("os.cpu_count", lambda: 3)
+    built = {}
+    for most in (1, 3):
+        monkeypatch.setattr(render, "MOST_MAKERS", most)
+        drafted(shot(speed=0.3, start=start))
+        [between] = (folder.state / "cache/between").iterdir()
+        built[most] = run_tool(
+            *("ffmpeg", "-i", between, "-f", "framemd5"),
+        )
+        shutil.rmtree(folder.state / "cache")
+    assert built[1] == built[3]
+    assert built[1].count(b"\n0,") == 30
+
+
+def test_pictures_are_made_by_one_when_several_fail(folder, monkeypatch):
+    broken = timing.MadeInTurns(["no_such_filter"] * 2, "no_such_filter")
+    monkeypatch.setattr(timing, "made_in_turns", lambda *_: broken)
+    drafted(shot(speed=0.3))
+    assert len(list((folder.state / "cache/between").iterdir())) == 1
 
 
 def test_a_slow_inset_moves_in_every_frame_and_says_so(folder):
