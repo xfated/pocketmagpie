@@ -507,6 +507,10 @@ def guesses() -> list[Guess]:
     return _saved().unsure
 
 
+def said_no_to() -> list[str]:
+    return _saved().dropped
+
+
 def _found_guess(saved: Tastes, id: str) -> Guess:
     for each in saved.unsure:
         if each.id == id:

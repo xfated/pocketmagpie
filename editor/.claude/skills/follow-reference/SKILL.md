@@ -73,13 +73,16 @@ Run `pmag reference forget <name>` only when the user asks.
 
 ## Learn their taste from it
 
-A reference is a wish for this video, not yet their taste. Once the draft is ready, take at most three things that it
-shows, that are new to their taste and would suit any video of theirs, in general words: "fast cuts on the beat", "warm colours".
-Never its scenes, words, names or places. Compare what they mean with `pmag taste --json` and
-`pmag taste unsure list --json`, then ask each with `pmag taste unsure add` (taste). They answer on the page. When they say it
-themselves, or love or approve a draft that used it, keep it with `pmag taste add` and `--source "reference <name>"`, absorbing it
-as the taste skill says, and remove the question. If the reference goes against a note, follow it in this video and
-ask once if it holds for all.
+A reference is a wish for this video, not yet their taste. Once the draft is ready, compare what it shows with
+`pmag taste --json` and `pmag taste unsure list --json`: what they mean, not their words. Take at most three things that would
+suit any video of theirs and that the notes don't say yet, in general words, such as "fast cuts on the beat" or
+"warm colours". Never its scenes, words, names or places. Leave out what is in `said_no_to`. Ask each with
+`pmag taste unsure add` (taste). They answer on the page.
+
+A second sign answers it too: another reference shows it, they say so, or they love or approve a draft that used it. Then keep it with
+`pmag taste add` and `--source "reference <name>"`, absorbing it as the taste skill says, and remove the question.
+
+If the reference goes against a note, follow the reference in this video. Ask once if it holds for all.
 
 ## Cuts
 

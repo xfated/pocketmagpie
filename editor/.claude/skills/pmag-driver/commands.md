@@ -1196,7 +1196,7 @@ Guesses about the owner's taste, to ask them about.
 
 ### pmag taste unsure list
 
-Show the guesses that wait for the owner's answer.
+Show the guesses that wait for the owner's answer. With --json, `said_no_to` lists what they turned down.
 
 - `--json` (bool): Print a short JSON result.
 
