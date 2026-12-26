@@ -1,3 +1,6 @@
+import tempfile
+from pathlib import Path
+
 import numpy as np
 import pytest
 from looks import look_frames, made_filter
@@ -6,13 +9,11 @@ EDGE = 128
 BARE = {"ghosts": 0, "streak": 0, "ring": 0}
 
 
-@pytest.fixture(autouse=True)
-def cache(tmp_path, monkeypatch):
-    monkeypatch.setitem(globals(), "CACHE", tmp_path)
-
-
 def drawn(edge: int = EDGE, **settings) -> np.ndarray:
-    return look_frames("flare", edge, "black", frames=1, cache=CACHE, **settings)[0]
+    with tempfile.TemporaryDirectory() as cache:
+        folder = Path(cache)
+        frames = look_frames("flare", edge, "black", 1, cache=folder, **settings)
+    return frames[0]
 
 
 def ghosts_alone(**settings) -> np.ndarray:

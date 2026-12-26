@@ -10,6 +10,8 @@ from pocketmagpie.transitions.base import (
     CutEase,
     Window,
     off_the_frame,
+    padded_by,
+    room_to_move,
     transition,
     travelled,
 )
@@ -100,9 +102,10 @@ def _moving(
 ) -> str:
     moved = travelled(ease, "n", on, arriving=arriving)
     sign = -1 if arriving else 1
-    surrounded = _surrounded(on, fill)
+    spare = room_to_move(on, reach)
+    surrounded = _surrounded(spare, fill)
     crops = [
-        _cropped(on, reach, moved, sign, blur * position)
+        _cropped(on, spare, reach, moved, sign, blur * position)
         for position in straight_move_positions(blur)
     ]
     return smeared(label, crops, prefix=f",{surrounded}")
@@ -113,27 +116,26 @@ def _mirrored_reach(blur: float) -> float:
     return 1 / furthest_copy
 
 
-def _surrounded(on: Window, fill: str) -> str:
+def _surrounded(spare: tuple[int, int], fill: str) -> str:
     if fill == "mirror":
-        beside = f"left={on.width}:right={on.width}"
-        above = f"top={on.height}:bottom={on.height}"
-        return f"{_padded('black')},fillborders={beside}:{above}:mode=mirror"
-    return _padded(fill.replace("#", "0x"))
-
-
-def _padded(colour: str) -> str:
-    return f"pad=w=3*iw:h=3*ih:x=iw:y=ih:color={colour}"
+        across, down = spare
+        beside = f"left={across}:right={across}"
+        above = f"top={down}:bottom={down}"
+        padded = padded_by(spare, "black")
+        return f"{padded},fillborders={beside}:{above}:mode=mirror"
+    return padded_by(spare, fill.replace("#", "0x"))
 
 
 def _cropped(
     on: Window,
+    spare: tuple[int, int],
     reach: tuple[float, float],
     moved: str,
     sign: int,
     shift: float,
 ) -> str:
     factor = f"{sign * (1 + shift):.6f}"
-    return _crop_at(on, (on.width, on.height), reach, f"{moved}*{factor}")
+    return _crop_at(on, spare, reach, f"{moved}*{factor}")
 
 
 def _crop_at(
@@ -186,6 +188,4 @@ def _next_spots(on: Window, behind: tuple[float, float]) -> list[tuple[float, fl
 
 def _pan_crop(on: Window, behind: tuple[float, float], moved: str, shift: float) -> str:
     smear = f"{shift:.6f}*(1-abs(2*{moved}-1))"
-    return _crop_at(
-        on, _place_of_the_shot_before(behind), behind, f"({moved}+{smear})"
-    )
+    return _crop_at(on, _place_of_the_shot_before(behind), behind, f"({moved}+{smear})")

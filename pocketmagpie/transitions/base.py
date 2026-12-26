@@ -137,6 +137,21 @@ def off_the_frame(angle: float) -> tuple[float, float]:
     return across / longest, down / longest
 
 
+STANDS_STILL_WITHIN_PIXELS = 1e-6
+
+
+# Every pixel round the frame costs as much as one inside it, so there are none along a side
+# that a move leaves alone.
+def room_to_move(on: Window, reach: tuple[float, float]) -> tuple[int, int]:
+    across, down = (abs(each) > STANDS_STILL_WITHIN_PIXELS for each in reach)
+    return on.width * across, on.height * down
+
+
+def padded_by(spare: tuple[int, int], colour: str) -> str:
+    across, down = spare
+    return f"pad=w=iw+{2 * across}:h=ih+{2 * down}:x={across}:y={down}:color={colour}"
+
+
 # A curve ends just short of 1, and overlay and crop cut down to whole pixels.
 CURVE_STEPS = 10000
 

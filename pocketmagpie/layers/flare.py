@@ -1,7 +1,7 @@
 import random
 from collections.abc import Sequence
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
@@ -13,7 +13,7 @@ DRAWING_VERSION = 1
 CHANNEL_RING_RADII = (1.05, 1, 0.95)
 CORE_WHITENESS = 0.75
 
-type Light = NDArray[np.float32]
+type Light = NDArray[Any]
 
 
 class Ghost(NamedTuple):
@@ -59,16 +59,20 @@ def _ghost_shape(ghost: Ghost, pose: Pose, across: Light, down: Light) -> Light:
     away = np.hypot(across - place_x, down - place_y)
     away /= pose.size * ghost.radius_per_size
     if ghost.hollow:
-        return np.exp(-(((away - 0.9) / 0.08) ** 2))
+        hollow: Light = np.exp(-(((away - 0.9) / 0.08) ** 2))
+        return hollow
     shape: Light = np.clip((1 - away) / 0.12, 0, 1)
-    return shape * (0.5 + 0.5 * np.minimum(1, away**3))
+    shape *= 0.5 + 0.5 * np.minimum(1, away**3)
+    return shape
 
 
 def _streak(pose: Pose, from_x: Light, from_y: Light) -> Light:
     thickness = max(0.004, 0.012 * pose.size)
     along = np.maximum(0, 1 - np.abs(from_x) / (5 * pose.size)) ** 2
     line = np.exp(-((from_y / thickness) ** 2))
-    return along * (line + 0.25 * np.exp(-((from_y / (4 * thickness)) ** 2)))
+    glow = 0.25 * np.exp(-((from_y / (4 * thickness)) ** 2))
+    streak: Light = along * (line + glow)
+    return streak
 
 
 def _drawn(pose: Pose, ghosts: list[Ghost], plane: Plane) -> NDArray[np.uint8]:

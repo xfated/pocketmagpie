@@ -81,19 +81,23 @@ def flare(
     """A lens flare: a light with a line through it, a ring and ghosts, screened over the video."""
     if not shown_frames(on) or strength == 0:
         return "null"
-    keyed = (
-        (x, POINT),
-        (y, POINT),
-        (size, SIZE),
-        (strength, UNIT),
-        (streak, UNIT),
-        (ring, UNIT),
+    x_on, y_on = (on_frames(at, on.fps, POINT) for at in (x, y))
+    size_on = on_frames(size, on.fps, SIZE)
+    strength_on, streak_on, ring_on = (
+        on_frames(share, on.fps, UNIT) for share in (strength, streak, ring)
     )
-    values = [on_frames(keys, on.fps, bounds) for keys, bounds in keyed]
     covered = covered_frames(on)
     channels = channels_on_frames(colour, on.fps, covered)
     poses = [
-        drawing.Pose(*(each(frame) for each in values), tuple(channels(frame)))
+        drawing.Pose(
+            x=x_on(frame),
+            y=y_on(frame),
+            size=size_on(frame),
+            strength=strength_on(frame),
+            streak=streak_on(frame),
+            ring=ring_on(frame),
+            colour=tuple(channels(frame)),
+        )
         for frame in covered
     ]
     made = drawing.layer(

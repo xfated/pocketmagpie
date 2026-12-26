@@ -105,9 +105,7 @@ def radial_zoom(
     if not blurred:
         return grown
     # perspective is softer than scale, so a frame whose keys give no blur is scaled.
-    scaled_aim = by_time._replace(
-        zoom=f"if(gt({by_time.spread},0),1,{by_time.zoom})"
-    )
+    scaled_aim = by_time._replace(zoom=f"if(gt({by_time.spread},0),1,{by_time.zoom})")
     return f",{_scaled(scaled_aim, width, height)}{grown}"
 
 

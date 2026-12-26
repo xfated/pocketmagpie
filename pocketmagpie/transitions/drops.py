@@ -1,13 +1,14 @@
 import math
-from typing import Annotated, NamedTuple
+from typing import Annotated, Any, NamedTuple
 
 import cv2
 import numpy as np
+from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.layers import smooth
-from pocketmagpie.layers.planes import Grid, Plane, progress
+from pocketmagpie.layers.planes import Grid, progress
 from pocketmagpie.layers.warp import Look, Picture, warped
 from pocketmagpie.order import Seed
 from pocketmagpie.state import Seconds
@@ -46,6 +47,8 @@ RIPPLES_CLEAR_SECONDS, RIPPLES_LAST_SECONDS = 0.13, 0.75
 LARGE_DROP, SMALL_DROPS = 0.017, (0.008, 0.013)
 SETTLES_FROM = 0.72
 FAR_OUTSIDE = -30
+
+type Surface = NDArray[Any]
 
 
 class Drop(NamedTuple):
@@ -129,20 +132,20 @@ def _drizzle(count: int, seed: int, wide: float) -> list[Drop]:
     ]
 
 
-def _glass(x: Plane, y: Plane, seed: int) -> Plane:
+def _glass(x: Surface, y: Surface, seed: int) -> Surface:
     chance = np.random.default_rng([seed, 2])
-    bumps = np.zeros(x.shape)
+    bumps = np.zeros_like(x)
     for number in range(1, 7):
         turn, phase = chance.uniform(0, 2 * math.pi, 2)
         fine = (0.5 + 0.35 * number) / UNEVEN_OVER
         along = fine * (x * math.cos(turn) + y * math.sin(turn))
         bumps += np.sin(2 * math.pi * along + phase) / number**0.7
-    uneven: Plane = UNEVEN_GLASS * bumps / 3.6
+    uneven: Surface = UNEVEN_GLASS * bumps / 3.6
     return uneven
 
 
-def _outline(turn: Plane, age: Seconds, puddle: Puddle) -> Plane:
-    outline = np.ones(turn.shape)
+def _outline(turn: Surface, age: Seconds, puddle: Puddle) -> Surface:
+    outline = np.ones_like(turn)
     settles = 0.5 + 0.5 * math.exp(-age / WOBBLE_FADES_SECONDS)
     uneven = float(smooth(0, ROUND_SECONDS, age)) * settles
     for lobes, height in WOBBLES:
@@ -159,14 +162,14 @@ def _splashed(age: Seconds) -> float:
 
 
 def _depth(
-    x: Plane,
-    y: Plane,
+    x: Surface,
+    y: Surface,
     puddles: list[Puddle],
     at: float,
     length: Seconds,
     furthest: float,
-) -> Plane:
-    wet = np.full(x.shape, math.exp(FAR_OUTSIDE))
+) -> Surface:
+    wet = np.full_like(x, math.exp(FAR_OUTSIDE))
     for puddle in puddles:
         age = (at - puddle.lands_at) * length
         if age <= 0:
@@ -176,7 +179,7 @@ def _depth(
         reach = puddle.radius * _splashed(age) * outline + _flowed(puddle, at, furthest)
         depth = reach - np.hypot(across, down)
         wet += np.exp(np.clip(depth / PULLS_TOGETHER, FAR_OUTSIDE, 60))
-    joined: Plane = PULLS_TOGETHER * np.log(wet)
+    joined: Surface = PULLS_TOGETHER * np.log(wet)
     return joined
 
 
@@ -188,7 +191,7 @@ def _ripple_reach(drop: Drop, age: Seconds) -> float:
     return 1.5 * age * math.sqrt(TENSION * finest_seen)
 
 
-def _near(x: Plane, y: Plane, drop: Drop, reach: float) -> tuple[slice, slice]:
+def _near(x: Surface, y: Surface, drop: Drop, reach: float) -> tuple[slice, slice]:
     rows, columns = (
         slice(*np.searchsorted(line, [centre - reach, centre + reach]))
         for line, centre in ((y[:, 0], drop.y), (x[0], drop.x))
@@ -197,9 +200,9 @@ def _near(x: Plane, y: Plane, drop: Drop, reach: float) -> tuple[slice, slice]:
 
 
 def _ripples(
-    x: Plane, y: Plane, drops: list[Drop], at: float, length: Seconds
-) -> Plane:
-    height = np.zeros(x.shape)
+    x: Surface, y: Surface, drops: list[Drop], at: float, length: Seconds
+) -> Surface:
+    height = np.zeros_like(x)
     for drop in drops:
         age = (at - drop.lands_at) * length
         if not 0 < age < RIPPLES_LAST_SECONDS:
@@ -280,7 +283,10 @@ def drops(
 
     def draw(grid: Grid, frame: int) -> Picture:
         at = progress(on, frame)
-        across, down = grid.x / on.height, grid.y / on.height
+        # Sines of single floats take half the time, and are fine enough for a bend.
+        across, down = (
+            np.asarray(each / on.height, np.float32) for each in (grid.x, grid.y)
+        )
         cell = float(across[0, 1] - across[0, 0])
         depth = _depth(across, down, puddles, at, length, furthest)
         flowing = float(smooth(FLOWS_FROM, 0.4, at))
