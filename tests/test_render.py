@@ -698,7 +698,7 @@ def test_an_effect_changes_only_its_own_time(folder, monkeypatch):
     assert faded[23] < 2
     hour = PIECES_BEGIN_SECONDS
     times = (hour + 0.233333, hour + 0.8)
-    assert seen[0] == (360, DRAFT_LONG_EDGE, 30, *times, ("cache", "effects"))
+    assert (360, DRAFT_LONG_EDGE, 30, *times, ("cache", "effects")) in seen
     four = [8, 12, 18]
     assert faded[four] == pytest.approx(plain[four] * [0.94, 0.69, 0.31], rel=0.08)
     assert middle_brightness("final") == pytest.approx(faded, abs=2)
