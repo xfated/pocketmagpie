@@ -17,7 +17,7 @@ from pocketmagpie.framing import Subject
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import File, Video, scan
 from pocketmagpie.state import MotionSettings, UserError, open_folder
-from pocketmagpie.tools import find_tool
+from pocketmagpie.tools import ToolError, find_tool
 
 FIXTURES = Path(__file__).parent / "synthetic"
 cv2.setNumThreads(1)  # Its threads crash in the processes that mutmut forks.
@@ -220,6 +220,17 @@ def test_a_damaged_proxy_is_named(folder):
     proxies = {file.clip: analyse.proxy_path(folder, file) for file in clips(folder)}
     proxies["c002"].write_bytes(b"damaged")
     with pytest.raises(UserError, match=rf"of c002 .* delete {proxies['c002']},"):
+        analyse.analyse(folder)
+
+
+def test_a_full_disk_is_not_called_a_damaged_proxy(folder, monkeypatch):
+    pmag("proxies")
+
+    def full(*args, **options):
+        raise ToolError("ffmpeg failed: No space left on device")
+
+    monkeypatch.setattr(analyse, "run_tool", full)
+    with pytest.raises(UserError, match="The disk is full, so c00"):
         analyse.analyse(folder)
 
 

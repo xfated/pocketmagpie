@@ -1,3 +1,5 @@
+import errno
+import os
 import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Sequence
@@ -402,6 +404,11 @@ def _naming_a_damaged_proxy(file: File, proxy: Path) -> Iterator[None]:
     try:
         yield
     except ToolError as error:
+        if os.strerror(errno.ENOSPC) in str(error):
+            raise UserError(
+                f"The disk is full, so {file.clip} couldn't be analysed. Fix: free some "
+                "space, then: pmag analyse"
+            ) from None
         raise UserError(
             f"The proxy of {file.clip} is damaged ({error}). Fix: delete {proxy}, "
             "then: pmag proxies"
