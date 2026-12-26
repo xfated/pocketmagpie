@@ -298,7 +298,6 @@ A line can travel: end one where the next thing starts.
 - **Snap zoom**: jumps to a face or a thing on a beat and stands still. In shots from 0.8 s
 - **Tug**: a short pull towards something that happens, such as hands that meet, and back
 - **Slow push**: leans in over the whole shot. For a quiet moment or the last shot
-- **Follow something**: the view stays on an animal, a boat or a balloon while the world slides past
 - **Climb along**: runs along rails, a road or stairs, fastest at the cut
 - **Held picture**: everything stops for 0.2 s on a beat, then goes on. On a jump, a stroke or a splash
 
