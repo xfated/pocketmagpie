@@ -974,6 +974,15 @@ def test_footage_that_runs_on_over_a_split_has_no_cut_there():
     assert off_beat_cuts(held, checks=none_allowed)
 
 
+def test_a_cut_in_the_silence_before_the_song_is_not_named():
+    cut = cuts_at(1.2, 1.0, 1.0)
+    cut.settings.song = SongSettings(start=10, delay=2)
+    beats = [0.5 * number for number in range(-4, 12)]
+    assert off_beat_cuts(cut, beats) == []
+    [entry] = off_beat_cuts(cut, beats, checks=CheckSettings(off_beat_cuts=0))
+    assert entry.at == 2.2
+
+
 def test_a_cut_before_the_first_heard_beat_is_measured_by_the_whole_song():
     whole_song = SimpleNamespace(beats=[0.5 * number for number in range(12)])
     heard = beat_cuts.reel_beats(whole_song, SongSettings(start=3.2, delay=1))

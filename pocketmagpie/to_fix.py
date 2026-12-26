@@ -507,7 +507,12 @@ def _off_beat_cuts(
         for shot, (clip, later) in enumerate(pairwise(cut.clips), start=2)
         if not footage_runs_on(clip, later)
     }
-    off = {shot: at for shot, at in cuts.items() if falls_between_beats(at, beats)}
+    song_heard_from = cut.settings.song.delay
+    off = {
+        shot: at
+        for shot, at in cuts.items()
+        if at > song_heard_from and falls_between_beats(at, beats)
+    }
     if len(off) <= most:
         return
     times = list(off.values())
