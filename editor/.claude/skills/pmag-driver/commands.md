@@ -2484,7 +2484,7 @@ A line along the outline of a real object of the shot, cut out with `pmag cutout
 
 - `around` (required): {"description": "The object of the shot that the line goes round, by a point `at` on it, and what it is `of`. Its cut-out must be saved first with `pmag cutouts`; a render without it refuses and prints the command. Or {zone: 2}, the number of a zone of the shot (pmag edit zones): the line goes round what its shape or object picks, with no soft edge. A zone with a key alone has no outline.", "oneOf": [{"$ref": "#/$defs/PointedObject"}, {"$ref": "#/$defs/ZoneOutline"}]}
 - `offset`: {"default": 0, "description": "How far outside the object's edge the line runs, part of the height; below 0 is inside.", "keyed": true, "maximum": 0.2, "minimum": -0.1, "type": "number"}
-- `smooth`: {"default": 0.002, "description": "Rounds off steps and small detail of the outline, part of the height.", "maximum": 0.05, "minimum": 0, "type": "number"}
+- `smooth`: {"default": 0.0015, "description": "Rounds off steps and small detail of the outline, part of the height.", "maximum": 0.05, "minimum": 0, "type": "number"}
 - `holes`: {"default": false, "description": "Also go round the holes in the object.", "type": "boolean"}
 - `begin`: {"default": "bottom", "description": "The side the line starts drawing from.", "enum": ["bottom", "top", "left", "right"], "type": "string"}
 - `skyline`: {"default": false, "description": "Draw only the outline from the object's left end over its top to its right end, without its bottom edge. It starts on the left, or on the right with begin right.", "type": "boolean"}

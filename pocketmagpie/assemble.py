@@ -36,7 +36,7 @@ from pocketmagpie.project import (
     project_settings,
 )
 from pocketmagpie.proxies import kept_clips, left_out_files
-from pocketmagpie.scan import Video
+from pocketmagpie.scan import File, Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.song_changes import song_changes
 from pocketmagpie.songs import known_beats
@@ -291,6 +291,15 @@ def same_cut(old: ProjectSettings, new: ProjectSettings) -> bool:
 def slowest(video: Video, fps: float) -> float:
     speed = fps / video.fps
     return speed if speed < 1 / TOLERANCE else 1  # Rates are measured a little off.
+
+
+def too_slow(shown: Clip | Inset, file: File, fps: float) -> bool:
+    assert file.video
+    return timing.slowest(shown.speed) < slowest(file.video, fps) / TOLERANCE
+
+
+def makes_pictures(shown: Clip | Inset, file: File, fps: float) -> bool:
+    return not (shown.freeze or shown.reverse) and too_slow(shown, file, fps)
 
 
 def output_fps(folder: Folder, settings: ProjectSettings) -> float:

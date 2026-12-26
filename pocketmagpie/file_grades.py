@@ -26,7 +26,7 @@ from pocketmagpie.proxies import BT709_LIMITED, clips, turn_filter
 from pocketmagpie.render import (
     PlannedSize,
     clip_grading,
-    frames_of_shot,
+    places_of_shot,
     with_long_filters_in_files,
 )
 from pocketmagpie.scan import File, Video, library, original
@@ -742,7 +742,7 @@ def _video_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None
         file,
         cut,
         fps,
-        lambda filmed: frames_of_shot(
+        lambda filmed: places_of_shot(
             clip, file, fps, Playback(1), (0, frames), None, filmed
         ),
     )

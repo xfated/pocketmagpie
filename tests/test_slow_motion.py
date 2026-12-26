@@ -43,11 +43,11 @@ def shot(until=1, start=0.3, **more):
     return {"clip": "c001", "in": start, "until": until, **more}
 
 
-def disc_edges(video):
+def disc_edges(video, colour_channel=2):
     reader, edges = cv2.VideoCapture(str(video)), []
     while (read := reader.read())[0]:
-        red = read[1][read[1].shape[0] // 2, :, 2].astype(int)
-        edges.append(int(np.flatnonzero(red > 150)[-1]))
+        colour = read[1][read[1].shape[0] // 2, :, colour_channel].astype(int)
+        edges.append(int(np.flatnonzero(colour > 150)[-1]))
     return np.array(edges)
 
 
@@ -195,21 +195,21 @@ def test_a_slow_inset_does_not_stop_where_the_shot_under_it_is_cut(folder):
     moves_evenly(disc_edges(video), step)
 
 
-def test_a_slow_inset_with_a_cut_out_says_that_it_trails(folder):
-    cached_cutout(
-        folder,
-        (0.5, 0.5),
-        np.ones(CUT_OUT_SHAPE, bool),
-        start=0.3,
-        end=0.9,
-        clip="c001",
-    )
-    person = {"at": [0.5, 0.5], "lands": 0}
+def test_the_cut_out_of_a_slow_inset_moves_as_evenly_as_its_picture(folder):
+    columns = np.arange(CUT_OUT_SHAPE[1])
+
+    def left_part(frame):
+        return np.tile(columns < 130 + 4 * frame, (CUT_OUT_SHAPE[0], 1))
+
+    cached_cutout(folder, (0.1, 0.5), left_part, start=0.3, end=0.9, clip="c001")
+    person = {"at": [0.1, 0.5], "lands": 0}
     matte = {"matte": "subject", "settings": {"pieces": [person]}}
-    inset = full_frame_inset(speed=0.5, matte=matte, window=True, fill="white")
-    _, warnings = drafted(shot(), insets=[inset])
-    [warning] = [each for each in warnings if each.startswith("Inset 1")]
-    assert warning.endswith("fast, and for its cut-out trailing behind.")
+    inset = full_frame_inset(speed=0.5, matte=matte, window=True, fill="#0000ff")
+    video, _ = drafted(shot(), insets=[inset])
+    edges = disc_edges(video, colour_channel=0)
+    even = np.linspace(edges[0], edges[-1], len(edges))
+    assert edges[-1] - edges[0] > 50
+    assert np.abs(edges - even).max() <= 6
 
 
 def test_stills_and_drafts_make_the_pictures_of_a_slow_inset_once(folder):

@@ -1,3 +1,4 @@
+from math import floor
 from typing import NamedTuple
 
 import cv2
@@ -118,22 +119,28 @@ def _at_rows(edge: Edges, rows: int) -> Edges:
     return np.asarray(cv2.resize(edge[:, None], (1, rows)), np.float32).ravel()
 
 
+def _edge_since(edges: Edges, since: float) -> Edges:
+    low = max(0, min(floor(since), len(edges) - 2))
+    high = min(low + 1, len(edges) - 1)
+    return np.asarray(edges[low] + (edges[high] - edges[low]) * (since - low))
+
+
 def shown_up_to(
     crossings: list[Crossing | None],
-    numbers: list[int],
+    numbers: list[float],
     shape: tuple[int, int],
     grown_pixels: int,
 ) -> NDArray[np.uint8]:
     entered = [
         (each, number - each.first_seen)
         for each, number in zip(crossings, numbers, strict=True)
-        if each and number >= each.first_seen
+        if each and (number >= each.first_seen or not each.first_seen)
     ]
     if not entered:
         return np.full(shape, WHITE, np.uint8)
     rows, columns = shape
     still_crossing = [
-        _at_rows(each.edges[since], rows)
+        _at_rows(_edge_since(each.edges, since), rows)
         for each, since in entered
         if since < len(each.edges)
     ]

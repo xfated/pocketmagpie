@@ -50,13 +50,13 @@ from pocketmagpie import (
     zones,
 )
 from pocketmagpie.assemble import (
-    TOLERANCE,
     Clip,
     Revision,
     begin,
     load_revision,
+    makes_pictures,
     reel_starts,
-    slowest,
+    too_slow,
 )
 from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.cutouts import cutout_inputs
@@ -819,7 +819,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     warnings += [
         f"Inset {layer.number} is too slow for the {style.fps:g} pictures per second "
         f"of {name}, so pmag makes the pictures in between. Look for "
-        "smears where something moves fast" + _trailing_cut_out(layer.inset)
+        "smears where something moves fast."
         for layer in layers
         if layer.playback.making_run_up
     ]
@@ -837,8 +837,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
             warnings.append(
                 f"Clip {clip.slot} is too slow for the {style.fps:g} pictures per second "
                 f"of {name}, so pmag makes the pictures in between. Look for "
-                "smears where something moves fast"
-                + (", and for its zones trailing behind." if clip.zones else ".")
+                "smears where something moves fast."
             )
         elif too_slow(clip, file, style.fps):
             warnings.append(
@@ -977,15 +976,6 @@ def _stills_of_piece(
             video = shoot.shot(number, frame - warm_up, warm_up + 1, skip, make)
             found[frame] = Still(video, warm_up)
     return found
-
-
-def too_slow(shown: Clip | Inset, file: File, fps: float) -> bool:
-    assert file.video
-    return timing.slowest(shown.speed) < slowest(file.video, fps) / TOLERANCE
-
-
-def makes_pictures(shown: Clip | Inset, file: File, fps: float) -> bool:
-    return not (shown.freeze or shown.reverse) and too_slow(shown, file, fps)
 
 
 def _moves_the_lines_do_not_follow(
@@ -1264,12 +1254,6 @@ def _with_playback(
         mattes.refuse_following(inset.matte.matte)
     playback = _making(inset, layer.file, fps)._replace(follow=path)
     return layer._replace(playback=playback)
-
-
-def _trailing_cut_out(inset: Inset) -> str:
-    if inset.matte and mattes.cut_from_the_inset(inset.matte.matte):
-        return ", and for its cut-out trailing behind."
-    return "."
 
 
 def _pictures_made_once(
@@ -1747,7 +1731,7 @@ class Graded(NamedTuple):
     zoned: zones.Zoned | None
 
 
-def frames_of_shot(
+def places_of_shot(
     clip: Clip,
     file: File,
     fps: float,
@@ -1755,19 +1739,24 @@ def frames_of_shot(
     span: tuple[int, int],
     stabilising: Stabilising | None,
     filmed: zones.Filmed,
-) -> list[int]:
+) -> list[float]:
     assert file.video
     footage = clip.out - clip.in_
     chain_span = stabilising.span if stabilising else span
     offset = compose.seek(
-        playback._replace(making_run_up=0, between_starts_at=None),
+        playback.as_filmed,
         span,
         fps,
         footage,
         stabilising,
     )
     seek = max(0.0, begin(clip.in_, file.video) + offset)
-    return zones.clip_frames(seek, playback, chain_span, fps, filmed.rate)
+    return zones.clip_places(seek, playback, chain_span, fps, filmed.rate)
+
+
+def _held_within(frames: list[float], joined: list[float]) -> list[float]:
+    low, high = min(joined), max(joined)
+    return [min(max(each, low), high) for each in frames]
 
 
 def clip_grading(
@@ -1776,7 +1765,7 @@ def clip_grading(
     file: File,
     cut: Revision,
     fps: float,
-    frames: Callable[[zones.Filmed], list[int]],
+    frames: Callable[[zones.Filmed], list[float]],
     label: str = "",
     show_mask: bool = False,
     amounts: list[list[float]] | None = None,
@@ -1802,7 +1791,7 @@ def _partly_graded(
     file: File,
     cut: Revision,
     fps: float,
-    frames: Callable[[zones.Filmed], list[int]],
+    frames: Callable[[zones.Filmed], list[float]],
     label: str,
     amounts: list[list[float]],
 ) -> Graded:
@@ -2442,17 +2431,27 @@ class Shoot:
     ) -> str:
         fps = self.style.fps
         filmed = zones.Filmed.of(self.folder, file, clip)
-        shown = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        frames_of = partial(
+            places_of_shot,
+            clip,
+            file,
+            fps,
+            span=span,
+            stabilising=stabilising,
+            filmed=filmed,
+        )
+        shown = frames_of(playback=playback)
         if of_the_footage_shown and not clip.freeze:
+            whole = frames_of(playback=playback.as_filmed)
             if stabilising:
                 # The trace counts frames from the start of the whole reading, so
                 # frames outside the join are still drawn, from its nearest ones.
                 skipped = span[0] - stabilising.reading.first
-                joined = shown[skipped : skipped + span[1]] or shown
-                low, high = min(joined), max(joined)
-                shown = [min(max(each, low), high) for each in shown]
+                joined = slice(skipped, skipped + span[1])
+                shown = _held_within(shown, shown[joined] or shown)
+                whole = _held_within(whole, whole[joined] or whole)
             filmed = filmed._replace(
-                in_=min(shown) / filmed.rate, out=(max(shown) + 1) / filmed.rate
+                in_=min(whole) / filmed.rate, out=(max(whole) + 1) / filmed.rate
             )
         surround = self._surround(clip)
         bars_too = thing.reaches_blurred_bars and surround.behind == "blur"
@@ -2505,13 +2504,14 @@ class Shoot:
             )
         fps, size = self.style.fps, self.size
         filmed = zones.Filmed.of(self.folder, file, clip)
-        played = frames_of_shot(clip, file, fps, playback, span, stabilising, filmed)
+        played = places_of_shot(clip, file, fps, playback, span, stabilising, filmed)
         in_reel_order = played[::-1] if playback.reverse else played
         assert file.video
         turned = reads_original(file, self.final) and file.video.rotation % 180 != 0
         source = footage_of(self.folder, file, self.final)
         last = len(in_reel_order) - 1
-        needed = {in_reel_order[min(slot, last)] for slot in shown}
+        places = [in_reel_order[min(slot, last)] for slot in shown]
+        needed = {whole(place) for place in places for whole in (math.floor, math.ceil)}
         held = None
         if stabilising and stabilising.held:
             held = plates.HeldView(
@@ -2646,7 +2646,7 @@ class Shoot:
             self.cut,
             self.style.fps,
             partial(
-                frames_of_shot,
+                places_of_shot,
                 clip,
                 file,
                 self.style.fps,
@@ -2770,7 +2770,7 @@ class Shoot:
                 file,
                 self.cut,
                 fps,
-                partial(frames_of_shot, each, file, fps, playback, span, stabilising),
+                partial(places_of_shot, each, file, fps, playback, span, stabilising),
                 label,
                 amounts=self._amounts(number + input_number, span),
             )

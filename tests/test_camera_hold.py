@@ -215,8 +215,6 @@ def test_a_cut_out_stays_on_a_held_person_of_a_slow_inset(folder):  # noqa: F811
     pmag("build", json.dumps({"clips": shots, "insets": [clone]}))
     painted = draft_frames() - plain > 60
     height, width = painted.shape[1:]
-    # The matte is cut from the clip's own pictures, so it trails a made one: up to 4 px,
-    # against 13 px when each matte frame got the move of an earlier one.
     for number in range(1, 59, 3):
         rows, columns = np.nonzero(painted[number])
         assert np.median(columns) == pytest.approx(width / 2, abs=4), number

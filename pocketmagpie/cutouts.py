@@ -52,6 +52,16 @@ NEEDS_SUBJECT_FINDER = (
 HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
+PLACE_DIGITS = 6
+ALONG_VERSION = 2
+# The model draws its cut-outs about 5 pixels coarse at 640 on the long edge, which rounds
+# the corners of a roof. Guided filters with these numbers brought them back to the edge
+# seen in the picture, on the sails of the Sydney Opera House.
+ALONG_EDGE = 1280
+ALONG_REACHES = (1 / 128, 1 / 160, 1 / 256)
+ALONG_LEAST_FIT = 0.4
+ALONG_FLAT_AREAS = 1e-5
+LEFT_OUT_HEIGHTS = 1 / 160
 
 Point = tuple[float, float]
 PixelFormat = Literal["rgb24", "gray"]
@@ -399,6 +409,10 @@ def frame_shown(seek: Seconds, due: Seconds, rate: float) -> int:
     return max(first_frame_from(seek, rate), first_frame_from(due, rate) - 1)
 
 
+def place_due(due: Seconds, rate: float) -> float:
+    return round(max(0, due * rate), PLACE_DIGITS)
+
+
 def cut_out_size(video: Video) -> tuple[int, int]:
     return fit(video.width, video.height, SUBJECT_EDGE)
 
@@ -512,17 +526,33 @@ def save(
     report: CutoutsReport,
     **more: Any,
 ) -> None:
+    _write_mattes(
+        path,
+        kept,
+        shape,
+        report.fps,
+        report.start,
+        report=report.model_dump_json(),
+        **more,
+    )
+
+
+def _write_mattes(
+    path: Path,
+    kept: list[Packed | None],
+    shape: tuple[int, int],
+    fps: float,
+    start: Seconds,
+    **more: Any,
+) -> None:
     empty = np.zeros(ceil(shape[0] * shape[1] / 8), np.uint8)
-    bits = np.stack([empty if each is None else each for each in kept])
-    present = np.array([each is not None for each in kept])
     _write_npz(
         path,
-        bits=bits,
-        present=present,
+        bits=np.stack([empty if each is None else each for each in kept]),
+        present=np.array([each is not None for each in kept]),
         shape=np.array(shape),
-        fps=report.fps,
-        start=report.start,
-        report=report.model_dump_json(),
+        fps=fps,
+        start=start,
         **more,
     )
 
@@ -545,14 +575,111 @@ class SavedCutouts(NamedTuple):
     fps: float
     start: Seconds
 
-    def number_of(self, proxy_frame: int) -> int:
-        number = proxy_frame - round(self.start * self.fps)
-        return min(max(0, number), len(self.present) - 1)
+    def number_of(self, place: float) -> float:
+        number = place - round(self.start * self.fps)
+        last = len(self.present) - 1
+        is_made_beside_them = -1 < number < last + 1 and number % 1
+        return number if is_made_beside_them else min(max(0, number), last)
 
-    def matte(self, number: int) -> NDArray[np.uint8]:
+    def present_at(self, number: float) -> bool:
+        return bool(self.present[self._nearest(number)])
+
+    def neighbours(self, number: float) -> tuple[int, int, float] | None:
+        low = min(max(0, floor(number)), len(self.present) - 2)
+        if low < 0 or not number % 1 or not self.present[low : low + 2].all():
+            return None
+        return low, low + 1, number - low
+
+    def matte(self, number: float) -> NDArray[np.uint8]:
+        if found := self.neighbours(number):
+            low, high, share = found
+            return shape_between(self._whole(low), self._whole(high), share)
+        return self._whole(self._nearest(number))
+
+    def matte_at(self, place: float) -> NDArray[np.uint8]:
+        return self.matte(self.number_of(place))
+
+    def _nearest(self, number: float) -> int:
+        return min(max(0, floor(number + 0.5)), len(self.present) - 1)
+
+    def _whole(self, number: int) -> NDArray[np.uint8]:
         if not self.present[number]:
             return np.zeros(self.shape, np.uint8)
         return unpack(self.bits[number], self.shape) * np.uint8(255)
+
+
+def shape_between(
+    before: NDArray[np.uint8], after: NDArray[np.uint8], share: float
+) -> NDArray[np.uint8]:
+    near = before if share < 0.5 else after
+    if _is_flat(before) or _is_flat(after):
+        return near
+    ways = [_middle_of(after) - _middle_of(before), np.zeros(2)]
+    ways.append(_middle_of(_largest_part(after)) - _middle_of(_largest_part(before)))
+    moved = [
+        (_moved(before, way * share), _moved(after, way * (share - 1))) for way in ways
+    ]
+    one, other = max(
+        (pair for pair in moved if not any(map(_is_flat, pair))),
+        key=lambda pair: np.count_nonzero(pair[0] & pair[1]),
+    )
+    if not 0 <= share <= 1:
+        return np.asarray((one if share < 0 else other) * np.uint8(255))
+    from_one, from_other = _signed_distances(one), _signed_distances(other)
+    distance = from_one + (from_other - from_one) * share
+    found = np.asarray(np.clip(127.5 + 127.5 * distance, 0, 255), np.uint8)
+    found[_parts_left_out(one if share < 0.5 else other, distance >= 0)] = 255
+    return found
+
+
+def _is_flat(matte: NDArray[Any]) -> bool:
+    return bool(matte.min() == matte.max())
+
+
+def _middle_of(matte: NDArray[np.uint8]) -> NDArray[np.float64]:
+    found = cv2.moments(matte, binaryImage=True)
+    return np.array([found["m10"], found["m01"]]) / found["m00"]
+
+
+def _largest_part(matte: NDArray[np.uint8]) -> NDArray[np.uint8]:
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(matte)
+    return np.asarray(labels == 1 + stats[1:, cv2.CC_STAT_AREA].argmax(), np.uint8)
+
+
+def _parts_left_out(
+    near: NDArray[np.bool_], drawn: NDArray[np.bool_]
+) -> NDArray[np.bool_]:
+    reach = LEFT_OUT_HEIGHTS * near.shape[0]
+    side = 6 * round(reach) + 1
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side))
+    thick = cv2.morphologyEx(near.astype(np.uint8), cv2.MORPH_OPEN, disc) > 0
+    labels = cv2.connectedComponents(near.astype(np.uint8))[1]
+    apart = ~np.isin(labels, np.unique(labels[drawn & near]))
+    left_out = near & ~drawn & (~thick | apart)
+    far = left_out & (_signed_distances(drawn) < -reach)
+    if not far.any():
+        return np.asarray(far)
+    return np.asarray(left_out & (_signed_distances(far) > -2 * reach))
+
+
+def _moved(matte: NDArray[np.uint8], by: NDArray[np.float64]) -> NDArray[np.bool_]:
+    shift = np.array([[1, 0, by[0]], [0, 1, by[1]]])
+    moved = cv2.warpAffine(
+        matte,
+        shift,
+        matte.shape[::-1],
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_REPLICATE,
+    )
+    return np.asarray(moved > 127)
+
+
+def _signed_distances(inside: NDArray[np.bool_]) -> NDArray[np.float32]:
+    within, outside = (
+        cv2.distanceTransform(each.astype(np.uint8), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+        for each in (inside, ~inside)
+    )
+    return np.asarray(within - outside, np.float32)
 
 
 def load_saved(path: Path) -> SavedCutouts:
@@ -567,12 +694,60 @@ def load_saved(path: Path) -> SavedCutouts:
         )
 
 
+def load_along_the_picture(path: Path, proxy: Path, video: Video) -> SavedCutouts:
+    rough = load_saved(path)
+    key = short_fingerprint([ALONG_VERSION, cut_out_hash(path), proxy.name], 24)
+    along_path = path.with_name(f"along-{key}.npz")
+    if not along_path.exists():
+        size = fit(video.width, video.height, ALONG_EDGE)
+        first, total = round(rough.start * rough.fps), len(rough.present)
+        pictures = pictures_of(proxy, size, first, total, rough.fps, "gray")
+        mattes = (
+            along_the_picture(rough.matte(number), picture[..., 0])
+            for number, picture in enumerate(pictures)
+        )
+        found = [np.packbits(each) if each.any() else None for each in mattes]
+        shape = (size[1], size[0])
+        _write_mattes(along_path, found, shape, rough.fps, rough.start)
+    return load_saved(along_path)
+
+
+def along_the_picture(
+    matte: NDArray[np.uint8], picture: NDArray[np.uint8]
+) -> NDArray[np.bool_]:
+    light = np.asarray(picture / np.float32(255), np.float32)
+    enlarged = cv2.resize(matte, light.shape[::-1], interpolation=cv2.INTER_LINEAR)
+    inside = np.asarray(enlarged / np.float32(255), np.float32)
+    for reach in ALONG_REACHES:
+        pixels = max(1, round(reach * max(light.shape)))
+        inside = np.asarray(_guided(inside, light, pixels) > 0.5, np.float32)
+    return np.asarray(inside > 0)
+
+
+def _guided(
+    inside: NDArray[np.float32], light: NDArray[np.float32], reach: int
+) -> NDArray[np.float32]:
+    def around(values: NDArray[np.float32]) -> NDArray[np.float32]:
+        side = 2 * reach + 1
+        return np.asarray(cv2.boxFilter(values, -1, (side, side)), np.float32)
+
+    mean_light, mean_inside = around(light), around(inside)
+    together = around(light * inside) - mean_light * mean_inside
+    light_varies = around(light * light) - mean_light**2 + ALONG_FLAT_AREAS
+    inside_varies = around(inside * inside) - mean_inside**2 + ALONG_FLAT_AREAS
+    follows_light = together / light_varies
+    otherwise = mean_inside - follows_light * mean_light
+    guided = around(follows_light) * light + around(otherwise)
+    fit_here = around(together * follows_light) / around(inside_varies)
+    return np.asarray(np.where(fit_here > ALONG_LEAST_FIT, guided, inside), np.float32)
+
+
 def resized(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:
     if matte.shape == (size[1], size[0]):
         return matte
-    return np.asarray(
-        cv2.resize(matte, size, interpolation=cv2.INTER_NEAREST), np.uint8
-    )
+    shrinks = size[1] < matte.shape[0]
+    way = cv2.INTER_AREA if shrinks else cv2.INTER_NEAREST
+    return np.asarray(cv2.resize(matte, size, interpolation=way), np.uint8)
 
 
 def grown_matte(matte: NDArray[np.uint8], by: Fraction) -> NDArray[np.uint8]:

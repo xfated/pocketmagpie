@@ -34,7 +34,7 @@ from pocketmagpie.shot_object import (
     refuse_unfollowed,
     shot_numbered,
     shot_of,
-    shown_number,
+    shown_place_in,
     visible_part,
 )
 from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
@@ -147,12 +147,20 @@ def _span(shot: Shot, from_: Seconds | None, to: Seconds | None, fps: float) -> 
     return max(start, shot.starts), min(end, shot.ends)
 
 
-def _anchor_in_clip(cut: SavedCutouts, number: int, anchor: Anchor) -> Point:
-    if not cut.present[number]:
+def _anchor_in_clip(cut: SavedCutouts, number: float, anchor: Anchor) -> Point:
+    found = cut.neighbours(number)
+    if found and 0 <= found[2] <= 1:
+        *frames, share = found
+        before, after = (
+            np.array(_anchor_in_clip(cut, each, anchor)) for each in frames
+        )
+        x, y = (before + (after - before) * share).tolist()
+        return x, y
+    if not cut.present_at(number):
         return np.nan, np.nan
-    left, top, wide, high = exact_box(cut.matte(number) > 0)
+    left, top, wide, tall = exact_box(cut.matte(number) > 0)
     across, down = ANCHORS[anchor]
-    return left + wide * across, top + high * down
+    return left + wide * across, top + tall * down
 
 
 def _filled(anchors: Positions) -> Positions:
@@ -237,7 +245,7 @@ def _keys_of_format(
         [
             _anchor_in_clip(
                 cuts,
-                shown_number(shot, cuts, number - first_of_shot, fps),
+                shown_place_in(shot, cuts, number - first_of_shot, fps),
                 tracking.anchor,
             )
             for number in frames

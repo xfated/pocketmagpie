@@ -140,26 +140,26 @@ def _plays_as_filmed(playback: Playback) -> bool:
     return playback.speed == 1 and not playback.reverse
 
 
-def _frames_shown(
+def _places_shown(
     source: Source, span: tuple[int, int], rate: float, fps: float
-) -> list[int]:
+) -> list[float]:
     # zones imports the effects package, which imports this one.
-    from pocketmagpie.zones import clip_frames
+    from pocketmagpie.zones import clip_places
 
     speed, reverse = source.playback.speed, source.playback.reverse
     offset = timing.seek(speed, *span, fps, reverse, source.footage)
     read_from = max(0, _seek(source) + offset)
-    in_clip_order = clip_frames(read_from, source.playback, span, fps, rate)
+    in_clip_order = clip_places(read_from, source.playback, span, fps, rate)
     return in_clip_order[::-1] if reverse else in_clip_order
 
 
-def _frames_shown_however_split(
+def _places_shown_however_split(
     source: Source, landing: int, rate: float, fps: float
-) -> list[int]:
-    whole = _frames_shown(source, (0, source.frames), rate, fps)[landing:]
+) -> list[float]:
+    whole = _places_shown(source, (0, source.frames), rate, fps)[landing:]
     # A piece that starts in the middle of an inset seeks anew and can start one frame later.
     each_alone = (
-        _frames_shown(source, (slot, 1), rate, fps)
+        _places_shown(source, (slot, 1), rate, fps)
         for slot in range(landing, source.frames)
     )
     return [*whole, *chain.from_iterable(each_alone)]
@@ -175,7 +175,8 @@ def _clip_range(
     begins = frame_at(source.starts, on.fps)
     landing = max(frame_at(lands, on.fps), begins)
     if not _plays_as_filmed(source.playback):
-        shown = _frames_shown_however_split(source, landing - begins, rate, on.fps)
+        filmed = source._replace(playback=source.playback.as_filmed)
+        shown = _places_shown_however_split(filmed, landing - begins, rate, on.fps)
         return rounded(min(shown) / rate), rounded((max(shown) + 1) / rate)
     landing_in_clip = seek + (landing - begins) / on.fps
     start = frame_at_or_before(landing_in_clip, rate) / rate
@@ -201,12 +202,12 @@ def saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     return found
 
 
-def cut_out_numbers(on: Window, source: Source, cut: SavedCutouts) -> list[int]:
+def cut_out_places(on: Window, source: Source, cut: SavedCutouts) -> list[float]:
     if source.freeze:
         return [0] * on.frames
     span = (source.skipped, on.frames)
     return [
-        cut.number_of(shown) for shown in _frames_shown(source, span, cut.fps, on.fps)
+        cut.number_of(shown) for shown in _places_shown(source, span, cut.fps, on.fps)
     ]
 
 
@@ -254,7 +255,7 @@ def _landed_frames(
 ) -> Iterator[bytes]:
     first = frame_at(source.starts, on.fps) + source.skipped
     begins = frame_at(source.starts, on.fps)
-    numbers = [cut_out_numbers(on, source, cut) for cut in cuts]
+    numbers = [cut_out_places(on, source, cut) for cut in cuts]
     for slot in range(on.frames):
         landed = [
             resized(cut.matte(shown[slot]), size)
@@ -281,9 +282,7 @@ def _ahead_frames(
     turns = QUARTER_TURNS_TO_THE_LEFT[side]
     turned_shape = size if turns % 2 else size[::-1]
     crossings = [crossing(cut, turns, smooth) for cut in cuts]
-    for numbers in zip(
-        *(cut_out_numbers(on, source, cut) for cut in cuts), strict=True
-    ):
+    for numbers in zip(*(cut_out_places(on, source, cut) for cut in cuts), strict=True):
         turned = shown_up_to(
             crossings, list(numbers), turned_shape, _grown_pixels(on.height, dilate)
         )
@@ -355,7 +354,7 @@ def _written(
 
 
 @matte(
-    version=11,
+    version=12,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inset_only="it cuts objects out of the inset's own clip",
