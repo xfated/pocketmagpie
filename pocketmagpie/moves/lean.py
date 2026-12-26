@@ -5,6 +5,7 @@ from pydantic import Field
 from pocketmagpie import keys
 from pocketmagpie.keys import UNIT, Key, Keyed
 from pocketmagpie.moves.base import Canvas, Pose, View, frame_time, move
+from pocketmagpie.state import frame_at
 
 PULL = Keyed(0, 1, overshoot=(0, 1.2))
 
@@ -37,7 +38,7 @@ def lean(
         Field(description="The spot leant towards, from the top edge of the picture."),
     ] = 0.5,
     zoom: Annotated[
-        float, Field(gt=1, le=8, description="The magnification at a full lean.")
+        float, Field(ge=1.001, le=8, description="The magnification at a full lean.")
     ] = 1.3,
     pull: Annotated[
         float | list[Key],
@@ -77,12 +78,16 @@ def lean(
         held = f"min(max({said},{nearest_edge:.6f}),{1 - nearest_edge:.6f})"
         return f"(0.5+({held}-0.5)*(1-1/{magnified})/{1 - 1 / zoom:.6f})"
 
-    pulls = [key.value for key in pull] if isinstance(pull, list) else [pull]
+    keyed_frames = (
+        range(frame_at(pull[0].at, on.fps), frame_at(pull[-1].at, on.fps) + 1)
+        if isinstance(pull, list)
+        else range(1)
+    )
     return View(
         zoom=magnified,
         x=centred(x),
         y=centred(y),
         angle="0",
-        largest_zoom=magnification(max(pulls)),
+        largest_zoom=magnification(max(map(pull_on, keyed_frames))),
         pose_on_frame=pose,
     )

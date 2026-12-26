@@ -3,11 +3,17 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from pocketmagpie.layers.radial import subpixel_zoom
-from pocketmagpie.transitions.base import Window, cut_frame, transition
+from pocketmagpie.transitions.base import (
+    Window,
+    cut_frame,
+    in_whole_frames,
+    smoothstep,
+    transition,
+)
 from pocketmagpie.transitions.cut import first_then_next
 from pocketmagpie.transitions.dip import hold_frames
 
-SPEED_SKEW = 1.5
+SPEED_UP_EXPONENT = 1.5
 
 
 @transition(
@@ -22,7 +28,8 @@ def over(
         Field(
             ge=0.05,
             le=1,
-            description="How far the view climbs: the part of the zoom it gains.",
+            description="How far the view climbs, as added zoom: 1 doubles the "
+            "picture at the cut.",
         ),
     ] = 0.6,
     hang: Annotated[
@@ -47,13 +54,10 @@ def over(
         zoom = f"(1+{height:.6f}*{moved})"
         return "," + subpixel_zoom(zoom, 0.5, edge, first_frame)
 
-    climbed = _softened(f"1-pow(1-min(1,ld(4)/{max(1, top_from)}),{SPEED_SKEW})")
-    left = f"max(0,min(1,({last}-ld(4))/{max(1, last - top_until)}))"
-    dropping = _softened(f"pow(1-{left},{SPEED_SKEW})")
-    return first_then_next(
-        on, zoomed(climbed, 0), zoomed(f"(1-{dropping})", cut_frame(on.frames))
+    climbed = smoothstep(
+        f"1-pow(1-min(1,ld(4)/{max(1, top_from)}),{SPEED_UP_EXPONENT})"
     )
-
-
-def _softened(progress: str) -> str:
-    return f"(st(0,{progress});ld(0)*ld(0)*(3-2*ld(0)))"
+    left = f"max(0,min(1,({last}-ld(4))/{max(1, last - top_until)}))"
+    dropping = smoothstep(f"pow(1-{left},{SPEED_UP_EXPONENT})")
+    joined = first_then_next(on, zoomed(climbed, 0), zoomed(f"(1-{dropping})", here))
+    return f"{joined},{in_whole_frames(on.fps)}"

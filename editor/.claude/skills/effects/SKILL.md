@@ -89,8 +89,8 @@ look for. Read the files of all the recipes you mean to use in one go.
 transition or a matte, and `pmag moves <name> --json` those of a move. What `shared_settings`
 names is explained in the list, `pmag effects` or `pmag transitions`.
 
-- **Transitions:** cut, dip, burn, dive, drops, front_page, mix, outlines, paper_layers, pass_light, planet, push, reveal (a
-  matte), open_along_lines, silk, slide, strips, tear, through, tide, wall, zoom.
+- **Transitions:** cut, dip, burn, dive, drops, front_page, lift, lights, mix, outlines, over, paper_layers, pass_light,
+  planet, push, reveal (a matte), open_along_lines, silk, slide, strips, tear, through, tide, wall, zoom.
 - **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round
   corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an
   inset only: string (a line that something pulls), subject (a real object) and tones (the bright,
@@ -99,7 +99,7 @@ names is explained in the list, `pmag effects` or `pmag transitions`.
   picture), paper, path (any line), rain, screen, shape, text, trace (the outline of a real thing).
 - **Change the picture:** blur, colour_map, echo, erase, fade, flicker, glitch, glow, grain, halftone, lens,
   mirror, pixelate, rays, rgb_split, step, tape, tone, vignette, zoom_blur.
-- **Moves of the view:** frame (zoom, pan, turn), shake.
+- **Moves of the view:** frame (zoom, pan, turn), lean (towards a spot, never an edge), shake.
 - **Most settings take keys**, an effect can have a `mask`, and an inset can have two mattes at once. In a
   chain, the next move starts from what the last one left: the same place, direction and speed.
 - **Layers:** an inset is a clip over the shot in a box that can move, turn, be cut out, filled or

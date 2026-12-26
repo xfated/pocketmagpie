@@ -3,7 +3,12 @@ from typing import Annotated
 from pydantic import Field
 
 from pocketmagpie.effects.base import GRAY_TO_RGB, Fraction
-from pocketmagpie.transitions.base import Window, in_whole_frames, transition
+from pocketmagpie.transitions.base import (
+    Window,
+    in_whole_frames,
+    smoothstep,
+    transition,
+)
 
 
 @transition(
@@ -33,7 +38,7 @@ def lift(
     steps = max(1, on.frames - 1)
 
     def moved(frame: str) -> str:
-        return f"st(0,min(1,{frame}/{steps}));st(0,ld(0)*ld(0)*(3-2*ld(0)));"
+        return f"st(0,{smoothstep(f'min(1,{frame}/{steps})')});"
 
     # perspective has no `n`, only `on`, which counts its own frames from 1.
     sinking = _shifted_down(f"({moved('(on-1)')}H*{drift:.6f}*ld(0))")
@@ -57,11 +62,8 @@ def _edge(on: Window, moved: str, drift: float, soft: float) -> str:
     # The band may not reach past the lower end of the arriving picture, which is
     # (1 - drift) * (1 - moved) of the height below the band's top.
     band = f"H*min(min({soft:.6f},ld(0)),{1 - drift:.6f}*(1-ld(0)))"
-    share = (
-        f"{moved}st(1,{band});"
-        "st(2,clip((H*ld(0)+ld(1)-Y-0.5)/max(ld(1),0.000001),0,1));"
-        "255*ld(2)*ld(2)*(3-2*ld(2))+0.5"
-    )
+    across_band = "clip((H*ld(0)+ld(1)-Y-0.5)/max(ld(1),0.000001),0,1)"
+    share = f"{moved}st(1,{band});255*{smoothstep(across_band)}+0.5"
     return (
         f"color=c=black:s=1x{on.height}:r={on.fps:.6f},format=gray,"
         f"trim=end_frame={on.frames},geq=lum='{share}',"

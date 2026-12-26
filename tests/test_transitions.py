@@ -672,10 +672,13 @@ def test_an_eased_dip_keeps_every_frame_of_the_reel(folder, monkeypatch):
     assert len(middles()) == round(1.1 * FPS)
 
 
+@pytest.mark.parametrize("name", ["dip", "over", "lights"])
 @pytest.mark.parametrize("frames", [2, 3])
-def test_a_very_short_dip_keeps_every_frame_of_the_reel(folder, monkeypatch, frames):
-    dip = {"transition": "dip", "length": round(frames / FPS, 6)}
-    two_shots(folder, monkeypatch, dip)
+def test_a_very_short_window_keeps_every_frame_of_the_reel(
+    folder, monkeypatch, frames, name
+):
+    short = {"transition": name, "length": round(frames / FPS, 6)}
+    two_shots(folder, monkeypatch, short)
     assert len(middles()) == round(1.1 * FPS)
 
 

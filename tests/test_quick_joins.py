@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 from contracts.checks import rgb_frames
 
-from pocketmagpie.state import UserError
 from pocketmagpie.transitions import Then, Window, graph
 
 FPS = 30
@@ -85,20 +84,6 @@ def test_the_darkness_of_lights_can_be_tinted():
     red, _, blue = shown[CUT_AT]
     assert blue > red + 100
     assert list(shown[0]) == list(shown[-1]) == [200] * 3
-
-
-def test_each_blink_of_lights_drops_back_to_the_dark():
-    shown = levels(joined("lights", "grey200", "grey200", flicker=2))[CUT_AT:, 0]
-    dark = shown[0]
-    lit = shown > dark + 5
-    assert np.count_nonzero(lit[1:] & ~lit[:-1]) == 3
-    assert shown[-1] == 200
-
-
-def test_lights_refuses_more_than_three_flashes_in_a_second():
-    with pytest.raises(UserError, match="Fix:"):
-        joined("lights", flicker=3)
-    assert len(joined("lights", frames=90, flicker=3)) == 90
 
 
 @pytest.mark.parametrize("soft", [0, 0.2, 1])

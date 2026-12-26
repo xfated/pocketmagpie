@@ -2690,13 +2690,11 @@ The light of the shot goes out and the next shot lights up out of the dark. It c
 
 - `dark`: {"default": 5, "description": "How many stops of light both shots lose by the cut.", "maximum": 6, "minimum": 0.5, "type": "number"}
 - `colour`: {"default": "black", "description": "The tint of the darkness. black is no tint.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
-- `flicker`: {"default": 0, "description": "How many times the light blinks as it comes on over the next shot. More than 3 flashes in a second are refused.", "maximum": 3, "minimum": 0, "type": "integer"}
 
 Examples:
 
 - `{}`
 - `{"dark": 6, "colour": "#101840"}`
-- `{"flicker": 2}`
 
 ### mix
 
@@ -2769,7 +2767,7 @@ Over the top: the view climbs, hangs for a moment, cuts, and drops into the next
 
 `length` left out: 0.6 s.
 
-- `height`: {"default": 0.6, "description": "How far the view climbs: the part of the zoom it gains.", "maximum": 1, "minimum": 0.05, "type": "number"}
+- `height`: {"default": 0.6, "description": "How far the view climbs, as added zoom: 1 doubles the picture at the cut.", "maximum": 1, "minimum": 0.05, "type": "number"}
 - `hang`: {"default": 0.15, "description": "The part of the length it hangs round the cut.", "maximum": 0.6, "minimum": 0, "type": "number"}
 - `way`: {"default": "up", "description": "up climbs over the top, down ducks under the bottom.", "enum": ["up", "down"], "type": "string"}
 
@@ -3252,7 +3250,7 @@ Leans the view towards one spot of the picture and never shows an edge: a snap z
 
 - `x`: {"default": 0.5, "description": "The spot leant towards, from the left edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 - `y`: {"default": 0.5, "description": "The spot leant towards, from the top edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
-- `zoom`: {"default": 1.3, "description": "The magnification at a full lean.", "exclusiveMinimum": 1, "maximum": 8, "type": "number"}
+- `zoom`: {"default": 1.3, "description": "The magnification at a full lean.", "maximum": 8, "minimum": 1.001, "type": "number"}
 - `pull`: {"default": 1, "description": "How far the view has leaned: 0 is the whole picture, 1 is a full lean. An ease may carry it past 1.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
 
 Examples:

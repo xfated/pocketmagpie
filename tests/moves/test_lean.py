@@ -37,11 +37,11 @@ def test_a_lean_never_shows_an_edge_also_when_it_overshoots(x, y):
     assert moves.edges([leaning], (EDGE, EDGE), FPS, CLIP_FRAMES) == []
 
 
-def test_a_keyed_spot_is_followed():
-    following = view(zoom=4, x=keys(0.3, 0.7))
-    assert [following.pose_on_frame(f).x for f in (0, 10, 20)] == pytest.approx(
-        [0.3, 0.5, 0.7]
-    )
+def test_the_largest_zoom_counts_an_overshoot_between_keys():
+    overshooting = view(zoom=3, pull=keys(0, 1, ease=OVERSHOOTING))
+    reached = max(overshooting.pose_on_frame(f).zoom for f in range(30))
+    assert reached > 3
+    assert overshooting.largest_zoom == pytest.approx(reached)
 
 
 def test_the_filter_draws_the_same_view_as_the_pose_says():
