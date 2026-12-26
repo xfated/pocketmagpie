@@ -147,6 +147,7 @@ from pocketmagpie.tools import (
     ffmpeg_reads_options_from_files,
     required_tools,
     run_tool,
+    stream_values,
 )
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
@@ -3269,8 +3270,8 @@ def _makers_of(between: timing.PicturesBetween, budget: MemoryBudget) -> int:
 
 
 def _count_pictures(video: Path) -> int:
-    count = ("-count_packets", "-show_entries", "stream=nb_read_packets")
-    return int(run_tool("ffprobe", "-v", "error", *count, "-of", "csv=p=0", video))
+    [count] = stream_values(video, "nb_read_packets", reading=["-count_packets"])
+    return int(count)
 
 
 def _made_by_several(folder: Folder, between: timing.PicturesBetween) -> bool:

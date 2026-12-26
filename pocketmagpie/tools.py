@@ -203,11 +203,11 @@ def one_of_the_frames(frames: Sequence[int]) -> str:
     return f"({one_of_the_frames(first)}+{one_of_the_frames(second)})"
 
 
-def stream_values(movie: Path, *names: str) -> list[str]:
+def stream_values(movie: Path, *names: str, reading: Sequence[str] = ()) -> list[str]:
     # ffprobe's csv ends in an empty field when the stream has side data, as the
     # small copies of iPhone clips do from ffmpeg 8.1.
     asked = ["-select_streams", "v:0", "-show_entries", f"stream={','.join(names)}"]
-    shown = json.loads(run_tool("ffprobe", *asked, "-of", "json", movie))
+    shown = json.loads(run_tool("ffprobe", *reading, *asked, "-of", "json", movie))
     try:
         [stream] = shown["streams"]
         return [str(stream[name]) for name in names]
