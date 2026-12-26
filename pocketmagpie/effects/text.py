@@ -70,6 +70,8 @@ PAGE_SPACES = re.compile(
 )
 INVISIBLE_CLUSTER = regex.compile(r"\p{Default_Ignorable_Code_Point}+")
 GRAPHEME = regex.compile(r"\X")
+# WCAG 2.3.1 allows at most three flashes in a second, so the tube blinks twice and stays on.
+NEON_COMES_ON = ((0.18, 0.0), (0.3, 0.8), (0.55, 0.0), (0.7, 1.0), (1.0, 0.15))
 
 
 def _some_words(words: str) -> str:
@@ -210,9 +212,28 @@ def _refuse_clashing_pieces(settings: dict[str, Any]) -> None:
         )
 
 
+def _refuse_clashing_neon(settings: dict[str, Any]) -> None:
+    if settings["neon"] is None:
+        return
+    drawn_otherwise = {
+        "glass": settings["glass"],
+        "colour_to": settings["colour_to"] is not None,
+        "outline": settings["outline"] > 0,
+        "shadow": settings["shadow"] > 0,
+        "depth": settings["depth"] > 0,
+        "fill": not settings["fill"],
+    }
+    if clashing := [name for name, clashes in drawn_otherwise.items() if clashes]:
+        raise UserError(
+            "neon draws its own edge and glow, so it can't be used with "
+            f"{', '.join(clashing)}. Fix: leave {', '.join(clashing)} out"
+        )
+
+
 def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
     refuse_blur_of_held_pictures(settings["motion_blur"], settings["motion_fps"])
     _refuse_clashing_glass(settings)
+    _refuse_clashing_neon(settings)
     _refuse_clashing_reveal(settings)
     _refuse_clashing_hollow(settings)
     _refuse_clashing_number(settings)
@@ -443,9 +464,18 @@ def _on_covered_frames(
     return [at(frame) for frame in covered_frames(on)]
 
 
+def _neon_light(settings: dict[str, Any], seconds: Seconds) -> float:
+    since = seconds - settings["delay"] + SLACK
+    if since >= settings["neon_start"]:
+        return 1
+    share = since / settings["neon_start"]
+    return next(light for until, light in NEON_COMES_ON if share < until)
+
+
 def _for_the_page(settings: dict[str, Any]) -> dict[str, Any]:
+    unused = ("glass",) if settings["neon"] else ("glass", "neon")
     page = {
-        name: value for name, value in settings.items() if not name.startswith("glass")
+        name: value for name, value in settings.items() if not name.startswith(unused)
     }
     if settings["glass"]:
         page["shadow"] = 0
@@ -468,6 +498,10 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
             made[name] = _on_covered_frames(settings[name], bounds, on)
     if isinstance(settings["colour"], list):
         made["colour"] = colour_on_frames(settings["colour"], on.fps, covered)
+    if settings["neon"]:
+        made["neon_lights"] = [
+            _neon_light(settings, frame / on.fps) for frame in range(len(covered))
+        ]
     if settings["number"] is not None:
         counted = _on_covered_frames(settings["number"], NUMBER, on)
         made["numbers"] = [_written(value, settings) for value in counted]
@@ -975,6 +1009,37 @@ def text(
             "outline) lies on the glass.",
         ),
     ] = 0.05,
+    neon: Annotated[
+        Colour | None,
+        Field(
+            description="The letters are a lit neon tube of this colour: colour is the "
+            "hot middle of the tube, so keep it white or nearly, and this is its edge "
+            "and its glow. Not with glass, colour_to, outline, shadow, depth or fill "
+            "false."
+        ),
+    ] = None,
+    neon_edge: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=0.1,
+            description="Width of the coloured edge, part of size. Thinner for thin "
+            "letters.",
+        ),
+    ] = 0.016,
+    neon_glow: Annotated[
+        float,
+        Field(ge=0, le=2, description="How far the light spreads round the letters."),
+    ] = 1,
+    neon_start: Annotated[
+        Seconds,
+        Field(
+            ge=0,
+            le=3,
+            description="Seconds in which the tube blinks twice before it stays lit, "
+            "counted from delay. Until then the letters are dark glass. 0 is lit at once.",
+        ),
+    ] = 0.7,
 ) -> str:
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}
