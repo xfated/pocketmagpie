@@ -1,0 +1,3 @@
+**Soft lift**, this place sinks away while the next one comes in from the top behind a soft edge, as if you rose from one into the other: `{"then": {"transition": "lift", "length": 0.6}}`. The two shots overlap, so the clip needs a little left after its end and before the next one's start. `soft` is the height of the mixed edge, and `drift` how far both sink.
+**Suits:** from the ground into the sky, out of a forest, water or a crowd, and between calm shots with sky at the top. **Needs:** the next shot's main thing in its lower half, or a plain sky at its top. **Not:** a face that the soft edge crosses slowly, or a hard hit in the song.
+**Look for:** the soft edge as it crosses people: no face half one shot and half the other for more than two or three frames.

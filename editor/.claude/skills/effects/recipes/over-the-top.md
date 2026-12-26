@@ -1,0 +1,3 @@
+**Over the top**, the view climbs over this place, hangs for a moment and drops into the next one. The sky stays, so both shots seem to share it: `{"then": {"transition": "over", "length": 0.6}}`. Put the cut on a beat. `height` is how far it climbs (0.6, or 0.3 for a gentler one). `way` `down` ducks under in place of over.
+**Suits:** two shots with sky or empty space at the top: up a hill and down to the sea, over a roof into a street. With `way` `down`, ground or water at the bottom of both. **Needs:** 0.3 s of rest on each side. **Not:** a shot with a head near the top edge, or from a room into another.
+**Look for:** people whole while the view climbs, and the main thing of the next shot in the frame when it lands.

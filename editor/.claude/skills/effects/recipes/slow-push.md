@@ -1,0 +1,3 @@
+**Slow push**, the view leans in slowly over the whole shot and never stops before the cut. The keys are the shot's start and end: `{"clips": [{"clip": "c011", "in": 2.3, "until": 14.17, "moves": [{"move": "lean", "settings": {"x": 0.57, "y": 0.26, "zoom": 1.3, "pull": [{"at": 12.1, "value": 0}, {"at": 14.17, "value": 1, "ease": "linear"}]}}]}]}`
+**Suits:** a quiet moment: a face, a view, a balloon in the sky, the last shot. In a shot of 1 s use a `zoom` of about 1.12, in 2 s about 1.3. **Needs:** a calm shot. `steady` a shaky one first. **Not:** a shot whose camera already moves, unless it moves the same way.
+**Look for:** a move you feel but don't notice, and the thing still whole on the last frame.

@@ -28,7 +28,7 @@ def lights(
             le=6,
             description="How many stops of light both shots lose by the cut.",
         ),
-    ] = 3.5,
+    ] = 5,
     colour: Annotated[
         Colour,
         Field(description="The tint of the darkness. black is no tint."),

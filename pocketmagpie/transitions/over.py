@@ -24,7 +24,7 @@ def over(
             le=1,
             description="How far the view climbs: the part of the zoom it gains.",
         ),
-    ] = 0.35,
+    ] = 0.6,
     hang: Annotated[
         float,
         Field(
