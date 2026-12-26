@@ -57,7 +57,7 @@ class MachineBudget:
         if self._closed:
             raise NotStarted
 
-    def _hasroom_for(self, need: int, processors: int) -> bool:
+    def _has_room_for(self, need: int, processors: int) -> bool:
         memory_taken = sum(memory for memory, _ in self._taken)
         busy = sum(count for _, count in self._taken)
         return not self._taken or (
@@ -71,7 +71,7 @@ class MachineBudget:
             self.waiting.append(ticket)
             self.condition.notify_all()
             try:
-                while self.waiting[0] is not ticket or not self._hasroom_for(
+                while self.waiting[0] is not ticket or not self._has_room_for(
                     need, processors
                 ):
                     self.refuse_if_ending()
