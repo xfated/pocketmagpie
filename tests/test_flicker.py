@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from helpers import CLICKS, ffmpeg, pmag
+from test_steady import needs_vidstab
 from typer.testing import CliRunner
 
 from pocketmagpie import flicker, render
@@ -30,7 +31,8 @@ def lamp_clip(path, lamp=100, labels=NORMAL, pixels="yuv420p", fps=CLIP_FPS):
     pulse = f"130+90*cos(2*PI*({lamp}*N/{fps}+Y/{HEIGHT}))"
     lamps = f"between(Y,{LAMP_ROWS.start},{LAMP_ROWS.stop})"
     block = f"between(Y,{BLOCK_ROWS.start},{BLOCK_ROWS.stop})*lt(X,20+N*{PIXELS_A_PICTURE * CLIP_FPS / fps})"
-    light = f"if({lamps},{pulse},if({block},220,40))"
+    wall = "40+60*gt(sin(floor(X/9)*12.9+floor(Y/9)*78.2),0.3)*not(between(Y,178,262))"
+    light = f"if({lamps},{pulse},if({block},220,{wall}))"
     source = f"color=s={WIDTH}x{HEIGHT}:r={fps},format=gray,geq=lum='{light}'"
     source += f",format={pixels},{labels}"
     ffmpeg(*("-f", "lavfi", "-i", source, "-t", 2, "-crf", 10), path)
@@ -182,6 +184,29 @@ def test_a_final_of_slow_motion_loses_flicker_that_its_proxy_never_shows(folder)
     assert pulsing(drafted(slowed, kind="final")) < 4
     found = pmag("flicker", "c004")
     assert (found["lamp"], found["pictures"]) == (120, 2)
+
+
+@pytest.mark.parametrize("clip", ["c001", "c003"], ids=["normal", "hdr"])
+@pytest.mark.parametrize(
+    "more",
+    [{}, pytest.param({"steady": {"hold": 0.4}}, marks=needs_vidstab)],
+    ids=["plain", "held"],
+)
+def test_a_slowed_final_keeps_its_brightness(folder, clip, more):
+    slowed = shot(clip=clip, speed=0.25, **more)
+    filmed = drafted(slowed | {"remove_flicker": "off"}, kind="final")
+    even = drafted(slowed, kind="final")
+    beside = np.s_[:, 270:310, 40:140]
+    assert abs(even[beside].mean() - filmed[beside].mean()) < 1
+    assert pulsing(even) < 4
+
+
+def test_a_frozen_picture_is_the_one_at_its_time(folder):
+    [filmed, even] = [
+        block_edges(drafted(shot(freeze=True, remove_flicker=how)))[0]
+        for how in ("off", 0.25)
+    ]
+    assert abs(even - filmed) <= 1
 
 
 def test_the_pictures_of_a_mean_count_for_the_memory_a_render_needs():

@@ -121,7 +121,7 @@ class Stabilising:
     def timed(self) -> str:
         if self.made_once:
             return timing.on_reel_frames("PTS", self.fps, making=False)
-        return self.mean_filters + timing.on_reel_frames(
+        return timing.on_reel_frames(
             self.retime, self.fps, making=self.making, picture_size=self.picture_size
         )
 
@@ -130,7 +130,8 @@ class Stabilising:
 
     def measuring_filters(self, result: Path) -> str:
         return (
-            f"{self.timed()}{DETECT_FILTER}=result={colour.quote(result)}{self.search}"
+            f"{self.mean_filters}{self.timed()}"
+            f"{DETECT_FILTER}=result={colour.quote(result)}{self.search}"
         )
 
 

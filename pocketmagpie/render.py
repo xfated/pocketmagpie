@@ -1325,7 +1325,8 @@ def _pictures_made_once(
     (path, start, speed), name = _source_of(folder, fed, final=False)
     run_up = timing.run_up(playback, reading.first)
     picture_size = compose.source_size(folder, file, original=False)
-    timed = compose.played(playback, span, fps, run_up, picture_size)
+    timed = compose.averaged(playback, span, fps, run_up)
+    timed += compose.played(playback, span, fps, run_up, picture_size)
     filters = timed.removesuffix(",")
     between = timing.PicturesBetween(
         _between_video(folder, [name, filters, reading.frames]),
@@ -3355,7 +3356,7 @@ def _measure_against_held(
         stabilising,
         held,
         (source, start, stabilising.speed),
-        stabilising.timed(),
+        stabilising.mean_filters + stabilising.timed(),
         stabilising.reading.frames,
     )
     moves = camera_hold.moves_from(still, shown)

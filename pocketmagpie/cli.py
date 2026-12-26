@@ -4680,7 +4680,7 @@ def flicker_(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Tell if lamps or LEDs flicker in a clip, and how pmag evens them out.
+    """Tell if lamps or LEDs flicker in a clip, and how to even them out.
 
     A camera and a lamp on 50 or 60 Hz power can be out of step, so that a lamp is dark in
     some pictures. Drafts and finals even this out by themselves in the shots, insets and
