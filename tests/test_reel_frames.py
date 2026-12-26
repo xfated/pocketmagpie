@@ -184,7 +184,7 @@ def test_an_interrupted_draft_does_not_render_its_stopped_shots_again(
     source = folder.root / "any.mp4"
 
     with pytest.raises(KeyboardInterrupt), render._segments_in_parallel(folder) as make:
-        make(folder, "shot", [(source, "0", 1.0)], [], 60)
+        make(lambda: None, folder, "shot", [(source, "0", 1.0)], [], 60)
         started.wait()
         raise KeyboardInterrupt
 

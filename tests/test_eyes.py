@@ -280,6 +280,7 @@ def test_the_local_watcher_runs_the_program_offline_with_a_request_and_reads_the
     assert options["env"] == {
         "HOME": str(Path.home()),
         "HF_HUB_DISABLE_TELEMETRY": "1",
+        **localmodel.SHORT_WAITING_LOOP,
         "HF_HUB_OFFLINE": "1",
         "TRANSFORMERS_OFFLINE": "1",
         "HF_HUB_DISABLE_IMPLICIT_TOKEN": "1",

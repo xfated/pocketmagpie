@@ -1,6 +1,7 @@
 import json
 import re
 import shutil
+from contextvars import ContextVar
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -405,14 +406,16 @@ def test_shots_and_windows_without_insets_keep_the_segments_they_always_had(
     folder, monkeypatch
 ):
     calls = []
+    call = ContextVar("call")
     make, fed = render._make_segment, render._make_fed_segment
 
     def spy(folder, made, sources, options, timeout):
-        calls[-1] += (made, sources, options)
+        call.get().extend((made, sources, options))
         return make(folder, made, sources, options, timeout)
 
     def spy_fed(folder, found, options, versions, final, timeout, make=None):
-        calls.append([versions])
+        call.set([versions])
+        calls.append(call.get())
         return fed(folder, found, options, versions, final, timeout, make)
 
     def old_name(versions, sources, options):
