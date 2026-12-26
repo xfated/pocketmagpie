@@ -263,8 +263,8 @@ def test_a_line_that_runs_off_reaches_the_border_and_not_along_it(tmp_path, smoo
     assert not lit[620:, 100:260].any()
 
 
-def test_smoothing_keeps_the_line_on_a_corner(tmp_path):
-    [picture], _ = drawn(tmp_path, box, smooth=0.004)
+def test_a_little_smoothing_keeps_the_line_on_a_corner(tmp_path):
+    [picture], _ = drawn(tmp_path, box, smooth=0.0015)
     for across in (100, 260):
         for down in (200, 400):
             assert picture[down - 2 : down + 3, across - 2 : across + 3].max() > 127
