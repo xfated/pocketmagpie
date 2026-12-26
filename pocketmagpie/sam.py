@@ -1,6 +1,7 @@
 import json
 import sys
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from enum import StrEnum
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie import localmodel
 from pocketmagpie.localmodel import ModelList
+from pocketmagpie.machine_budget import cores_of_this_machine, room_for
 from pocketmagpie.state import CutoutModel, HealthSettings, UserError, tilde
 from pocketmagpie.tools import run_program
 
@@ -23,6 +25,12 @@ FETCH_COMMANDS: dict[CutoutModel, str] = {
 }
 USE_VISION = "pmag set-folder cutouts.engine=vision"
 ENGINE = Path(__file__).parent / "engines/sam_torch.py"
+# The small model took 1.14 GB with the subject finder and 0.85 without. The large one's
+# file is 0.7 GB larger, its memory isn't measured.
+BYTES_NEEDED: dict[CutoutModel, int] = {
+    "small": 1200 * 1024**2,
+    "large": 2000 * 1024**2,
+}
 MODEL_LISTS: dict[CutoutModel, Path] = {
     "small": ENGINE.with_name("sam_models.json"),
     "large": ENGINE.with_name("sam_large_models.json"),
@@ -114,6 +122,12 @@ def follow_seed(
     )
 
 
+def room_for_the_engine(model: CutoutModel = "small") -> AbstractContextManager[None]:
+    # PyTorch starts a thread for each core. That number has to stay: with 2 threads instead
+    # of 4, one of 17 cut-outs came out a little different.
+    return room_for(BYTES_NEEDED[model], cores_of_this_machine())
+
+
 def _mattes(
     mode: str,
     more: dict[str, object],
@@ -127,16 +141,17 @@ def _mattes(
     request, reply = scratch / "request.json", scratch / "reply.npz"
     asked = {"model": str(model_path(model)), "frames": str(frames), "count": count}
     request.write_text(json.dumps(asked | more))
-    localmodel.run_engine(
-        run,
-        ENGINE,
-        [mode, request, reply],
-        what=MODEL_NAME,
-        failure="could not cut out",
-        timeout=LOAD_SECONDS + SECONDS_PER_FRAME[model] * count,
-        scratch=scratch,
-        settings=limits,
-    )
+    with room_for_the_engine(model):
+        localmodel.run_engine(
+            run,
+            ENGINE,
+            [mode, request, reply],
+            what=MODEL_NAME,
+            failure="could not cut out",
+            timeout=LOAD_SECONDS + SECONDS_PER_FRAME[model] * count,
+            scratch=scratch,
+            settings=limits,
+        )
     with np.load(reply) as made:
         bits, present = made["bits"], made["present"]
     if len(present) != count:

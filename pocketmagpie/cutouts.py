@@ -2,8 +2,8 @@ import io
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
@@ -19,6 +19,7 @@ from numpy.typing import NDArray
 from pocketmagpie import cutout_checks, sam, standout, subjects, timing
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
+from pocketmagpie.layers import made_by_one_thread
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.sam import Guess
@@ -1061,6 +1062,33 @@ def made_when_missing() -> Iterator[dict[str, Unjudged]]:
         _unjudged.reset(token)
 
 
+type Turn = Callable[[Folder], AbstractContextManager[None]]
+
+
+def _at_once(_: Folder) -> AbstractContextManager[None]:
+    return nullcontext()
+
+
+_turn: ContextVar[Turn] = ContextVar("turn_at_cutouts", default=_at_once)
+
+
+@contextmanager
+def made_in_turn(turn: Turn) -> Iterator[dict[str, Unjudged]]:
+    found: dict[str, Unjudged] = {}
+    turn_token = _turn.set(turn)
+    unjudged_token = _unjudged.set(None if _unjudged.get() is None else found)
+    try:
+        yield found
+    finally:
+        _unjudged.reset(unjudged_token)
+        _turn.reset(turn_token)
+
+
+def note_unjudged(found: Mapping[str, Unjudged]) -> None:
+    if (unjudged := _unjudged.get()) is not None:
+        unjudged.update(found)
+
+
 def saved_cutouts(
     folder: Folder,
     clip: str,
@@ -1075,9 +1103,10 @@ def saved_cutouts(
     command = cutouts_command(clip, found.start, found.end, target)
     unjudged = _unjudged.get()
     if not found.path.exists():
-        _taken_from_longer(folder, found, target)
-    if not found.path.exists() and unjudged is not None:
-        clip_cutouts(folder, clip, found.start, found.end, target)
+        with _turn.get()(folder), made_by_one_thread(found.path) as is_made:
+            is_there = is_made or _taken_from_longer(folder, found, target)
+            if not is_there and unjudged is not None:
+                clip_cutouts(folder, clip, found.start, found.end, target)
     if not found.path.exists():
         point = sam_point(target, folder_settings(folder).cutouts)
         first = ""

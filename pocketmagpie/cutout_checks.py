@@ -57,6 +57,11 @@ def judged_good(folder: Folder) -> list[str]:
     return [cutout for cutout, check in _checks(folder).checks.items() if check.good]
 
 
+def some_judged_good_is_gone(folder: Folder) -> bool:
+    masks = masks_folder(folder)
+    return not all((masks / f"{each}.npz").exists() for each in judged_good(folder))
+
+
 def check_command(cutout: str) -> str:
     return f'pmag check-cutout {cutout} good|bad --subject "..." --seen "..."'
 

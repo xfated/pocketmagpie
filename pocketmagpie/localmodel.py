@@ -5,11 +5,13 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from http.client import HTTPException
 from pathlib import Path
 
 from pocketmagpie import health
 from pocketmagpie.download import keep_pinned
+from pocketmagpie.machine_budget import refuse_if_the_render_ends, shared_turn_at_models
 from pocketmagpie.state import (
     Busy,
     HealthSettings,
@@ -68,8 +70,17 @@ def uv() -> str:
     return found
 
 
+# The threads of PyTorch on Linux wait for each other in a busy loop. Beside one ffmpeg on
+# 4 processors a cut-out took 80 s, with this shorter loop 57 s, and alone 31 and 33 s.
+SHORT_WAITING_LOOP = {"GOMP_SPINCOUNT": "10000"}
+
+
 def environment(*, offline: bool) -> dict[str, str]:
-    env = {"HOME": str(Path.home()), "HF_HUB_DISABLE_TELEMETRY": "1"}
+    env = {
+        "HOME": str(Path.home()),
+        "HF_HUB_DISABLE_TELEMETRY": "1",
+        **SHORT_WAITING_LOOP,
+    }
     if offline:
         env |= OFFLINE
     else:
@@ -176,6 +187,10 @@ def run_engine(
     )
 
 
+def _turn_at_models(while_waiting: Callable[[], None]) -> AbstractContextManager[None]:
+    return locked(model_lock(), WAIT_SECONDS, MODEL_BUSY, while_waiting=while_waiting)
+
+
 def run_model(
     run: Callable[..., None],
     command: list[str | Path],
@@ -187,8 +202,10 @@ def run_model(
     settings: HealthSettings,
     **options: Path,
 ) -> None:
-    health.wait_for_room(f"the {what}", settings)
-    with locked(model_lock(), WAIT_SECONDS, MODEL_BUSY):
+    health.wait_for_room(
+        f"the {what}", settings, refuse_if_ending=refuse_if_the_render_ends
+    )
+    with shared_turn_at_models(_turn_at_models):
         health.require_room(settings)
         run(
             command,

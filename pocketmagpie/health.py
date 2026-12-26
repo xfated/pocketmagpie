@@ -293,12 +293,14 @@ def wait_for_room(
     kind: str,
     settings: HealthSettings,
     on_wait: Callable[[str], None] | None = None,
+    refuse_if_ending: Callable[[], None] = lambda: None,
 ) -> None:
     started, said = monotonic(), None
     stopped = stop.get()
     while reason := _reason(light(), settings):
         if stopped and stopped.is_set():
             raise KeyboardInterrupt
+        refuse_if_ending()
         shown = f"Waiting for memory before {kind}: {reason}"
         if shown != said:
             _say(shown)

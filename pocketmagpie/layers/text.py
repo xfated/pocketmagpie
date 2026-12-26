@@ -9,6 +9,8 @@ from typing import Any
 
 from pocketmagpie import fonts as font_set
 from pocketmagpie import text_engine
+from pocketmagpie.layers import made_by_one_thread
+from pocketmagpie.machine_budget import room_for
 from pocketmagpie.state import UserError, refuse_links, short_fingerprint
 from pocketmagpie.tools import frame_rate, required_tools, run_program, run_tool
 
@@ -25,6 +27,9 @@ TILTING = (
 )
 FONT_NAME = re.compile(r"^[\w .\-]{1,80}$")
 MOST_SECONDS_WITHOUT_WORK = 180
+# One render, with its browser and ffmpeg, took up to 750 MB.
+BYTES_AN_ENGINE_RENDER = 800 * 1024**2
+PROCESSORS_AN_ENGINE_RENDER = 2
 # Keeps the words from ending the script or starting an entity in the page.
 SCRIPT_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
 ANY_POINT_SIZE = 12
@@ -138,8 +143,16 @@ def drawn_page(
 ) -> Path:
     made = short_fingerprint([html, text_engine.VERSION], 24)
     output = cache / f"{name}-{made}.mov"
-    if output.exists():
-        return output
+    with made_by_one_thread(output) as is_made:
+        if not is_made:
+            _draw_page(html, beside_the_page, fps, n, output)
+    return output
+
+
+def _draw_page(
+    html: str, beside_the_page: list[Path], fps: float, n: int, output: Path
+) -> None:
+    cache = output.parent
     refuse_links(output)
     cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="work-", dir=cache) as made_in:
@@ -147,10 +160,10 @@ def drawn_page(
         (work / "index.html").write_text(html)
         for file in beside_the_page:
             shutil.copyfile(file, work / file.name)
-        _render(work, frame_rate(fps), cache / "engine")
+        with room_for(BYTES_AN_ENGINE_RENDER, PROCESSORS_AN_ENGINE_RENDER):
+            _render(work, frame_rate(fps), cache / "engine")
         _check(work / "layer.mov", n)
         (work / "layer.mov").replace(output)
-    return output
 
 
 # HyperFrames looks for ffmpeg on the PATH and a few common folders, never in
@@ -164,6 +177,8 @@ def _render(work: Path, fps: Fraction, engine: Path) -> None:
     env = {
         **os.environ,
         **text_engine.REPORTS_AND_UPDATES_OFF,
+        # It refuses a second render of the same user, but here each waits for room.
+        "HYPERFRAMES_RENDER_LOCK": "off",
         "HYPERFRAMES_CACHE_DIR": str(engine),
         "NODE_COMPILE_CACHE": str(text_engine.compiled_code_folder()),
         "HYPERFRAMES_BROWSER_PATH": str(browser),

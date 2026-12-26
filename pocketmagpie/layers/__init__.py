@@ -1,13 +1,16 @@
 import math
+from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from functools import cache
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 import cv2
 import numpy as np
 
+from pocketmagpie.machine_budget import SharedTurn
 from pocketmagpie.state import refuse_links, short_fingerprint
 from pocketmagpie.tools import encode_frames
 
@@ -21,6 +24,15 @@ def smooth(low: float, high: float, at: Any) -> Any:
     return along * along * (3 - 2 * along)
 
 
+_being_made: defaultdict[str, Lock] = defaultdict(Lock)
+
+
+@contextmanager
+def made_by_one_thread(output: Path) -> Iterator[bool]:
+    with _being_made[str(output)]:
+        yield output.exists()
+
+
 def cached_layer(
     name: str,
     made_from: object,
@@ -31,11 +43,11 @@ def cached_layer(
     pixels: str = "gray",
 ) -> Path:
     output = layer_path(cache, name, made_from)
-    if output.exists():
-        return output
-    refuse_links(output)
-    cache.mkdir(parents=True, exist_ok=True)
-    encode_frames(frames, size, fps, output, pixels)
+    with made_by_one_thread(output) as is_made:
+        if not is_made:
+            refuse_links(output)
+            cache.mkdir(parents=True, exist_ok=True)
+            encode_frames(frames, size, fps, output, pixels)
     return output
 
 
@@ -62,8 +74,15 @@ def cached_still(
 
 # OpenCV's threads wait for each other in a busy loop. On thousands of small pictures that
 # doubled the processor time of an oil painting on 4 processors.
+def one_opencv_thread() -> AbstractContextManager[None]:
+    return _painting_with_one_thread.shared(_opencv_on_one_thread())
+
+
+_painting_with_one_thread = SharedTurn()
+
+
 @contextmanager
-def one_opencv_thread() -> Iterator[None]:
+def _opencv_on_one_thread() -> Iterator[None]:
     before = cv2.getNumThreads()
     cv2.setNumThreads(1)
     try:
