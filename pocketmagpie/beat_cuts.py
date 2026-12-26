@@ -8,6 +8,9 @@ from pocketmagpie.song import Beats, load_song, song_path
 from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import Folder, Seconds, State, frame_at
 
+# Edits that a person liked had their cuts within this of a beat.
+ON_BEAT_SECONDS = 0.08
+
 
 class CutOnBeat(State):
     at: Seconds
@@ -24,6 +27,11 @@ def nearest_off(marks: Sequence[Seconds], time: Seconds) -> Seconds | None:
     if not marks:
         return None
     return round(min(marks, key=lambda mark: abs(mark - time)) - time, 3)
+
+
+def is_on_beat(time: Seconds, beats: Sequence[Seconds]) -> bool:
+    off = nearest_off(beats, time)
+    return off is not None and abs(off) <= ON_BEAT_SECONDS
 
 
 def cuts_on_beats(
@@ -52,6 +60,12 @@ def hits_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
     if not song_path(folder).exists():
         return []
     return [each.at for each in reel_onsets(folder, song)]
+
+
+def beats_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
+    if not song_path(folder).exists():
+        return []
+    return [beat - song.reel_start for beat in load_song(folder).beats]
 
 
 def cuts_of(folder: Folder, cut: Revision, fps: float) -> list[CutOnBeat]:
