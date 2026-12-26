@@ -49,7 +49,9 @@ type RemoveFlicker = Annotated[
 ]
 
 
-MOST_TIMES_THE_AVERAGE_FPS = 1.5
+# A file of 239.76 pictures a second states a nominal 240, and one with uneven times can
+# state ten times what was filmed.
+PICTURES_MISSING_FROM, MOST_TIMES_THE_AVERAGE = 1.01, 1.5
 MEASURING_VERSION = 1
 # Lamps go dark twice in each turn of the mains, which has 50 or 60 Hz.
 LAMPS: tuple[Hertz, ...] = (100, 120)
@@ -232,9 +234,10 @@ def _original_fps(folder: Folder, file: File) -> float:
     if keeps_every_frame(folder, file):
         return proxy_fps(folder, file)
     video = moving_video(file)
-    # A file with uneven times can state a nominal rate many times the filmed one.
-    is_believable = video.nominal_fps < MOST_TIMES_THE_AVERAGE_FPS * video.fps
-    return max(video.fps, video.nominal_fps) if is_believable else video.fps
+    skips_pictures = (
+        PICTURES_MISSING_FROM < video.nominal_fps / video.fps < MOST_TIMES_THE_AVERAGE
+    )
+    return video.nominal_fps if skips_pictures else video.fps
 
 
 def mean_of_pictures(
