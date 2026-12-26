@@ -219,7 +219,15 @@ from pocketmagpie.song_changes import NoBeats, ReelChange, no_beats, reel_change
 from pocketmagpie.song_cuts import TALKING_CHECK
 from pocketmagpie.song_join import MOST_SEMITONES, PART_HELP
 from pocketmagpie.song_match import Span
-from pocketmagpie.sound import extract, kit, library, online, recordings, yamnet
+from pocketmagpie.sound import (
+    extract,
+    kit,
+    library,
+    online,
+    recordings,
+    voice_check,
+    yamnet,
+)
 from pocketmagpie.sound import make as sound_make
 from pocketmagpie.sound import room as sound_room
 from pocketmagpie.sound.cleanup import Cleanup
@@ -1945,15 +1953,26 @@ def assemble(
 def captions(
     language: Annotated[
         str | None,
-        typer.Option(help="A code such as en, or auto. The setting says, if left out."),
+        typer.Option(
+            help="The code of the language that is spoken, such as en. Give it when "
+            "you know it: it is faster and surer than auto. The setting says, if left out."
+        ),
     ] = None,
+    every_clip: Annotated[
+        bool,
+        typer.Option(
+            "--every-clip",
+            help="Also hear the clips in without_voice, when words are missing there.",
+        ),
+    ] = False,
     dry_run: DryRun = False,
     as_json: Json = False,
 ) -> None:
     """Turn the speech in the cut's clips and placed voices into text, with its time in the reel.
 
     Every clip of the cut is heard, even one whose own sound is off. Each clip is heard
-    once. A placed sound with voice has its words too: a generated one brings them, and a
+    once. Where the voice check is installed, a clip without a voice is skipped and
+    named in without_voice. A placed sound with voice has its words too: a generated one brings them, and a
     recorded one is heard once. With no speech model, a cut whose shots are all silent and
     whose voices are all generated gets the voices' words, and not_heard names the clips.
     The text is kept in the project, and is out of date when a clip, its times, its speed,
@@ -1961,13 +1980,13 @@ def captions(
     """
     folder = announced_folder()
     if dry_run:
-        needed = speech.pending(folder, language)
+        needed = speech.pending(folder, language, every_clip=every_clip)
         if as_json:
             _print_json({"would_transcribe": needed})
         else:
             say(f"It would listen to {len(needed)}: {' '.join(needed)}")
         return
-    made = speech.make_captions(folder, language)
+    made = speech.make_captions(folder, language, every_clip=every_clip)
     found = made.captions
     if as_json:
         _print_json(
@@ -1978,6 +1997,7 @@ def captions(
                 "reused": made.reused,
                 "captions": [each.model_dump() for each in found.captions],
             }
+            | ({"without_voice": found.without_voice} if found.without_voice else {})
             | ({"not_heard": made.not_heard} if made.not_heard else {})
         )
         return
@@ -1986,6 +2006,11 @@ def captions(
             f"{each.start:7.2f}-{each.end:.2f} s  {each.sound or each.clip:3}  {each.text}"
         )
     say(f"{len(found.captions)} captions ({made.transcribed} clips and sounds heard).")
+    if found.without_voice:
+        say(
+            f"Skipped, with no voice in them: {' '.join(found.without_voice)}. "
+            "If words are missing: pmag captions --every-clip"
+        )
     if made.not_heard:
         say(
             f"Not heard, with no speech model: {' '.join(made.not_heard)}. "
@@ -8414,7 +8439,8 @@ def fetch(
         say("Nothing to fetch for subjects: a Mac uses Apple's own.")
     if sys.platform != "darwin" and what in (None, "sounds"):
         yamnet.fetch_model()
-        say("The sound model is ready.")
+        voice_check.fetch_model()
+        say("The sound models are ready.")
     elif what == "sounds":
         say("Nothing to fetch for sounds: a Mac uses Apple's own.")
     if what is None:

@@ -139,9 +139,10 @@ Cut the reel: choose a shot for each part of the song.
 
 ### pmag captions
 
-Turn the speech in the cut's clips and placed voices into text, with its time in the reel. Every clip of the cut is heard, even one whose own sound is off. Each clip is heard once. A placed sound with voice has its words too: a generated one brings them, and a recorded one is heard once. With no speech model, a cut whose shots are all silent and whose voices are all generated gets the voices' words, and not_heard names the clips. The text is kept in the project, and is out of date when a clip, its times, its speed, its sound_before, its sound_after or a placed voice change.
+Turn the speech in the cut's clips and placed voices into text, with its time in the reel. Every clip of the cut is heard, even one whose own sound is off. Each clip is heard once. Where the voice check is installed, a clip without a voice is skipped and named in without_voice. A placed sound with voice has its words too: a generated one brings them, and a recorded one is heard once. With no speech model, a cut whose shots are all silent and whose voices are all generated gets the voices' words, and not_heard names the clips. The text is kept in the project, and is out of date when a clip, its times, its speed, its sound_before, its sound_after or a placed voice change.
 
-- `--language` (str): A code such as en, or auto. The setting says, if left out.
+- `--language` (str): The code of the language that is spoken, such as en. Give it when you know it: it is faster and surer than auto. The setting says, if left out.
+- `--every-clip` (bool): Also hear the clips in without_voice, when words are missing there.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
