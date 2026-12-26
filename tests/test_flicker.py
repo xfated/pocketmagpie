@@ -63,6 +63,7 @@ def lamps(shared_template, tmp_path_factory):
         lamp_clip(made / "d-slow-motion.mp4", lamp=120, fps=240)
         brightening_clip_with_a_gap(made / "e-brightening.mov")
         lamp_clip(made / "f-skipping.mp4", fps=240, kept="mod(n,30)")
+        lamp_clip(made / "g-too-many-pictures.mp4", fps=500)
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": HEIGHT}}).save(
@@ -271,6 +272,18 @@ def test_the_command_tells_what_flickers_and_what_auto_does(folder):
     text = CliRunner().invoke(app, ["flicker", "c001"]).stdout
     assert "100 times a second" in text and "mean of 3" in text
     assert "isn't a clip" in CliRunner().invoke(app, ["flicker", "c9"]).stderr
+
+
+def test_a_clip_of_too_many_pictures_a_second_cant_fill_the_memory(folder, monkeypatch):
+    monkeypatch.setattr(flicker, "_measured", None)
+    assert pmag("flicker", "c007")["looked"] is False
+    file = library(folder).files[-1]
+    [auto, longest] = [
+        flicker.mean_of_pictures(folder, file, 0, 1, True, how)
+        for how in ("auto", 0.25)
+    ]
+    assert auto is None
+    assert longest.pictures <= 63
 
 
 def test_flicker_is_looked_for_once_for_the_same_seconds(folder, monkeypatch):

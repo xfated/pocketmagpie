@@ -4691,19 +4691,19 @@ def flicker_(
     the lamps go dark, 100 or 120, or null when no flicker was found), share (the part of
     the picture that flickers), looked and pictures (how many pictures of the clip are
     averaged, or null). Of a long part it looks at five seconds spread over it. looked is
-    false for a clip under about 50 pictures a second: a mean there covers so much time that
-    moving things show more than once, so it is left as filmed. A shot's or inset's
-    `remove_flicker` in pmag build changes this: auto (the default), off, or the seconds of
-    the clip that each mean covers, 0.01 to 0.25, such as 0.1 for flicker that you see in a
-    clip of 30 pictures a second. Averaging makes fast things softer. Black bands
-    of an LED screen that are in every picture stay.
+    false for a clip under about 50 pictures a second, where a mean covers so much time that
+    moving things show more than once, and for one above 250. Both are left as filmed. A
+    shot's or inset's `remove_flicker` in pmag build changes this: auto (the default), off,
+    or the seconds of the clip that each mean covers, 0.01 to 0.25 and at most 63 pictures,
+    such as 0.1 for flicker that you see in a clip of 30 pictures a second. Averaging makes fast things softer. Black
+    bands of an LED screen that are in every picture stay.
     """
     found = clip_flicker(announced_folder(), clip, start, end)
     if as_json:
         _print_json(found.model_dump())
         return
     if not found.looked:
-        say(f"{clip} has too few pictures a second to look for flicker.")
+        say(f"{clip} has too few or too many pictures a second to look for flicker.")
     elif found.lamp is None:
         say(f"No flicker found in {clip}.")
     else:

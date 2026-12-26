@@ -40,7 +40,7 @@ REMOVE_FLICKER = (
     "Evens out lamps and LEDs that flicker, by taking the mean of neighbouring "
     "pictures of the clip. auto looks for it and evens only footage that flickers; off "
     "leaves it as it was filmed; a number is the seconds of the clip that each mean covers, at "
-    "least two pictures. "
+    "least 2 and at most 63 pictures. "
     "Things that move fast get softer."
 )
 type RemoveFlicker = Annotated[
@@ -53,6 +53,8 @@ type RemoveFlicker = Annotated[
 # state ten times what was filmed.
 PICTURES_MISSING_FROM, MOST_TIMES_THE_AVERAGE = 1.01, 1.5
 MEASURING_VERSION = 1
+# A made-up clip of 5,000 pictures a second took 10 GB of memory. Phones film up to 240.
+MOST_PICTURES_A_SECOND = 250
 # Lamps go dark twice in each turn of the mains, which has 50 or 60 Hz.
 LAMPS: tuple[Hertz, ...] = (100, 120)
 LONG_EDGE = 640
@@ -90,7 +92,8 @@ class ClipFlicker(Flicker):
     start: Seconds
     end: Seconds
     looked: bool = Field(
-        description="false: the clip has too few pictures a second to look for flicker."
+        description="false: the clip has too few or too many pictures a second to look for "
+        "flicker."
     )
     pictures: int | None = Field(
         description="How many pictures of the clip auto takes the mean of in a "
@@ -161,6 +164,8 @@ def share_flickering(pictures: Pictures, fps: float, lamp: Hertz) -> float:
 
 
 def _lamps_to_look_for(fps: float) -> list[Hertz]:
+    if fps > MOST_PICTURES_A_SECOND:
+        return []
     return [lamp for lamp in LAMPS if pictures_to_even(lamp, fps)]
 
 
@@ -260,7 +265,7 @@ def mean_of_pictures(
         lamp = flicker_in(folder, file, start, end, fps).lamp
         pictures = pictures_to_even(lamp, fps) if lamp else None
     else:
-        pictures = max(2, round(chosen * fps))
+        pictures = max(2, round(chosen * min(fps, MOST_PICTURES_A_SECOND)))
     if pictures is None:
         return None
     labels = _colour_labels(movie, movie.stat().st_mtime_ns)
