@@ -7,7 +7,14 @@ import cv2
 import numpy as np
 
 from pocketmagpie import colour, health
-from pocketmagpie.presets import Presets, decoder, fit, h264, presets, quick_and_small
+from pocketmagpie.presets import (
+    Presets,
+    as_sharp_in_less_time,
+    decoder,
+    fit,
+    h264,
+    presets,
+)
 from pocketmagpie.project import project_settings
 from pocketmagpie.scan import File, library, original
 from pocketmagpie.state import (
@@ -295,7 +302,7 @@ def _make(folder: Folder, file: File) -> None:
         reading, options = decoder(), proxy_options(folder, file)
         if not file.is_gif:
             # `proxy_options` name the file, so these stay out and older proxies are kept.
-            options += quick_and_small(presets(folder).proxy.bitrate_mbps)
+            options += as_sharp_in_less_time(presets(folder).proxy.bitrate_mbps)
     run_tool(
         "ffmpeg",
         *reading,
