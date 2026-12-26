@@ -119,7 +119,7 @@ def footage_runs_on(before: Clip, after: Clip) -> bool:
     return (
         before.file == after.file
         and not (before.reverse or after.reverse)
-        and abs(after.in_ - before.out) <= 1e-3
+        and abs(after.in_ - footage_span(before)[1]) <= 1e-3
     )
 
 

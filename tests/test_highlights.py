@@ -236,7 +236,7 @@ def test_the_song_is_told_in_seconds_of_the_video(folder, monkeypatch):
     monkeypatch.setattr(highlights, "reel_changes", lambda _: changes)
     struck = [
         Onset(at=at, strength=20, band="low", rise=0)
-        for at in (2.9, 3.2, 5.08, 6.91, 7.5, 8.1)
+        for at in (2.9, 3.2, 5.07, 6.91, 7.5, 8.1)
     ]
     monkeypatch.setattr(onsets, "song_hits", lambda _: struck)
     change_settings(folder, {"length": 5, "song": {"start": 3}})
@@ -250,7 +250,7 @@ def test_the_song_is_told_in_seconds_of_the_video(folder, monkeypatch):
         "beats": [0, 2, 4],
         "hits": [
             {"at": 0.2, "strength": 20, "band": "low", "between_beats": True},
-            {"at": 2.08, "strength": 20, "band": "low", "between_beats": False},
+            {"at": 2.07, "strength": 20, "band": "low", "between_beats": False},
             {"at": 3.91, "strength": 20, "band": "low", "between_beats": True},
             {"at": 4.5, "strength": 20, "band": "low", "between_beats": True},
         ],

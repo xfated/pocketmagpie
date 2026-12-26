@@ -331,7 +331,7 @@ def _song_highlights(folder: Folder) -> SongHighlights | None:
                 )
         return lines
 
-    counted = reel_beats(song, project.song)
+    every_beat = reel_beats(song, project.song)
     lines, no_lyrics = None, None
     try:
         lines = heard_lines(lyrics_of_placed_song(folder))
@@ -345,7 +345,7 @@ def _song_highlights(folder: Folder) -> SongHighlights | None:
                 at=each.at,
                 strength=each.strength,
                 band=each.band,
-                between_beats=falls_between_beats(each.at, counted),
+                between_beats=falls_between_beats(each.at, every_beat),
             )
             for each in reel_onsets(folder, project.song)
             if each.at <= in_the_video(last)

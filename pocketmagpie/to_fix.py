@@ -503,8 +503,8 @@ def _off_beat_cuts(
     most: int,
 ) -> Iterator[CheckEntry]:
     cuts = {
-        number + 2: borders[number + 1] / fps
-        for number, (clip, later) in enumerate(pairwise(cut.clips))
+        shot: borders[shot - 1] / fps
+        for shot, (clip, later) in enumerate(pairwise(cut.clips), start=2)
         if not footage_runs_on(clip, later)
     }
     off = {shot: at for shot, at in cuts.items() if falls_between_beats(at, beats)}

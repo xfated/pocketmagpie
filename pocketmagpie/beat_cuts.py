@@ -10,8 +10,8 @@ from pocketmagpie.song_changes import longest_beat_gap
 from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import Folder, Seconds, State, frame_at
 
-# Edits that a person liked had their cuts within this of a beat.
-ON_BEAT_SECONDS = 0.08
+# In five edits that a person liked, at most one cut each was further from a beat.
+ON_BEAT_SECONDS = 0.07
 
 
 class CutOnBeat(State):
@@ -69,8 +69,7 @@ def hits_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:
 
 
 def reel_beats(song: Song, settings: SongSettings) -> list[Seconds]:
-    heard = Beats.counted(song, settings.start)
-    return [beat - settings.reel_start for beat in heard]
+    return [beat - settings.reel_start for beat in song.beats]
 
 
 def beats_in_reel(folder: Folder, song: SongSettings) -> list[Seconds]:

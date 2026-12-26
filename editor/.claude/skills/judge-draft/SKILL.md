@@ -100,8 +100,7 @@ run `pmag vet --json` until `left` is 0.
    - a cut: the eye has to jump, because the main subject is at another place on the screen before
      and after it, two frames so alike that it looks like a
      jump, a flash of a wrong shot, a subject cut off. A late landing does not show in stills:
-     judge it by `off_hit`, and by `off_by` only where the song has no hit nearby, because a late
-     cut can still sit on a small step;
+     judge it by `off_by` and the `off_beat_cuts` note, and by `off_hit` in a fast burst;
    - a transition: black edges or gaps, a repeated or stretched edge, a frozen or missing
      frame, a panel or piece that hides the footage for no reason;
    - a masked or drawn part: letters over what they should stand behind or behind what they
@@ -136,7 +135,7 @@ run `pmag vet --json` until `left` is 0.
   fall, the ending and the length.
 - The chosen pitch's motifs (`pmag pitch show <id> --json`): each is used where the pitch
   said and no more often than its `budget`. Every sound goes with something seen (effects).
-- Every cut and the landing of every transition sits on the song: read `off_hit` and `off_by` of all `cuts`, and
+- Every cut and the landing of every transition sits on the song: read `off_by` of all `cuts`, and
   fix what is more than a frame off without a reason in the plan.
 - Each change in `song_parts` is seen as well as heard, unless the plan holds a shot through it.
 - The ending gives closure: the last picture makes the video feel complete, is sharp, holds long

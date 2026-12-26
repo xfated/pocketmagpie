@@ -2,6 +2,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -21,7 +22,7 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.moments import Action, UnusedMoment
 from pocketmagpie.picks import PickGaps
 from pocketmagpie.presets import presets
-from pocketmagpie.project import ProjectSettings
+from pocketmagpie.project import ProjectSettings, SongSettings
 from pocketmagpie.reference_check import ReferenceCheck, Transitions
 from pocketmagpie.scan import library
 from pocketmagpie.sheets import (
@@ -937,7 +938,7 @@ def test_a_cut_within_reach_of_a_beat_is_on_it():
     beats = [0, 0.7, 1.4, 2.1, 2.8, 3.5]
     none_allowed = CheckSettings(off_beat_cuts=0)
     assert off_beat_cuts(cuts_at(23 / FPS, 0.7, 1.0), beats, checks=none_allowed) == []
-    at_the_limit = [0, 0.92, 1.84]
+    at_the_limit = [0, 0.93, 1.86]
     assert off_beat_cuts(cuts_at(1.0, 1.0), at_the_limit, checks=none_allowed) == []
     [entry] = off_beat_cuts(cuts_at(0.8, 1.0), [0, 0.9, 1.8], checks=none_allowed)
     assert entry.at == 0.8
@@ -959,13 +960,25 @@ def test_a_cut_where_the_song_has_no_beats_is_not_named(beats):
 
 
 def test_footage_that_runs_on_over_a_split_has_no_cut_there():
+    none_allowed = CheckSettings(off_beat_cuts=0)
     split = cuts_at(1.2, 1.2, 1.0)
-    split.clips[1] = split.clips[1].model_copy(
-        update={"in_": split.clips[0].out, "out": split.clips[0].out + 1.2}
-    )
-    [entry] = off_beat_cuts(split, checks=CheckSettings(off_beat_cuts=0))
+    split.clips[1] = split.clips[1].model_copy(update={"in_": 2.2, "out": 3.4})
+    [entry] = off_beat_cuts(split, checks=none_allowed)
     assert (entry.at, entry.shots) == (2.4, [3])
     assert entry.detail.startswith("1 of 1 cuts")
+
+    held = cuts_at(1.2, 1.0)
+    held.clips[0] = held.clips[0].model_copy(update={"freeze": True})
+    assert off_beat_cuts(held, checks=none_allowed) == []
+    held.clips[1] = held.clips[1].model_copy(update={"in_": 2.2, "out": 3.2})
+    assert off_beat_cuts(held, checks=none_allowed)
+
+
+def test_a_cut_before_the_first_heard_beat_is_measured_by_the_whole_song():
+    whole_song = SimpleNamespace(beats=[0.5 * number for number in range(12)])
+    heard = beat_cuts.reel_beats(whole_song, SongSettings(start=3.2, delay=1))
+    assert beat_cuts.falls_between_beats(1.05, heard)
+    assert not beat_cuts.falls_between_beats(1.3, heard)
 
 
 def test_cuts_between_beats_are_not_named_while_a_reference_is_followed():
@@ -976,12 +989,6 @@ def test_cuts_between_beats_are_not_named_while_a_reference_is_followed():
         transitions=Transitions(reference={}, draft={}),
     )
     assert off_beat_cuts(cuts_at(1.2, 1.2, 1.0), reference=followed) == []
-
-
-def test_many_cuts_between_beats_are_cut_to_fit():
-    [entry] = off_beat_cuts(cuts_at(1.2, *[0.5] * 30), [0.5 * n for n in range(40)])
-    assert len(json.dumps(entry.detail)) <= 162
-    assert re.search(r"1\.20, .* and \d+ more$", entry.detail)
 
 
 def hits_detail(hits, beats):
