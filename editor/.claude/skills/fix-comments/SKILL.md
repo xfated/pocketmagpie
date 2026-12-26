@@ -68,7 +68,8 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
      follow the skill, say so and sort the comment without `--taste` (a liked one with `--keep`).
      Otherwise keep it with
      `pmag taste add --kind like|dislike --topic <topic> --source "comment <n>"
-     "<their point, about the style>"` and add `--taste <id>`. Write the cause you found and
+     "<their point, about the style>"` and add `--taste <id>`, with `--video-type <kind>` when their point holds only
+     for that kind of video. Write the cause you found and
      not only the thing they named, so that the next video avoids it. A comment can be both.
      When it is about something made with a recipe, use the recipe's name, with its capital, such
      as "Skyline light on buildings at dusk".

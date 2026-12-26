@@ -8,7 +8,8 @@ description: Tidy the taste notes, so that each thing the user likes is said onc
 Start only when the user asks, or says yes to your offer.
 
 1. Read every note with `pmag taste --json`, all topics together, because the same thing can be kept
-   under two topics.
+   under two topics. A note with `video_types` holds only for videos of those kinds, so give a new note
+   `--video-type` when what they said holds only for that kind.
 2. **Two notes that contradict**: never choose. First see whether each holds for something else (taste):
    then nothing is wrong. If they can't both hold, ask the user, with both notes in their own words
    and the `day` of each. Ask about all of them in one message.

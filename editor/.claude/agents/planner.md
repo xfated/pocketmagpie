@@ -69,7 +69,7 @@ first if time is short.
 
 Only when it is written, read what this user likes: `pmag taste list --json`, and every page of
 `pmag reference parts --json` (parts of videos they like), with the sheets of the parts whose `about` could
-suit these clips. Then read your plan once as a stranger with a thumb over the screen:
+suit these clips. Follow a note with `video_types` only when this video is of that kind. Then read your plan once as a stranger with a thumb over the screen:
 
 - Does it reach its goal? What do they see in the first second, where would they say "how did they do
   that?", where would they stop caring, and what is the last picture they keep?

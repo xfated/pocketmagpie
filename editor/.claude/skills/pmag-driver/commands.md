@@ -1161,7 +1161,7 @@ Show the kept taste notes, newest first. The list for people is grouped by topic
 
 ### pmag taste add
 
-Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, one idea per note. When there are notes already, it lists them and keeps nothing until you say how this one fits: --replaces with one sentence that holds both, or --new when it is really new. A text that starts with `-` goes after `--`.
+Keep a note on what the owner likes, for every folder. Keep what carries over between videos, never a place, one idea per note. When there are notes already, it lists them and keeps nothing until you say how this one fits: --replaces with one sentence that holds both, or --new when it is really new. A text that starts with `-` goes after `--`. With --video-type, the note holds only for those kinds of video. The same words for other kinds change that note: without --video-type it then holds for every video. With --replaces and no --video-type, the kinds of the replaced notes are kept.
 
 - `<text>` (str, required): One sentence of 1 to 300 characters.
 - `--kind` (str, required): like or dislike: what the owner said. habit: what their changes show.
@@ -1169,6 +1169,7 @@ Keep a note on what the owner likes, for every folder. Keep what carries over be
 - `--source` (str): Where it came from, such as 'comment 4'. Never a place.
 - `--replaces` (list[str]): A note this one takes the place of, such as t3. Repeat.
 - `--new` (bool): No other note says nearly the same or the opposite.
+- `--video-type` (list[str]): Only for this kind of video, such as cinematic. Repeat.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste edit
@@ -1180,6 +1181,8 @@ Change a taste note in place, and keep its id. Use it to say a note better or fi
 - `--kind` (str): The new kind: like, dislike, habit.
 - `--topic` (str): The new topic: story, pacing, shots, text, sound, look, effects, other.
 - `--source` (str): The new source.
+- `--video-type` (list[str]): Only for this kind of video, such as cinematic. Repeat.
+- `--every-video` (bool): Take the kinds of video off the note.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste remove
@@ -1191,11 +1194,12 @@ Remove taste notes by id. For 30 days, `pmag taste undo` brings one back.
 
 ### pmag taste merge
 
-Make one note of taste notes that say the same. It keeps the day, topic and source of the newest one, so an old preference doesn't become a new one. When the owner changed their mind, use `pmag taste add --replaces`. `pmag taste undo` with the new id brings the notes back.
+Make one note of taste notes that say the same. It keeps the day, topic and source of the newest one, so an old preference doesn't become a new one. When the owner changed their mind, use `pmag taste add --replaces`. `pmag taste undo` with the new id brings the notes back. Without --video-type, it holds for all the kinds of video of the notes, and for every video if one of them did.
 
 - `<ids>` (list[str], repeatable, required): Two or more, such as t3 t9.
 - `--text` (str): The one sentence. Without it, the newest note's words.
 - `--kind` (str): Needed, with --text, when the notes are of different kinds.
+- `--video-type` (list[str]): Only for this kind of video, such as cinematic. Repeat.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag taste removed

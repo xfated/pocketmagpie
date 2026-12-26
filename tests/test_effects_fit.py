@@ -750,3 +750,15 @@ def test_every_recipe_file_starts_with_the_name_that_the_list_gives():
     for name in effect_recipes.recipes():
         file = KIT / effect_recipes.recipe_row(name, "")["recipe"]
         assert file.read_text().startswith(f"**{name}**"), name
+
+
+def test_a_dislike_for_some_kinds_of_video_drops_no_effect(planned, index):
+    index(Tide={}, Clones={})
+    add_taste("dislike", "Never Tide", "effects", video_types=["cinematic"])
+    assert sorted(names(fit()["effects"])) == ["Clones", "Tide"]
+
+
+def test_a_like_for_some_kinds_of_video_still_counts(planned, index):
+    index(Tide={}, Clones={})
+    add_taste("like", "Tide", "effects", video_types=["cinematic"])
+    assert names(fit()["loved"]) == ["Tide"]

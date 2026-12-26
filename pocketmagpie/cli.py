@@ -405,6 +405,7 @@ _TAKES_TEXT = {
     "--second-does",
     "--source",
     "--replaces",
+    "--video-type",
     "--why",
     "--question",
     "--tags",
@@ -458,6 +459,8 @@ _KNOWN_IN = {
         "--yes",
         "--no",
         "--new",
+        "--video-type",
+        "--every-video",
     },
     "notes": {"--asked"},
     "comments": {"--remove"},
@@ -953,6 +956,13 @@ def main(
 
 
 Json = Annotated[bool, typer.Option("--json", help="Print a short JSON result.")]
+VideoTypes = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--video-type",
+        help="Only for this kind of video, such as cinematic. Repeat.",
+    ),
+]
 Also = Annotated[
     list[str] | None,
     typer.Option(
@@ -7307,6 +7317,11 @@ def remove_clip_tags(
         say(f"Removed {', '.join(removed)} from {', '.join(clips)}.")
 
 
+def _only_for(row: dict[str, Any]) -> str:
+    types = row.get("video_types")
+    return f"[only {', '.join(types)}]  " if types else ""
+
+
 @tastes.command("list")
 def list_tastes(
     kind: Annotated[
@@ -7335,7 +7350,10 @@ def list_tastes(
             shown = row["topic"]
             say(shown)
         source = f"from {row['source']}  " if row["source"] else ""
-        say(f"  {row['id']}  {row['kind']}  by {row['by']}  {source}{row['text']}")
+        say(
+            f"  {row['id']}  {row['kind']}  by {row['by']}  {source}"
+            f"{_only_for(row)}{row['text']}"
+        )
     if rows:
         return
     if (kind or topic) and taste_rows([]):
@@ -7345,7 +7363,10 @@ def list_tastes(
 
 
 def _compare_first(asked: NotCompared) -> Misuse:
-    listed = "\n".join(f'{each.id} {each.kind} "{each.text}"' for each in asked.notes)
+    listed = "\n".join(
+        f'{each.id} {each.kind} {_only_for(taste_row(each))}"{each.text}"'
+        for each in asked.notes
+    )
     return Misuse(
         str(asked),
         "Not kept yet. Fix: compare it with the notes below. If one says all of it, add "
@@ -7379,6 +7400,7 @@ def add_taste_note(
             "--new", help="No other note says nearly the same or the opposite."
         ),
     ] = False,
+    video_type: VideoTypes = None,
     as_json: Json = False,
 ) -> None:
     """Keep a note on what the owner likes, for every folder.
@@ -7387,10 +7409,19 @@ def add_taste_note(
     are notes already, it lists them and keeps nothing until you say how this one fits:
     --replaces with one sentence that holds both, or --new when it is really new.
     A text that starts with `-` goes after `--`.
+    With --video-type, the note holds only for those kinds of video. The same words for
+    other kinds change that note: without --video-type it then holds for every video.
+    With --replaces and no --video-type, the kinds of the replaced notes are kept.
     """
     try:
         made, replaced = add_taste(
-            kind, text, topic, source, replaces or [], is_compared=is_new
+            kind,
+            text,
+            topic,
+            source,
+            replaces or [],
+            video_types=video_type or [],
+            is_compared=is_new,
         )
     except NotCompared as asked:
         raise _compare_first(asked) from None
@@ -7402,6 +7433,7 @@ def add_taste_note(
                 "topic": made.topic,
                 "replaced": replaced,
             }
+            | ({"video_types": made.video_types} if made.video_types else {})
         )
         return
     say(f"Kept {made.id} ({made.kind}, {made.topic}).")
@@ -7422,13 +7454,30 @@ def edit_taste_note(
         str | None, typer.Option(help=f"The new topic: {', '.join(TOPICS)}.")
     ] = None,
     source: Annotated[str | None, typer.Option(help="The new source.")] = None,
+    video_type: VideoTypes = None,
+    is_for_every_video: Annotated[
+        bool,
+        typer.Option("--every-video", help="Take the kinds of video off the note."),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Change a taste note in place, and keep its id.
 
     Use it to say a note better or file it under another topic. Only on the owner's words.
     """
-    made = edit_taste(id, text=text, kind=kind, topic=topic, source=source)
+    if video_type and is_for_every_video:
+        raise UserError(
+            "A note is for some kinds of video or for every one. Fix: leave out "
+            "--every-video or --video-type"
+        )
+    made = edit_taste(
+        id,
+        text=text,
+        kind=kind,
+        topic=topic,
+        source=source,
+        video_types=[] if is_for_every_video else video_type or None,
+    )
     if as_json:
         _print_json(taste_row(made))
     else:
@@ -7462,6 +7511,7 @@ def merge_taste_notes(
             help="Needed, with --text, when the notes are of different kinds."
         ),
     ] = None,
+    video_type: VideoTypes = None,
     as_json: Json = False,
 ) -> None:
     """Make one note of taste notes that say the same.
@@ -7469,8 +7519,10 @@ def merge_taste_notes(
     It keeps the day, topic and source of the newest one, so an old preference doesn't
     become a new one. When the owner changed their mind, use `pmag taste add --replaces`.
     `pmag taste undo` with the new id brings the notes back.
+    Without --video-type, it holds for all the kinds of video of the notes, and for every
+    video if one of them did.
     """
-    made = merge_tastes(ids, text, kind)
+    made = merge_tastes(ids, text, kind, video_type or [])
     if as_json:
         _print_json(short_taste_row(made))
     else:
@@ -7489,7 +7541,10 @@ def list_removed_tastes(as_json: Json = False) -> None:
         return
     for row in rows:
         why = f"replaced by {row['replaced_by']}" if "replaced_by" in row else "removed"
-        say(f"{row['id']}  {row['kind']}  {why} on {row['removed']}  {row['text']}")
+        say(
+            f"{row['id']}  {row['kind']}  {why} on {row['removed']}  "
+            f"{_only_for(row)}{row['text']}"
+        )
     if not rows:
         say("No taste note was removed in the last 30 days.")
 
