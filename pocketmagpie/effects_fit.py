@@ -1,10 +1,9 @@
 import random
-import re
 from collections import Counter
 from collections.abc import Callable, Sequence
-from typing import Annotated, Any, Literal, NamedTuple, get_args
+from typing import Annotated, Any, Literal, NamedTuple, Self, get_args
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from pocketmagpie import effects_menu
 from pocketmagpie.analyse import saved_movements
@@ -14,6 +13,7 @@ from pocketmagpie.motion import Move
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import clips
+from pocketmagpie.scan import moving_video
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -35,6 +35,7 @@ Has = Literal[
     "screen",
     "same_framing",
     "empty_place",
+    "from_the_air",
 ]
 HAS: dict[Has, str] = {
     "words": "words to put on screen",
@@ -44,6 +45,7 @@ HAS: dict[Has, str] = {
     "screen": "it is about something on a phone or computer screen",
     "same_framing": "both shots are framed the same",
     "empty_place": "the same take also shows the place without them",
+    "from_the_air": "filmed from high up, as by a drone",
 }
 LOOKS = {
     "clean": "simple and smooth",
@@ -70,7 +72,8 @@ HELPER = 1
 POINTS_FOR_A_NEED = 0.5
 POINTS_FOR_A_LIKED_LOOK = 2
 POINTS_LOST_FOR_A_REPEATED_LOOK = 0.5
-STEP: Seconds = 0.5
+SECONDS_FROM_THE_CUT = 0.25
+ONE_INSTANT = 0.001
 INDEX = f"{effects_menu.EFFECTS_SKILL}/effects-index.json"
 CAMERA_OF_MOVE: dict[Move, Camera] = {
     "static": "still",
@@ -151,7 +154,13 @@ class Shown(State):
 
 class Shot(Shown):
     clip: str | None = None
-    time: Seconds = Field(default=0, ge=0)
+    time: Seconds | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _names_a_time_with_its_clip(self) -> Self:
+        if (self.clip is None) != (self.time is None):
+            raise ValueError("clip and time go together")
+        return self
 
 
 class Moment(State):
@@ -233,41 +242,46 @@ def _checked_looks(given: Sequence[str], option: str) -> set[str]:
     return looks
 
 
-def _shape_of_the_video(folder: Folder) -> VideoShape:
+def _shapes_of_the_video(folder: Folder) -> set[VideoShape]:
     found = presets(folder)
-    [name, *_] = project_settings(folder).formats or found.defaults.formats
-    format_ = found.formats[name]
-    width, height = map(int, re.split("[:x]", format_.size or format_.aspect or "1:1"))
-    return "wide" if width > height else "upright"
+    names = project_settings(folder).formats or found.defaults.formats
+    sizes = [found.formats[name].shape() for name in names]
+    return {"wide" if width > height else "upright" for width, height in sizes}
 
 
 def _measured_camera(folder: Folder, shot: Shot, at_its_end: bool) -> Camera | None:
-    if shot.clip is None:
+    if shot.clip is None or shot.time is None:
         return None
-    refuse_unknown_clip(shot.clip, [file.clip for file in clips(folder)])
-    start = max(0, shot.time - STEP) if at_its_end else shot.time
-    [movement] = saved_movements(folder, [(shot.clip, start, start + STEP)])
+    files = {str(file.clip): file for file in clips(folder)}
+    refuse_unknown_clip(shot.clip, files)
+    file = files[shot.clip]
+    if file.kind == "photo":
+        return "still"
+    length = moving_video(file).duration
+    if shot.time > length:
+        raise UserError(
+            f"{shot.clip} is {length:g} seconds long, so it has no {shot.time:g}. "
+            "Fix: give a time inside the clip"
+        )
+    away = -SECONDS_FROM_THE_CUT if at_its_end else SECONDS_FROM_THE_CUT
+    instant = min(max(0, shot.time + away), length - ONE_INSTANT)
+    [movement] = saved_movements(folder, [(shot.clip, instant, instant + ONE_INSTANT)])
     if movement is None or movement.camera is None:
         return None
-    return CAMERA_OF_MOVE[movement.camera[1 if at_its_end else 0]]
+    return CAMERA_OF_MOVE[movement.camera[0]]
 
 
 Seen = dict[Side, dict[str, str | None]]
 
 
 def _seen(folder: Folder, moment: Moment) -> Seen:
-    is_join = moment.next is not None
-    seen: Seen = {
-        "shot": {
-            **moment.shot.model_dump(include=set(Shown.model_fields)),
-            "camera": _measured_camera(folder, moment.shot, at_its_end=is_join),
-        }
-    }
+    def side(shot: Shot, at_its_end: bool) -> dict[str, str | None]:
+        words = shot.model_dump(include=set(Shown.model_fields))
+        return words | {"camera": _measured_camera(folder, shot, at_its_end)}
+
+    seen: Seen = {"shot": side(moment.shot, at_its_end=moment.next is not None)}
     if moment.next:
-        seen["next"] = {
-            **moment.next.model_dump(include=set(Shown.model_fields)),
-            "camera": _measured_camera(folder, moment.next, at_its_end=False),
-        }
+        seen["next"] = side(moment.next, at_its_end=False)
     return seen
 
 
@@ -329,16 +343,14 @@ def _picked_in_turn(
         repeats = max((used[look] for look in looks_of(name)), default=0)
         return match.score - POINTS_LOST_FOR_A_REPEATED_LOOK * repeats
 
-    while len(picked) < wanted:
-        before = len(picked)
-        for matches in of_each_moment:
+    offered = {name for matches in of_each_moment for name in matches}
+    while len(picked) < min(wanted, len(offered)):
+        for matches in sorted(of_each_moment, key=len):
             left = {name: each for name, each in matches.items() if name not in picked}
             if left and len(picked) < wanted:
                 best = max(left, key=lambda name: worth(name, left[name]))
                 picked[best] = left[best]
                 used.update(looks_of(best))
-        if len(picked) == before:
-            break
     return picked
 
 
@@ -352,14 +364,14 @@ def fit(
     liked_looks = _checked_looks(likes, "--likes")
     disliked_looks = _checked_looks(dislikes, "--dislikes")
     seed = effects_menu.plan_seed(folder)
-    shape = _shape_of_the_video(folder)
+    shapes = _shapes_of_the_video(folder)
     entries = index()
     loved_names = effects_menu.liked(entries)
     unwanted = effects_menu.disliked(entries)
 
     def is_offered(name: str) -> bool:
         entry = entries[name]
-        if name in unwanted or entry.shape not in (None, shape):
+        if name in unwanted or entry.shape not in (None, *shapes):
             return False
         return name in loved_names or (
             not disliked_looks & set(entry.looks)
@@ -400,18 +412,25 @@ def fit(
 
     transitions, effects = suggested(joins=True), suggested(joins=False)
     ranked = dict(sorted(loved.items(), key=lambda each: -each[1].score))
-    shown = [*ranked.values(), *transitions.values(), *effects.values()]
+    suggestions = [*transitions.values(), *effects.values()]
 
     def rows(matches: dict[str, Match]) -> list[dict[str, Any]]:
         return [_row(name, entries[name], match) for name, match in matches.items()]
 
+    def in_the_plans_order(matches: dict[str, Match]) -> dict[str, Match]:
+        order = [id(moment) for moment in moments]
+        return dict(
+            sorted(matches.items(), key=lambda each: order.index(id(each[1].moment)))
+        )
+
     return {
         "loved": rows(ranked) + effects_menu.saved_rows(),
-        "transitions": rows(transitions),
-        "effects": rows(effects),
+        "transitions": rows(in_the_plans_order(transitions)),
+        "effects": rows(in_the_plans_order(effects)),
         "nothing_for": [
             moment.at
-            for moment in moments
-            if not any(match.moment is moment for match in shown)
+            for moment, matches in zip(moments, fitting, strict=True)
+            if not loved.keys() & matches.keys()
+            and not any(match.moment is moment for match in suggestions)
         ],
     }

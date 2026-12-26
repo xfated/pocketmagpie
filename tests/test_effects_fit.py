@@ -91,6 +91,7 @@ def test_the_index_asks_only_for_what_a_shot_can_have():
         assert set(entry.looks) <= effects_fit.LOOKS.keys(), name
         for conditions in (entry.needs, entry.asks):
             assert "next" not in conditions or "join" in entry.places, name
+            assert "next" not in entry.needs or entry.places == ["join"], name
             for wanted in conditions.values():
                 for word, values in wanted.items():
                     assert set(values) <= known[word], name
@@ -163,45 +164,122 @@ def test_what_a_shot_asks_for_counts_more_than_a_need_that_is_met(planned, index
     assert set(found[3:]) == {"Tide", "Landing"}
 
 
-def test_the_measured_camera_rules_out_and_an_unmeasured_one_is_to_check(
-    tmp_path, index
-):
+@pytest.fixture
+def measured(tmp_path):
     folder = tmp_path / "trip"
     folder.mkdir()
     disc_clip(folder)
     pmag("plan", "save", "A walk to the lake")
-    still = {"camera": ["still"]}
+    folder = open_folder(folder)
+    [file] = library(folder).files
+    features = analyse.clip_features(folder, file)
+
+    def move(*steps):
+        features.steps = [
+            MotionStep(
+                start=number * STEP_SECONDS,
+                **({"dx": 0, "dy": 0, "zoom": 0, "jitter": 0} | step),
+            )
+            for number, step in enumerate(steps)
+        ]
+        features.save(analyse._features_path(folder, file))
+
+    return move
+
+
+STILL, PUSH = {}, {"zoom": 1}
+
+
+@pytest.mark.parametrize(
+    "step, camera",
+    [
+        (STILL, "still"),
+        ({"dx": 1}, "sideways"),
+        ({"dx": -1}, "sideways"),
+        ({"dy": 1}, "up_down"),
+        ({"dy": -1}, "up_down"),
+        (PUSH, "forward"),
+        ({"zoom": -1}, "back"),
+        ({"jitter": 1}, "shaky"),
+    ],
+)
+def test_the_camera_is_what_was_measured(measured, index, step, camera):
+    measured(step, step, step, step)
     index(
-        Tide={"needs": {"shot": still}},
-        Clones={"places": ["join"], "needs": {"shot": still}},
-        Echo={"places": ["join"], "needs": {"next": still}},
+        **{
+            each: {"needs": {"shot": {"camera": [each]}}}
+            for each in get_args(effects_fit.Camera)
+        }
     )
-    unmeasured = fit(moment(clip="c001", time=1))["effects"]
-    assert unmeasured[0]["why"] == ["check that shot has camera still"]
-    file = library(open_folder(folder)).files[0]
-    features = analyse.clip_features(open_folder(folder), file)
-    features.steps = [
-        MotionStep(
-            start=n * STEP_SECONDS, dx=0, dy=0, zoom=1 if n >= 2 else 0, jitter=0
-        )
-        for n in range(4)
-    ]
-    features.save(analyse._features_path(open_folder(folder), file))
-    assert fit(moment(clip="c001", time=0))["effects"][0]["why"] == [
-        "shot: camera still"
-    ]
-    assert fit(moment(clip="c001", time=1))["effects"] == []
-    at_the_turn = {"clip": "c001", "time": 1}
-    assert names(fit(join(first=at_the_turn))["transitions"]) == ["Clones", "Echo"]
-    assert names(fit(join(then=at_the_turn))["transitions"]) == ["Clones"]
-    assert "c009" in refusal(json.dumps([moment(clip="c009")]))
+    [row] = fit(moment(clip="c001", time=1))["effects"]
+    assert row["name"].replace(" ", "_") == camera
+    assert row["why"] == [f"shot: camera {camera}"]
+
+
+@pytest.mark.parametrize(
+    "time, ends, begins",
+    [(1, "still", "forward"), (1.1, "still", "forward"), (0.9, "still", "forward")],
+)
+def test_a_join_looks_back_from_the_end_and_ahead_from_the_start(
+    measured, index, time, ends, begins
+):
+    measured(STILL, STILL, PUSH, PUSH)
+    cameras = {"camera": list(get_args(effects_fit.Camera))}
+    index(Tide={"places": ["join"], "asks": {"shot": cameras, "next": cameras}})
+    at = {"clip": "c001", "time": time}
+    [row] = fit(join(first=at, then=at))["transitions"]
+    assert row["why"] == [f"shot: camera {ends}", f"next: camera {begins}"]
+
+
+def test_a_camera_that_was_not_measured_is_to_check(planned, index):
+    index(Tide={"needs": {"shot": {"camera": ["still"]}}})
+    [row] = fit()["effects"]
+    assert row["why"] == ["check that shot has camera still"]
+
+
+def test_a_shot_must_name_a_known_clip_and_a_time_in_it(measured):
+    for wrong, said in (
+        ({"clip": "c009", "time": 1}, "c009 isn't a clip"),
+        ({"clip": "c001", "time": 9}, "2 seconds long"),
+        ({"clip": "c001"}, "clip and time go together"),
+    ):
+        assert said in refusal(json.dumps([moment(**wrong)]))
+
+
+@pytest.mark.parametrize(
+    "formats, fitting",
+    [
+        ("landscape_1080", {"Tide"}),
+        ("reels_vertical", {"Clones"}),
+        ("square", {"Clones"}),
+        ("reels_vertical,landscape_1080", {"Tide", "Clones"}),
+    ],
+)
+def test_effects_for_another_video_shape_are_left_out(planned, index, formats, fitting):
+    index(Tide={"shape": "wide"}, Clones={"shape": "upright"})
+    pmag("set", f"formats={formats}")
+    assert set(names(fit()["effects"])) == fitting
 
 
 def test_every_moment_gets_its_best_before_any_gets_a_second(planned, index):
     calm = {"needs": {"shot": {"water": ["calm"]}}}
     index(Tide=calm, Clones=calm, Landing={"needs": {"shot": {"horizon": ["flat"]}}})
     found = fit(moment("1", water="calm"), moment("2", horizon="flat"))["effects"]
-    assert [row["at"] for row in found] == ["1", "2", "1"]
+    assert [row["at"] for row in found] == ["1", "1", "2"]
+
+
+def test_a_moment_with_one_fitting_effect_gets_it_before_others_do(planned, index):
+    calm, flat = {"water": ["calm"]}, {"horizon": ["flat"]}
+    index(
+        Tide={"places": ["moment", "ending"], "asks": {"shot": calm}},
+        Clones={"needs": {"shot": calm}},
+        Echo={"needs": {"shot": flat}},
+    )
+    found = fit(moment("1", water="calm"), moment("2", place="ending"))
+    assert [(row["at"], row["name"]) for row in found["effects"]] == [
+        ("1", "Clones"),
+        ("2", "Tide"),
+    ]
 
 
 def test_joins_and_other_moments_have_a_list_each_and_no_effect_comes_twice(planned):
@@ -225,8 +303,9 @@ def test_the_same_look_is_not_suggested_again_when_another_fits_as_well(planned,
         Echo={"looks": ["glow"]},
     )
     looks = {"Tide": "paper", "Clones": "paper", "Echo": "glow"}
-    found = names(fit(moment("1"), moment("2"))["effects"])
-    assert looks[found[0]] != looks[found[1]]
+    found = fit(moment("1"), moment("2"))["effects"]
+    best = {row["at"]: looks[row["name"]] for row in reversed(found)}
+    assert best["1"] != best["2"]
 
 
 def test_a_liked_look_comes_first_only_where_it_can_work(planned, index):
@@ -350,6 +429,19 @@ def test_the_list_is_the_same_in_every_process(planned):
         for seed in ("1", "2")
     }
     assert len(answers) == 1
+
+
+def test_what_a_moment_has_counts_as_much_as_a_need(planned, index):
+    index(Tide={}, Clones={"has": ["words"]}, Mirror={}, Echo={})
+    assert names(fit(moment(has=["words"]))["effects"])[0] == "Clones"
+
+
+def test_a_moment_that_a_loved_effect_also_fits_has_something(planned, index):
+    index(Tide={})
+    note("Tide")
+    found = fit(moment("1"), moment("2"))
+    assert len(found["loved"]) == 1
+    assert found["nothing_for"] == []
 
 
 def test_moments_without_any_effect_are_named(planned, index):
