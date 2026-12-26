@@ -117,7 +117,7 @@ from pocketmagpie.shot_object import (
     visible_part,
     zone_in_shot,
 )
-from pocketmagpie.shrunk_copies import ShrunkCopy
+from pocketmagpie.shrunk_copies import ClipRead, ShrunkCopy
 from pocketmagpie.song import analysis_path, load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
@@ -144,7 +144,7 @@ from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import (
     ToolError,
     ffmpeg_reads_options_from_files,
-    is_full_range,
+    range_and_transfer,
     required_tools,
     run_tool,
 )
@@ -662,8 +662,9 @@ def _steadied_from_pictures_made_once(
     timed = timing.on_reel_frames(retime, fps, making=True, picture_size=size)
     in_normal_colour, _ = compose.converted(folder, file, True, in_eight_bits=True)
     filters = (
-        f"{in_normal_colour}scale={size[0]}:{size[1]}:flags=lanczos,{timed}"
-    ).removesuffix(",")
+        f"{in_normal_colour}scale={size[0]}:{size[1]}:flags=lanczos,"
+        f"{timed.removesuffix(',')}{KEEPING_FULL_RANGE}"
+    )
     video = _between_video(folder, [file.id, start, filters, reading.frames])
     made_once = timing.PicturesBetween(
         video,
@@ -1146,8 +1147,8 @@ class MemoryBudget:
 
 _between_locks: defaultdict[Path, Lock] = defaultdict(Lock)
 _budget: ContextVar[MemoryBudget | None] = ContextVar("memory_budget", default=None)
-_sizes_read_now: ContextVar[Sequence[tuple[int, int]]] = ContextVar(
-    "sizes_read_now", default=()
+_clips_read_now: ContextVar[Sequence[ClipRead]] = ContextVar(
+    "clips_read_now", default=()
 )
 
 
@@ -3018,12 +3019,14 @@ def _make_fed_segment(
         for each in fed:
             if each.between:
                 _make_pictures_between(folder, each.between)
-    sizes = [_size_read(folder, each, final) for each in fed]
-    reset = _sizes_read_now.set(sizes)
+    clips_read = [
+        ClipRead(_size_read(folder, each, final), each.frames_shown) for each in fed
+    ]
+    reset = _clips_read_now.set(clips_read)
     try:
         return (make or _make_segment)(folder, made, seeking, options, timeout)
     finally:
-        _sizes_read_now.reset(reset)
+        _clips_read_now.reset(reset)
 
 
 def _size_read(folder: Folder, fed: compose.Fed, final: bool) -> tuple[int, int]:
@@ -3104,9 +3107,6 @@ def _play_into(
     return output
 
 
-COPIES_AT_ONCE = 2
-
-
 class _SceneRead(NamedTuple):
     sources: list[tuple[Path, str, Speed]]
     sizes: list[tuple[int, int]]
@@ -3120,35 +3120,59 @@ def _reading_shrunk_copies(
     options: list[str],
     timeout: float,
 ) -> Iterator[_SceneRead]:
-    sizes = list(_sizes_read_now.get())
-    copies = shrunk_copies.copies_worth_making(sizes, options)
+    clips_read = _clips_read_now.get()
+    sizes = [each.size for each in clips_read]
+    copies = shrunk_copies.copies_worth_making(clips_read, options)
     if not copies:
         yield _SceneRead(sources, sizes, options)
         return
-    with tempfile.TemporaryDirectory(prefix="work-", dir=folder.state) as made:
-        scene = _SceneRead(list(sources), sizes, shrunk_copies.reading(copies, options))
+    cache = folder.state / "cache"
+    with tempfile.TemporaryDirectory(prefix="work-", dir=cache) as scratch:
+        saved = []
+        scene = _SceneRead(list(sources), sizes, options)
+        for copy in copies:
+            video = Path(scratch, f"{copy.number}.mkv")
+            if _save_copy(folder, video, copy, sources, sizes, timeout):
+                saved.append(copy)
+                scene.sources[copy.number] = video, "0", 1
+                scene.sizes[copy.number] = copy.size
+        yield scene._replace(options=shrunk_copies.options_reading(saved, options))
 
-        def make(copy: ShrunkCopy) -> None:
-            number = copy.source
-            video = Path(made, f"{number}.mkv")
-            _save_pictures(
-                folder,
-                video,
-                sources[number],
-                copy.made_with,
-                copy.frames,
-                timeout,
-                memory_needed([sizes[number]], [copy.made_with]),
-                full_range=is_full_range(sources[number][0]),
-            )
-            scene.sources[number] = video, "0", 1
-            scene.sizes[number] = copy.size
 
-        with ThreadPoolExecutor(COPIES_AT_ONCE) as threads:
-            making = [threads.submit(copy_context().run, make, each) for each in copies]
-        for each in making:
-            each.result()
-        yield scene
+def _save_copy(
+    folder: Folder,
+    video: Path,
+    copy: ShrunkCopy,
+    sources: list[tuple[Path, str, Speed]],
+    sizes: list[tuple[int, int]],
+    timeout: float,
+) -> bool:
+    source = sources[copy.number]
+    colour_range, transfer = range_and_transfer(source[0])
+    # ffmpeg 6.1 loses the brightness of the screen that a PQ clip was made on, and
+    # tonemap reads that.
+    if transfer == "smpte2084":
+        return False
+    full_range = colour_range == "pc"
+    filters = copy.made_with + (KEEPING_FULL_RANGE if full_range else "")
+    try:
+        _save_pictures(
+            folder,
+            video,
+            source,
+            filters,
+            copy.frames,
+            timeout,
+            sizes[copy.number],
+            full_range=full_range,
+        )
+    except ToolError:
+        return False
+    return True
+
+
+# Without this and a -color_range, ffmpeg squeezes full-range pictures into 220 levels.
+KEEPING_FULL_RANGE = ",scale=out_range=pc"
 
 
 def _save_pictures(
@@ -3158,7 +3182,7 @@ def _save_pictures(
     filters: str,
     frames: int,
     timeout: float,
-    needed: int,
+    source_size: tuple[int, int],
     *,
     full_range: bool,
 ) -> None:
@@ -3170,17 +3194,13 @@ def _save_pictures(
         timeout=timeout,
         while_working=True,
     )
-    levels = []
-    # Without both, ffmpeg squeezes full-range pictures into 220 levels.
-    if full_range:
-        filters += ",scale=out_range=pc"
-        levels = ["-color_range", "pc"]
+    levels = ["-color_range", "pc"] if full_range else []
     options = [
         *("-map", "0:V:0", "-an", "-vf", filters),
         *("-c:v", "ffv1", "-g", "1", *levels),
         *("-frames:v", str(frames)),
     ]
-    with _memory_for(needed):
+    with _memory_for(memory_needed([source_size], [filters])):
         _play(folder, make, [source], options)
 
 
@@ -3197,7 +3217,7 @@ def _make_pictures_between(folder: Folder, between: timing.PicturesBetween) -> N
             between.filters,
             between.frames,
             60 + 60 * between.frames,
-            memory_needed([between.source_size], [between.filters]),
+            between.source_size,
             full_range=between.full_range,
         )
 

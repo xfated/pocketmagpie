@@ -36,8 +36,10 @@ def scene(*shown):
 def test_only_a_scene_with_several_large_clips_is_drawn_from_copies(
     clips, shown, copied
 ):
-    copies = shrunk_copies.copies_worth_making(clips, scene(*shown))
-    assert [each.source for each in copies] == copied
+    copies = shrunk_copies.copies_worth_making(
+        [shrunk_copies.ClipRead(size, None) for size in clips], scene(*shown)
+    )
+    assert [each.number for each in copies] == copied
 
 
 @pytest.fixture(params=["tv", "pc"])
@@ -54,7 +56,6 @@ def folder(request, tmp_path, monkeypatch):
     scan(folder)
     pmag("proxies")
     song_and_lengths(folder)
-    pmag("set", "look.preset=null")
     return folder
 
 
@@ -72,7 +73,8 @@ def test_a_scene_drawn_from_copies_is_the_same_to_the_pixel(folder, monkeypatch)
     zoom = {"scale": [{"at": 0, "value": 1}, {"at": 0.3, "value": 2}]}
     growing = inset(0.5)
     growing["box"] |= zoom
-    insets = [inset(0.2, freeze=True), growing, inset(0.8, speed=2)]
+    kept_open = inset(0.2, speed=0.5)
+    insets = [kept_open, inset(0.2, freeze=True), growing, inset(0.8, speed=2)]
     clips = [{"clip": "c001", "in": 0.3, "until": 1}]
     pmag("build", json.dumps({"clips": clips, "insets": insets}))
     from_the_clips = pictures_of_the_final()

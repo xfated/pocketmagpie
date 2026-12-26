@@ -1,3 +1,4 @@
+import math
 import re
 from collections.abc import Sequence
 from itertools import pairwise
@@ -10,16 +11,24 @@ MOST_PIXELS_READ_AT_ONCE = 40_000_000
 TIMES_LARGER_THAN_SHOWN = 2
 
 _CHAIN_UP_TO_ITS_SIZE = re.compile(
-    r"\[(?P<source>\d+):V:0\]"
+    r"\[(?P<number>\d+):V:0\]"
     r"(?P<chain>[^\[]*?zscale=w=(?P<width>\d+):h=(?P<height>\d+):filter=lanczos)"
 )
 _ONE_PICTURE_REPEATED = re.compile(r"loop=loop=-1:size=1,setpts=N/\([^)]*\),")
 _REEL_FPS = re.compile(r"fps=(?P<fps>[\d.]+):start_time=0")
 _LAST_FRAME = re.compile(r"trim=end_frame=(?P<frames>\d+)")
+# These turn a clip into full-range pictures, and ffmpeg 6.1 and 8.0 save those in different
+# levels.
+_CHANGES_ITS_LEVELS = re.compile(r":r=full|vidstabtransform")
+
+
+class ClipRead(NamedTuple):
+    size: tuple[int, int]
+    frames_shown: int | None
 
 
 class ShrunkCopy(NamedTuple):
-    source: int
+    number: int
     size: tuple[int, int]
     made_with: str
     frames: int
@@ -27,32 +36,37 @@ class ShrunkCopy(NamedTuple):
 
 
 def copies_worth_making(
-    sizes: Sequence[tuple[int, int]], options: Sequence[str]
+    clips: Sequence[ClipRead], options: Sequence[str]
 ) -> list[ShrunkCopy]:
-    chains = list(_CHAIN_UP_TO_ITS_SIZE.finditer(_filters(options)))
-    read = {int(chain["source"]) for chain in chains}
-    pixels = [width * height for width, height in sizes]
-    if len(read) < 2 or sum(pixels[each] for each in read) <= MOST_PIXELS_READ_AT_ONCE:
+    chains = {
+        int(chain["number"]): chain
+        for chain in _CHAIN_UP_TO_ITS_SIZE.finditer(_filters(options))
+    }
+    pixels = {number: math.prod(clips[number].size) for number in chains}
+    if len(chains) < 2 or sum(pixels.values()) <= MOST_PIXELS_READ_AT_ONCE:
         return []
-    frames = int(_value_of("-frames:v", options))
+    frames_of_the_scene = int(_value_of("-frames:v", options))
     copies = [
-        _copy(chain, frames) for chain in chains if _REEL_FPS.search(chain["chain"])
+        _copy(chain, clips[number].frames_shown or frames_of_the_scene)
+        for number, chain in chains.items()
+        if _REEL_FPS.search(chain["chain"])
+        and not _CHANGES_ITS_LEVELS.search(chain["chain"])
     ]
     return [
         copy
         for copy in copies
-        if pixels[copy.source] > TIMES_LARGER_THAN_SHOWN * copy.size[0] * copy.size[1]
+        if pixels[copy.number] > TIMES_LARGER_THAN_SHOWN * math.prod(copy.size)
     ]
 
 
-def reading(copies: Sequence[ShrunkCopy], options: Sequence[str]) -> list[str]:
-    read_with = {copy.source: copy.read_with for copy in copies}
+def options_reading(copies: Sequence[ShrunkCopy], options: Sequence[str]) -> list[str]:
+    read_with = {copy.number: copy.read_with for copy in copies}
 
     def from_its_copy(chain: re.Match[str]) -> str:
-        source = int(chain["source"])
-        if source not in read_with:
+        number = int(chain["number"])
+        if number not in read_with:
             return chain.group()
-        return f"[{source}:V:0]{read_with[source]}"
+        return f"[{number}:V:0]{read_with[number]}"
 
     filters = _filters(options)
     shrunk = _CHAIN_UP_TO_ITS_SIZE.sub(from_its_copy, filters)
@@ -68,7 +82,7 @@ def _copy(chain: re.Match[str], frames: int) -> ShrunkCopy:
         made_with = made_with.replace(repeated.group(), "")
         read_with += f",{repeated.group().removesuffix(',')}"
     return ShrunkCopy(
-        int(chain["source"]),
+        int(chain["number"]),
         (int(chain["width"]), int(chain["height"])),
         made_with,
         int(ends[-1]) if ends else frames,

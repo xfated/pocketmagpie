@@ -2030,18 +2030,22 @@ class Fed(NamedTuple):
     speed: Speed
     stabilising: Stabilising | None = None
     between: timing.PicturesBetween | None = None
+    frames_shown: int | None = None
 
 
 def fed(on: Placed, fps: float) -> Fed:
     inset = on.layer.inset
-    span = (on.first - on.layer.first, on.stop - on.first)
+    frames = on.stop - on.first
+    span = (on.first - on.layer.first, frames)
     if inset.freeze:
         return Fed(inset.in_, on.layer.file, 0.0, 1)
     stabilising = on.layer.stabilising
     footage = inset.out - inset.in_
     offset = seek(on.layer.playback, span, fps, footage, stabilising)
     between = on.layer.between
-    return Fed(inset.in_, on.layer.file, offset, inset.speed, stabilising, between)
+    return Fed(
+        inset.in_, on.layer.file, offset, inset.speed, stabilising, between, frames
+    )
 
 
 def layers_of(
