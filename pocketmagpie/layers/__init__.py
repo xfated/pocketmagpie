@@ -12,7 +12,7 @@ import numpy as np
 
 from pocketmagpie.machine_budget import SharedTurn
 from pocketmagpie.state import refuse_links, short_fingerprint
-from pocketmagpie.tools import encode_frames
+from pocketmagpie.tools import encode_frames, refuse_if_nothing_may_be_made
 
 
 def layer_path(cache: Path, name: str, made_from: object) -> Path:
@@ -29,6 +29,8 @@ _being_made: defaultdict[str, Lock] = defaultdict(Lock)
 
 @contextmanager
 def made_by_one_thread(output: Path) -> Iterator[bool]:
+    if not output.exists():
+        refuse_if_nothing_may_be_made()
     with _being_made[str(output)]:
         yield output.exists()
 
