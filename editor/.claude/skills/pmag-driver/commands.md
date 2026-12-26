@@ -2665,6 +2665,37 @@ Examples:
 - `{"name": "The Magpie Post", "headline": ["Over the hill,", "there was the sea"], "line": ["Australia", "Spring edition", "One sunny day"], "stories": [{"title": "A good day to run", "text": "Spring came to the coast."}, {"title": "Sea found", "text": "It had been there all along."}], "captions": ["Up the hill.", "The far side."]}`
 - `{"name": "The Post", "headline": ["Found"], "stories": [{"text": "Nothing else happened."}], "turn": 0, "crumple": 0, "hold": 0.3}`
 
+### lift
+
+Soft lift: the shot before sinks away while the next comes down over it from the top, behind a soft edge. Place it with align.
+
+`length` left out: 0.6 s.
+
+- `drift`: {"default": 0.12, "description": "How far both pictures drift down, as a part of the frame's height.", "maximum": 0.5, "minimum": 0, "type": "number"}
+- `soft`: {"default": 0.2, "description": "The height of the mixed band at the edge, as a part of the frame's height. The band is narrower near the start and the end.", "maximum": 1, "minimum": 0, "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"drift": 0.4, "soft": 1}`
+- `{"drift": 0, "soft": 0}`
+
+### lights
+
+The light of the shot goes out and the next shot lights up out of the dark. It changes exposure, so bright parts stay longest and come first.
+
+`length` left out: 0.6 s.
+
+- `dark`: {"default": 3.5, "description": "How many stops of light both shots lose by the cut.", "maximum": 6, "minimum": 0.5, "type": "number"}
+- `colour`: {"default": "black", "description": "The tint of the darkness. black is no tint.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}
+- `flicker`: {"default": 0, "description": "How many times the light blinks as it comes on over the next shot. More than 3 flashes in a second are refused.", "maximum": 3, "minimum": 0, "type": "integer"}
+
+Examples:
+
+- `{}`
+- `{"dark": 6, "colour": "#101840"}`
+- `{"flicker": 2}`
+
 ### mix
 
 Blends one shot into the next, over spare footage of both. Place it with align.
@@ -2729,6 +2760,22 @@ Examples:
 - `{}`
 - `{"x": 0, "y": 1, "colour": "#40e0ff"}`
 - `{"detail": 1, "glow": 0.5}`
+
+### over
+
+Over the top: the view climbs, hangs for a moment, cuts, and drops into the next shot, fastest late, with a soft landing.
+
+`length` left out: 0.6 s.
+
+- `height`: {"default": 0.35, "description": "How far the view climbs: the part of the zoom it gains.", "maximum": 1, "minimum": 0.05, "type": "number"}
+- `hang`: {"default": 0.15, "description": "The part of the length it hangs round the cut.", "maximum": 0.6, "minimum": 0, "type": "number"}
+- `way`: {"default": "up", "description": "up climbs over the top, down ducks under the bottom.", "enum": ["up", "down"], "type": "string"}
+
+Examples:
+
+- `{}`
+- `{"way": "down", "height": 0.6, "hang": 0.3}`
+- `{"hang": 0}`
 
 ### paper_layers
 
@@ -3196,6 +3243,21 @@ Examples:
 - `{}`
 - `{"zoom": [{"at": 0, "value": 1}, {"at": 0.5, "value": 1.3, "ease": "hold"}]}`
 - `{"zoom": [{"at": 0, "value": 1}, {"at": 1, "value": 1.2}], "x": [{"at": 0, "value": 0.45}, {"at": 1, "value": 0.55}], "rotation": 3}`
+
+### lean
+
+Leans the view towards one spot of the picture and never shows an edge: a snap zoom, a tug, a slow push or following something.
+
+- `x`: {"default": 0.5, "description": "The spot leant towards, from the left edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `y`: {"default": 0.5, "description": "The spot leant towards, from the top edge of the picture.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+- `zoom`: {"default": 1.3, "description": "The magnification at a full lean.", "exclusiveMinimum": 1, "maximum": 8, "type": "number"}
+- `pull`: {"default": 1, "description": "How far the view has leaned: 0 is the whole picture, 1 is a full lean. An ease may carry it past 1.", "keyed": true, "maximum": 1, "minimum": 0, "type": "number"}
+
+Examples:
+
+- `{}`
+- `{"x": 0.3, "y": 0.4, "zoom": 2, "pull": [{"at": 0, "value": 0}, {"at": 0.15, "value": 1, "ease": "cubic-out"}]}`
+- `{"x": [{"at": 0, "value": 0.3}, {"at": 1, "value": 0.7}], "zoom": 1.8}`
 
 ### shake
 

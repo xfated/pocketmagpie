@@ -6,6 +6,9 @@ from pocketmagpie import moves
 NAMES = list(moves.MOVES)
 EXAMPLES = [(name, n) for name in NAMES for n in range(len(moves.MOVES[name].examples))]
 PLAIN = moves.Pose(zoom=1, x=0.5, y=0.5, angle=0)
+PLAIN_WHERE_NOT_BY_DEFAULT = {"lean": {"pull": 0}}
+# A lean holds its spot inside the picture, so only a deep one shows every spot as keyed.
+SHOWS_EVERY_KEY = {"lean": {"zoom": 8}}
 
 
 def use(name: str, settings: dict) -> moves.Use:
@@ -31,12 +34,13 @@ def test_a_move_keeps_the_size_and_the_frame_count(name, number):
 
 
 @pytest.mark.parametrize("name", NAMES)
-def test_a_move_without_settings_gives_the_plain_picture(name):
+def test_a_move_at_rest_gives_the_plain_picture(name):
+    at_rest = PLAIN_WHERE_NOT_BY_DEFAULT.get(name, {})
     tool = moves.MOVES[name]
     on = moves.Canvas(checks.EDGE, checks.EDGE, checks.FPS, 0, checks.CLIP_FRAMES)
-    view = tool.make(on, **dict(tool.settings.model_validate({})))
+    view = tool.make(on, **dict(tool.settings.model_validate(at_rest)))
     assert view.pose_on_frame(7) == PLAIN
-    plain, _ = checks.drawn([use(name, {})])
+    plain, _ = checks.drawn([use(name, at_rest)])
     assert (
         abs(plain - checks.decode([*checks.source("a"), "-vf", "format=gbrp"])).max()
         <= 2
@@ -49,6 +53,7 @@ def test_a_key_lands_on_its_frame(name):
     on = moves.Canvas(checks.EDGE, checks.EDGE, checks.FPS, 0, checks.CLIP_FRAMES)
 
     def make(settings: dict) -> moves.base.View:
+        settings = SHOWS_EVERY_KEY.get(name, {}) | settings
         return tool.make(on, **dict(tool.settings.model_validate(settings)))
 
     for setting, (low, high) in checks.keyed_numbers(tool).items():

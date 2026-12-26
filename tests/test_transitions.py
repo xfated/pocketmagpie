@@ -72,7 +72,19 @@ def two_shots(folder, monkeypatch, first, second=None):
 
 
 @pytest.mark.parametrize(
-    "name", ["drops", "planet", "silk", "tide", "outlines", "pass_light", "dive"]
+    "name",
+    [
+        "drops",
+        "planet",
+        "silk",
+        "tide",
+        "outlines",
+        "pass_light",
+        "dive",
+        "over",
+        "lights",
+        "lift",
+    ],
 )
 def test_a_warped_transition_keeps_every_frame_of_the_reel(folder, monkeypatch, name):
     two_shots(folder, monkeypatch, {"transition": "cut"})

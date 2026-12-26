@@ -145,6 +145,13 @@ def _magnified(
     )
 
 
+def subpixel_zoom(zoom_at_ld4: str, x: float, y: float, first_frame: int) -> str:
+    aim = Aim(zoom=zoom_at_ld4, x=f"{x:.6f}", y=f"{y:.6f}", spread="0")
+    # perspective has no `n`, only `on`, which counts its own frames from 1.
+    clock = f"st(4,on-1+{first_frame});"
+    return _magnified(clock, aim, "ld(1)", "", "cubic")
+
+
 def _halved_together(name: str, first: str, second: str, joined: str) -> str:
     return (
         f"split=2[{name}a][{name}b];[{name}a]{first}[{name}c];"
