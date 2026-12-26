@@ -582,6 +582,19 @@ class Geometry(NamedTuple):
     inner: list[int]
 
 
+# In a draft, a zoom from 4 to 1 of a 720p copy came out at least 51 dB the same at twice
+# the copy's size as at four times, for a quarter of the work. A copy has no more detail.
+MOST_ENLARGED_TO_MOVE = 2
+
+
+def _pixels_worth_drawing(
+    in_the_original: tuple[float, float], read_wide: float, shown_wide: int
+) -> tuple[float, float]:
+    wide, high = in_the_original
+    share = min(1, max(read_wide * MOST_ENLARGED_TO_MOVE, shown_wide) / wide)
+    return wide * share, high * share
+
+
 def geometry(
     folder: Folder,
     file: File,
@@ -615,7 +628,13 @@ def geometry(
         mask_cropping = stabilised(stabilising, first, scaled) + cropping
     working, moving = tuple(inner), ""
     if shot_moves:
-        working, moving = moves.stage(shot_moves, pixels(file, part), inner, fps, first)
+        crop = pixels(file, part)
+        if not final and file.kind == "video":
+            size_read = (
+                stabilising.picture_size if stabilising else proxy_size(folder, file)
+            )
+            crop = _pixels_worth_drawing(crop, size_read[0] * across, inner[0])
+        working, moving = moves.stage(shot_moves, crop, inner, fps, first)
     return Geometry(cropping, mask_cropping, working, moving, inner)
 
 
