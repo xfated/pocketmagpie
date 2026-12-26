@@ -57,8 +57,12 @@ def beat_length(beats: Sequence[Seconds]) -> Seconds:
     return found if found <= LONGEST_BEAT_SECONDS else BEAT_WITHOUT_BEATS_SECONDS
 
 
+def longest_beat_gap(beats: Sequence[Seconds]) -> Seconds:
+    return GAP_BEATS * beat_length(beats)
+
+
 def _gaps(beats: Sequence[Seconds], end: Seconds) -> list[tuple[Seconds, Seconds]]:
-    longest = GAP_BEATS * beat_length(beats)
+    longest = longest_beat_gap(beats)
     return [(a, b) for a, b in pairwise([0, *beats, end]) if b - a > longest]
 
 

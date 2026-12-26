@@ -211,4 +211,4 @@ def shape(
     poses = _poses(on, moving, held_frames(on, motion_fps))
     size = (on.width, on.height)
     made = drawing.layer(form, poses, motion_blur, size, on.fps, on.cache)
-    return layer_over_shot(on, made, "shape", coloured_on_reel(colour, on.fps))
+    return layer_over_shot(on, made, "shape", coloured_on_reel(on, "shape", colour))

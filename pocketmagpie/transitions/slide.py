@@ -10,6 +10,8 @@ from pocketmagpie.transitions.base import (
     eased_to_the_end,
     frame_by_time,
     off_the_frame,
+    padded_by,
+    room_to_move,
     transition,
 )
 
@@ -61,21 +63,26 @@ def slide(
         for shift in _shifts(blur)
     ]
     if blur:
-        return _smeared_over(on, still, moving, paths)
+        return _smeared_over(on, still, moving, room_to_move(on, reach), paths)
     x, y = paths[0]
     return (
         f"[{still}][{moving}]overlay=x='{x}':y='{y}':eval=frame:format=gbrp:shortest=1"
     )
 
 
-def _smeared_over(on: Window, still: str, moving: str, paths: list[list[str]]) -> str:
-    clear_around = ",pad=w=3*iw:h=3*ih:x=iw:y=ih:color=black@0"
+def _smeared_over(
+    on: Window,
+    still: str,
+    moving: str,
+    spare: tuple[int, int],
+    paths: list[list[str]],
+) -> str:
     crops = [
         f"crop=w={on.width}:h={on.height}"
-        f":x='{on.width}-trunc({x})':y='{on.height}-trunc({y})'"
+        f":x='{spare[0]}-trunc({x})':y='{spare[1]}-trunc({y})'"
         for x, y in paths
     ]
-    premultiplied = smeared("slide", crops, prefix=clear_around)
+    premultiplied = smeared("slide", crops, prefix=f",{padded_by(spare, 'black@0')}")
     # ffmpeg 6.1's overlay=alpha=premultiplied darkens planar RGB by 16 levels, so the
     # still shot is dimmed by the coverage and the smear's light is added on top.
     return (

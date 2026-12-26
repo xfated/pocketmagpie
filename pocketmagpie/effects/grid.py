@@ -6,11 +6,11 @@ from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
     CellCount,
+    CrossedStrips,
     KeyedColour,
     KeyedFraction,
-    channel_expressions,
+    crossed_strips_over_shot,
     effect,
-    enabled_while_covered,
 )
 from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
@@ -99,23 +99,23 @@ def grid(
     drawn = expression(draw, on.fps, UNIT, variable="T")
     down_share, across_share = _shares(f"({drawn})", draw_order)
     a, b = f"(X-{left:.6f})", f"(Y-{top:.6f})"
-    vertical = (
-        f"between({a},-{half},{_added(across, half)})*{_span(b, down_share, down, half, draw_from)}"
-        f"*lt({distance(a, across / columns, columns)},{half})*gt({down_share},0)"
-        f"{_inside(b, down, outer)}"
-    )
-    horizontal = (
-        f"between({b},-{half},{_added(down, half)})*{_span(a, across_share, across, half, draw_from)}"
-        f"*lt({distance(b, down / rows, rows)},{half})*gt({across_share},0)"
-        f"{_inside(a, across, outer)}"
-    )
     visible = expression(opacity, on.fps, UNIT, variable="T")
-    covered = f"max({vertical},{horizontal})*gt({drawn},0)*({visible})"
-    mixed = ":".join(
-        f"{plane}='{plane}(X,Y)*(1-{covered})+{value}*{covered}'"
-        for plane, value in zip("rgb", channel_expressions(colour, on.fps), strict=True)
+    while_visible = f"*gt({drawn},0)*({visible})"
+    vertical = CrossedStrips(
+        across=f"{_on_a_line(a, across, half, distance(a, across / columns, columns))}{while_visible}",
+        down=f"{_span(b, down_share, down, half, draw_from)}*gt({down_share},0)"
+        f"{_inside(b, down, outer)}",
     )
-    return f"format=gbrp,geq={mixed}:{enabled_while_covered(on)}"
+    horizontal = CrossedStrips(
+        across=f"{_span(a, across_share, across, half, draw_from)}*gt({across_share},0)"
+        f"{_inside(a, across, outer)}{while_visible}",
+        down=_on_a_line(b, down, half, distance(b, down / rows, rows)),
+    )
+    return crossed_strips_over_shot(on, [vertical, horizontal], colour, "grid")
+
+
+def _on_a_line(along: str, length: float, half: str, away: str) -> str:
+    return f"between({along},-{half},{_added(length, half)})*lt({away},{half})"
 
 
 def _distance(along: str, cell: float, cells: int) -> str:

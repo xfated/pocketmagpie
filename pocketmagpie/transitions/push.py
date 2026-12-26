@@ -10,6 +10,8 @@ from pocketmagpie.transitions.base import (
     CutEase,
     Window,
     off_the_frame,
+    padded_by,
+    room_to_move,
     transition,
     travelled,
 )
@@ -100,9 +102,10 @@ def _moving(
 ) -> str:
     moved = travelled(ease, "n", on, arriving=arriving)
     sign = -1 if arriving else 1
-    surrounded = _surrounded(on, fill)
+    spare = room_to_move(on, reach)
+    surrounded = _surrounded(spare, fill)
     crops = [
-        _cropped(on, reach, moved, sign, blur * position)
+        _crop_at(on, spare, reach, f"{moved}*{sign * (1 + blur * position):.6f}")
         for position in straight_move_positions(blur)
     ]
     return smeared(label, crops, prefix=f",{surrounded}")
@@ -113,32 +116,21 @@ def _mirrored_reach(blur: float) -> float:
     return 1 / furthest_copy
 
 
-def _surrounded(on: Window, fill: str) -> str:
+def _surrounded(spare: tuple[int, int], fill: str) -> str:
     if fill == "mirror":
-        beside = f"left={on.width}:right={on.width}"
-        above = f"top={on.height}:bottom={on.height}"
-        return f"{_padded('black')},fillborders={beside}:{above}:mode=mirror"
-    return _padded(fill.replace("#", "0x"))
+        across, down = spare
+        beside = f"left={across}:right={across}"
+        above = f"top={down}:bottom={down}"
+        padded = padded_by(spare, "black")
+        return f"{padded},fillborders={beside}:{above}:mode=mirror"
+    return padded_by(spare, fill.replace("#", "0x"))
 
 
-def _padded(colour: str) -> str:
-    return f"pad=w=3*iw:h=3*ih:x=iw:y=ih:color={colour}"
-
-
-def _cropped(
-    on: Window,
-    reach: tuple[float, float],
-    moved: str,
-    sign: int,
-    shift: float,
+def _crop_at(
+    on: Window, start: tuple[float, float], reach: tuple[float, float], along: str
 ) -> str:
-    factor = f"{sign * (1 + shift):.6f}"
-    return _crop_at(on, reach, f"{moved}*{factor}")
-
-
-def _crop_at(on: Window, reach: tuple[float, float], along: str) -> str:
-    x = f"{on.width}-({reach[0]:.6f})*{along}"
-    y = f"{on.height}-({reach[1]:.6f})*{along}"
+    x = f"{start[0]:.6f}-({reach[0]:.6f})*{along}"
+    y = f"{start[1]:.6f}-({reach[1]:.6f})*{along}"
     return f"crop=w={on.width}:h={on.height}:x='{x}':y='{y}'"
 
 
@@ -152,10 +144,15 @@ def _panned(on: Window, ease: CutEase, behind: tuple[float, float], blur: float)
     return _strip(on, behind) + smeared("pan", samples)
 
 
+def _place_of_the_shot_before(behind: tuple[float, float]) -> tuple[float, float]:
+    return max(behind[0], 0), max(behind[1], 0)
+
+
 def _strip(on: Window, behind: tuple[float, float]) -> str:
     spots = _next_spots(on, behind)
     copies = "".join(f"[next{number}]" for number in range(len(spots)))
-    chain = f"[b]split={len(spots)}{copies};[next0]pad=w=3*iw:h=3*ih"
+    wide, high = on.width + abs(behind[0]), on.height + abs(behind[1])
+    chain = f"[b]split={len(spots)}{copies};[next0]pad=w={wide}:h={high}"
     chain += f":x={spots[0][0]:.6f}:y={spots[0][1]:.6f}:color=black[strip0]"
     for number, (left, top) in enumerate(spots[1:], 1):
         chain += (
@@ -163,18 +160,20 @@ def _strip(on: Window, behind: tuple[float, float]) -> str:
             f":format=gbrp[strip{number}]"
         )
     last = len(spots) - 1
-    return f"{chain};[strip{last}][a]overlay=x={on.width}:y={on.height}:format=gbrp"
+    x, y = _place_of_the_shot_before(behind)
+    return f"{chain};[strip{last}][a]overlay=x={x}:y={y}:format=gbrp"
 
 
 def _next_spots(on: Window, behind: tuple[float, float]) -> list[tuple[float, float]]:
-    x, y = on.width - behind[0], on.height - behind[1]
+    before = _place_of_the_shot_before(behind)
+    x, y = before[0] - behind[0], before[1] - behind[1]
     if 0 in behind:
         return [(x, y)]
     beside = x + math.copysign(on.width, behind[0])
     below = y + math.copysign(on.height, behind[1])
-    return [(beside, y), (x, below), (x, y)]
+    return [(x, y), (beside, y), (x, below)]
 
 
 def _pan_crop(on: Window, behind: tuple[float, float], moved: str, shift: float) -> str:
     smear = f"{shift:.6f}*(1-abs(2*{moved}-1))"
-    return _crop_at(on, behind, f"({moved}+{smear})")
+    return _crop_at(on, _place_of_the_shot_before(behind), behind, f"({moved}+{smear})")

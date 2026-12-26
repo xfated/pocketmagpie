@@ -6,7 +6,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import colour
-from pocketmagpie.effects.base import FINE_TIME_BASE
+from pocketmagpie.effects.base import FINE_TIME_BASE, GRAY_TO_RGB
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.layers.noise import DEEPEST
 from pocketmagpie.transitions.base import Window, find
@@ -88,7 +88,7 @@ def _enlarged(number: int, cells: _Cells, on: Window, times: int) -> str:
 class Wanted(NamedTuple):
     plane: str
     times: int = 1
-    then: str = "format=gray,format=gbrp"
+    then: str = f"format=gray,{GRAY_TO_RGB}"
 
 
 def planes(

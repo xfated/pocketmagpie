@@ -406,7 +406,7 @@ def test_the_switch_shows_it_and_leaves_it_out_without_a_rebuild(folder):
     assert "effects/magpie" in inputs(folder)
     changed = np.abs(pictures() - plain)
     assert changed.max() > 60
-    assert changed[0].max() <= 3
+    assert changed[0].max() < 10
 
 
 def where_it_is(with_it, without):

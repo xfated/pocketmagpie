@@ -1,5 +1,6 @@
 import math
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -57,6 +58,18 @@ def cached_still(
         cache,
         pixels,
     )
+
+
+# OpenCV's threads wait for each other in a busy loop. On thousands of small pictures that
+# doubled the processor time of an oil painting on 4 processors.
+@contextmanager
+def one_opencv_thread() -> Iterator[None]:
+    before = cv2.getNumThreads()
+    cv2.setNumThreads(1)
+    try:
+        yield
+    finally:
+        cv2.setNumThreads(before)
 
 
 def even_up(length: float) -> int:
@@ -122,6 +135,11 @@ def reached(
         min(side, math.ceil(edge)) for side, edge in zip(size, high, strict=True)
     )
     return slice(top, max(top, bottom)), slice(left, max(left, right))
+
+
+def box_around(mask: np.ndarray) -> tuple[slice, slice]:
+    left, top, width, height = cv2.boundingRect(mask.view(np.uint8))
+    return slice(top, top + height), slice(left, left + width)
 
 
 def drawn_once_while_held[P](

@@ -32,6 +32,7 @@ from pocketmagpie.keys import (
     first_value,
     on_frames,
     sendcmd_prefix,
+    sendcmd_script,
 )
 from pocketmagpie.pictures import pictures
 from pocketmagpie.places import GIVEN_PLACE, PLACE_NAME
@@ -79,6 +80,8 @@ RimWidth = Annotated[
     ),
 ]
 RimColour = Annotated[Colour, Field(description="The colour of the torn core.")]
+# A quarter of the time of format=gbrp, for the same picture.
+GRAY_TO_RGB = "mergeplanes=0x000000:gbrp"
 LUMA_AS_GREY = "colorchannelmixer=" + ":".join(
     f"{out}{source}={weight}"
     for out in "rgb"
@@ -177,13 +180,6 @@ def channels_on_frames(
         return lambda _: colour_channels(colour)
     shown = colour_on_frames(colour, fps, frames)
     return lambda frame: colour_channels(shown[frame - frames.start])
-
-
-def coloured_on_reel(colour: str | list[ColourKey], fps: float) -> str:
-    red, green, blue = channel_expressions(colour, fps)
-    if isinstance(colour, list):
-        return f",colorchannelmixer=aa=0:ar=1,geq=r='{red}':g='{green}':b='{blue}':a='alpha(X,Y)'"
-    return f",colorchannelmixer=aa=0:ar=1,lutrgb=r={red}:g={green}:b={blue}"
 
 
 def refuse_blur_of_held_pictures(motion_blur: float, motion_fps: int) -> None:
@@ -911,7 +907,39 @@ def screened_plane(on: Canvas, size: tuple[int, int], pixels: str, label: str) -
     return over_the_shot(drawn, label, mix)
 
 
+def screened_layer(on: Canvas, made: Path, label: str) -> str:
+    enlarged = f",scale={on.width}:{on.height}:flags=bilinear"
+    layer = layer_source(on, made, enlarged, pixels="gbrp")
+    mix = "blend=all_mode=screen:eof_action=pass:repeatlast=0"
+    return over_the_shot(layer, label, mix)
+
+
 LAYER_MIX = "overlay=format=gbrp:eof_action=pass:repeatlast=0"
+
+
+def tinted_on_reel(
+    on: Canvas, label: str, colour: str | list[ColourKey], strength: Moving = 1
+) -> str:
+    shown = shown_frames(on)
+    channels_on = channels_on_frames(colour, on.fps, shown)
+    strength_on = on_frames(strength, on.fps, UNIT)
+
+    def gains(frame: int) -> dict[str, float]:
+        red, green, blue = (level / 255 for level in channels_on(frame))
+        return {"rr": red, "gg": green, "bb": blue, "aa": strength_on(frame)}
+
+    name = f"colorchannelmixer@{on.instance}_{label}"
+    first = ":".join(f"{gain}={at:.6f}" for gain, at in gains(shown.start).items())
+    script = sendcmd_script(shown, on.fps, name, gains)
+    return f"lutrgb=r=255:g=255:b=255,sendcmd=c='{script}',{name}={first}"
+
+
+def coloured_on_reel(on: Canvas, label: str, colour: str | list[ColourKey]) -> str:
+    red_as_alpha = ",colorchannelmixer=aa=0:ar=1"
+    if isinstance(colour, list):
+        return f"{red_as_alpha},{tinted_on_reel(on, label, colour)}"
+    red, green, blue = colour_channels(colour)
+    return f"{red_as_alpha},lutrgb=r={red}:g={green}:b={blue}"
 
 
 def layer_source(
@@ -925,6 +953,52 @@ def layer_source(
         f",format={pixels},{on_reel_time(on, shown)}{recolour}"
         f",{just_before_each_frame(on)}"
     )
+
+
+# geq works out its expression for every pixel, so sharp shapes are drawn on strips one pixel thin.
+def _strip(on: Canvas, covers: str, size: str, frames: int) -> str:
+    return (
+        f"color=c=black:s={size}:r={on.fps},trim=end_frame={frames},format=gray"
+        f",{on_reel_time(on, shown_frames(on))}"
+        f",geq=lum='255*({covers})+0.5',scale={on.width}:{on.height}:flags=neighbor"
+    )
+
+
+class CrossedStrips(NamedTuple):
+    across: str
+    down: str
+
+
+def crossed_strips_over_shot(
+    on: Canvas, crossed: list[CrossedStrips], colour: str | list[ColourKey], label: str
+) -> str:
+    shown = shown_frames(on)
+    if not shown:
+        return "null"
+    chains = ["null[shot]"]
+    for number, (across, down) in enumerate(crossed):
+        name = f"{label}{number}"
+        chains += [
+            f"{_strip(on, across, f'{on.width}x1', len(shown))}[{name}_across]",
+            f"{_strip(on, down, f'1x{on.height}', len(shown))}[{name}_down]",
+            f"[{name}_across][{name}_down]blend=all_mode=multiply[{name}]",
+        ]
+    matte = f"{label}0"
+    for number in range(1, len(crossed)):
+        joined = f"{label}_joined{number}"
+        chains.append(f"[{matte}][{label}{number}]blend=all_mode=lighten[{joined}]")
+        matte = joined
+    red, green, blue = channel_expressions(colour, on.fps)
+    chains += [
+        (
+            f"color=c=black:s=1x1:r={on.fps},trim=end_frame={len(shown)},format=gbrp"
+            f",{on_reel_time(on, shown)},geq=r='{red}':g='{green}':b='{blue}'"
+            f",scale={on.width}:{on.height}:flags=neighbor[{label}_colour]"
+        ),
+        f"[{label}_colour][{matte}]alphamerge,{just_before_each_frame(on)}[{label}_layer]",
+        f"[shot][{label}_layer]{LAYER_MIX}",
+    ]
+    return ";".join(chains)
 
 
 def layers_over_shot(

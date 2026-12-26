@@ -204,5 +204,5 @@ def gate(
     made = cached_layer("gate", made_from, frames, size, on.fps, on.cache)
     repeats = len(windows) - 1 if still else 0
     return layer_over_shot(
-        on, made, "gate", coloured_on_reel(colour, on.fps), repeats=repeats
+        on, made, "gate", coloured_on_reel(on, "gate", colour), repeats=repeats
     )

@@ -115,6 +115,14 @@ def footage_span(clip: Clip | Inset | Cell) -> tuple[float, float]:
     return clip.in_, clip.out
 
 
+def footage_runs_on(before: Clip, after: Clip) -> bool:
+    return (
+        before.file == after.file
+        and not (before.reverse or after.reverse)
+        and abs(after.in_ - footage_span(before)[1]) <= 1e-3
+    )
+
+
 def heard_footage(clip: Clip) -> tuple[float, float]:
     start, end = footage_span(clip)
     before = timing.clip_time(clip.speed, clip.sound_before or 0)

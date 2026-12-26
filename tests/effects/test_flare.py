@@ -1,3 +1,6 @@
+import tempfile
+from pathlib import Path
+
 import numpy as np
 import pytest
 from looks import look_frames, made_filter
@@ -7,7 +10,10 @@ BARE = {"ghosts": 0, "streak": 0, "ring": 0}
 
 
 def drawn(edge: int = EDGE, **settings) -> np.ndarray:
-    return look_frames("flare", edge, "black", frames=1, **settings)[0]
+    with tempfile.TemporaryDirectory() as cache:
+        folder = Path(cache)
+        frames = look_frames("flare", edge, "black", 1, cache=folder, **settings)
+    return frames[0]
 
 
 def ghosts_alone(**settings) -> np.ndarray:

@@ -1,125 +1,27 @@
-import random
-from typing import Annotated, NamedTuple
+from typing import Annotated
 
 from pydantic import Field
 
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
-    ColourKey,
     KeyedColour,
     KeyedFraction,
     Moving,
+    channels_on_frames,
+    covered_frames,
     effect,
-    screened_plane,
+    screened_layer,
     shown_frames,
 )
-from pocketmagpie.keys import FIRST_FREE_REGISTER, UNIT, Keyed, expression
-from pocketmagpie.layers.light import Plane, channel_shares, working_plane
+from pocketmagpie.keys import UNIT, Keyed, on_frames
+from pocketmagpie.layers import flare as drawing
+from pocketmagpie.layers.light import working_plane
 
 POINT = Keyed(-0.5, 1.5)
 SIZE = Keyed(0.05, 1)
 MOST_GHOSTS = 8
 ROWS = 270
-LIGHT_X, LIGHT_Y, REACH, STRENGTH, STREAK, RING, ACROSS, DOWN = range(
-    FIRST_FREE_REGISTER, FIRST_FREE_REGISTER + 8
-)
-CHANNEL_RING_RADII = (1.05, 1, 0.95)
-CORE_WHITENESS = 0.75
-
-
-class Ghost(NamedTuple):
-    past_the_centre: float
-    radius_per_size: float
-    brightness: float
-    hollow: bool
-    channels: tuple[float, float, float]
-
-
-def _ghosts(count: int, seed: int) -> list[Ghost]:
-    chance = random.Random(seed)
-    return [
-        Ghost(
-            past_the_centre=0.2 + (number + chance.random()) * 1.6 / count,
-            radius_per_size=chance.uniform(0.1, 0.65),
-            brightness=chance.uniform(0.12, 0.3),
-            hollow=chance.random() < 0.35,
-            channels=(
-                chance.uniform(0.5, 1),
-                chance.uniform(0.6, 1),
-                chance.uniform(0.6, 1),
-            ),
-        )
-        for number in range(count)
-    ]
-
-
-def _ghost_light(ghost: Ghost, channel: int, centre_x: float) -> str:
-    place_x = (
-        f"{centre_x:.6f}+({centre_x:.6f}-ld({LIGHT_X}))*{ghost.past_the_centre:.6f}"
-    )
-    place_y = f"0.5+(0.5-ld({LIGHT_Y}))*{ghost.past_the_centre:.6f}"
-    away = (
-        f"hypot(ld({ACROSS})-({place_x}),ld({DOWN})-({place_y}))"
-        f"/(ld({REACH})*{ghost.radius_per_size:.6f})"
-    )
-    shape = (
-        f"exp(-pow(({away}-0.9)/0.08,2))"
-        if ghost.hollow
-        else f"clip((1-{away})/0.12,0,1)*(0.5+0.5*min(1,pow({away},3)))"
-    )
-    return f"{ghost.brightness * ghost.channels[channel]:.6f}*{shape}"
-
-
-def _light(channel: int, share: str, ghosts: list[Ghost], centre_x: float) -> str:
-    from_x = f"(ld({ACROSS})-ld({LIGHT_X}))"
-    from_y = f"(ld({DOWN})-ld({LIGHT_Y}))"
-    away = f"hypot({from_x},{from_y})"
-    core = (
-        f"exp(-pow({away}/(0.09*ld({REACH})),2))*({share}+(1-{share})*{CORE_WHITENESS})"
-    )
-    halo = f"0.55*pow(max(0,1-{away}/(1.6*ld({REACH}))),3)*{share}"
-    thickness = f"max(0.004,0.012*ld({REACH}))"
-    streak = (
-        f"ld({STREAK})*{share}*pow(max(0,1-abs({from_x})/(5*ld({REACH}))),2)"
-        f"*(exp(-pow({from_y}/{thickness},2))+0.25*exp(-pow({from_y}/(4*{thickness}),2)))"
-    )
-    ring = (
-        f"0.6*ld({RING})*{share}*exp(-pow(({away}-{CHANNEL_RING_RADII[channel]}"
-        f"*0.8*ld({REACH}))/(0.03*ld({REACH})+0.003),2))"
-    )
-    ghosted = "".join(
-        f"+{_ghost_light(ghost, channel, centre_x)}*{share}" for ghost in ghosts
-    )
-    # ffmpeg's geq wraps values over 255 round to dark instead of clipping them
-    return f"min(255,255*ld({STRENGTH})*({core}+{halo}+{streak}+{ring}{ghosted}))"
-
-
-def _plane_light(
-    on: Canvas,
-    plane: Plane,
-    keyed: dict[str, tuple[Moving, Keyed]],
-    colour: str | list[ColourKey],
-    ghosts: list[Ghost],
-) -> str:
-    value = {
-        name: expression(keys, on.fps, bounds, variable="T")
-        for name, (keys, bounds) in keyed.items()
-    }
-    aspect = on.width / on.height
-    stored = (
-        f"st({LIGHT_X},({value['x']})*{aspect:.6f});st({LIGHT_Y},{value['y']})"
-        f";st({REACH},{value['size']});st({STRENGTH},{value['strength']})"
-        f";st({STREAK},{value['streak']});st({RING},{value['ring']})"
-        f";st({ACROSS},(X+0.5)/{plane.width}*{aspect:.6f})"
-        f";st({DOWN},(Y+0.5)/{plane.height})"
-    )
-    return ":".join(
-        f"{name}='{stored};{_light(channel, f'({share})', ghosts, aspect / 2)}'"
-        for channel, (name, share) in enumerate(
-            zip("rgb", channel_shares(colour, on.fps), strict=True)
-        )
-    )
 
 
 @effect(
@@ -177,17 +79,32 @@ def flare(
     ] = 0,
 ) -> str:
     """A lens flare: a light with a line through it, a ring and ghosts, screened over the video."""
-    shown = shown_frames(on)
-    if not shown or strength == 0:
+    if not shown_frames(on) or strength == 0:
         return "null"
-    plane = working_plane(on, ROWS)
-    keyed = {
-        "x": (x, POINT),
-        "y": (y, POINT),
-        "size": (size, SIZE),
-        "strength": (strength, UNIT),
-        "streak": (streak, UNIT),
-        "ring": (ring, UNIT),
-    }
-    pixels = _plane_light(on, plane, keyed, colour, _ghosts(ghosts, seed))
-    return screened_plane(on, plane, pixels, "flare")
+    x_on, y_on = (on_frames(at, on.fps, POINT) for at in (x, y))
+    size_on = on_frames(size, on.fps, SIZE)
+    strength_on, streak_on, ring_on = (
+        on_frames(share, on.fps, UNIT) for share in (strength, streak, ring)
+    )
+    covered = covered_frames(on)
+    channels = channels_on_frames(colour, on.fps, covered)
+    poses = [
+        drawing.Pose(
+            x=x_on(frame),
+            y=y_on(frame),
+            size=size_on(frame),
+            strength=strength_on(frame),
+            streak=streak_on(frame),
+            ring=ring_on(frame),
+            colour=tuple(channels(frame)),
+        )
+        for frame in covered
+    ]
+    made = drawing.layer(
+        poses,
+        drawing.scattered_ghosts(ghosts, seed),
+        working_plane(on, ROWS),
+        on.fps,
+        on.cache,
+    )
+    return screened_layer(on, made, "flare")

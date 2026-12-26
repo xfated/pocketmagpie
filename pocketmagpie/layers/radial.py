@@ -86,13 +86,14 @@ def radial_zoom(
     by_frame_count = motion("ld(4)")
     # perspective has no `t`, only `on`, which counts its own frames from 1.
     clock = f"st(4,(on-1+{first_frame})/{fps:.6f});"
-    if not isinstance(blur, list):
-        return _growing(label, clock, by_frame_count, f":enable='{enable}'")
+    blurred = f"*gt({by_time.spread},0)" if isinstance(blur, list) else ""
+    when = f":enable='{enable}{blurred}'"
+    grown = _growing(label, clock, by_frame_count, when)
+    if not blurred:
+        return grown
     # perspective is softer than scale, so a frame whose keys give no blur is scaled.
-    blurred = f"gt({by_time.spread},0)"
-    scaled_aim = by_time._replace(zoom=f"if({blurred},1,{by_time.zoom})")
-    when = f":enable='{enable}*{blurred}'"
-    return f",{_scaled(scaled_aim, width, height)}{_growing(label, clock, by_frame_count, when)}"
+    scaled_aim = by_time._replace(zoom=f"if(gt({by_time.spread},0),1,{by_time.zoom})")
+    return f",{_scaled(scaled_aim, width, height)}{grown}"
 
 
 def _nearest(zoom: str, spread: str) -> str:
@@ -144,35 +145,27 @@ def _magnified(
     )
 
 
-def _mixed(name: str, first: str, second: str, when: str) -> str:
+def _halved_together(name: str, first: str, second: str, joined: str) -> str:
     return (
         f"split=2[{name}a][{name}b];[{name}a]{first}[{name}c];"
-        f"[{name}b]{second}[{name}d];[{name}c][{name}d]mix=inputs=2{when}"
+        f"[{name}b]{second}[{name}d];[{name}c][{name}d]{joined}"
     )
 
 
 def _growing(label: str, clock: str, aim: Aim, when: str) -> str:
-    near = _nearest("ld(1)", "ld(2)")
     # Linear, perspective's default, on every stage took a barely blurred fine pattern from
-    # 57 to 45 (standard deviation at 540x960). Cubic on the first stage keeps 56. Cubic on
-    # every stage keeps 57 and took 1.4 times as long on 1080x1920.
-    stages = [
-        _mixed(
-            f"{label}_s0",
-            _magnified(clock, aim, near, when, "cubic"),
-            _magnified(clock, aim, f"{near}*{_step(1)}", when, "cubic"),
-            when,
-        )
-    ]
-    stages += [
-        _mixed(
-            f"{label}_s{stage}",
-            "null",
-            _magnified(clock, aim, _step(2**stage), when),
-            when,
-        )
-        for stage in range(1, STAGES)
-    ]
+    # 57 to 45 (standard deviation at 540x960). One cubic resize before the stages keeps
+    # nearly all of it. Cubic on every stage took 1.4 times as long on 1080x1920.
+    # blend's average took a tenth of the time of mix. It rounds down, so stages 2 and 3
+    # average the negative, which rounds up.
+    average = f"blend=all_mode=average{when}"
+    turned = f"{average},negate{when.replace(':enable', '=enable', 1)}"
+    sharp = _magnified(clock, aim, _nearest("ld(1)", "ld(2)"), when, "cubic")
+    stages = [sharp]
+    for stage in range(STAGES):
+        copy = _magnified(clock, aim, _step(2**stage), when)
+        joined = turned if stage in (1, 3) else average
+        stages.append(_halved_together(f"{label}_s{stage}", "null", copy, joined))
     return "," + ",".join(stages)
 
 
@@ -182,5 +175,7 @@ def _shrinking(label: str, aim: Aim, width: int, height: int, fill: str) -> str:
     for stage in range(STAGES):
         factor = f"(st(1,{aim.zoom});st(2,{aim.spread});{_step(2**stage)})"
         shrunk_copy = _shrunk(aim, factor, width, height, fill)
-        stages.append(_mixed(f"{label}_s{stage}", "null", shrunk_copy, ""))
+        stages.append(
+            _halved_together(f"{label}_s{stage}", "null", shrunk_copy, "mix=inputs=2")
+        )
     return "," + ",".join(stages)

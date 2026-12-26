@@ -40,6 +40,10 @@ mutate base="origin/main" only=".":
     echo "Functions that no new test runs:"
     uv run --no-sync mutmut results | sed -nE 's/__mutmut_[0-9]+: no tests$//p' | sort -u
 
+# Measure the work and memory of the effects this branch changed, or of the ones named
+effect-speed *names:
+    uv run --no-sync python -m scripts.effect_speed {{names}}
+
 # Remake the README's screenshots and demo reel from free Pexels clips
 screenshots:
     uv run --no-sync python -m scripts.screenshots

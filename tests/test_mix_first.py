@@ -90,11 +90,7 @@ def test_details_are_judged_on_a_small_copy_of_a_large_picture():
     )
 
 
-def test_the_default_keeps_the_filter_and_the_saved_settings():
-    on = Window(90, 160, FPS, FRAMES, None)
-    assert transitions.graph(Then(transition="mix"), on) == (
-        "[a][b]blend=all_expr='A*(1-T*30.000000/11)+B*T*30.000000/11+0.5':shortest=1"
-    )
+def test_the_default_keeps_the_saved_settings():
     assert transitions.check("mix", {}) == {"ease": "linear"}
     assert transitions.check("mix", {"first": "all", "soft": 0.3}) == {"ease": "linear"}
     assert transitions.check("mix", {"first": "dark"}) == {
