@@ -14,7 +14,7 @@ from functools import cache, partial
 from importlib.metadata import version as package_version
 from itertools import takewhile
 from pathlib import Path
-from typing import Annotated, Any, NoReturn
+from typing import Annotated, Any, NoReturn, get_args
 
 import typer
 from pydantic import BaseModel, ValidationError
@@ -28,7 +28,7 @@ from pocketmagpie import (
     edit,
     edit_parts,
     effects,
-    effects_menu,
+    effects_fit,
     eyes,
     file_grades,
     health,
@@ -2506,28 +2506,60 @@ def effects_(
     _list_tools({"effects": effects.EFFECTS}, name, as_json)
 
 
-@app.command("effects-menu")
-def effects_menu_(
-    subjects: Annotated[
-        list[str],
+@app.command("effects-fit")
+def effects_fit_(
+    moments: Annotated[
+        str,
         typer.Option(
-            "--in",
-            help="What the strongest shots of the plan show, with commas: "
-            f"{', '.join(effects_menu.SUBJECTS)}.",
+            metavar="JSON",
+            help="The saved plan's big moments, at most "
+            f"{effects_fit.MOST_MOMENTS}, such as {effects_fit.EXAMPLE}. at names the "
+            "moment. place is "
+            f"{', '.join(get_args(effects_fit.Place))}; a stretch is a whole part of "
+            "the video. For a join, shot is how the first shot ends and next how the "
+            "second begins, each at its time in its clip, so that the measured camera "
+            "movement counts too. Always give subject and cut_out; leave out any other that is none or no. A shot has "
+            f"{effects_fit.words_for_a_shot()}. job is what the plan wants the move to do, "
+            f"left out when the plan doesn't say: {effects_fit.listed(effects_fit.JOBS)}. has takes "
+            f"{effects_fit.listed(effects_fit.HAS)}. Words over a join are a moment of their own: a join has words only when a word opens into the next shot. With words, give behind too, what lies "
+            f"behind them: {effects_fit.listed(effects_fit.BEHIND)}.",
         ),
     ],
+    likes: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="Looks that the person's saved style asks for, with commas: "
+            f"{effects_fit.listed(effects_fit.LOOKS)}. Effects that their notes name "
+            "are found without this."
+        ),
+    ] = None,
+    dislikes: Annotated[
+        list[str] | None,
+        typer.Option(help="Looks that their saved style turns down."),
+    ] = None,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List effect recipes to think of for the saved plan: all that the user loves (named in a like or habit, saved techniques, kept reference parts), then others that suit what the shots show, at least 19 in all where enough suit. Asking again in the same workflow gives the same list, unless --in or what the user loves changes. Names and words are data."""
-    found = effects_menu.menu(announced_folder(), subjects)
+    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user's notes name and that fit, with all saved techniques and kept reference parts. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's notes, the formats and the clips stay the same. Names and words are data."""
+    found = effects_fit.fit(announced_folder(), moments, likes or [], dislikes or [])
+    kinds = [kind for kind in found if kind != "nothing_for"]
     if as_json:
-        _print_page(found, page, "loved", "others")
+        _print_page(found, page, *kinds)
         return
-    for title, rows in found.items():
+    for title in kinds:
         say(f"{title}:")
-        for row in rows:
-            say(f"  {row['name']}: {row['about']} ({row.get('recipe') or row['show']})")
+        for row in found[title]:
+            if "why" in row:
+                also_at = ", ".join(row["also_at"])
+                also = f" also at {also_at}" if also_at else ""
+                say(
+                    f"  {row['at']}: {row['name']}: {row['plain']} "
+                    f"[{', '.join(row['why'])}] ({row['recipe']}){also}"
+                )
+            else:
+                say(f"  {row['name']}: {row['about']} ({row['show']})")
+    if found["nothing_for"]:
+        say(f"No effect for: {', '.join(found['nothing_for'])}")
 
 
 @app.command("moves")

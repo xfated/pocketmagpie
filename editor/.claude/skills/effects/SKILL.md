@@ -211,7 +211,22 @@ Read `cut-outs.md` first.
 - **Call-out that follows**: a dot, a leader line and a name that stay with a moving thing
 - **Sticker from the footage**: a thing out of a clip as a picture of its own
 
-### Words
+### Text styles
+How the letters look. One for a title, on any font. It can go with a text animation: put the settings of both in one `text`,
+or in each one where the recipe has several. **Knockout stack** uses `mask`, so nothing that wipes goes with it, and glass
+and neon turn only with `depth` 0.
+- **Hollow echo**: hollow copies stack above and below a filled word
+- **Inverting word**: letters that turn the picture behind them to its opposite
+- **Gradient word**: a word that fades from one colour to another
+- **Liquid Glass title**: clear glass letters that bend the shot
+- **Softer Liquid Glass title**: the same for busy footage
+- **Neon title**: letters blink on like a neon sign, then glow. Over a dark or dim shot
+- **Knockout stack**: one word with another cut out of it
+- **Highlighter**: a marker stroke under words once they are read
+- **Paper label**: words on a torn strip of paper
+
+### Text animations
+How words arrive or change. One for a title, if it helps. A change of colour can't be seen on clear glass or hollow letters, and it covers a gradient.
 - **Words on the beats**: a name arrives word by word with a click each
 - **Lyric words one at a time**: each word alone in the middle, swapped on its time
 - **Title that swings in**: deep letters turn from edge-on
@@ -220,20 +235,14 @@ Read `cut-outs.md` first.
 - **Masked title**: lines rise from behind their own edge and leave upwards
 - **Words that land white and turn red**: keyed place and colour, for words that hit
 - **Font flicker**: a held word swaps through fonts
-- **Hollow echo**: hollow copies stack above and below a filled word
-- **Inverting word**: letters that turn the picture behind them to its opposite
-- **Gradient word**: a word that fades from one colour to another
-- **Liquid Glass title**: clear glass letters that bend the shot
-- **Softer Liquid Glass title**: the same for busy footage
-- **Neon title**: letters blink on like a neon sign, then glow. Over a dark or dim shot
-- **Knockout stack**: one word with another cut out of it
-- **Video inside a word**: another clip plays inside a short word. Can go on as **Word opens into the next shot**
 - **Flying light brings in a title**: a light flies in and writes the words as it goes
+- **Counter**: a number that counts up and settles
+
+### Words with the shot
+- **Video inside a word**: another clip plays inside a short word. Can go on as **Word opens into the next shot**
 - **Light that leaves its source**: a lamp, sun or window of the shot lights up and lets a light fly. Starts any flying light
-- **Highlighter**: a marker stroke under words once they are read
 - **Underline**: a quick, uneven swipe under a word
 - **Cross out**: two strokes over what is wrong
-- **Paper label**: words on a torn strip of paper
 - **Button**: a plate opens as its words pop, then a tap
 - **Dim for a title**: the shot dims and stays dim under the words
 
@@ -245,7 +254,6 @@ A line can travel: end one where the next thing starts.
 - **Still call-out**: a dot, a line and a name over a shot that holds still
 - **Grid lines**: draw themselves over a still shot and stay. Leaves cells that clips can land in
 - **Dividers only**: lines between panels with no outer edge
-- **Counter**: a number that counts up and settles
 - **Bar chart**: bars grow while their numbers count
 - **Percent ring**: a ring fills to a share
 - **Line chart**: a line draws on through its values

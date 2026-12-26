@@ -1,0 +1,752 @@
+import json
+import os
+import subprocess
+import sys
+from collections import Counter
+from datetime import datetime
+from typing import get_args
+
+import pytest
+from helpers import disc_clip, every_page, fails, ffmpeg, pmag
+from typer.testing import CliRunner
+
+from pocketmagpie import (
+    analyse,
+    effect_recipes,
+    effects_fit,
+    reference_parts,
+    techniques,
+)
+from pocketmagpie.chat import KIT
+from pocketmagpie.cli import app
+from pocketmagpie.motion import STEP_SECONDS, MotionStep
+from pocketmagpie.scan import library, scan
+from pocketmagpie.state import open_folder
+from pocketmagpie.taste import add_taste
+
+
+@pytest.fixture
+def trip(tmp_path):
+    folder = tmp_path / "trip"
+    folder.mkdir()
+    open_folder(folder)
+
+
+@pytest.fixture
+def planned(trip):
+    pmag("plan", "save", "A walk to the lake")
+
+
+@pytest.fixture
+def index(monkeypatch):
+    def use(**entries):
+        made = {
+            name.replace("_", " "): effects_fit.Entry.model_validate(
+                {"places": ["moment"], "bold": 2, "plain": f"About {name}"} | entry
+            )
+            for name, entry in entries.items()
+        }
+        monkeypatch.setattr(effects_fit, "index", lambda: made)
+
+    return use
+
+
+def shot(**shown):
+    return {"subject": "view", "cut_out": "no"} | shown
+
+
+def moment(at="1", place="moment", has=(), **shown):
+    return {"at": at, "place": place, "shot": shot(**shown), "has": list(has)}
+
+
+def join(at="1", first=None, then=None, has=()):
+    return {
+        "at": at,
+        "place": "join",
+        "shot": shot(**(first or {})),
+        "next": shot(**(then or {})),
+        "has": list(has),
+    }
+
+
+def fit(*moments, **looks):
+    given = [part for name, look in looks.items() for part in (f"--{name}", look)]
+    return pmag("effects-fit", "--moments", json.dumps(moments or [moment()]), *given)
+
+
+def refusal(given, *more):
+    return fails("effects-fit", "--moments", given, *more)
+
+
+def names(rows):
+    return [row["name"] for row in rows]
+
+
+def note(name, kind="like"):
+    add_taste(kind, name, "effects")
+
+
+def test_every_recipe_has_an_entry_and_no_entry_is_without_a_recipe():
+    assert set(effects_fit.index()) == set(effect_recipes.recipes())
+
+
+def test_the_index_asks_only_for_what_a_shot_can_have():
+    known = {
+        name: set(get_args(field.annotation))
+        for name, field in effects_fit.Shown.model_fields.items()
+    } | {
+        "camera": set(get_args(effects_fit.Camera)),
+        "behind": set(effects_fit.BEHIND),
+    }
+    for name, entry in effects_fit.index().items():
+        assert set(entry.looks) <= effects_fit.LOOKS.keys(), name
+        for conditions in (entry.needs, entry.asks):
+            assert "next" not in conditions or "join" in entry.places, name
+            assert "next" not in entry.needs or entry.places == ["join"], name
+            for wanted in conditions.values():
+                for word, values in wanted.items():
+                    assert set(values) <= known[word], name
+
+
+def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
+    planned, index
+):
+    index(
+        Tide={
+            "places": ["join"],
+            "needs": {"next": {"water": ["calm", "wild"]}},
+            "asks": {"shot": {"light": ["sun"]}},
+            "has": ["words"],
+        }
+    )
+    found = fit(join("2.68", {"light": "sun"}, {"water": "wild"}, ["words"]))
+    assert found["transitions"] == [
+        {
+            "at": "2.68",
+            "name": "Tide",
+            "plain": "About Tide",
+            "why": ["next: water wild", "shot: light sun", "has words"],
+            "bold": 2,
+            "recipe": effect_recipes.recipe_row("Tide", "")["recipe"],
+            "also_at": [],
+        }
+    ]
+    assert found["effects"] == []
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"places": ["ending"]},
+        {"needs": {"shot": {"water": ["calm"], "subject": ["view"]}}},
+        {"has": ["words"]},
+        {"bold": 1},
+        {"shape": "wide"},
+    ],
+    ids=["place", "need", "has", "helper", "shape"],
+)
+def test_an_effect_that_cannot_work_is_ruled_out(planned, index, entry):
+    index(Tide=entry)
+    found = fit()
+    assert found["effects"] == []
+    assert found["nothing_for"] == ["1"]
+
+
+def test_a_need_of_one_shot_is_not_met_by_the_other(planned, index):
+    index(
+        Tide={"places": ["join"], "needs": {"next": {"water": ["calm"]}}},
+        Clones={"places": ["join"], "needs": {"shot": {"water": ["calm"]}}},
+    )
+    calm = {"water": "calm"}
+    assert names(fit(join(first=calm))["transitions"]) == ["Clones"]
+    assert names(fit(join(then=calm))["transitions"]) == ["Tide"]
+
+
+def test_what_a_shot_asks_for_counts_more_than_a_need_that_is_met(planned, index):
+    view, flat = {"subject": ["view"]}, {"horizon": ["flat"]}
+    index(
+        Tide={},
+        Clones={"needs": {"shot": view}},
+        Echo={"asks": {"shot": flat}},
+        Mirror={"needs": {"shot": view}, "asks": {"shot": flat}},
+        Landing={"asks": {"shot": {"water": ["wild"]}}},
+    )
+    found = names(fit(moment(horizon="flat"))["effects"])
+    assert found[:3] == ["Mirror", "Echo", "Clones"]
+    assert set(found[3:]) == {"Tide", "Landing"}
+
+
+@pytest.fixture
+def measured(planned, tmp_path):
+    disc_clip(tmp_path / "trip")
+    folder = open_folder(tmp_path / "trip")
+    [file] = library(folder).files
+    features = analyse.clip_features(folder, file)
+
+    def move(*steps):
+        features.steps = [
+            MotionStep(
+                start=number * STEP_SECONDS,
+                **({"dx": 0, "dy": 0, "zoom": 0, "jitter": 0} | step),
+            )
+            for number, step in enumerate(steps)
+        ]
+        features.save(analyse._features_path(folder, file))
+
+    return move
+
+
+STILL, PUSH = {}, {"zoom": 1}
+
+
+@pytest.mark.parametrize(
+    "step, camera",
+    [
+        (STILL, "still"),
+        ({"dx": 1}, "sideways"),
+        ({"dx": -1}, "sideways"),
+        ({"dy": 1}, "up_down"),
+        ({"dy": -1}, "up_down"),
+        (PUSH, "forward"),
+        ({"zoom": -1}, "back"),
+        ({"jitter": 1}, "shaky"),
+    ],
+)
+def test_the_camera_is_what_was_measured(measured, index, step, camera):
+    measured(step, step, step, step)
+    index(
+        **{
+            each: {"needs": {"shot": {"camera": [each]}}}
+            for each in get_args(effects_fit.Camera)
+        }
+    )
+    [row] = fit(moment(clip="c001", time=1))["effects"]
+    assert row["name"].replace(" ", "_") == camera
+    assert row["why"] == [f"shot: camera {camera}"]
+
+
+ANY_CAMERA = {"camera": list(get_args(effects_fit.Camera))}
+
+
+@pytest.mark.parametrize("time", [0.8, 1, 1.2])
+def test_a_join_looks_back_from_the_end_and_ahead_from_the_start(measured, index, time):
+    measured(STILL, STILL, PUSH, PUSH)
+    index(Tide={"places": ["join"], "asks": {"shot": ANY_CAMERA, "next": ANY_CAMERA}})
+    at = {"clip": "c001", "time": time}
+    [row] = fit(join(first=at, then=at))["transitions"]
+    assert row["why"] == ["shot: camera still", "next: camera forward"]
+
+
+def test_the_first_and_the_last_moment_of_a_clip_are_measured_too(measured, index):
+    measured(STILL, PUSH, PUSH)
+    index(
+        Tide={"places": ["join"], "asks": {"shot": ANY_CAMERA}},
+        Clones={"asks": {"shot": ANY_CAMERA}},
+    )
+    start, end = ({"clip": "c001", "time": time} for time in (0, 2))
+    found = fit(join("1", first=start), moment("2", **end))
+    assert found["transitions"][0]["why"] == ["shot: camera still"]
+    assert found["effects"][0]["why"] == ["shot: camera forward"]
+
+
+def test_a_photo_holds_still_at_any_time(planned, tmp_path, index):
+    index(Tide={"asks": {"shot": ANY_CAMERA}})
+    folder = tmp_path / "trip"
+    ffmpeg("-f", "lavfi", "-i", "color=s=320x240", "-frames:v", 1, folder / "p.jpg")
+    scan(open_folder(folder))
+    [row] = fit(moment(clip="c001", time=9))["effects"]
+    assert row["why"] == ["shot: camera still"]
+
+
+def test_a_camera_that_was_not_measured_is_to_check(planned, index):
+    still = {"camera": ["still"]}
+    index(Tide={"places": ["join"], "needs": {"shot": still, "next": still}})
+    [row] = fit(join())["transitions"]
+    assert row["why"] == [
+        "check that shot has camera still",
+        "check that next has camera still",
+    ]
+
+
+def test_a_shot_must_name_a_known_clip_and_a_time_in_it(measured):
+    for wrong, said in (
+        ({"clip": "c009", "time": 1}, "c009 isn't a clip"),
+        ({"clip": "c001", "time": 9}, "2 seconds long"),
+        ({"clip": "c001"}, "clip and time go together"),
+        ({"time": 1}, "clip and time go together"),
+    ):
+        assert said in refusal(json.dumps([moment(**wrong)]))
+
+
+@pytest.mark.parametrize(
+    "formats, fitting",
+    [
+        ("landscape_1080", {"Tide"}),
+        ("reels_vertical", {"Clones"}),
+        ("square", {"Clones"}),
+        ("reels_vertical,landscape_1080", {"Tide", "Clones"}),
+    ],
+)
+def test_effects_for_another_video_shape_are_left_out(planned, index, formats, fitting):
+    index(Tide={"shape": "wide"}, Clones={"shape": "upright"})
+    pmag("set", f"formats={formats}")
+    found = fit()["effects"]
+    assert set(names(found)) == fitting
+    if len(fitting) == 2:
+        assert {row["why"][0] for row in found} == {
+            "only for the wide format",
+            "only for the upright format",
+        }
+    note("Tide")
+    note("Clones")
+    assert set(names(fit()["loved"])) == fitting
+
+
+def test_every_moment_gets_its_best_before_any_gets_a_second(planned, index):
+    calm = {"needs": {"shot": {"water": ["calm"]}}}
+    index(Tide=calm, Clones=calm, Landing={"needs": {"shot": {"horizon": ["flat"]}}})
+    found = fit(moment("1", water="calm"), moment("2", horizon="flat"))["effects"]
+    assert [row["at"] for row in found] == ["1", "1", "2"]
+
+
+def test_a_moment_with_one_fitting_effect_gets_it_before_others_do(planned, index):
+    calm, flat = {"water": ["calm"]}, {"horizon": ["flat"]}
+    index(
+        Tide={"places": ["moment", "ending"], "asks": {"shot": calm}},
+        Clones={"needs": {"shot": calm}},
+        Echo={"needs": {"shot": flat}},
+    )
+    found = fit(moment("1", water="calm"), moment("2", place="ending"))
+    assert [(row["at"], row["name"]) for row in found["effects"]] == [
+        ("1", "Clones"),
+        ("2", "Tide"),
+    ]
+
+
+def test_joins_and_other_moments_have_a_list_each_and_no_effect_comes_twice(planned):
+    found = fit(join("1"), moment("2"), join("3"), moment("4", has=["words"]))
+    for kind, at in (("transitions", {"1", "3"}), ("effects", {"2", "4"})):
+        assert len(found[kind]) == effects_fit.SHOWN_OF_A_KIND
+        assert len(set(names(found[kind]))) == effects_fit.SHOWN_OF_A_KIND
+        assert {row["at"] for row in found[kind]} == at
+
+
+def test_no_moment_goes_without_when_there_are_many(planned):
+    found = fit(*[join(str(number)) for number in range(12)])
+    assert len(found["transitions"]) == 24
+    assert found["nothing_for"] == []
+
+
+def test_a_look_that_was_used_makes_room_for_another(planned, index):
+    papers = ["Clones", "Mirror", "Landing", "Snap-in", "Counter", "Route"]
+    index(
+        Tide={"places": ["opening"], "looks": ["paper"]},
+        Echo={"looks": ["glow"]},
+        **{name: {"looks": ["paper"]} for name in papers},
+    )
+    found = fit(moment("1", place="opening"), moment("2"))["effects"]
+    assert names(found)[:2] == ["Tide", "Echo"]
+
+
+def test_a_liked_look_comes_first_only_where_it_can_work(planned, index):
+    index(
+        Tide={"asks": {"shot": {"subject": ["view"]}}},
+        Clones={"looks": ["glow"]},
+        Echo={"looks": ["glow"], "needs": {"shot": {"water": ["wild"]}}},
+        Whip={"looks": ["glow"], "bold": 1},
+        Mirror={"looks": ["paper"]},
+    )
+    assert names(fit()["effects"])[0] == "Tide"
+    found = fit(likes="glow,film", dislikes="paper")["effects"]
+    assert set(names(found)) == {"Clones", "Whip", "Tide"}
+    assert names(found)[0] in {"Clones", "Whip"}
+    assert found[0]["why"] == ["they like glow"]
+
+
+def test_an_effect_that_a_note_names_stays_even_with_a_disliked_look(planned, index):
+    index(Tide={"looks": ["paper"]})
+    note("Tide")
+    assert names(fit(dislikes="paper")["loved"]) == ["Tide"]
+
+
+@pytest.mark.parametrize("liked, others", [(0, 6), (2, 4), (5, 3), (10, 3)])
+def test_loved_come_first_and_at_least_3_others(planned, index, liked, others):
+    entries = list(effect_recipes.recipes())[:20]
+    index(**{name: {} for name in entries})
+    for name in entries[:liked]:
+        note(name)
+    found = fit()
+    assert sorted(names(found["loved"])) == sorted(entries[:liked])
+    assert len(found["effects"]) == others
+    assert not set(names(found["effects"])) & set(entries[:liked])
+
+
+def test_loved_effects_leave_the_transitions_their_places(planned, index):
+    recipes = list(effect_recipes.recipes())
+    index(
+        **{name: {} for name in recipes[:4]},
+        **{name: {"places": ["join"]} for name in recipes[4:14]},
+    )
+    for name in recipes[:4]:
+        note(name)
+    assert len(fit(moment("1"), join("2"))["transitions"]) == 6
+
+
+def test_a_loved_helper_is_listed_but_only_where_it_fits(planned, index):
+    index(Tide={"bold": 1}, Clones={"needs": {"shot": {"water": ["wild"]}}})
+    note("Tide")
+    note("Clones")
+    found = fit()
+    assert names(found["loved"]) == ["Tide"]
+    assert found["nothing_for"] == []
+
+
+def test_loved_effects_stand_at_their_best_moment_the_best_match_first(planned, index):
+    index(Tide={}, Clones={"asks": {"shot": {"water": ["calm"]}}})
+    note("Tide")
+    note("Clones")
+    found = fit(moment("1"), moment("2", water="calm"))["loved"]
+    assert [(row["name"], row["at"]) for row in found] == [
+        ("Clones", "2"),
+        ("Tide", "1"),
+    ]
+
+
+def test_saved_techniques_follow_the_loved_recipes_and_take_no_place(planned, index):
+    recipes = list(effect_recipes.recipes())[:12]
+    index(**{name: {} for name in recipes})
+    note(recipes[0])
+    keep_technique("slow_door")
+    reference_parts.folder().mkdir(parents=True)
+    reference_parts.Part(
+        name="paper_flip",
+        about="A page turns",
+        length=1,
+        by="claude",
+        at=datetime.now().astimezone(),
+    ).save(reference_parts.folder() / "paper_flip.json")
+    found = fit()
+    assert names(found["loved"]) == [recipes[0], "slow_door", "paper_flip"]
+    assert [row["show"] for row in found["loved"][1:]] == [
+        "pmag technique show slow_door --json",
+        "pmag reference parts --json",
+    ]
+    assert len(found["effects"]) == effects_fit.SHOWN_OF_A_KIND - 1
+
+
+def keep_technique(name):
+    techniques.folder().mkdir(parents=True)
+    techniques.Technique(
+        name=name,
+        about="A door opens",
+        length=1,
+        shots=1,
+        holes=[],
+        fragment={},
+        by="claude",
+        at=datetime.now().astimezone(),
+    ).save(techniques.folder() / f"{name}.json")
+
+
+def test_a_disliked_effect_is_left_out_even_if_liked(planned, index):
+    index(Tide={}, Clones={})
+    note("Tide")
+    note("Never Tide again", "dislike")
+    found = fit()
+    assert found["loved"] == []
+    assert names(found["effects"]) == ["Clones"]
+
+
+def test_asking_again_gives_the_same_list_and_another_workflow_another(planned):
+    first = fit()
+    assert fit() == first
+    pmag("workflow", "new", "second")
+    pmag("plan", "save", "A walk to the lake")
+    second = fit()
+    assert second != first
+    pmag("plan", "save", "A later plan")
+    assert fit() == second
+
+
+def test_the_list_is_the_same_in_every_process(planned):
+    asked = ["effects-fit", "--moments", json.dumps([join("1"), moment("2")]), "--json"]
+    answers = {
+        subprocess.run(
+            [sys.executable, "-m", "pocketmagpie", *asked],
+            env=os.environ | {"PYTHONHASHSEED": seed},
+            capture_output=True,
+            check=True,
+        ).stdout
+        for seed in ("1", "2")
+    }
+    assert len(answers) == 1
+
+
+def test_what_a_moment_has_counts_as_much_as_a_need(planned, index):
+    index(Tide={}, Clones={"has": ["words"]}, Mirror={}, Echo={})
+    assert names(fit(moment(has=["words"]))["effects"])[0] == "Clones"
+
+
+def test_a_moment_that_a_loved_effect_also_fits_has_something(planned, index):
+    index(Tide={})
+    note("Tide")
+    found = fit(moment("1"), moment("2"))
+    assert len(found["loved"]) == 1
+    assert found["nothing_for"] == []
+
+
+def test_moments_without_any_effect_are_named(planned, index):
+    index(Tide={"asks": {"shot": {"water": ["calm"]}}})
+    found = fit(moment("1", water="calm"), moment("2"), join("3"))
+    assert names(found["effects"]) == ["Tide"]
+    assert found["nothing_for"] == ["2", "3"]
+
+
+def test_without_json_the_rows_are_printed(planned, index):
+    index(Tide={"needs": {"shot": {"water": ["calm"]}}})
+    given = json.dumps([moment("1", water="calm"), moment("2")])
+    result = CliRunner().invoke(app, ["effects-fit", "--moments", given])
+    assert "1: Tide: About Tide [shot: water calm]" in result.stdout
+    assert "No effect for: 2" in result.stdout
+
+
+def test_a_long_answer_comes_in_pages(planned, index):
+    recipes = list(effect_recipes.recipes())
+    index(**{name: {"plain": "word " * 60} for name in recipes})
+    for start in range(0, len(recipes), 8):
+        add_taste("like", ", ".join(recipes[start : start + 8]), "effects")
+    pages = every_page("effects-fit", "--moments", json.dumps([moment()]))
+    assert len(pages) > 1
+    assert sum(len(page["loved"]) for page in pages) == len(recipes)
+
+
+def test_it_waits_for_a_saved_plan(trip):
+    assert "pmag plan save" in refusal(json.dumps([moment()]))
+
+
+@pytest.mark.parametrize(
+    "given, said",
+    [
+        ([moment(water="snow")], "mirror"),
+        ([moment(place="middle")], "opening"),
+        ([moment(has=["snow"])], "many_clips"),
+        ([], "at least 1"),
+        ([moment()] * 13, "at most 12"),
+        ([{"at": "1", "place": "moment"}], "shot"),
+        ([moment(extra=1)], "extra"),
+        ([moment(place="join")], "next"),
+        ([join() | {"place": "moment"}], "next"),
+    ],
+)
+def test_wrong_moments_are_refused(planned, given, said):
+    refused = refusal(json.dumps(given))
+    assert said in refused.lower()
+    assert "Fix:" in refused
+
+
+def test_an_unknown_look_is_refused_with_the_known_ones(planned):
+    given = json.dumps([moment()])
+    for option in ("--likes", "--dislikes"):
+        assert f"{option} takes clean (" in refusal(given, option, "nice")
+
+
+def test_text_that_is_not_json_is_refused(planned):
+    assert "Fix:" in refusal("[{")
+
+
+def with_job(job, **moment_words):
+    return moment(**moment_words) | {"job": job}
+
+
+def test_a_move_that_does_another_job_is_ruled_out(planned, index):
+    index(Slam={"jobs": ["hit"]}, Drift={"jobs": ["soft"]})
+    assert names(fit(with_job("soft"))["effects"]) == ["Drift"]
+
+
+def test_the_job_counts_more_than_what_the_picture_shows(planned, index):
+    index(
+        Any={"asks": {"shot": {"subject": ["view"]}}},
+        Drift={"jobs": ["soft"]},
+    )
+    best, second = fit(with_job("soft"))["effects"]
+    assert (best["name"], best["why"]) == ("Drift", ["job: soft"])
+    assert second["name"] == "Any"
+
+
+def test_no_job_rules_nothing_out(planned, index):
+    index(Slam={"jobs": ["hit"]}, Drift={"jobs": ["soft"]})
+    found = fit()["effects"]
+    assert set(names(found)) == {"Slam", "Drift"}
+    assert all(row["why"] == [] for row in found)
+
+
+def test_an_unknown_job_says_which_there_are(planned):
+    said = refusal(json.dumps([with_job("wow")]))
+    for job in effects_fit.JOBS:
+        assert job in said
+
+
+def test_every_moment_gets_a_choice(planned, index):
+    index(**{f"E{number}": {} for number in range(20)})
+    found = fit(*(moment(str(number)) for number in range(5)))["effects"]
+    assert Counter(row["at"] for row in found) == {str(n): 2 for n in range(5)}
+
+
+def test_an_effect_says_where_else_it_fits_as_well(planned, index):
+    index(
+        Anywhere={"jobs": ["hit", "soft"]},
+        Slam={"jobs": ["hit"], "asks": {"shot": {"subject": ["view"]}}},
+        Drift={"jobs": ["soft"]},
+    )
+    found = fit(with_job("hit", at="1"), with_job("soft", at="2"))["effects"]
+    where = {row["name"]: (row["at"], row["also_at"]) for row in found}
+    assert where == {"Slam": ("1", []), "Anywhere": ("1", ["2"]), "Drift": ("2", [])}
+
+
+def titled(behind=None, **moment_words):
+    return moment(has=["words"], **moment_words) | {"behind": behind}
+
+
+NEON = {"kind": "text style", "needs": {"shot": {"behind": ["dark"]}}, "has": ["words"]}
+PLAIN_WIPE = {"kind": "text animation", "bold": 1, "has": ["words"]}
+
+
+def test_text_styles_and_animations_come_apart_from_effects(planned, index):
+    index(Neon=NEON, Wipe=PLAIN_WIPE, Trace={})
+    found = fit(titled("dark"))
+    assert names(found["text_styles"]) == ["Neon"]
+    assert found["text_styles"][0]["why"] == ["shot: behind dark", "has words"]
+    assert names(found["text_animations"]) == ["Wipe"]
+    assert names(found["effects"]) == ["Trace"]
+
+
+def test_without_words_no_text_style_or_animation_is_offered(planned):
+    found = fit(moment() | {"behind": "dark"})
+    assert found["text_styles"] == found["text_animations"] == []
+
+
+def test_a_text_style_that_cannot_be_read_there_is_ruled_out(planned, index):
+    index(Neon=NEON)
+    assert fit(titled("bright"))["text_styles"] == []
+
+
+def test_without_what_lies_behind_the_words_a_style_says_what_to_check(planned, index):
+    index(Neon=NEON)
+    assert "check that shot has behind dark" in fit(titled())["text_styles"][0]["why"]
+
+
+def test_a_text_style_alone_leaves_a_moment_without_an_effect(planned, index):
+    index(Neon=NEON)
+    assert fit(titled("dark"))["nothing_for"] == ["1"]
+
+
+def test_every_text_recipe_of_the_index_needs_words_or_numbers():
+    for name, entry in effects_fit.index().items():
+        if entry.kind != "effect":
+            assert entry.has in (["words"], ["numbers"]), name
+
+
+def test_the_guide_lists_text_recipes_in_the_group_that_the_index_gives():
+    guide = (KIT / effect_recipes.EFFECTS_SKILL / "SKILL.md").read_text()
+    for heading, kind in (
+        ("### Text styles", "text style"),
+        ("### Text animations", "text animation"),
+    ):
+        listed = guide.split(f"{heading}\n")[1].split("\n### ")[0]
+        in_the_index = {
+            name for name, each in effects_fit.index().items() if each.kind == kind
+        }
+        assert {
+            name for name in effect_recipes.recipes() if f"**{name}**:" in listed
+        } == (in_the_index)
+
+
+def test_a_simple_transition_is_offered(planned, index):
+    index(Whip={"places": ["join"], "bold": 1}, Vignette={"bold": 1})
+    found = fit(join("1"), moment("2"))
+    assert names(found["transitions"]) == ["Whip"]
+    assert found["effects"] == []
+
+
+def test_a_moment_served_by_an_effect_from_elsewhere_is_not_left_without(
+    planned, index
+):
+    index(Slam={"jobs": ["hit"]})
+    found = fit(with_job("hit", at="1"), with_job("hit", at="2"))
+    assert found["effects"][0]["also_at"] == ["2"]
+    assert found["nothing_for"] == []
+
+
+NO_BOLD_EFFECT_DOES_IT = {("ending", "carry")}
+
+
+def test_every_job_has_an_effect_for_every_place():
+    offered = {
+        (place, job)
+        for entry in effects_fit.index().values()
+        if entry.kind == "effect"
+        for place in entry.places
+        for job in entry.jobs
+    }
+    wanted = {
+        (place, job)
+        for place in ("opening", "join", "moment", "ending")
+        for job in effects_fit.JOBS
+    }
+    assert wanted - offered == NO_BOLD_EFFECT_DOES_IT
+
+
+def test_a_text_style_says_which_other_titles_it_fits(planned, index):
+    index(Neon=NEON)
+    found = fit(*(titled("dark", at=str(number)) for number in range(5)))
+    assert found["text_styles"][0]["also_at"] == ["1", "2", "3", "4"]
+
+
+def test_a_loved_text_style_is_not_measured_against_effects(planned, index):
+    index(Neon=NEON, Slam={"jobs": ["hit"]})
+    note("Neon")
+    found = fit(titled("dark", at="1"), titled("dark", at="2") | {"job": "hit"})
+    assert found["loved"][0]["also_at"] == ["2"]
+
+
+def test_moments_with_the_same_name_do_not_hide_each_other(planned, index):
+    index(Slam={"jobs": ["hit"]})
+    assert fit(with_job("hit"), with_job("soft"))["nothing_for"] == ["1"]
+
+
+def test_a_helper_for_joins_and_moments_is_offered_only_at_the_join(planned, index):
+    index(Flare={"places": ["join", "moment"], "bold": 1})
+    found = fit(join("1"), moment("2"))
+    assert (names(found["transitions"]), found["effects"]) == (["Flare"], [])
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        (with_job("carry", place="ending"), "no next picture"),
+        (join() | {"behind": "dark"}, "a moment of their own"),
+    ],
+)
+def test_words_that_mean_nothing_at_a_place_are_refused(planned, given, said):
+    assert said in refusal(json.dumps([given]))
+
+
+def test_without_json_a_row_says_where_else_it_fits(planned, index):
+    index(Slam={"jobs": ["hit"]})
+    given = json.dumps([with_job("hit", at="1"), with_job("hit", at="2")])
+    printed = CliRunner().invoke(app, ["effects-fit", "--moments", given]).output
+    assert "also at 2" in printed
+
+
+def test_a_note_names_an_effect_by_its_whole_longest_name_with_its_capital(
+    planned, index
+):
+    index(Clones={}, Clones_of_light={}, Counter={}, Tide={})
+    note("Clones of light at dusk, and Counters or a tide")
+    assert names(fit()["loved"]) == ["Clones of light"]
+
+
+def test_every_recipe_file_starts_with_the_name_that_the_list_gives():
+    for name in effect_recipes.recipes():
+        file = KIT / effect_recipes.recipe_row(name, "")["recipe"]
+        assert file.read_text().startswith(f"**{name}**"), name
