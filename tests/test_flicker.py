@@ -304,6 +304,11 @@ def test_a_clip_of_too_many_pictures_a_second_cant_fill_the_memory(folder, monke
     assert longest.pictures <= 63
 
 
+def test_a_draft_evens_a_lamp_without_the_original(folder):
+    (folder.root / library(folder).files[0].path).unlink()
+    assert pulsing(rendered(shot())) < 3
+
+
 def test_flicker_is_looked_for_once_for_the_same_seconds(folder, monkeypatch):
     file = library(folder).files[0]
     first = flicker.flicker_in(folder, file, 0.3, 1.2, 60)
