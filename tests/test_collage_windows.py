@@ -332,6 +332,14 @@ def test_a_cell_too_big_to_make_is_refused(folder, size, cell, scale, refused):
     assert "Fix:" in said
 
 
+def test_a_cell_that_lands_after_the_scale_was_largest_is_drawn(folder):
+    scale = [{"at": 0, "value": 3}, {"at": 0.4, "value": 1}]
+    frames = built_draft([window(WHITE, lands=0.6)], scale=scale)
+    assert colour_at(frames, 17, 90, 160) == "black"
+    assert lit_width(frames, 18) == pytest.approx(90, abs=1)
+    assert lit_height(frames, 18) == pytest.approx(80, abs=1)
+
+
 def test_the_largest_scale_is_taken_while_the_cell_shows(folder):
     cells = [window(WHITE, box(width=0.25, height=0.25), until=0.2)]
     scale = [{"at": 0.3, "value": 1}, {"at": 0.5, "value": 4}]
