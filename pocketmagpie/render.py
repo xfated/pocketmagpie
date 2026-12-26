@@ -1032,18 +1032,32 @@ def _frames_to_pick_the_same_picture(
 FFMPEG_BYTES = 400 * 1024**2
 BYTES_A_SOURCE_PIXEL = 60
 BYTES_A_MADE_PIXEL = 500
+# On 720p drafts with cut-outs drawn four times larger than their clip, with a shadow: 4.2
+# to 7.5 GiB.
+BYTES_AN_ENLARGED_PIXEL = 250
+DRAWN_SIZE = re.compile(r"zscale=w=(\d+):h=(\d+)")
 MEMORY_SHARE_OF_ALL_RENDERS = 0.8
 LOOK_FOR_A_STOP_SECONDS = 0.2
 
 
 def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:
     read = sum(map(math.prod, sources))
-    made = sum(
+    made = _pixels_named(timing.MADE_SIZE, filters)
+    enlarged = max(0, _pixels_named(DRAWN_SIZE, filters) - read)
+    return (
+        FFMPEG_BYTES
+        + BYTES_A_SOURCE_PIXEL * read
+        + BYTES_A_MADE_PIXEL * made
+        + BYTES_AN_ENLARGED_PIXEL * enlarged
+    )
+
+
+def _pixels_named(size: re.Pattern[str], filters: Sequence[str]) -> int:
+    return sum(
         int(width) * int(height)
         for text in filters
-        for width, height in timing.MADE_SIZE.findall(text)
+        for width, height in size.findall(text)
     )
-    return FFMPEG_BYTES + BYTES_A_SOURCE_PIXEL * read + BYTES_A_MADE_PIXEL * made
 
 
 def budget_of_this_machine(renders_at_once: int) -> float:

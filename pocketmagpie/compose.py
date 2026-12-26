@@ -28,6 +28,7 @@ from pocketmagpie.effects.blur import sends_and_blur
 from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
 from pocketmagpie.effects.halftone import print_filters
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
+from pocketmagpie.inset_zoom import READY_TO_PAD, Zoom, zoomed_onto_the_frame
 from pocketmagpie.insets import (
     OPACITY,
     POSITION,
@@ -85,6 +86,7 @@ SCALE_STEPS = 8
 # Full HD reel, 3/4 of their size kept 92 to 100% of the sharpness, and half of it 73 to 91%.
 SPARE_SIZE_TO_STEADY = 1.4
 NEARLY_THE_WHOLE_PICTURE = 0.9
+FRAME_AREAS_WORTH_ZOOMING = 2
 # Chosen on a giraffe clip 1280 high, against the pale rim that soft edge pixels keep from
 # the old background.
 SPREAD_BLUR_OF_HEIGHT = 3 / 1280
@@ -617,10 +619,6 @@ def geometry(
     return Geometry(cropping, mask_cropping, working, moving, inner)
 
 
-# On gray, `pad` paints black as 16.
-READY_TO_PAD = "format=gbrp"
-
-
 def mask_over_shot(
     mask: Path,
     placed_as: Geometry,
@@ -886,6 +884,64 @@ def _largest_picture(
     largest = max(map(scale_on, through_to))
     wide, high = (even_up(edge * largest) for edge in base)
     return wide, high
+
+
+# Drawn as large as it is shown, a cut-out shown four times larger took 5 GB in a draft.
+def _zooms_after_the_crop(inset: Inset, frame: tuple[int, int]) -> bool:
+    drawn = box_pixels(inset, frame, inset.box.drawn_scale())
+    drawn_for_its_own_size = (
+        (inset.matte and not _cut_from_the_drawn_picture(inset.matte))
+        or inset.within
+        or inset.window
+        or inset.shadow
+        or inset.outline
+        or inset.print
+        or inset.paint
+        or inset.box.soft
+        or inset.matte_over == "frame"
+    )
+    return (
+        math.prod(drawn) > FRAME_AREAS_WORTH_ZOOMING * math.prod(frame)
+        and not drawn_for_its_own_size
+    )
+
+
+def _cut_from_the_drawn_picture(matte: Mask) -> bool:
+    return mattes.cut_from_the_inset(matte.matte) and not matte.cells
+
+
+def _drawn_size(inset: Inset, file: File, scene: Scene) -> tuple[int, int]:
+    largest = inset.box.drawn_scale()
+    if not _zooms_after_the_crop(inset, scene.frame):
+        return box_pixels(inset, scene.frame, largest)
+    unscaled = box_pixels(inset, scene.frame, 1)
+    crop = inset.crops.get(scene.format)
+    part = _framing(inset, file, scene, crop, unscaled).part
+    clip = source_size(scene.folder, file, reads_original(file, scene.final))
+    scale_of_the_clip = max(
+        whole * share / edge
+        for whole, share, edge in zip(clip, part[2:], unscaled, strict=True)
+    )
+    return box_pixels(inset, scene.frame, min(largest, max(1, scale_of_the_clip)))
+
+
+def _zoomed(on: Placed, scene: Scene, drawn: tuple[int, int], number: int) -> str:
+    canvas = _canvas(on, scene)
+    inset, shown = on.layer.inset, range(on.first, on.stop)
+    zoom = Zoom(
+        inset.box,
+        box_pixels(inset, scene.frame, 1),
+        drawn,
+        scene.frame,
+        canvas.room,
+        shown,
+        scene.fps,
+    )
+    blurred = canvas.blurred(shown, f"motion_inset{number}")
+    if blurred:
+        blurred = f",premultiply=inplace=1{blurred},unpremultiply=inplace=1"
+    faded = _translucent(on, scene, on.first / scene.fps)
+    return f"{zoomed_onto_the_frame(zoom, f'inset{number}_zoom')}{blurred}{faded}"
 
 
 def _drawn_frame_height(inset: Inset, scene: Scene) -> int:
@@ -1616,7 +1672,7 @@ def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
 
 def _cut_out_enlarged(inset: Inset, file: File, framing: Through) -> float:
     assert inset.matte and file.video
-    if inset.matte.cells or not mattes.cut_from_the_inset(inset.matte.matte):
+    if not _cut_from_the_drawn_picture(inset.matte):
         return 1
     held = inset.steady.enlarge if isinstance(inset.steady, Held) else 1
     return held * _whole_picture_height(file, framing) / cut_out_size(file.video)[1]
@@ -1710,7 +1766,7 @@ def _chain(
     assert file.video
     frames, skipped = on.stop - on.first, on.first - layer.first
     offset = on.first / scene.fps
-    size = box_pixels(inset, scene.frame, inset.box.drawn_scale())
+    size = _drawn_size(inset, file, scene)
     crop = inset.crops.get(scene.format)
     framing = _framing(inset, file, scene, crop, size)
     label = "painted_" if inset.paint else f"inset{number}_"
@@ -1802,6 +1858,9 @@ def _chain(
     shadow = None
     if inset.shadow:
         shadow = _shadow_chain(on, scene, number, shot_first, outline, size, bare)
+    if _zooms_after_the_crop(inset, scene.frame):
+        picture += _zoomed(on, scene, size, number)
+        return f"{picture},{_on_shot_time(on, scene, shot_first)}", None
     picture += _scaled_and_faded(on, scene, offset, f"inset{number}", size)
     canvas = _canvas(on, scene)
     if canvas.needed:
@@ -1862,6 +1921,10 @@ def _placed_by_its_middle(on: Placed, scene: Scene) -> bool:
 
 
 def _inset_overlay(on: Placed, scene: Scene, shot_first: int) -> str:
+    if _zooms_after_the_crop(on.layer.inset, scene.frame):
+        across, down = _canvas(on, scene).room
+        shown = _enabled_while_on(on, scene, shot_first)
+        return _overlay_at(str(-across), str(-down), shown)
     placed_by = _canvas_overlay if _placed_by_its_middle(on, scene) else _overlay
     return placed_by(on, scene, shot_first)
 

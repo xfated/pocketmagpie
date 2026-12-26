@@ -145,6 +145,16 @@ def test_a_ffmpeg_needs_more_for_larger_clips_and_for_making_pictures():
     assert plain < render.memory_needed([(3840, 2160)], slowed) < made
 
 
+def test_a_ffmpeg_needs_more_for_a_picture_drawn_larger_than_its_clip():
+    clip = [(1080, 1920)]
+    as_large, larger = (
+        render.memory_needed(clip, [f"zscale=w={wide}:h={high}:filter=lanczos"])
+        for wide, high in ((1080, 1920), (4320, 7680))
+    )
+    assert as_large == render.memory_needed(clip, [])
+    assert larger > as_large + 5 * GIB
+
+
 @pytest.mark.parametrize(("renders", "part"), [(2, 4), (8, 1)])
 def test_the_renders_that_run_at_once_share_the_memory(monkeypatch, renders, part):
     monkeypatch.setattr(health, "total_memory", lambda: 10 * GIB)
