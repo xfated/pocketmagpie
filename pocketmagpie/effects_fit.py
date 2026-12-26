@@ -449,9 +449,23 @@ def fit(
     ranked = dict(sorted(loved.items(), key=lambda each: -each[1].score))
     suggestions = [*transitions.values(), *effects.values()]
 
+    def fits_as_well_at(name: str, own: Moment) -> list[str]:
+        return [
+            moment.at
+            for moment, matches in zip(moments, fitting, strict=True)
+            if moment is not own
+            and name in matches
+            and matches[name].score
+            >= min(
+                (each.score for each in suggestions if each.moment is moment),
+                default=0,
+            )
+        ]
+
     def rows(matches: dict[str, Match]) -> list[dict[str, Any]]:
         return [
             _row(name, entries[name], match, len(shapes) > 1)
+            | {"also_at": fits_as_well_at(name, match.moment)}
             for name, match in matches.items()
         ]
 

@@ -118,6 +118,7 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
             "why": ["next: water wild", "shot: light sun", "has words"],
             "bold": 2,
             "recipe": effects_menu.recipe_row("Tide", "")["recipe"],
+            "also_at": [],
         }
     ]
     assert found["effects"] == []
@@ -568,3 +569,14 @@ def test_every_moment_gets_a_choice(planned, index):
     index(**{f"E{number}": {} for number in range(20)})
     found = fit(*(moment(str(number)) for number in range(5)))["effects"]
     assert Counter(row["at"] for row in found) == {str(n): 2 for n in range(5)}
+
+
+def test_an_effect_says_where_else_it_fits_as_well(planned, index):
+    index(
+        Anywhere={"jobs": ["hit", "soft"]},
+        Slam={"jobs": ["hit"], "asks": {"shot": {"subject": ["view"]}}},
+        Drift={"jobs": ["soft"]},
+    )
+    found = fit(with_job("hit", at="1"), with_job("soft", at="2"))["effects"]
+    where = {row["name"]: (row["at"], row["also_at"]) for row in found}
+    assert where == {"Slam": ("1", []), "Anywhere": ("1", ["2"]), "Drift": ("2", [])}
