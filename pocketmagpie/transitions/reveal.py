@@ -1,9 +1,11 @@
+import math
 from typing import Annotated, Any
 
 from pydantic import AfterValidator, Field, ValidationInfo, field_validator
 
 from pocketmagpie import mattes
 from pocketmagpie.effects.base import (
+    GRAY_TO_RGB,
     CellGrid,
     Cells,
     Fraction,
@@ -11,6 +13,7 @@ from pocketmagpie.effects.base import (
     rounded_to_cells,
     soft_edge,
 )
+from pocketmagpie.effects.grid import HALF_SEEN, MINIMUM_HALF_LINE, THIN_LINE
 from pocketmagpie.insets import Flash
 from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.transitions.base import Window, transition
@@ -46,7 +49,9 @@ class MatteUse(State):
 
 
 class RevealCells(CellGrid):
-    pass
+    lines: bool = Field(
+        default=True, description="Thin lines of the grid over the picture."
+    )
 
 
 def _refuse_soft_cells(
@@ -63,8 +68,52 @@ def _refuse_soft_cells(
 def _rounded(cells: RevealCells | None, on: Window) -> str:
     if not cells:
         return ""
-    grid = Cells(**dict(cells), hold=0)
+    grid = Cells(columns=cells.columns, rows=cells.rows, share=cells.share, hold=0)
     return f",format=gray{rounded_to_cells(grid, (on.width, on.height), on.fps)}"
+
+
+def _line_pixels(length: int, cells: int, half: float) -> list[tuple[int, int]]:
+    return [
+        (math.floor(at - half) + 1, math.ceil(at + half))
+        for at in (number * length / cells for number in range(1, cells))
+    ]
+
+
+def _lines_mask(on: Window, cells: RevealCells) -> str:
+    half = max(THIN_LINE * on.height / 2, MINIMUM_HALF_LINE)
+    upright = [
+        f"x={first}:y=0:w={stop - first}:h={on.height}"
+        for first, stop in _line_pixels(on.width, cells.columns, half)
+    ]
+    level = [
+        f"x=0:y={first}:w={on.width}:h={stop - first}"
+        for first, stop in _line_pixels(on.height, cells.rows, half)
+    ]
+    black = f"color=c=black:s={on.width}x{on.height}:r={on.fps:.6f},format=gray"
+    return ",".join(
+        [
+            black,
+            "trim=end_frame=1",
+            "lut=c0=0",
+            *(f"drawbox={place}:color=white:t=fill" for place in upright + level),
+            f"lut=c0='gt(val,128)*{round(255 * HALF_SEEN)}'",
+            f"loop=loop={on.frames - 1}:size=1",
+            f"setpts=N/({on.fps:.6f}*TB)",
+            GRAY_TO_RGB,
+        ]
+    )
+
+
+def _lined(on: Window, picture: str, cells: RevealCells | None) -> str:
+    if not cells or not cells.lines:
+        return picture
+    named = f"{on.label}_lines"
+    return (
+        f"{picture}[{named}_shot];{_lines_mask(on, cells)}[{named}_mask];"
+        f"[{named}_shot]split[{named}_under][{named}_painted];"
+        f"[{named}_painted]{flat_colour('white')}[{named}_flat];"
+        f"[{named}_under][{named}_flat][{named}_mask]maskedmerge"
+    )
 
 
 def _flash_frames(seconds: Seconds, on: Window) -> int:
@@ -125,10 +174,11 @@ def reveal(
         AfterValidator(_refuse_soft_cells),
         Field(
             exclude_if=lambda cells: cells is None,
-            description="{columns, rows, share}: rounds the matte to a grid, so a cell "
+            description="{columns, rows, share, lines}: rounds the matte to a grid, so a cell "
             "is all next shot once the matte covers that share of it (0.15). The flash "
             "steps with the cells, so a shape matte makes a round stepped ring that "
-            "leads the next shot. Refused with soft.",
+            "leads the next shot. lines (true) draws thin lines of the grid over the "
+            "picture, without which the cells look like loose blocks. Refused with soft.",
         ),
     ] = None,
 ) -> str:
@@ -141,5 +191,5 @@ def reveal(
     )
     finished = f"{drawn}{soft_edge(soft, on.height)}{_rounded(cells, on)},format=gbrp"
     if flash:
-        return _flashing(on, flash, finished, flash_frames)
-    return f"{finished}[m];[a][b][m]maskedmerge"
+        return _lined(on, _flashing(on, flash, finished, flash_frames), cells)
+    return _lined(on, f"{finished}[m];[a][b][m]maskedmerge", cells)

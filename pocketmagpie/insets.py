@@ -6,7 +6,7 @@ from pydantic import Field, field_validator, model_validator
 
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma, Grade
-from pocketmagpie.effects.base import Blend, Colour, Fraction, Mask
+from pocketmagpie.effects.base import Blend, Colour, Fraction, MadeBy, Mask
 from pocketmagpie.effects.halftone import Print
 from pocketmagpie.flicker import RemoveFlicker
 from pocketmagpie.framing import Box as Subject
@@ -268,7 +268,6 @@ class Paint(State):
 
 
 MatteOver = Literal["box", "frame"]
-MadeBy = Literal["join", "pop"]
 
 
 class Inset(State):

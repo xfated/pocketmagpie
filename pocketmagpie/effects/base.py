@@ -237,11 +237,15 @@ class Canvas(NamedTuple):
         return range(self.shot_first_frame, self.shot_first_frame + self.shot_frames)
 
 
+MadeBy = Literal["join", "pop"]
+
+
 class Use(State):
     effect: str
     from_: Seconds = Field(alias="from", ge=0)
     to: Seconds
     settings: dict[str, Any]
+    made_by: MadeBy | None = Field(default=None, exclude_if=lambda made: made is None)
 
 
 EFFECTS = Registry("effect")

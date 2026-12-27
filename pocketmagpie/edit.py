@@ -57,7 +57,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects import magpie
-from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
+from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, MadeBy, Mask
 from pocketmagpie.effects.blur import AMOUNT as BLUR_AMOUNT
 from pocketmagpie.effects.halftone import Print
 from pocketmagpie.flicker import RemoveFlicker
@@ -378,7 +378,7 @@ class Laid(State):
         "that shot is seen, transitions included. Left out: it stays where it is, over "
         "the transition.",
     )
-    made_by: insets.MadeBy | None = Field(
+    made_by: MadeBy | None = Field(
         default=None,
         description="join or pop: pmag edit join and edit pop write it on the insets "
         "they add, and with --replace take out only insets that carry it. Keep it on "
@@ -409,6 +409,12 @@ class Added(State):
     from_: Time | None = Field(default=None, alias="from")
     to: Time | None = None
     settings: dict[str, Any] = Field(default_factory=dict)
+    made_by: MadeBy | None = Field(
+        default=None,
+        description="join or pop: pmag edit join and edit pop write it on the grid "
+        "lines they add, and with --replace take out only lines that carry it. Keep it "
+        "on an effect that you change.",
+    )
 
     @field_validator("effect")
     @classmethod
@@ -542,6 +548,7 @@ def printed_effect(use: effects.Use, to: float, beats: Beats | None) -> dict[str
         facts["from"] = use.from_
     facts["to"] = to
     facts["settings"] = defaults.model_dump(mode="json", exclude_defaults=True)
+    facts["made_by"] = use.made_by
     return Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
 
 
@@ -1016,7 +1023,14 @@ def _effects(
             except (ValueError, UserError) as error:
                 problems.append(f"{label}: {each.effect}: {error}")
                 continue
-            found.append(effects.Use(effect=each.effect, settings=settings, **times))
+            found.append(
+                effects.Use(
+                    effect=each.effect,
+                    settings=settings,
+                    made_by=each.made_by,
+                    **times,
+                )
+            )
     return found
 
 

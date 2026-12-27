@@ -730,3 +730,23 @@ def test_a_reveal_without_flash_saves_and_draws_what_it_did():
     drawn = graph(then, Window(32, 32, FPS, 12, Path(".")))
     assert drawn.endswith(",format=gbrp[m];[a][b][m]maskedmerge")
     assert "tpad" not in drawn and "split" not in drawn
+
+
+@pytest.mark.parametrize(("lines", "levels"), [({}, 1), ({"lines": False}, 0)])
+def test_a_reveal_of_cells_draws_their_grid_lines_unless_turned_off(lines, levels):
+    then = Then(
+        transition="reveal",
+        length=4 / FPS,
+        settings={
+            "matte": {"matte": "wipe"},
+            "cells": {"columns": 2, "rows": 1} | lines,
+        },
+    )
+    drawn = graph(then, Window(64, 64, FPS, 4, Path(".")))
+    shots = [
+        f"color=c=red:s=64x64:r={FPS},format=gbrp,trim=end_frame=4[{name}]"
+        for name in ("a", "b")
+    ]
+    pictures = rgb_frames(["-filter_complex", f"{';'.join(shots)};{drawn}"], 64, 64)
+    assert [int(row[32, 1] > 60) for row in pictures[:, 32]] == [levels] * 4
+    assert pictures[:, 32, 16, 1].max() < 60

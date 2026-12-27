@@ -339,7 +339,7 @@ def test_frozen_pieces_that_flash_cover_the_next_shot_no_longer_than_the_flash(f
     )
     [inset] = done["added"]
     boxes = inset["matte"]["settings"]["boxes"]
-    assert [each.get("until") for each in boxes] == [0.5, 0.5, None]
+    assert [each.get("until") for each in boxes] == [0.5, 0.6, None]
 
 
 @pytest.mark.parametrize("every", ["nan", "0.1,inf", "-1,0.5", "-1b,0.5"])

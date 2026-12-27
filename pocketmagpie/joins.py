@@ -3,13 +3,15 @@ import math
 import re
 import shlex
 from collections.abc import Callable, Sequence
-from itertools import batched, pairwise
+from itertools import batched, chain, groupby, pairwise
 from typing import Any, Literal, NamedTuple, cast
 
-from pocketmagpie import edit, insets
+from pydantic import Field
+
+from pocketmagpie import edit, grid_lines, insets
 from pocketmagpie.analyse import analysed, footage_length, load_shots
 from pocketmagpie.assemble import Clip, Revision, assemble_step, load_revision
-from pocketmagpie.effects.base import MOST_CELLS_ON_A_SIDE
+from pocketmagpie.effects.base import MOST_CELLS_ON_A_SIDE, MadeBy, Use
 from pocketmagpie.framing import fits_whole, view
 from pocketmagpie.mattes.boxes import MOST_BOXES
 from pocketmagpie.mattes.subject import MOST_PIECES
@@ -45,6 +47,10 @@ JoinOrder = Literal[
 ]
 ObjectKind = Literal["people", "things"]
 HITS = "hits"
+LOOSE_CELL_PART = 0.5
+BRICK_GAP = 0.002
+# 0.033 s is meant as one frame of 30 a second.
+ROUNDING_OF_A_FRAME = 0.02
 SECONDS_APART = r"\d*\.?\d+"
 FULL_FRAME = {"x": 0.5, "y": 0.5, "width": 1.0, "height": 1.0}
 BY_CENTRE: dict[str, Callable[[tuple[float, float]], tuple[float, float]]] = {
@@ -54,8 +60,13 @@ BY_CENTRE: dict[str, Callable[[tuple[float, float]], tuple[float, float]]] = {
     "bottom": lambda centre: (-centre[1], centre[0]),
 }
 PIECES_HELP = (
-    "strips:6 (full height, side by side), rows:4, grid:3x5 (columns x rows), blocks:8 "
+    "strips:6 (full height, side by side), rows:4, grid:3x5 (columns x rows) or grid:8 "
+    "(square cells), bricks:4x9 (every other row shifted by half a brick), blocks:8 "
     "(random sizes), boxes (with --box) or objects (with --at)"
+)
+SQUARE_CELLS_HELP = (
+    "Small square cells (about 8 across an upright frame, 14 across a wide one) read "
+    "as a grid."
 )
 
 
@@ -78,6 +89,11 @@ class Wanted(NamedTuple):
     stays_of: ObjectKind = "things"
     still: bool = False
     replace: bool = False
+    lines: bool | None = None
+    line_colour: str = "white"
+    lines_around: float = grid_lines.AROUND_SECONDS
+    gap: float | None = None
+    loose: float = LOOSE_CELL_PART
 
 
 class Piece(NamedTuple):
@@ -91,6 +107,16 @@ class Layout(NamedTuple):
     grid: tuple[int, int] | None
     default_order: JoinOrder
     covers_the_frame: bool
+    cells: dict[str, int] | None = None
+    dilate: float = 0
+    bricks: tuple[int, int] | None = None
+    lined: bool = False
+
+    @property
+    def lined_grid(self) -> tuple[int, int] | None:
+        if self.cells:
+            return self.cells["columns"], self.cells["rows"]
+        return self.grid if self.lined else None
 
 
 class Other(NamedTuple):
@@ -128,6 +154,7 @@ class Join(State):
     replaced: list[Replaced]
     warnings: list[str]
     added: list[dict[str, Any]] | None = None
+    lines: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def numbers_of(text: str, count: int, option: str, form: str) -> list[float]:
@@ -162,11 +189,19 @@ def _grid_pieces(columns: int, rows: int) -> list[Piece]:
     ]
 
 
-def _size_of(kind: str, size: str) -> tuple[int, int]:
+def _square_rows(columns: int, aspect: float) -> int:
+    return min(max(1, math.floor(columns / aspect + 0.5)), MOST_CELLS_ON_A_SIDE)
+
+
+def _size_of(kind: str, size: str, aspect: float = 1) -> tuple[int, int]:
     forms = {"strips": r"(\d+)", "rows": r"(\d+)", "blocks": r"(\d+)"}
+    forms["grid"] = r"(\d+)(?:x(\d+))?"
     found = re.fullmatch(forms.get(kind, r"(\d+)x(\d+)"), size)
-    numbers = [int(each) for each in found.groups()] if found else []
-    if not numbers or not all(numbers) or math.prod(numbers) > MOST_BOXES:
+    numbers = [int(each) for each in found.groups() if each] if found else []
+    if kind == "grid" and len(numbers) == 1 and numbers[0]:
+        numbers.append(_square_rows(numbers[0], aspect))
+    shifted = numbers[-1] // 2 if kind == "bricks" and numbers else 0
+    if not numbers or not all(numbers) or math.prod(numbers) + shifted > MOST_BOXES:
         raise UserError(
             f"--pieces {kind}:{size} can't be made. Fix: give {PIECES_HELP}, "
             f"at most {MOST_BOXES} pieces"
@@ -176,17 +211,84 @@ def _size_of(kind: str, size: str) -> tuple[int, int]:
     return numbers[0], numbers[1] if len(numbers) > 1 else 1
 
 
+def _brick_pieces(columns: int, rows: int) -> list[Piece]:
+    level = [column / columns for column in range(columns + 1)]
+    shifted = [0, *((column + 0.5) / columns for column in range(columns)), 1]
+    return [
+        _box_piece((left + right) / 2, (row + 0.5) / rows, right - left, 1 / rows)
+        for row in range(rows)
+        for left, right in pairwise(shifted if row % 2 else level)
+    ]
+
+
+def _inner_edges(centre: float, length: float, gap: float) -> tuple[float, float]:
+    low, high = centre - length / 2, centre + length / 2
+    if low > 1e-4:
+        low += gap / 2
+    if high < 1 - 1e-4:
+        high -= gap / 2
+    return low, high
+
+
+def _apart(piece: Piece, gap: float, aspect: float) -> Piece:
+    assert piece.box
+    left, right = _inner_edges(piece.box["x"], piece.box["width"], gap / aspect)
+    top, bottom = _inner_edges(piece.box["y"], piece.box["height"], gap)
+    if right <= left or bottom <= top:
+        raise UserError(
+            f"--gap {gap:g} leaves nothing of a piece. Fix: a smaller --gap"
+        )
+    return _box_piece(
+        (left + right) / 2, (top + bottom) / 2, right - left, bottom - top
+    )
+
+
+def _gap_of(kind: str, wanted: Wanted) -> float:
+    if wanted.gap is not None:
+        return wanted.gap
+    return BRICK_GAP if kind == "bricks" else 0
+
+
 def layout(wanted: Wanted, aspect: float) -> Layout:
-    kind, _, size = wanted.pieces.partition(":")
+    kind = wanted.pieces.partition(":")[0]
     _refuse_stray_options(kind, wanted)
+    found = _whole_layout(wanted, aspect)
+    if gap := _gap_of(kind, wanted):
+        found = found._replace(
+            pieces=[_apart(each, gap, aspect) for each in found.pieces]
+        )
+    if not wanted.cells:
+        return found
+    cells = cells_of(wanted.cells, aspect)
+    assert cells
+    return found._replace(cells=cells, dilate=_rim_of(cells, wanted.loose, aspect))
+
+
+def _rim_of(cells: dict[str, int], loose: float, aspect: float) -> float:
+    cell_of_the_height = min(1 / cells["rows"], aspect / cells["columns"])
+    return round(loose * cell_of_the_height, 6)
+
+
+def _whole_layout(wanted: Wanted, aspect: float) -> Layout:
+    kind, _, size = wanted.pieces.partition(":")
     if kind in ("strips", "rows", "grid"):
-        columns, rows = _size_of(kind, size)
+        columns, rows = _size_of(kind, size, aspect)
         orders: dict[str, JoinOrder] = {
             "strips": "left",
             "rows": "top",
             "grid": "snake",
         }
-        return Layout(_grid_pieces(columns, rows), (columns, rows), orders[kind], True)
+        return Layout(
+            _grid_pieces(columns, rows),
+            (columns, rows),
+            orders[kind],
+            True,
+            lined=kind == "grid",
+        )
+    if kind == "bricks":
+        columns, rows = _size_of(kind, size)
+        pieces = _brick_pieces(columns, rows)
+        return Layout(pieces, None, "top", True, bricks=(columns, rows))
     if kind == "blocks":
         count, _ = _size_of(kind, size)
         pieces = [
@@ -221,13 +323,15 @@ def _refuse_stray_options(kind: str, wanted: Wanted) -> None:
             raise UserError(
                 f"{option} works only with --pieces {needed}. Fix: leave out {option}"
             )
-    if wanted.show and (kind == "objects" or wanted.still):
-        other = (
-            "objects, which are things of the next shot"
-            if kind == "objects"
-            else ("--still, which freezes the next shot")
+    if wanted.loose != LOOSE_CELL_PART and not wanted.cells:
+        raise UserError("--loose works only with --cells. Fix: leave out --loose")
+    if wanted.gap is not None and kind == "objects":
+        raise UserError("--gap does not work with objects. Fix: leave out --gap")
+    if wanted.show and kind == "objects":
+        raise UserError(
+            "--show is not allowed with objects, which are things of the next shot. "
+            "Fix: leave out --show"
         )
-        raise UserError(f"--show is not allowed with {other}. Fix: leave out --show")
 
 
 def grouped(found: Layout, wanted: Wanted) -> list[list[Piece]]:
@@ -240,6 +344,8 @@ def grouped(found: Layout, wanted: Wanted) -> list[list[Piece]]:
             else sorted(found.pieces, key=lambda piece: BY_CENTRE[order](piece.centre))
         )
         return _batched(ranked, wanted)
+    if order == "rings" and found.bricks:
+        return _brick_rings(found.pieces, found.bricks, x, y, wanted)
     turns = Turns(
         cast(OrderName, order), wanted.seed, x, y, wanted.reverse, (), wanted.together
     )
@@ -252,6 +358,25 @@ def grouped(found: Layout, wanted: Wanted) -> list[list[Piece]]:
     centres = [piece.centre for piece in found.pieces]
     ranked = [found.pieces[number] for number in ranked_points(turns, centres)]
     return [list(group) for group in batched(ranked, wanted.together)]
+
+
+def _brick_rings(
+    pieces: list[Piece],
+    bricks: tuple[int, int],
+    x: float,
+    y: float,
+    wanted: Wanted,
+) -> list[list[Piece]]:
+    columns, rows = bricks
+
+    def ring(piece: Piece) -> int:
+        across, down = piece.centre
+        return math.floor(math.hypot((across - x) * columns, (down - y) * rows) + 0.5)
+
+    levels = [list(level) for _, level in groupby(sorted(pieces, key=ring), key=ring)]
+    if wanted.reverse:
+        levels.reverse()
+    return [list(chain(*group)) for group in batched(levels, wanted.together)]
 
 
 def _place(spot: Position, columns: int) -> int:
@@ -273,12 +398,12 @@ def _too_early(before: str) -> UserError:
 
 def frames_apart(every: str, count: int, fps: float) -> list[int]:
     step = float(every) * fps
-    if step < 1 - 1e-6:
+    if step < 1 - ROUNDING_OF_A_FRAME:
         raise UserError(
             f"--every {every} is under one frame, so landings would share a frame. "
             f"Fix: give at least {1 / fps:.3f}"
         )
-    return [math.floor(number * step + 0.5) for number in range(count)]
+    return [math.floor(number * max(step, 1) + 0.5) for number in range(count)]
 
 
 def _stepped_back(every: str, count: int, span: Span, covers: bool) -> list[int]:
@@ -389,7 +514,7 @@ def window_inset(
     }
 
 
-def made_by(maker: insets.MadeBy, made: dict[str, Any]) -> dict[str, Any]:
+def made_by(maker: MadeBy, made: dict[str, Any]) -> dict[str, Any]:
     return made | {"made_by": maker}
 
 
@@ -443,7 +568,10 @@ class Shown(NamedTuple):
 
 
 def matte_of(
-    shown: Sequence[Shown], of: ObjectKind, cells: dict[str, Any] | None
+    shown: Sequence[Shown],
+    of: ObjectKind,
+    cells: dict[str, Any] | None,
+    dilate: float = 0,
 ) -> dict[str, Any]:
     if shown[0].piece.point is None:
         boxes = [each.piece.box | each.times for each in shown if each.piece.box]
@@ -454,28 +582,33 @@ def matte_of(
         if each.piece.point
     ]
     made: dict[str, Any] = {"matte": "subject", "settings": {"pieces": pieces}}
+    if dilate:
+        made["settings"]["dilate"] = dilate
     if cells:
         made["cells"] = cells
     return made
 
 
 def _matte(
-    landed: list[tuple[int, list[Piece]]], span: Span, wanted: Wanted
+    landed: list[tuple[int, list[Piece]]], span: Span, wanted: Wanted, found: Layout
 ) -> dict[str, Any]:
     shown = [
         Shown(piece, span.seconds(frame)) for frame, group in landed for piece in group
     ]
-    return matte_of(shown, wanted.of, cells_of(wanted.cells))
+    return matte_of(shown, wanted.of, found.cells, found.dilate)
 
 
-def cells_of(text: str | None) -> dict[str, int] | None:
+def cells_of(text: str | None, aspect: float) -> dict[str, int] | None:
     if not text:
         return None
-    found = re.fullmatch(r"(\d+)x(\d+)", text)
-    sides = [int(each) for each in found.groups()] if found else []
+    found = re.fullmatch(r"(\d+)(?:x(\d+))?", text)
+    sides = [int(each) for each in found.groups() if each] if found else []
+    if len(sides) == 1 and sides[0]:
+        sides.append(_square_rows(sides[0], aspect))
     if not sides or not all(1 <= each <= MOST_CELLS_ON_A_SIDE for each in sides):
         raise UserError(
-            f"--cells {text!r} can't be read. Fix: give columns x rows, such as 9x16"
+            f"--cells {text!r} can't be read. Fix: give columns x rows, such as 9x16, "
+            "or columns alone for square cells"
         )
     return {"columns": sides[0], "rows": sides[1]}
 
@@ -492,7 +625,7 @@ def _other(text: str) -> Other:
 
 
 def shown_insets(
-    landed: list[tuple[int, list[Piece]]], span: Span, wanted: Wanted
+    landed: list[tuple[int, list[Piece]]], span: Span, wanted: Wanted, found: Layout
 ) -> list[dict[str, Any]]:
     if len(landed) > insets.MOST_AT_ONCE:
         raise UserError(
@@ -501,13 +634,15 @@ def shown_insets(
             "pieces"
         )
     others = [_other(each) for each in wanted.show]
+    frozen = {"freeze": True} if wanted.still else {}
     return [
         window_inset(
             (other := others[number % len(others)]).clip,
             other.in_,
             span._replace(first=frame),
-            _matte([(frame, group)], span, wanted),
+            _matte([(frame, group)], span, wanted, found),
         )
+        | frozen
         for number, (frame, group) in enumerate(landed)
     ]
 
@@ -729,6 +864,8 @@ def command_of(verb: str, number: int, wanted: Any) -> str:
             continue
         if value is True:
             words.append(option)
+        elif value is False:
+            words.append(f"--no-{option.removeprefix('--')}")
         elif isinstance(value, list | tuple):
             words += [word for each in value for word in (option, str(each))]
         else:
@@ -758,6 +895,7 @@ class Pieces(NamedTuple):
     landed: list[tuple[int, list[Piece]]]
     span: Span
     flash: insets.Flash | None
+    found: Layout
 
     @property
     def inside(self) -> list[tuple[int, list[Piece]]]:
@@ -800,7 +938,7 @@ def _pieces_landing(
             "Every piece would land on the cut, which is a plain cut. Fix: a smaller "
             "--together, or --flash"
         )
-    return Pieces(landed, Span(first, at, end, fps), flash)
+    return Pieces(landed, Span(first, at, end, fps), flash, found)
 
 
 def _next_shot_pieces(cut_at: AtCut, pieces: Pieces, wanted: Wanted) -> Made:
@@ -808,7 +946,7 @@ def _next_shot_pieces(cut_at: AtCut, pieces: Pieces, wanted: Wanted) -> Made:
     next_file = cut_at.files[after.file]
     assert next_file.video
     lengths = load_shots(cut_at.folder).lengths
-    matte = _matte(pieces.inside, span, wanted)
+    matte = _matte(pieces.inside, span, wanted, pieces.found)
     inset, frozen_warnings = next_shot_inset(
         cut_at.next_part,
         after,
@@ -819,7 +957,8 @@ def _next_shot_pieces(cut_at: AtCut, pieces: Pieces, wanted: Wanted) -> Made:
     )
     framed_warnings = framed_as_the_shot(cut_at.folder, inset, after, next_file)
     if inset.get("freeze") and not after.freeze and span.end > span.cut:
-        _go_at_the_cut(matte, span.seconds(span.cut))
+        assert pieces.flash
+        _go_at_the_cut(matte, span, pieces.flash)
     jump = _would_jump(after, cut_at.number + 1)
     warnings = [*framed_warnings, *frozen_warnings, *([jump] if jump else [])]
     return Made([inset], warnings)
@@ -848,7 +987,8 @@ def _staying_piece(cut_at: AtCut, pieces: Pieces, stays: str, of: ObjectKind) ->
 
 def _join_insets(cut_at: AtCut, pieces: Pieces, wanted: Wanted) -> Made:
     if wanted.show:
-        made = Made(shown_insets(pieces.inside, pieces.span, wanted), [])
+        shown = shown_insets(pieces.inside, pieces.span, wanted, pieces.found)
+        made = Made(shown, [])
     else:
         made = _next_shot_pieces(cut_at, pieces, wanted)
     if pieces.flash:
@@ -893,6 +1033,9 @@ def _join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     made = _join_insets(cut_at, pieces, wanted)
     cut_warnings = _cut_after_the_shot(cut_at)
     earlier = earlier_join(shown_before_the_end(cut, fps), starts, at, end_of_next, fps)
+    lines = grid_lines.lines_of(
+        pieces.found.lined_grid, wanted.lines, wanted.line_colour, wanted.lines_around
+    )
     swap = swapped(
         plan.get("insets", []),
         earlier,
@@ -901,10 +1044,30 @@ def _join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
         "join this cut",
     )
     plan["insets"] = swap.insets
+    stretch = lines.over(
+        pieces.span.first,
+        at,
+        pieces.span.end,
+        range(starts, end_of_next),
+        fps,
+    )
+    relined = _relined(cut, cut_at, bool(earlier), stretch, lines.around, fps)
+    added_lines = [grid_lines.effect_of(each, "join", fps) for each in relined.added]
+    if relined.taken_out or added_lines:
+        laid = plan.get("effects", [])
+        plan["effects"] = [
+            each for n, each in enumerate(laid) if n not in relined.taken_out
+        ] + added_lines
     built = edit.build(
         folder, json.dumps(plan), dry_run, command_of("join", number, wanted)
     )
-    warnings = [*made.warnings, *cut_warnings, *swap.warnings, *built.warnings]
+    warnings = [
+        *made.warnings,
+        *cut_warnings,
+        *swap.warnings,
+        *lines.warnings,
+        *built.warnings,
+    ]
     return Join(
         alternative=built.alternative,
         revision=built.revision,
@@ -918,13 +1081,74 @@ def _join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
         replaced=swap.replaced,
         warnings=list(dict.fromkeys(warnings)),
         added=made.insets if dry_run else None,
+        lines=added_lines,
     )
 
 
-def _go_at_the_cut(matte: dict[str, Any], cut: Seconds) -> None:
+def shown_effects(cut: Revision, fps: float) -> list[Use]:
+    total = edit.reel_length(cut)
+    return [
+        each
+        for each in cut.effects
+        if edit.starts_before_the_end(each.from_, total, fps)
+    ]
+
+
+def _relined(
+    cut: Revision,
+    cut_at: AtCut,
+    replacing: bool,
+    stretch: grid_lines.Stretch | None,
+    around: Seconds,
+    fps: float,
+) -> grid_lines.Relined:
+    kept = grid_lines.made_lines(shown_effects(cut, fps), "join", fps)
+    own = {
+        number: each
+        for number, each in kept.items()
+        if replacing and each.frames.start < cut_at.at <= each.frames.stop
+    }
+    wanted = [
+        part
+        for each in own.values()
+        for part in _lines_of_neighbours(cut, cut_at, each, frame_at(around, fps), fps)
+    ]
+    wanted += [stretch] if stretch else []
+    return grid_lines.unbroken(kept, wanted, set(own))
+
+
+def _lines_of_neighbours(
+    cut: Revision,
+    cut_at: AtCut,
+    stretch: grid_lines.Stretch,
+    around: int,
+    fps: float,
+) -> list[grid_lines.Stretch]:
+    spans = edit.reel_spans(cut, fps)
+    shown = shown_before_the_end(cut, fps)
+    first, stop = stretch.frames.start, stretch.frames.stop
+    found = []
+    if first < cut_at.starts and cut_at.number > 1:
+        before = frame_at(spans[cut_at.number - 2][0], fps)
+        previous = earlier_join(shown, before, cut_at.starts, cut_at.at, fps)
+        if previous:
+            ends = max(frame_at(shown[n].to, fps) for n in previous) + around
+            found.append(range(first, min(ends, cut_at.at)))
+    if stop > cut_at.end_of_next and cut_at.number + 1 < len(cut.clips):
+        after = frame_at(spans[cut_at.number + 1][1], fps)
+        following = earlier_join(shown, cut_at.at, cut_at.end_of_next, after, fps)
+        if following:
+            starts = min(frame_at(shown[n].from_, fps) for n in following) - around
+            found.append(range(max(starts, cut_at.at), stop))
+    return [grid_lines.Stretch(each, stretch.settings) for each in found]
+
+
+def _go_at_the_cut(matte: dict[str, Any], span: Span, flash: insets.Flash) -> None:
+    cut = span.seconds(span.cut)
+    flashed = flash.frames(span.fps) / span.fps
     for box in matte["settings"]["boxes"]:
         if box["lands"] < cut:
-            box["until"] = cut
+            box["until"] = max(cut, round(box["lands"] + flashed, 6))
 
 
 def hit_frames(folder: Folder, cut: Revision, fps: float) -> list[int]:

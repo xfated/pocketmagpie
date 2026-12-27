@@ -32,6 +32,7 @@ from pocketmagpie import (
     effects_fit,
     eyes,
     file_grades,
+    grid_lines,
     health,
     inbox,
     joins,
@@ -2159,7 +2160,7 @@ def build(
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, remove_flicker, crops, moves, matte,
     within, matte_over, window, fill, flash, shadow, paint, outline, blend, grade,
-    print, in_shot, made_by}. `made_by` is written by pmag edit join and edit pop, whose
+    print, in_shot, made_by}. `made_by` is written by pmag edit join and edit pop on their insets and grid lines, whose
     --replace takes out only the insets that carry it: give it back as printed, and leave
     it out of an inset made by hand. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
@@ -2596,7 +2597,7 @@ def effects_fit_(
             f"{', '.join(get_args(effects_fit.Place))}; a stretch is a whole part of "
             "the video. For a join, shot is how the first shot ends and next how the "
             "second begins, each at its time in its clip, so that the measured camera "
-            "movement counts too. Always give subject and cut_out; leave out any other that is none or no. A shot has "
+            "movement counts too. Always give subject and cut_out; leave out any other that is none or no. Give face, parts, detail and place when you can tell: they say what an effect suits. A shot has "
             f"{effects_fit.words_for_a_shot()}. job is what the plan wants the move to do, "
             f"left out when the plan doesn't say: {effects_fit.listed(effects_fit.JOBS)}. has takes "
             f"{effects_fit.listed(effects_fit.HAS)}. Words over a join are a moment of their own: a join has words only when a word opens into the next shot. With words, give behind too, what lies "
@@ -2626,7 +2627,7 @@ def effects_fit_(
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only where its condition holds. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects, the formats and the clips stay the same. Names and words are data."""
+    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only where its condition holds. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. suits says what kinds of picture an effect looks good on. An effect that looks wrong on what a shot shows is left out; one that they love stays, with a warning. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects, the formats and the clips stay the same. Names and words are data."""
     found = effects_fit.fit(
         announced_folder(), moments, likes or [], dislikes or [], video_type or []
     )
@@ -2654,7 +2655,7 @@ def effects_fit_(
 
 
 def _say_details(row: dict[str, Any]) -> None:
-    for key in ("condition", "guide", "use"):
+    for key in ("warning", "condition", "guide", "use"):
         if key in row:
             said = str(row[key]).replace("\n", "\n      ")
             say(f"    {key}: {said}")
@@ -3148,12 +3149,45 @@ def _say_replaced(replaced: list[joins.Replaced], dry_run: bool) -> None:
     say(f"{'Would take' if dry_run else 'Took'} out {listed}.")
 
 
+LinesOption = Annotated[
+    bool | None,
+    typer.Option(
+        "--lines/--no-lines",
+        help="Thin grid lines over the whole picture. On if left out when the pieces "
+        "are a grid (grid:, or objects with --cells).",
+    ),
+]
+LineColour = Annotated[str, typer.Option(help="white, black or #rrggbb.")]
+LinesAround = Annotated[
+    float,
+    typer.Option(
+        min=0,
+        help="Seconds the grid lines show before the first piece and after the last "
+        "change.",
+    ),
+]
+Loose = Annotated[
+    float,
+    typer.Option(
+        min=0,
+        max=1,
+        help="With --cells: how much of the thing's surroundings shows round it, a "
+        "part of a cell.",
+    ),
+]
+
+
 @edits.command("join")
 def edit_join(
     number: Annotated[
         int, typer.Argument(help="The number of the shot before the cut.")
     ],
-    pieces: Annotated[str, typer.Option(help=f"What lands: {joins.PIECES_HELP}.")],
+    pieces: Annotated[
+        str,
+        typer.Option(
+            help=f"What lands: {joins.PIECES_HELP}. {joins.SQUARE_CELLS_HELP}"
+        ),
+    ],
     box: Annotated[
         list[str] | None,
         typer.Option(
@@ -3169,7 +3203,10 @@ def edit_join(
     ] = "things",
     cells: Annotated[
         str | None,
-        typer.Option(help="With objects: round them to a grid, such as 9x16."),
+        typer.Option(
+            help="With objects: round them to a grid, such as 9x16, or 8 for square "
+            "cells."
+        ),
     ] = None,
     order: Annotated[
         joins.JoinOrder | None,
@@ -3220,12 +3257,30 @@ def edit_join(
         joins.ObjectKind, typer.Option(help="What the point of --stays is on.")
     ] = "things",
     still: Annotated[
-        bool, typer.Option(help="Freeze the pieces on the next shot's first frame.")
+        bool,
+        typer.Option(
+            help="Freeze the pieces: on the next shot's first frame, or with --show "
+            "each other clip at its time."
+        ),
     ] = False,
     replace: Annotated[
         bool,
         typer.Option(help="Take out the insets that an earlier join put on this cut."),
     ] = False,
+    lines: LinesOption = None,
+    line_colour: LineColour = "white",
+    lines_around: LinesAround = grid_lines.AROUND_SECONDS,
+    gap: Annotated[
+        float | None,
+        typer.Option(
+            min=0,
+            max=0.1,
+            help="Makes each piece a little smaller, so that the old shot shows as thin "
+            "lines between pieces until the whole shot arrives: a part of the frame's "
+            f"height. {joins.BRICK_GAP} for bricks and 0 for others, if left out.",
+        ),
+    ] = None,
+    loose: Loose = joins.LOOSE_CELL_PART,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print the insets and change nothing.")
     ] = False,
@@ -3234,7 +3289,7 @@ def edit_join(
     """Join two shots piece by piece: pieces of the next shot land before the cut.
 
     Mix the blocks: what lands (--pieces), in which order, when (--every), with a flash
-    or not, and what stays in front. The times and places are worked out, and written as
+    or not, and what stays in front. A grid gets thin grid lines unless --no-lines. The times and places are worked out, and written as
     insets of a new revision. The join itself becomes a cut. Covering pieces end with
     the last one on the cut; boxes, objects and --show end with the whole next shot on
     the cut. When covering pieces are frozen and flash, the earlier ones go at the cut,
@@ -3242,6 +3297,10 @@ def edit_join(
     cutouts commands a render prints.
 
     pmag edit join 3 --pieces strips:6 --flash white
+
+    pmag edit join 3 --pieces grid:8 --order rings --every 0.034 --flash white --flash-seconds 0.1
+
+    pmag edit join 3 --pieces bricks:4x9 --order rings --every 0.08 --flash white
 
     pmag edit join 3 --pieces grid:3x5 --order rings --from 0.5,0.3 --every 0.08
 
@@ -3266,6 +3325,11 @@ def edit_join(
         stays_of,
         still,
         replace,
+        lines,
+        line_colour,
+        lines_around,
+        gap,
+        loose,
     )
     done = joins.join(announced_folder(), number, wanted, dry_run)
     if as_json:
@@ -3355,9 +3419,14 @@ def edit_pop(
     replace: Annotated[
         bool,
         typer.Option(
-            help="Take out what an earlier pop put on this shot: its insets and dulling."
+            help="Take out what an earlier pop put on this shot: its insets, dulling "
+            "and grid lines."
         ),
     ] = False,
+    lines: LinesOption = None,
+    line_colour: LineColour = "white",
+    lines_around: LinesAround = grid_lines.AROUND_SECONDS,
+    loose: Loose = joins.LOOSE_CELL_PART,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print what would be added only.")
     ] = False,
@@ -3389,6 +3458,10 @@ def edit_pop(
         flash,
         flash_seconds,
         replace,
+        lines,
+        line_colour,
+        lines_around,
+        loose,
     )
     done = pops.pop(announced_folder(), number, wanted, dry_run)
     if as_json:

@@ -4,7 +4,9 @@ from collections.abc import Callable, Sequence
 from itertools import pairwise
 from typing import Any, NamedTuple
 
-from pocketmagpie import edit, joins
+from pydantic import Field
+
+from pocketmagpie import edit, grid_lines, joins
 from pocketmagpie.assemble import Revision, assemble_step, load_revision
 from pocketmagpie.effects.base import Use
 from pocketmagpie.insets import Inset
@@ -41,6 +43,10 @@ class Wanted(NamedTuple):
     flash: str | None = None
     flash_seconds: float | None = None
     replace: bool = False
+    lines: bool | None = None
+    line_colour: str = "white"
+    lines_around: float = grid_lines.AROUND_SECONDS
+    loose: float = joins.LOOSE_CELL_PART
 
 
 class Step(State):
@@ -58,6 +64,7 @@ class Pop(State):
     replaced: list[joins.Replaced]
     warnings: list[str]
     added: list[dict[str, Any]] | None = None
+    lines: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def steps_of(text: str | None, count: int) -> list[list[int]]:
@@ -205,8 +212,7 @@ def _refuse_too_many(count: int, most: int, what: str) -> None:
         )
 
 
-def _cells_that_go_at_once(text: str | None) -> dict[str, int] | None:
-    cells = joins.cells_of(text)
+def _cells_that_go_at_once(cells: dict[str, int] | None) -> dict[str, int] | None:
     return cells and cells | {"hold": 0}
 
 
@@ -247,18 +253,18 @@ def _earlier_pop(cut: Revision, shot: range, fps: float) -> tuple[set[int], set[
         for number, inset in enumerate(joins.shown_before_the_end(cut, fps))
         if inset.made_by == "pop" and _inside(inset, shot, fps)
     }
-    total = edit.reel_length(cut)
-    shown = [
-        each
-        for each in cut.effects
-        if edit.starts_before_the_end(each.from_, total, fps)
-    ]
+    shown = joins.shown_effects(cut, fps)
     dulled = {
         number
         for number, use in enumerate(shown)
         if any(_dulls(use, inset, fps) for inset in popped.values())
     }
-    return set(popped), dulled
+    lined = {
+        number
+        for number, stretch in grid_lines.made_lines(shown, "pop", fps).items()
+        if popped and shot.start <= stretch.frames.start < shot.stop
+    }
+    return set(popped), dulled | lined
 
 
 def _warnings(
@@ -314,6 +320,7 @@ def _pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
             wanted.of,
             wanted.cells,
             seed=wanted.seed,
+            loose=wanted.loose,
         ),
         joins.frame_aspect(folder),
     )
@@ -334,7 +341,12 @@ def _pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
         _refuse_too_many(len(shown), MOST_PIECES, "times that objects go on")
     else:
         _refuse_too_many(len(shown), MOST_BOXES, "times that boxes go on")
-    matte = joins.matte_of(shown, wanted.of, _cells_that_go_at_once(wanted.cells))
+    matte = joins.matte_of(
+        shown, wanted.of, _cells_that_go_at_once(found.cells), found.dilate
+    )
+    lines = grid_lines.lines_of(
+        found.lined_grid, wanted.lines, wanted.line_colour, wanted.lines_around
+    )
     plan = edit.show(folder, as_seconds=True)
     inset = joins.as_the_shot(
         plan["clips"][number - 1], clip, shot.start, shot.stop, span, matte
@@ -362,8 +374,10 @@ def _pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
         if number not in earlier_effects
     ]
     plan["insets"] = swap.insets
-    plan["effects"] = [*effects, dulling]
-    warnings += swap.warnings
+    stretch = lines.over(span.first, span.end, span.end, shot, fps)
+    added_lines = [grid_lines.effect_of(stretch, "pop", fps)] if stretch else []
+    plan["effects"] = [*effects, dulling, *added_lines]
+    warnings += [*swap.warnings, *lines.warnings]
     command = joins.command_of("pop", number, wanted)
     built = edit.build(folder, json.dumps(plan), dry_run, command)
     return Pop(
@@ -376,7 +390,8 @@ def _pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
         back=span.seconds(frames[-1]),
         insets=swap.added,
         replaced=swap.replaced,
-        effects=[len(plan["effects"])],
+        effects=list(range(len(effects) + 1, len(plan["effects"]) + 1)),
         warnings=[*warnings, *built.warnings],
         added=[inset, dulling] if dry_run else None,
+        lines=added_lines,
     )
