@@ -21,11 +21,10 @@ from pocketmagpie.effects.base import (
     finished_matte,
     flat_colour,
     held_cell_frames,
-    looped_still,
     matte_frames,
 )
 from pocketmagpie.effects.blur import sends_and_blur
-from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
+from pocketmagpie.effects.gate import Window, window_matte
 from pocketmagpie.effects.halftone import print_filters
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.inset_zoom import READY_TO_PAD, Zoom, zoomed_onto_the_frame
@@ -39,7 +38,7 @@ from pocketmagpie.insets import (
     Outline,
 )
 from pocketmagpie.keys import UNIT, Key, expression, on_frames, sendcmd_script
-from pocketmagpie.layers import cached_layer, ground
+from pocketmagpie.layers import ground
 from pocketmagpie.layers.noise import noise_table
 from pocketmagpie.mattes.subject import (
     Piece,
@@ -298,18 +297,12 @@ def corner_mask(
         soft_edge,
         opacity=1,
     )
-    made = cached_layer(
-        "fit-corners",
-        [window, (width, height), fps, MASK_VERSION],
-        [(255 - gate_mask(window, (width, height))).tobytes()],
-        (width, height),
-        fps,
-        state / "cache/effects",
+    return window_matte(
+        "fit-corners", window, (width, height), fps, state / "cache/effects"
     )
-    return f"{colour.movie_filter(made)},{looped_still(fps)},format=gray"
 
 
-def _cut_to(mask: str, label: str) -> str:
+def cut_to(mask: str, label: str) -> str:
     if not mask:
         return "null"
     return (
@@ -357,7 +350,7 @@ def fitted(
         backdrop = _blurred_copy(size, surround.blur)
     else:
         backdrop = f"scale={size[0]}:{size[1]},{flat_colour(behind)}"
-    picture = _cut_to(mask, label)
+    picture = cut_to(mask, label)
     return f"{RGB},{_over(picture, backdrop, label, 'gbrp')},{HOLD_LAST}"
 
 

@@ -2,10 +2,8 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
-from pocketmagpie import colour
-from pocketmagpie.effects.base import Fraction, looped_still
+from pocketmagpie.effects.base import Fraction
 from pocketmagpie.effects.gate import (
-    MASK_VERSION,
     PAIR_HELP,
     RATIO,
     RATIO_HELP,
@@ -14,10 +12,9 @@ from pocketmagpie.effects.gate import (
     CentreX,
     CentreY,
     Rounding,
-    gate_mask,
     gate_opening,
+    window_matte,
 )
-from pocketmagpie.layers import cached_layer
 from pocketmagpie.mattes.base import matte, refuse_pacing
 from pocketmagpie.transitions.base import Window
 
@@ -57,15 +54,5 @@ def gate(
     window = gate_opening(
         size, ratio or on.width / on.height, scale, (x, y), round, 0, 1, pair
     )
-    made = cached_layer(
-        "gate-matte",
-        [window, size, on.fps, MASK_VERSION],
-        [(255 - gate_mask(window, size)).tobytes()],
-        size,
-        on.fps,
-        on.cache,
-    )
-    return (
-        f"{colour.movie_filter(made)},{looped_still(on.fps)},"
-        f"format=gray,trim=end_frame={on.frames}"
-    )
+    shown = window_matte("gate-matte", window, size, on.fps, on.cache)
+    return f"{shown},trim=end_frame={on.frames}"
