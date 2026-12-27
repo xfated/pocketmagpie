@@ -66,9 +66,10 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
   isn't in the menu is fine when you can say what it is put together from. A plain cut is there only where you want rest or a very fast burst, and you say so.
 - **Nothing jumps.** What arrives early arrives at the size and place that it has in its own shot, and that shot
-  follows soon and shows why it was there. Say where each piece is (parts of the frame) and in which clip second. A cut-out in
-  a place where it wasn't filmed stays only briefly. The exception is a person or thing that stays exactly where it was in the
-  frame while the places change behind it.
+  follows soon and shows why it was there. Say where each piece is (parts of the frame) and in which clip second. A thing from
+  another place stands in a shot for about a second at most, and then its own place takes over around it. Never leave it there or
+  build one scene out of several places, unless the user asks for that. The exception is a person or thing that stays exactly where it
+  was in the frame while whole places change behind it.
 - **The song plays it.** Give each piece its own time, taken from the `hits` or a steady run between them, and end the sequence of pieces on a strong hit.
   Then let the finished picture rest long enough to be enjoyed. Busy and calm take turns.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
