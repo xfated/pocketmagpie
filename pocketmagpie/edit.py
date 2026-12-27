@@ -766,16 +766,10 @@ def _checked(
         kept_insets = laid if laid is not None else old.insets if old else []
         problems += _outside_their_shots(folder, settings, clips, kept_insets)
     if not problems:
-        astray = _astray(folder, settings, clips, cuts, kept_effects)
-        if added is None:
-            warnings += astray
-        else:
-            problems += astray
-        hidden = _behind_astray(folder, settings, clips, cuts, kept)
-        if gathered is None:
-            warnings += hidden
-        else:
-            problems += hidden
+        by_effects = _astray(folder, settings, clips, cuts, kept_effects)
+        by_collages = _behind_astray(folder, settings, clips, cuts, kept)
+        (warnings if added is None else problems).extend(by_effects)
+        (warnings if gathered is None else problems).extend(by_collages)
     if problems:
         raise UserError("; ".join(problems))
     if length < 1:

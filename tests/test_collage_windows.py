@@ -395,10 +395,10 @@ def test_the_printed_edit_keeps_what_the_collage_is_behind(folder):
     assert pmag("build", json.dumps(printed))["revision"] == first["revision"]
 
 
-HALF_AS_BIG_TO_HALF_AGAIN = [{"at": 0, "value": 0.7}, {"at": 29 / FPS, "value": 1.3}]
+GROWING_SCALE = [{"at": 0, "value": 0.7}, {"at": 29 / FPS, "value": 1.3}]
 
 
-@pytest.mark.parametrize("scale", [1, HALF_AS_BIG_TO_HALF_AGAIN])
+@pytest.mark.parametrize("scale", [1, GROWING_SCALE])
 def test_a_round_cell_shows_the_shot_in_its_corners(folder, scale):
     cells = [window(WHITE, box(0.5, 0.5, 0.5, 0.28125), round=1)]
     frames = built_draft(cells, scale=scale, background=None)
@@ -412,7 +412,7 @@ def test_a_round_cell_shows_the_shot_in_its_corners(folder, scale):
         assert colour_at(frames, number, left, top) == "red"
 
 
-@pytest.mark.parametrize("scale", [1, HALF_AS_BIG_TO_HALF_AGAIN])
+@pytest.mark.parametrize("scale", [1, GROWING_SCALE])
 @pytest.mark.parametrize(
     ("clip", "background", "shown_until"), [(WHITE, "white", 30), (RED, None, 15)]
 )
