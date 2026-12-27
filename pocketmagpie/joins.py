@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from itertools import batched, chain, groupby, pairwise
 from typing import Any, Literal, NamedTuple, cast
 
+import cv2
 from pydantic import Field
 
 from pocketmagpie import edit, grid_lines, insets
@@ -25,7 +26,7 @@ from pocketmagpie.order import (
 )
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_settings
-from pocketmagpie.proxies import kept_clips
+from pocketmagpie.proxies import kept_clips, still
 from pocketmagpie.scan import File
 from pocketmagpie.song import Beats, load_song, reel_seconds
 from pocketmagpie.sound.onsets import reel_onsets
@@ -70,6 +71,11 @@ SQUARE_CELLS_HELP = (
 )
 
 
+CONTRASTING = "auto"
+OLD_SHOT = "none"
+MIDDLE_GREY = 128
+
+
 class Wanted(NamedTuple):
     pieces: str
     boxes: Sequence[str] = ()
@@ -93,6 +99,7 @@ class Wanted(NamedTuple):
     line_colour: str = "white"
     lines_around: float = grid_lines.AROUND_SECONDS
     gap: float | None = None
+    gap_colour: str = CONTRASTING
     loose: float = LOOSE_CELL_PART
 
 
@@ -344,6 +351,8 @@ def _refuse_stray_options(kind: str, wanted: Wanted) -> None:
             )
     if wanted.loose != LOOSE_CELL_PART and not wanted.cells:
         raise UserError("--loose works only with --cells. Fix: leave out --loose")
+    if wanted.gap_colour != CONTRASTING and not _gap_of(kind, wanted):
+        raise UserError("--gap-colour needs a gap. Fix: give --gap too, such as 0.002")
     if wanted.gap is not None and kind == "objects":
         raise UserError("--gap does not work with objects. Fix: leave out --gap")
     if wanted.show and kind == "objects":
@@ -987,7 +996,43 @@ def _next_shot_pieces(cut_at: AtCut, pieces: Pieces, wanted: Wanted) -> Made:
         _go_at_the_cut(matte, span, pieces.flash)
     jump = _would_jump(after, cut_at.number + 1)
     warnings = [*framed_warnings, *frozen_warnings, *([jump] if jump else [])]
-    return Made([inset], warnings)
+    return Made(_with_solid_gaps(cut_at, pieces, wanted, inset), warnings)
+
+
+def _colour_against(cut_at: AtCut) -> str:
+    after = cut_at.next_shot
+    try:
+        picture = still(cut_at.folder, cut_at.files[after.file], after.in_)
+    except UserError:
+        return "white"
+    levels = cv2.imread(str(picture), cv2.IMREAD_GRAYSCALE)
+    assert levels is not None
+    return "black" if levels.mean() > MIDDLE_GREY else "white"
+
+
+def _with_solid_gaps(
+    cut_at: AtCut, pieces: Pieces, wanted: Wanted, inset: dict[str, Any]
+) -> list[dict[str, Any]]:
+    kind = wanted.pieces.partition(":")[0]
+    if not _gap_of(kind, wanted) or wanted.gap_colour == OLD_SHOT:
+        return [inset]
+    colour = wanted.gap_colour
+    if colour == CONTRASTING:
+        colour = pieces.flash.colour if pieces.flash else _colour_against(cut_at)
+    ungapped = wanted._replace(gap=0, gap_colour=CONTRASTING)
+    whole = layout(ungapped, frame_aspect(cut_at.folder))
+    landed = [
+        (frame, group)
+        for (frame, _), group in zip(
+            pieces.landed, grouped(whole, ungapped), strict=True
+        )
+        if frame < pieces.span.end
+    ]
+    under = inset | {
+        "matte": _matte(landed, pieces.span, ungapped, whole),
+        "fill": colour,
+    }
+    return [under, inset]
 
 
 def _staying_piece(cut_at: AtCut, pieces: Pieces, stays: str, of: ObjectKind) -> Made:
@@ -1019,7 +1064,11 @@ def _join_insets(cut_at: AtCut, pieces: Pieces, wanted: Wanted) -> Made:
         made = _next_shot_pieces(cut_at, pieces, wanted)
     if pieces.flash:
         flash = pieces.flash.model_dump(mode="json")
-        made = Made([each | {"flash": flash} for each in made.insets], made.warnings)
+        flashing = [
+            each if each.get("fill") else each | {"flash": flash}
+            for each in made.insets
+        ]
+        made = Made(flashing, made.warnings)
     if wanted.stays:
         stays = _staying_piece(cut_at, pieces, wanted.stays, wanted.stays_of)
         made = Made(made.insets + stays.insets, made.warnings + stays.warnings)

@@ -1837,7 +1837,8 @@ Join two shots piece by piece: pieces of the next shot land before the cut. Mix 
 - `--lines, --no-lines` (bool): Thin grid lines over the whole picture. On if left out when the pieces are a grid (grid:, or objects with --cells).
 - `--line-colour` (str, default white): white, black or #rrggbb.
 - `--lines-around` (float range, default 0.3): Seconds the grid lines show before the first piece and after the last change.
-- `--gap` (float range): Makes each piece a little smaller, so that the old shot shows as thin lines between pieces until the whole shot arrives: a part of the frame's height. 0.002 for bricks and 0 for others, if left out.
+- `--gap` (float range): Makes each piece a little smaller, so that thin lines show between pieces until the whole shot arrives: a part of the frame's height. 0.002 for bricks and 0 for others, if left out.
+- `--gap-colour` (str, default auto): With a gap: white, black or #rrggbb. auto: the flash's colour, so lines and flash are one; without a flash white on a dark next shot and black on a bright one. none: the old shot shows through, which looks ragged where it is busy. --show leaves the old shot there.
 - `--loose` (float range, default 0.5): With --cells: how much of the thing's surroundings shows round it, a part of a cell.
 - `--dry-run` (bool): Print the insets and change nothing.
 - `--json` (bool): Print a short JSON result.

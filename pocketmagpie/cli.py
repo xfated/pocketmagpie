@@ -3280,11 +3280,20 @@ def edit_join(
         typer.Option(
             min=0,
             max=0.1,
-            help="Makes each piece a little smaller, so that the old shot shows as thin "
-            "lines between pieces until the whole shot arrives: a part of the frame's "
+            help="Makes each piece a little smaller, so that thin lines show between "
+            "pieces until the whole shot arrives: a part of the frame's "
             f"height. {joins.BRICK_GAP} for bricks and 0 for others, if left out.",
         ),
     ] = None,
+    gap_colour: Annotated[
+        str,
+        typer.Option(
+            help="With a gap: white, black or #rrggbb. auto: the flash's colour, so "
+            "lines and flash are one; without a flash white on a dark next shot and "
+            "black on a bright one. none: the old shot shows through, which looks "
+            "ragged where it is busy. --show leaves the old shot there."
+        ),
+    ] = joins.CONTRASTING,
     loose: Loose = joins.LOOSE_CELL_PART,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print the insets and change nothing.")
@@ -3337,6 +3346,7 @@ def edit_join(
         line_colour,
         lines_around,
         gap,
+        gap_colour,
         loose,
     )
     done = joins.join(announced_folder(), number, wanted, dry_run)

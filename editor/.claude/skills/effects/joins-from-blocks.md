@@ -18,6 +18,7 @@ does all the arithmetic, so take it in steps and change one block at a time.
 | Blocky cut-outs | `--cells 8` | with `objects`; `--loose 0.5` keeps a rim of half a cell round the thing |
 | Grid lines | `--lines`, `--no-lines` | on for `grid` and `--cells`; `--line-colour`, `--lines-around 0.3` |
 | Gaps between pieces | `--gap 0.002` | on for `bricks`, 0 for others |
+| Colour of the gaps | `--gap-colour white` | the flash's colour; without a flash, white on a dark next shot and black on a bright one |
 
 `--cells` goes only with `objects`, `--show` does not go with `objects`, and `--stays`
 needs every piece to land inside the shot before the cut. Neighbouring joins of one kind look like a template: carry one idea through

@@ -1,5 +1,6 @@
 import json
 
+import cv2
 import numpy as np
 import pytest
 from helpers import fails, pmag
@@ -324,3 +325,47 @@ def test_landings_at_given_times_stay_there_with_a_gap_and_a_flash(folder):
         landing["at"]
         for landing in join(*options, "--flash", "white", "--dry-run")["landings"]
     ] == [0.2, 0.5]
+
+
+def bricks(*options):
+    return join("--pieces", "bricks:2x2", "--every", 0.1, *options, "--dry-run")
+
+
+def test_the_gaps_between_bricks_are_one_solid_colour_under_the_pieces(folder):
+    two_shots()
+    under, pieces = bricks("--gap-colour", "black", "--flash", "white")["added"]
+    assert under["fill"] == "black" and "flash" not in under
+    assert "fill" not in pieces and pieces["flash"]["colour"] == "white"
+    first, smaller = (each["matte"]["settings"]["boxes"][0] for each in (under, pieces))
+    assert first["lands"] == smaller["lands"]
+    assert first["height"] > smaller["height"]
+
+
+def test_the_old_shot_shows_in_the_gaps_when_asked(folder):
+    two_shots()
+    [pieces] = bricks("--gap-colour", "none")["added"]
+    assert "fill" not in pieces
+
+
+@pytest.mark.parametrize(("level", "colour"), [(30, "white"), (220, "black")])
+def test_gaps_stand_out_from_the_next_shot(
+    folder, tmp_path, monkeypatch, level, colour
+):
+    two_shots()
+    picture = tmp_path / "next.png"
+    cv2.imwrite(str(picture), np.full((8, 8), level, np.uint8))
+    monkeypatch.setattr(joins, "still", lambda *_: picture)
+    assert bricks()["added"][0]["fill"] == colour
+
+
+def test_gaps_take_the_colour_of_the_flash(folder):
+    two_shots()
+    assert bricks("--flash", "#c8102e")["added"][0]["fill"] == "#c8102e"
+
+
+def test_a_gap_colour_without_a_gap_is_refused(folder):
+    two_shots()
+    refused = CliRunner().invoke(
+        app, ["edit", "join", "1", "--pieces", "rows:2", "--gap-colour", "black"]
+    )
+    assert refused.exit_code and "needs a gap" in refused.stderr
