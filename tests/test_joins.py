@@ -1,13 +1,14 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
 from helpers import fails, pmag
 from test_insets import FPS, RED, STEPS, draft_frames, folder, trip
 
-from pocketmagpie import joins
-from pocketmagpie.assemble import Clip, load_revision
-from pocketmagpie.state import UserError
+from pocketmagpie import edit, joins
+from pocketmagpie.assemble import Clip, assemble_step, load_revision
+from pocketmagpie.state import Busy, UserError, locked
 
 __all__ = ["folder", "trip"]
 
@@ -158,7 +159,7 @@ def test_the_next_clip_plays_in_so_that_it_meets_its_first_frame(clip, length, s
 
 
 def test_too_little_footage_freezes_the_first_frame():
-    made, warning = joins.next_shot_inset(
+    made, [warning] = joins.next_shot_inset(
         {"clip": STEPS},
         shot(**{"in": 0.2}),
         joins.Span(0, 15, 15, 30),
@@ -168,6 +169,19 @@ def test_too_little_footage_freezes_the_first_frame():
     )
     assert (made["freeze"], made["in"]) == (True, 0.2)
     assert "too little footage" in warning
+
+
+@pytest.mark.parametrize(("still", "speed"), [(True, 1), (False, 3)])
+def test_a_steadied_next_shot_that_is_frozen_is_warned_about(still, speed):
+    _, warnings = joins.next_shot_inset(
+        {"clip": STEPS, "steady": {"hold": 1}},
+        shot(speed=speed),
+        joins.Span(0, 15, 15, 30),
+        {"matte": "boxes"},
+        (30, 3),
+        still=still,
+    )
+    assert any("steadied" in each for each in warnings)
 
 
 def brightness(frames, number, x=0.5, y=0.5):
@@ -249,8 +263,117 @@ def test_a_second_join_is_refused_until_it_replaces_the_first(folder):
     join = ["edit", "join", 1, "--pieces", "strips:2", "--every", 0.1]
     pmag(*join)
     assert "--replace" in fails(*join)
-    assert pmag(*join, "--replace", "--order", "right")["insets"] == [1]
+    again = pmag(*join, "--replace", "--order", "right")
+    assert again["insets"] == [
+        1,
+    ]
+    assert again["replaced"] == [{"inset": 1, "clip": STEPS}]
     assert len(load_revision(folder).insets) == 1
+
+
+def clone(clip, **more):
+    matte = {"pieces": [{"at": [0.5, 0.5], "lands": 0, "of": "people"}]}
+    return {
+        "clip": clip,
+        "in": 2.0,
+        "from": 0,
+        "to": 0.5,
+        "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1},
+        "window": True,
+        "matte": {"matte": "subject", "settings": matte},
+    } | more
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--stays", "0.5,0.5"],
+        ["--show", f"{RED}@0", "--show", f"{STEPS}@1"],
+    ],
+)
+def test_replace_takes_out_the_whole_join_and_leaves_hand_made_clones(folder, options):
+    clones = [clone(RED), clone(STEPS)]
+    pmag("build", json.dumps(steps_after_red() | {"insets": clones}))
+    join = ["edit", "join", 1, "--pieces", "rows:2", "--every", 0.1, *options]
+    first = pmag(*join)
+
+    again = pmag(*join, "--replace")
+
+    assert [each["inset"] for each in again["replaced"]] == first["insets"]
+    assert again["insets"] == first["insets"]
+    assert [each.in_ for each in load_revision(folder).insets[:2]] == [2.0, 2.0]
+
+
+def test_the_new_insets_take_the_old_places_and_links_follow():
+    def over(number):
+        matte = {"matte": "string", "settings": {"over": {"inset": number}}}
+        return {"clip": RED, "matte": matte}
+
+    laid = [{"clip": "old"}, over(3), {"clip": "other"}, over(1)]
+
+    swap = joins.swapped(laid, {0}, [{"clip": "a"}, {"clip": "b"}], True, "join")
+
+    assert [each["clip"] for each in swap.insets[:2]] == ["a", "b"]
+    assert swap.added == [1, 2]
+    assert swap.insets[2]["matte"]["settings"]["over"] == {"inset": 4}
+    assert "over" not in swap.insets[4]["matte"]["settings"]
+    assert "was taken out" in swap.warnings[0]
+
+
+def test_frozen_pieces_that_flash_cover_the_next_shot_no_longer_than_the_flash(folder):
+    pmag("build", json.dumps(steps_after_red()))
+    done = pmag(
+        "edit",
+        "join",
+        1,
+        "--pieces",
+        "strips:3",
+        "--every",
+        0.1,
+        "--still",
+        "--flash",
+        "white",
+        "--flash-seconds",
+        0.2,
+        "--dry-run",
+    )
+    [inset] = done["added"]
+    boxes = inset["matte"]["settings"]["boxes"]
+    assert [each.get("until") for each in boxes] == [0.5, 0.5, None]
+
+
+@pytest.mark.parametrize("every", ["nan", "0.1,inf", "-1,0.5", "-1b,0.5"])
+def test_times_that_are_no_time_in_the_reel_are_refused(every):
+    with pytest.raises(UserError, match="Fix: "):
+        frames(every, 2, True)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["edit", "join", 1, "--pieces", "rows:2", "--every", 0.1],
+        ["edit", "pop", 2, "--pieces", "rows:2", "--every", 0.1],
+    ],
+)
+def test_the_cut_is_held_from_reading_the_plan_to_writing_it(
+    folder, monkeypatch, command
+):
+    pmag("build", json.dumps(steps_after_red()))
+    show, refusals = edit.show, []
+
+    def another_command():
+        with locked(assemble_step(folder).lock, patience=0):
+            pass
+
+    def show_while_another_tries(*args, **kwargs):
+        with ThreadPoolExecutor() as other:
+            refusals.append(other.submit(another_command).exception())
+        return show(*args, **kwargs)
+
+    monkeypatch.setattr(edit, "show", show_while_another_tries)
+    pmag(*command, "--dry-run")
+
+    assert isinstance(refusals[0], Busy)
 
 
 def test_a_dry_run_changes_nothing(folder):
@@ -275,6 +398,7 @@ def test_a_dry_run_changes_nothing(folder):
     pieces, stays = done["added"]
     assert pieces["matte"]["cells"] == {"columns": 9, "rows": 16}
     assert (stays["clip"], stays["in"], stays["to"]) == (RED, 0.9, 0.5)
+    assert {"x", "y"} <= stays["crops"]["reels_vertical"].keys()
     assert load_revision(folder).revision == before
 
 

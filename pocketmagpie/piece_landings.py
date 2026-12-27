@@ -12,8 +12,11 @@ from pydantic import Field
 from pocketmagpie import compose
 from pocketmagpie.assemble import Revision
 from pocketmagpie.beat_cuts import hits_in_reel, nearest_off
-from pocketmagpie.insets import POSITION, SCALE, Inset
-from pocketmagpie.keys import on_frames
+from pocketmagpie.effects.base import Use
+from pocketmagpie.insets import Inset
+from pocketmagpie.mattes.boxes import box_edges
+from pocketmagpie.mattes.subject import Piece as SubjectPiece
+from pocketmagpie.mattes.subject import one_for_each_object
 from pocketmagpie.proxies import clips
 from pocketmagpie.render import PlannedSize
 from pocketmagpie.scan import File, read_video
@@ -45,6 +48,7 @@ LEAST_ORDINARY_CORRELATION = 0.6
 # levels were 15.8 with the plain mask and 9.7 with 3 px taken off its edge.
 SOFT_EDGE_OF_HEIGHT = 3 / 1280
 WHOLE_BOX = (0.5, 0.5, 1, 1)
+DULLING_EFFECTS = ("tone", "flat")
 
 Frame = int
 Mask = NDArray[np.bool_]
@@ -54,7 +58,6 @@ Region = Callable[[Frame], Mask | None]
 
 class Piece(NamedTuple):
     inset: int
-    number: int
     lands: Frame
     until: Frame | None
     region: Region
@@ -119,12 +122,31 @@ def shows_the_shot_it_lies_in(
     )
 
 
-def lies_in_its_own_shot(
-    inset: Inset, file: str, begins: Frame, ends: Frame, fps: float
+def _dulls(use: Use, span: tuple[Frame, Frame], fps: float) -> bool:
+    return (
+        use.effect in DULLING_EFFECTS
+        and use.settings.get("under_insets", False)
+        and (frame_at(use.from_, fps), frame_at(use.to, fps)) == span
+    )
+
+
+def dullings(inset: Inset, effects: Sequence[Use], fps: float) -> list[int]:
+    span = frame_at(inset.from_, fps), frame_at(inset.to, fps)
+    return [number for number, use in enumerate(effects) if _dulls(use, span, fps)]
+
+
+def is_a_pop(
+    inset: Inset,
+    effects: Sequence[Use],
+    file: str,
+    begins: Frame,
+    ends: Frame,
+    fps: float,
 ) -> bool:
-    ends_before_the_shot = frame_at(inset.to, fps) < ends
-    return ends_before_the_shot and shows_the_shot_it_lies_in(
-        inset, file, begins, ends, fps
+    return (
+        shows_the_shot_it_lies_in(inset, file, begins, ends, fps)
+        and frame_at(inset.to, fps) < ends
+        and bool(dullings(inset, effects, fps))
     )
 
 
@@ -233,7 +255,7 @@ def _pieces(
         shown = _frame_range(inset, fps, frames)
         if not inset.matte:
             box = _box_region(inset, size, fps, WHOLE_BOX)
-            found = [Piece(number, 1, shown.start, None, box)]
+            found = [Piece(number, shown.start, None, box)]
         elif inset.matte.matte == "boxes":
             found = [*_box_pieces(number, inset, size, fps)]
         else:
@@ -250,12 +272,11 @@ def _box_pieces(
     number: int, inset: Inset, size: PlannedSize, fps: float
 ) -> Iterator[Piece]:
     assert inset.matte
-    for place, box in enumerate(inset.matte.settings["boxes"], 1):
+    for box in inset.matte.settings["boxes"]:
         parts = box["x"], box["y"], box["width"], box["height"]
         until = box.get("until")
         yield Piece(
             number,
-            place,
             _lands_on(box["lands"], inset, fps),
             None if until is None else frame_at(until, fps),
             _box_region(inset, size, fps, parts),
@@ -268,48 +289,22 @@ def _box_region(
     fps: float,
     parts: tuple[float, float, float, float],
 ) -> Region:
-    across, down = (
-        on_frames(keys, fps, POSITION) for keys in (inset.box.x, inset.box.y)
-    )
-    scale = on_frames(inset.box.scale, fps, SCALE)
+    x, y, width, height = parts
 
     def region(frame: Frame) -> Mask:
-        box_wide = size.width * inset.box.width * scale(frame)
-        box_high = size.height * inset.box.height * scale(frame)
-        left = size.width * across(frame) - box_wide / 2
-        top = size.height * down(frame) - box_high / 2
-        box = _Rectangle(left, top, box_wide, box_high)
-        drawn_over = box
-        if inset.matte_over == "frame":
-            drawn_over = _Rectangle(0, 0, size.width, size.height)
-        frame_size = size.width, size.height
-        return drawn_over.part(*parts).mask(frame_size) & box.mask(frame_size)
+        left, top, wide, high = compose.box_rectangle(
+            inset, (size.width, size.height), fps, frame
+        )
+        first_x, stop_x = box_edges(x, width, wide)
+        first_y, stop_y = box_edges(y, height, high)
+        mask = np.zeros((size.height, size.width), bool)
+        mask[
+            max(0, top + first_y) : max(0, top + stop_y),
+            max(0, left + first_x) : max(0, left + stop_x),
+        ] = True
+        return mask
 
     return region
-
-
-class _Rectangle(NamedTuple):
-    left: float
-    top: float
-    width: float
-    height: float
-
-    def part(self, x: float, y: float, width: float, height: float) -> "_Rectangle":
-        return _Rectangle(
-            self.left + (x - width / 2) * self.width,
-            self.top + (y - height / 2) * self.height,
-            width * self.width,
-            height * self.height,
-        )
-
-    def mask(self, frame_size: tuple[int, int]) -> Mask:
-        wide, high = frame_size
-        found = np.zeros((high, wide), bool)
-        found[
-            max(0, round(self.top)) : max(0, round(self.top + self.height)),
-            max(0, round(self.left)) : max(0, round(self.left + self.width)),
-        ] = True
-        return found
 
 
 def _returns(
@@ -325,12 +320,12 @@ def _returns(
             continue
         back = frame_at(inset.to, fps)
         still_on = [each for each in own if each.shown_at(back - 1)]
-        yield Piece(number, 0, back, None, _all_but(still_on, back - 1, box))
+        yield Piece(number, back, None, _all_but(still_on, back - 1, box))
 
 
 def _pops_a_shot(cut: Revision, inset: Inset, borders: list[Frame], fps: float) -> bool:
     return any(
-        lies_in_its_own_shot(inset, clip.file, begins, ends, fps)
+        is_a_pop(inset, cut.effects, clip.file, begins, ends, fps)
         for clip, (begins, ends) in zip(cut.clips, pairwise(borders), strict=True)
     )
 
@@ -355,8 +350,10 @@ def _subject_pieces(
     fps: float,
 ) -> Iterator[Piece]:
     assert inset.matte
-    listed = inset.matte.settings["pieces"]
-    for place, piece in enumerate(listed, 1):
+    listed = [
+        SubjectPiece.model_validate(each) for each in inset.matte.settings["pieces"]
+    ]
+    for piece in listed:
         alone = inset.matte.model_copy(
             update={
                 "settings": inset.matte.settings | {"pieces": [_cut_as(piece, listed)]}
@@ -382,32 +379,28 @@ def _subject_pieces(
             cut.settings.framing,
             inset_layers=[layer],
         )
-        lands = _lands_on(piece["lands"], inset, fps)
-        until = piece.get("until")
         yield Piece(
             number,
-            place,
-            lands,
-            None if until is None else frame_at(until, fps),
+            _lands_on(piece.lands, inset, fps),
+            None if piece.until is None else frame_at(piece.until, fps),
             _cut_out_region(scene, number),
             soft_edged=True,
         )
 
 
-def _cut_as(piece: dict[str, Any], listed: list[dict[str, Any]]) -> dict[str, Any]:
-    timing = ("lands", "until")
-    target = {name: value for name, value in piece.items() if name not in timing}
-    earliest = min(
-        each["lands"]
-        for each in listed
-        if {name: value for name, value in each.items() if name not in timing} == target
+def _cut_as(piece: SubjectPiece, listed: list[SubjectPiece]) -> dict[str, Any]:
+    earliest = next(
+        each.lands
+        for each in one_for_each_object(listed)
+        if each.target == piece.target
     )
-    return target | {"lands": earliest}
+    alone = piece.model_copy(update={"lands": earliest, "until": None})
+    return alone.model_dump(mode="json")
 
 
 def _cut_out_region(scene: compose.Scene, number: int) -> Region:
     try:
-        cut_out = compose._cut_out_on_frame(scene, number)
+        cut_out = compose.cut_out_on_frame(scene, number)
     except UserError:
         return lambda frame: None
     return cut_out
@@ -446,7 +439,9 @@ def _handovers(
             )
             if not arrives or not any(each.lands < begins for each in own):
                 continue
-            hands_over_later = begins < shown.stop < ends
+            hands_over_later = begins < shown.stop < ends and any(
+                each.lands < begins and each.shown_at(begins) for each in own
+            )
             before = shown.stop - 1 if hands_over_later else min(begins, shown.stop) - 1
             after = shown.stop if hands_over_later else begins
             landed = [each for each in own if each.shown_at(before)]
@@ -577,7 +572,7 @@ class _Drawn(NamedTuple):
                 ]
             else:
                 box = _box_region(each, self.size, self.reel.fps, WHOLE_BOX)
-                over.append(Piece(number, 0, frame, None, box))
+                over.append(Piece(number, frame, None, box))
         return _union(over, frame)
 
     def flash_frames(self, inset: int) -> int:

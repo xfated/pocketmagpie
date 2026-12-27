@@ -17,7 +17,8 @@ does all the arithmetic, so take it in steps and change one block at a time.
 | What stays in front | `--stays x,y` | a person or thing of the shot before, over all pieces until the cut |
 | Blocky cut-outs | `--cells 9x16` | with `objects` |
 
-Any block goes with any other. Neighbouring joins of one kind look like a template: carry one idea through
+`--cells` goes only with `objects`, `--show` goes neither with `objects` nor with `--still`, and `--stays`
+needs every piece to land inside the shot before the cut. Neighbouring joins of one kind look like a template: carry one idea through
 and vary one block, such as the order.
 
 ## Step by step

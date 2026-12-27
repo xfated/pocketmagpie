@@ -3139,6 +3139,13 @@ def edit_typing(
     say(f"Zoomed on {len(done.bursts)} bursts with {done.taps} taps. Now at {where}.")
 
 
+def _say_replaced(replaced: list[joins.Replaced], dry_run: bool) -> None:
+    if not replaced:
+        return
+    listed = ", ".join(f"inset {each.inset} ({each.clip})" for each in replaced)
+    say(f"{'Would take' if dry_run else 'Took'} out {listed}.")
+
+
 @edits.command("join")
 def edit_join(
     number: Annotated[
@@ -3227,7 +3234,8 @@ def edit_join(
     or not, and what stays in front. The times and places are worked out, and written as
     insets of a new revision. The join itself becomes a cut. Covering pieces end with
     the last one on the cut; boxes, objects and --show end with the whole next shot on
-    the cut. Cut-outs for objects and --stays are made by pmag draft, or by the pmag
+    the cut. When covering pieces are frozen and flash, the earlier ones go at the cut,
+    and only the last stay on for their flash. Cut-outs for objects and --stays are made by pmag draft, or by the pmag
     cutouts commands a render prints.
 
     pmag edit join 3 --pieces strips:6 --flash white
@@ -3262,6 +3270,7 @@ def edit_join(
         return
     for warning in done.warnings:
         say(f"Warning: {warning}")
+    _say_replaced(done.replaced, dry_run)
     listed = ", ".join(map(str, done.insets))
     if dry_run:
         say(f"Would add {len(done.insets)} insets:")
@@ -3381,6 +3390,7 @@ def edit_pop(
         return
     for warning in done.warnings:
         say(f"Warning: {warning}")
+    _say_replaced(done.replaced, dry_run)
     if dry_run:
         say("Would add:")
         for each in done.added or []:

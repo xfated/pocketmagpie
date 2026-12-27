@@ -282,7 +282,7 @@ def test_a_judged_landing_off_the_hit_is_an_optional_note():
 def test_a_piece_that_has_gone_before_the_cut_does_not_arrive(folder):
     build(window())
     cut = load_revision(folder)
-    gone = piece_landings.Piece(1, 1, 9, 12, lambda frame: None)
+    gone = piece_landings.Piece(1, 9, 12, lambda frame: None)
 
     found = list(piece_landings._handovers(cut, [gone], [0, 15, 33], FPS))
 
@@ -321,7 +321,7 @@ def test_a_busy_picture_is_judged_against_how_well_it_matches_itself(after, same
 def block(left, top, right, bottom, soft_edged=False):
     mask = np.zeros((1280, 720), bool)
     mask[top:bottom, left:right] = True
-    return piece_landings.Piece(1, 1, 9, None, lambda frame: mask, soft_edged)
+    return piece_landings.Piece(1, 9, None, lambda frame: mask, soft_edged)
 
 
 def arriving(folder, pieces, later=(), flash=None):

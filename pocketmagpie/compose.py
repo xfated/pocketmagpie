@@ -1392,7 +1392,7 @@ def _source(on: Placed, scene: Scene, skipped: int, flash: int | None = None) ->
         own_frames,
         skipped,
         flash,
-        partial(_cut_out_on_frame, scene),
+        partial(cut_out_on_frame, scene),
         inset.playback._replace(
             making_run_up=on.layer.playback.making_run_up,
             between_starts_at=on.layer.playback.between_starts_at,
@@ -1440,21 +1440,28 @@ class BoxOnFrame(NamedTuple):
     grown: tuple[float, float]
 
 
-def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> BoxOnFrame:
-    largest = box_pixels(inset, scene.frame, inset.box.drawn_scale())
-    shown = list(largest)
+def box_rectangle(
+    inset: Inset, frame_size: tuple[int, int], fps: float, frame: int
+) -> tuple[int, int, int, int]:
+    shown = list(box_pixels(inset, frame_size, inset.box.drawn_scale()))
     if isinstance(inset.box.scale, list):
-        scale = on_frames(inset.box.scale, scene.fps, SCALE)(frame)
+        scale = on_frames(inset.box.scale, fps, SCALE)(frame)
         shown = [
             _scaled_edge_on_frame(edge, scale)
-            for edge in box_pixels(inset, scene.frame, 1)
+            for edge in box_pixels(inset, frame_size, 1)
         ]
     left, top = (
-        math.trunc(edge * on_frames(keys, scene.fps, POSITION)(frame) - box / 2)
+        math.trunc(edge * on_frames(keys, fps, POSITION)(frame) - box / 2)
         for edge, keys, box in zip(
-            scene.frame, (inset.box.x, inset.box.y), shown, strict=True
+            frame_size, (inset.box.x, inset.box.y), shown, strict=True
         )
     )
+    return left, top, shown[0], shown[1]
+
+
+def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> BoxOnFrame:
+    largest = box_pixels(inset, scene.frame, inset.box.drawn_scale())
+    left, top, *shown = box_rectangle(inset, scene.frame, scene.fps, frame)
     wide, high = (now / full for now, full in zip(shown, largest, strict=True))
     return BoxOnFrame((left, top), (wide, high))
 
@@ -1500,7 +1507,7 @@ def _on_the_frame(
     return np.asarray((warped > HALF) & seen, bool)
 
 
-def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
+def cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
     layer = next((each for each in scene.inset_layers if each.number == number), None)
     if layer is None:
         return lambda frame: None

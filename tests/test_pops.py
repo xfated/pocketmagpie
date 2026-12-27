@@ -193,8 +193,46 @@ def test_a_second_pop_is_refused_until_it_replaces_the_first(folder):
     assert "--replace" in fails(*pop)
     again = pmag(*pop, "--replace", "--rest", "#c8102e")
     assert (again["insets"], again["effects"]) == ([1], [1])
+    assert again["replaced"] == [{"inset": 1, "clip": STEPS}]
     cut = load_revision(folder)
     assert (len(cut.insets), [each.effect for each in cut.effects]) == (1, ["flat"])
+
+
+def test_a_pop_on_the_first_shot_can_be_replaced(folder):
+    two_shots(folder)
+    pop = ["edit", "pop", 1, "--pieces", "rows:2", "--every", 0.1]
+    pmag(*pop)
+
+    again = pmag(*pop, "--replace")
+
+    assert [each["clip"] for each in again["replaced"]] == [RED]
+    assert len(load_revision(folder).effects) == 1
+
+
+def test_a_hand_made_window_on_its_own_shot_is_no_pop(folder):
+    halves = [{"x": 0.5, "y": 0.5, "width": 0.5, "height": 1, "lands": 0.6}]
+    clone = {
+        "clip": STEPS,
+        "in": 2,
+        "from": 0.5,
+        "to": 1,
+        "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1},
+        "window": True,
+        "matte": {"matte": "boxes", "settings": {"boxes": halves}},
+    }
+    plan = {
+        "clips": [
+            {"clip": RED, "in": 1, "until": 0.5},
+            {"clip": STEPS, "in": 0.5, "until": 1.5},
+        ],
+        "insets": [clone],
+    }
+    pmag("build", json.dumps(plan))
+
+    assert [each["at"] for each in pmag("landings")["landings"]] == [0.6]
+    done = pmag("edit", "pop", 2, "--pieces", "rows:2", "--every", 0.1)
+
+    assert (done["replaced"], done["insets"]) == ([], [2])
 
 
 def test_a_dry_run_rounds_objects_to_cells_that_go_at_once(folder):
@@ -229,7 +267,12 @@ def test_a_dry_run_rounds_objects_to_cells_that_go_at_once(folder):
     ("number", "options", "says"),
     [
         (3, ["--pieces", "rows:2"], "There is no shot 3"),
-        (2, ["--pieces", "grid:7x7"], "At most 48 pieces"),
+        (2, ["--pieces", "objects", *["--at", "0.5,0.5"] * 49], "At most 48 objects"),
+        (
+            2,
+            ["--pieces", "grid:16x16", "--steps", "all / - / all", "--every", "0.1"],
+            "At most 256 times that boxes go on",
+        ),
         (2, ["--pieces", "rows:2", "--every", "0.6"], "inside the shot"),
     ],
 )

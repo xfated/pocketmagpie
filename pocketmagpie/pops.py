@@ -1,18 +1,18 @@
 import json
-import math
 import re
 from collections.abc import Callable, Sequence
 from itertools import pairwise
 from typing import Any, NamedTuple
 
 from pocketmagpie import edit, joins
-from pocketmagpie.assemble import Clip, Revision, load_revision
+from pocketmagpie.assemble import Clip, Revision, assemble_step, load_revision
+from pocketmagpie.mattes.boxes import MOST_BOXES
 from pocketmagpie.mattes.subject import MOST_PIECES
-from pocketmagpie.piece_landings import lies_in_its_own_shot
+from pocketmagpie.piece_landings import dullings, is_a_pop
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import kept_clips
-from pocketmagpie.song import Beats, load_song
-from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
+from pocketmagpie.song import Beats, load_song, reel_seconds
+from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at, locked
 from pocketmagpie.transitions.base import CUT
 
 DULL = "dull"
@@ -23,7 +23,6 @@ RESTS: dict[str, dict[str, float]] = {
     "dark": {"exposure": DIM_BUT_VISIBLE_STOPS},
 }
 NONE_ON, ALL_ON = "-", "all"
-DULLING_EFFECTS = ("tone", "flat")
 
 
 class Wanted(NamedTuple):
@@ -54,6 +53,7 @@ class Pop(State):
     back: Seconds
     insets: list[int]
     effects: list[int]
+    replaced: list[joins.Replaced]
     warnings: list[str]
     added: list[dict[str, Any]] | None = None
 
@@ -103,7 +103,7 @@ def step_frames(
     else:
         start = shot.start
         if wanted.start is not None:
-            start = frame_at(joins.time_of(wanted.start, beat_time, "--start"), fps)
+            start = frame_at(reel_seconds(wanted.start, "--start", beat_time), fps)
         if every == joins.HITS:
             frames = _on_hits(hits(), start, count)
         else:
@@ -129,7 +129,10 @@ def _listed(
         raise UserError(
             "--start does nothing with a list of times. Fix: leave out --start"
         )
-    times = [joins.time_of(each.strip(), beat_time) for each in wanted.every.split(",")]
+    times = [
+        reel_seconds(each.strip(), "--every", beat_time)
+        for each in wanted.every.split(",")
+    ]
     if len(times) != count:
         raise UserError(
             f"--every gives {len(times)} times for {count - 1} steps. Fix: give "
@@ -149,17 +152,12 @@ def _on_hits(hits: Sequence[int], start: int, count: int) -> list[int]:
 
 
 def _spaced(every: str, start: int, count: int, fps: float) -> list[int]:
-    if not re.fullmatch(r"\d*\.?\d+", every):
+    if not re.fullmatch(joins.SECONDS_APART, every):
         raise UserError(
             f"--every {every!r} can't be read. Fix: give hits, seconds, or reel times "
             "and beats such as 3.5,12b"
         )
-    step = float(every) * fps
-    if step < 1 - 1e-6:
-        raise UserError(
-            f"--every {every} is under one frame. Fix: give at least {1 / fps:.3f}"
-        )
-    return [start + math.floor(number * step + 0.5) for number in range(count)]
+    return [start + each for each in joins.frames_apart(every, count, fps)]
 
 
 def runs_of(
@@ -197,11 +195,11 @@ def _shown(
     ]
 
 
-def _refuse_too_many(count: int, what: str) -> None:
-    if count > MOST_PIECES:
+def _refuse_too_many(count: int, most: int, what: str) -> None:
+    if count > most:
         raise UserError(
-            f"At most {MOST_PIECES} {what}, but there are {count}. Fix: fewer pieces "
-            "or fewer steps"
+            f"At most {most} {what}, but there are {count}. Fix: fewer pieces or "
+            "fewer steps"
         )
 
 
@@ -224,43 +222,20 @@ def _dulling(rest: str, span: joins.Span) -> dict[str, Any]:
     }
 
 
-def _without_earlier_pop(
-    cut: Revision,
-    plan: dict[str, Any],
-    clip: Clip,
-    shot: range,
-    fps: float,
-    replace: bool,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    total = frame_at(edit.reel_length(cut), fps)
-    shown = [each for each in cut.insets if frame_at(each.from_, fps) < total]
-    earlier = {
-        number: (frame_at(inset.from_, fps), frame_at(inset.to, fps))
-        for number, inset in enumerate(shown)
-        if lies_in_its_own_shot(inset, clip.file, shot.start, shot.stop, fps)
+def _earlier_pop(
+    cut: Revision, clip: Clip, shot: range, fps: float
+) -> tuple[set[int], set[int]]:
+    insets = {
+        number: inset
+        for number, inset in enumerate(joins.shown_before_the_end(cut, fps))
+        if is_a_pop(inset, cut.effects, clip.file, shot.start, shot.stop, fps)
     }
-    if earlier and not replace:
-        names = ", ".join(str(number + 1) for number in earlier)
-        raise UserError(
-            f"Insets {names} already pop this shot, and another set would be stacked "
-            "on them. Fix: add --replace to take them out first"
-        )
-    spans = set(earlier.values())
-
-    def is_earlier_dulling(effect: dict[str, Any]) -> bool:
-        return (
-            effect["effect"] in DULLING_EFFECTS
-            and effect.get("settings", {}).get("under_insets", False)
-            and (frame_at(effect["from"], fps), frame_at(effect["to"], fps)) in spans
-        )
-
-    insets = [
-        each
-        for number, each in enumerate(plan.get("insets", []))
-        if number not in earlier
-    ]
-    effects = [each for each in plan.get("effects", []) if not is_earlier_dulling(each)]
-    return insets, effects
+    total = frame_at(edit.reel_length(cut), fps)
+    shown = [each for each in cut.effects if frame_at(each.from_, fps) < total]
+    effects = {
+        number for inset in insets.values() for number in dullings(inset, shown, fps)
+    }
+    return set(insets), effects
 
 
 def _warnings(
@@ -289,6 +264,11 @@ def _warnings(
 
 
 def pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
+    with locked(assemble_step(folder).lock):
+        return _pop(folder, number, wanted, dry_run)
+
+
+def _pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
     cut = load_revision(folder)
     if not 1 <= number <= len(cut.clips):
         raise UserError(
@@ -314,7 +294,8 @@ def pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
         ),
         joins.frame_aspect(folder),
     )
-    _refuse_too_many(len(found.pieces), "pieces")
+    if wanted.pieces == "objects":
+        _refuse_too_many(len(found.pieces), MOST_PIECES, "objects")
     steps = steps_of(wanted.steps, len(found.pieces))
     frames = step_frames(
         wanted,
@@ -327,7 +308,9 @@ def pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
     span = joins.Span(frames[0], frames[-1], frames[-1], fps)
     shown = _shown(found.pieces, steps, frames, span)
     if wanted.pieces == "objects":
-        _refuse_too_many(len(shown), "times that objects go on")
+        _refuse_too_many(len(shown), MOST_PIECES, "times that objects go on")
+    else:
+        _refuse_too_many(len(shown), MOST_BOXES, "times that boxes go on")
     matte = joins.matte_of(shown, wanted.of, _cells_that_go_at_once(wanted.cells))
     plan = edit.show(folder, as_seconds=True)
     inset = joins.as_the_shot(
@@ -342,9 +325,22 @@ def pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
     if flash := joins.flash_of(wanted.flash, wanted.flash_seconds):
         inset["flash"] = flash.model_dump(mode="json")
     dulling = _dulling(wanted.rest, span)
-    insets, effects = _without_earlier_pop(cut, plan, clip, shot, fps, wanted.replace)
-    plan["insets"] = [*insets, inset]
+    earlier_insets, earlier_effects = _earlier_pop(cut, clip, shot, fps)
+    swap = joins.swapped(
+        plan.get("insets", []),
+        earlier_insets,
+        [inset],
+        wanted.replace,
+        "pop this shot",
+    )
+    effects = [
+        each
+        for number, each in enumerate(plan.get("effects", []))
+        if number not in earlier_effects
+    ]
+    plan["insets"] = swap.insets
     plan["effects"] = [*effects, dulling]
+    warnings += swap.warnings
     command = joins.command_of("pop", number, wanted)
     built = edit.build(folder, json.dumps(plan), dry_run, command)
     return Pop(
@@ -355,7 +351,8 @@ def pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
             for at, on in zip(frames[:-1], steps, strict=True)
         ],
         back=span.seconds(frames[-1]),
-        insets=[len(plan["insets"])],
+        insets=swap.added,
+        replaced=swap.replaced,
         effects=[len(plan["effects"])],
         warnings=[*warnings, *built.warnings],
         added=[inset, dulling] if dry_run else None,
