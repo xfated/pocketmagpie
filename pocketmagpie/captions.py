@@ -1,4 +1,6 @@
+import itertools
 import json
+import math
 import re
 import tempfile
 from collections.abc import Callable, Sequence
@@ -19,7 +21,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.download import keep_pinned
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, Video, library, original
-from pocketmagpie.sound import Placed, Spoken
+from pocketmagpie.sound import Placed, Spoken, voice_check
 from pocketmagpie.sound.library import read_record, read_sound, sounds
 from pocketmagpie.sound.mix import PlacedSpan, span_of
 from pocketmagpie.sound.tracks import best_track, probe_sound
@@ -41,15 +43,30 @@ from pocketmagpie.timing import Speed
 from pocketmagpie.tools import find_tool, run_tool
 
 DEFAULT_MODEL = Path("~/.pocketmagpie/models/whisper/ggml-large-v3-turbo-q5_0.bin")
-WHISPER_URL = (
+WHISPER_REPO_URL = (
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
-    "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin"
+    "5359861c739e955e79d9a303bcbc70fb988958b1"
 )
+WHISPER_URL = f"{WHISPER_REPO_URL}/{DEFAULT_MODEL.name}"
 WHISPER_SHA256 = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+LANGUAGE_MODEL = DEFAULT_MODEL.with_name("ggml-base-q5_1.bin")
+LANGUAGE_URL = f"{WHISPER_REPO_URL}/{LANGUAGE_MODEL.name}"
+LANGUAGE_SHA256 = "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
 FETCH_COMMAND = "pmag models fetch whisper"
 SECONDS_PER_CENTISECOND = 1e-2
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
+# Whisper hears 30 s at a time as 1500 steps, and fills a shorter sound up with silence.
+WINDOW_SECONDS = 30
+WINDOW_STEPS = 1500
+WHOLE_WINDOW = 0
+SPARE_SECONDS = 5
+# On 60 clips, this caught every sentence that was said again but one of 4 words.
+REPEATING_TOKENS = 5
+# On 460 noisy recordings in five languages and real clips, no wrong answer was surer
+# than 0.796.
+SURE_LANGUAGE = 0.85
+LANGUAGE_LINE = re.compile(r"auto-detected language: (\w+) \(p = ([\d.]+)\)")
 NOISE_MARKS = re.compile(r"^[\[(][^\])]*[\])]$")
 # On one sung song, held words last up to 1.6 s and pauses between lines from 1.8 s.
 LONGEST_WORD_SECONDS = 1.7
@@ -82,6 +99,7 @@ class Captions(State):
     model: str
     source: str
     captions: list[Caption]
+    without_voice: list[str] = Field(default_factory=list)
 
 
 class Transcriber(Protocol):
@@ -138,22 +156,49 @@ class WhisperCli:
             folder=scratch,
             timeout=timeout,
         )
-        words = scratch / "words"
+        if language in (None, AUTO_LANGUAGE) and length <= WINDOW_SECONDS:
+            language = self._sure_language(wav, timeout)
+        steps = steps_to_hear(length)
+        raw = self._whisper_output(wav, language, steps, timeout)
+        if steps != WHOLE_WINDOW and repeats_itself(raw):
+            language = _whisper_json(raw)["result"]["language"]
+            raw = self._whisper_output(wav, language, WHOLE_WINDOW, timeout)
+        return lines_of_words(raw, length)
+
+    def _whisper_output(
+        self, wav: Path, language: str | None, steps: int, timeout: Seconds
+    ) -> bytes:
+        output_stem = wav.with_name("words")
         # -nfa: the word times need flash attention off. -mc 0: with earlier text as
         # context it skipped spoken intros and merged lines on a real song.
         self.run(
             *("whisper-cli", "-m", self.model, "-f", wav),
-            *("-l", language or AUTO_LANGUAGE, "-ojf", "-of", str(words)),
+            *("-l", language or AUTO_LANGUAGE, "-ojf", "-of", str(output_stem)),
             *("-nfa", "-dtw", dtw_preset(self.model), "-mc", "0", "-np"),
+            *("-ac", str(steps)),
             timeout=timeout,
         )
-        found = words.with_suffix(".json")
+        found = output_stem.with_suffix(".json")
         if not found.exists():
             raise UserError(
                 "whisper-cli wrote no speech text. Fix: update it with: "
                 "brew upgrade whisper.cpp"
             )
-        return lines_of_words(found.read_bytes(), length)
+        return found.read_bytes()
+
+    # With no language, whisper-cli reads the first 30 s twice with the large model: once to
+    # find the language, and again for the words.
+    def _sure_language(self, wav: Path, timeout: Seconds) -> str | None:
+        model = LANGUAGE_MODEL.expanduser()
+        if not model.is_file():
+            return None
+        log = self.run(
+            *("whisper-cli", "-m", model, "-f", wav, "-l", AUTO_LANGUAGE, "-dl"),
+            timeout=timeout,
+            with_log=True,
+        )
+        found = LANGUAGE_LINE.search(log.decode(errors="replace"))
+        return found[1] if found and float(found[2]) >= SURE_LANGUAGE else None
 
     def check_ready(self) -> None:
         if self.find("whisper-cli") is None:
@@ -167,6 +212,32 @@ class WhisperCli:
                 f"{DEFAULT_MODEL.name} there, or run: {FETCH_COMMAND}"
             )
         dtw_preset(self.model)
+
+
+def steps_to_hear(length: Seconds) -> int:
+    steps = math.ceil((length + SPARE_SECONDS) * WINDOW_STEPS / WINDOW_SECONDS)
+    return steps if steps < WINDOW_STEPS else WHOLE_WINDOW
+
+
+# With less than the whole 30 s to hear, whisper can say a sentence again after the speech
+# has ended. Those words get no times of their own.
+def repeats_itself(raw: bytes) -> bool:
+    times = [
+        token["t_dtw"]
+        for each in _whisper_json(raw)["transcription"]
+        for token in each["tokens"]
+        if not token["text"].startswith("[_")
+    ]
+    return any(
+        len(list(same)) >= REPEATING_TOKENS for _, same in itertools.groupby(times)
+    )
+
+
+def _whisper_json(raw: bytes) -> dict[str, Any]:
+    done: dict[str, Any] = json.loads(
+        raw.decode("utf-8", errors="surrogateescape"), strict=False
+    )
+    return done
 
 
 def dtw_preset(model: Path) -> str:
@@ -234,7 +305,7 @@ def _split_at_gaps(heard: list[HeardWord]) -> list[list[HeardWord]]:
 
 
 def lines_of_words(raw: bytes, length: Seconds) -> list[Segment]:
-    done = json.loads(raw.decode("utf-8", errors="surrogateescape"), strict=False)
+    done = _whisper_json(raw)
     spaceless = done["result"]["language"] in SPACELESS_LANGUAGES
     lines = [
         line
@@ -273,15 +344,16 @@ def fetch_model(settings: Config) -> None:
         )
     # Not model_path, which resolves links: a fetch through a link would delete or replace
     # the file it points to.
-    path = DEFAULT_MODEL.expanduser()
+    pinned = (
+        (WHISPER_URL, DEFAULT_MODEL, WHISPER_SHA256),
+        (LANGUAGE_URL, LANGUAGE_MODEL, LANGUAGE_SHA256),
+    )
     try:
-        keep_pinned(
-            WHISPER_URL,
-            path,
-            WHISPER_SHA256,
-            FETCH_COMMAND,
-            mismatch="The downloaded captions model is not the pinned model",
-        )
+        for url, path, sha256 in pinned:
+            keep_pinned(
+                *(url, path.expanduser(), sha256, FETCH_COMMAND),
+                mismatch="The downloaded captions model is not the pinned model",
+            )
     except (OSError, HTTPException) as error:
         raise UserError(
             f"The captions model could not be downloaded ({error}). Fix: check the "
@@ -315,11 +387,15 @@ def _source(transcriber: Transcriber) -> str:
     return fingerprint([transcriber.name, str(transcriber.model)])
 
 
+def _transcripts(folder: Folder) -> Path:
+    return folder.analysis / "captions"
+
+
 def _cache_path(
     folder: Folder, heard: str, transcriber: Transcriber, language: str
 ) -> Path:
     source = _source(transcriber).removeprefix("b2:")[:12]
-    return folder.analysis / "captions" / f"{heard}-{source}-{language}.json"
+    return _transcripts(folder) / f"{heard}-{source}-{language}.json"
 
 
 class _Voice(NamedTuple):
@@ -486,10 +562,48 @@ def _uncached(
     }
 
 
+class VoiceVerdict(State):
+    no_voice: bool
+
+
+def _verdict_path(folder: Folder, file: File) -> Path:
+    name = f"{file.id}-voice-{voice_check.version()}.json"
+    return _transcripts(folder) / name
+
+
+def _known_without_voice(folder: Folder, file: File) -> bool:
+    path = _verdict_path(folder, file)
+    return path.exists() and VoiceVerdict.load(path).no_voice
+
+
+def _is_without_voice(folder: Folder, file: File, video: Video, scratch: Path) -> bool:
+    path = _verdict_path(folder, file)
+    if not path.exists() and voice_check.can_check():
+        source = original(folder, file)
+        no_voice = voice_check.has_no_voice(source, video.duration, scratch)
+        VoiceVerdict(no_voice=no_voice).save(path)
+    return _known_without_voice(folder, file)
+
+
+def _skips_still_hold(
+    folder: Folder, done: Captions, cut: Revision, transcriber: Transcriber
+) -> bool:
+    if not done.without_voice:
+        return True
+    files = _cut_files(folder, cut.clips)
+    unheard = _uncached(folder, files, transcriber, done.language).values()
+    return set(done.without_voice) <= {_clip_name(file) for file, _ in unheard}
+
+
+def _clip_name(file: File) -> str:
+    return file.clip or file.id
+
+
 def pending(
     folder: Folder,
     language: str | None = None,
     transcriber: Transcriber | None = None,
+    every_clip: bool = False,
 ) -> list[str]:
     transcriber = transcriber or chosen_transcriber()
     language = chosen_language(language)
@@ -497,22 +611,30 @@ def pending(
     files = _cut_files(folder, cut.clips)
     todo = _uncached(folder, files, transcriber, language)
     unheard = _unheard(folder, _placed_voices(cut), transcriber, language)
-    return [file.clip or id for id, (file, _) in todo.items()] + [
-        each.use.sound for each in unheard.values()
-    ]
+    return [
+        _clip_name(file)
+        for file, _ in todo.values()
+        if every_clip or not _known_without_voice(folder, file)
+    ] + [each.use.sound for each in unheard.values()]
 
 
 def make_captions(
     folder: Folder,
     language: str | None = None,
     transcriber: Transcriber | None = None,
+    every_clip: bool = False,
 ) -> Result:
     language = chosen_language(language)
     transcriber = transcriber or chosen_transcriber()
     cut = load_revision(folder)
     done = stored(folder)
     source = _source(transcriber)
-    if done and (done.language, done.source) == (language, source):
+    if (
+        done
+        and (done.language, done.source) == (language, source)
+        and not (every_clip and done.without_voice)
+        and _skips_still_hold(folder, done, cut, transcriber)
+    ):
         return Result(done, 0, reused=True)
     files = _cut_files(folder, cut.clips)
     voices = _placed_voices(cut)
@@ -526,16 +648,22 @@ def make_captions(
         if id not in todo
     }
     not_heard: list[str] = []
+    silent = [
+        id
+        for id, (file, _) in todo.items()
+        if not every_clip and _known_without_voice(folder, file)
+    ]
+    without_voice = [_clip_name(todo.pop(id)[0]) for id in silent]
     if todo or unheard:
         try:
             transcriber.check_ready()
         except UserError:
             if not _only_generated_voices_are_audible(cut, voices):
                 raise
-            not_heard = [file.clip or id for id, (file, _) in todo.items()]
+            not_heard = [_clip_name(file) for file, _ in todo.values()]
             todo = {}
     if todo or unheard:
-        work = folder.analysis / "captions"
+        work = _transcripts(folder)
         work.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=work, prefix="work-") as scratch:
 
@@ -554,7 +682,13 @@ def make_captions(
                 )
                 return found
 
-            for id, (file, video) in todo.items():
+            for id, (file, video) in list(todo.items()):
+                if not every_clip and _is_without_voice(
+                    folder, file, video, Path(scratch)
+                ):
+                    without_voice.append(_clip_name(file))
+                    del todo[id]
+                    continue
                 heard[id] = transcribe(
                     file.id,
                     original(folder, file),
@@ -578,6 +712,7 @@ def make_captions(
         model=transcriber.model.stem,
         source="" if not_heard else source,
         captions=to_reel(cut.clips, heard, spoken),
+        without_voice=sorted(without_voice),
     )
     found.save(_captions_path(folder))
     return Result(found, len(todo) + len(unheard), reused=False, not_heard=not_heard)

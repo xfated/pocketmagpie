@@ -10,6 +10,7 @@ from typing import NamedTuple
 import numpy as np
 from pydantic import Field, TypeAdapter, ValidationError
 
+from pocketmagpie import transitions
 from pocketmagpie.assemble import Revision, load_revision
 from pocketmagpie.effects import magpie
 from pocketmagpie.render import planned_sizes, render_step
@@ -25,7 +26,6 @@ from pocketmagpie.vet import (
 
 HARD_MOVES = "hard-moves.json"
 MAX_STILLS = 48
-JOINS_THAT_ARE_NOT_HARD = ("mix", "dip")
 PADDING_SECONDS = 0.1
 LONGEST_MOVE_DRAWN_WHOLE_SECONDS = 1.2
 END_OF_A_LONG_MOVE_SECONDS = 0.5
@@ -73,7 +73,7 @@ def _is_hard(reel: Reel, place: Place) -> bool:
     cut = reel.cut
     if place.kind == "transition":
         transition = cut.clips[place.shots[0] - 1].then.transition
-        return transition not in JOINS_THAT_ARE_NOT_HARD
+        return transition not in transitions.SOFT_JOINS
     if place.removable is None:
         return False
     number = place.removable[1]

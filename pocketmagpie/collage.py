@@ -376,7 +376,11 @@ def _moving_axis(
     there = f"{frame / 2}+({from_middle})*{scale_now}"
     exact = f"{frame / 2}+({from_middle})*ld(1)"
     return _MovingAxis(
-        scaled_length=_whole_expression(f"{length}*{scale_now}"),
+        # `scale` works out a first size at time 0, before any picture, and `pad` checks
+        # its canvas against it (ffmpeg 6.1 and 9.1).
+        scaled_length=_whole_expression(
+            f"min({room - 2 * CLEAR_EDGE},{length}*{scale_now})"
+        ),
         overlay_at=f"floor({there})-{CLEAR_EDGE}",
         source_per_canvas_pixel=(
             f"{_whole_expression(f'{length}*ld(1)')}/({length}*ld(1))"

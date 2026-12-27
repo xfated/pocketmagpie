@@ -240,10 +240,9 @@ def _pictures(
     folder: Folder, file: File, start: Seconds, end: Seconds, fps: float
 ) -> Iterator[Pictures]:
     video = moving_video(file)
-    path, begins = original(folder, file), video.start
-    proxy = proxy_path(folder, file)
-    if fps <= proxy_fps(folder, file) and proxy.exists():
-        path, begins = proxy, 0.0
+    path, begins = proxy_path(folder, file), 0.0
+    if fps > proxy_fps(folder, file) or not path.exists():
+        path, begins = original(folder, file), video.start
     size = fit(video.width, video.height, LONG_EDGE)
     for at in _windows(start, end):
         raw = run_tool(

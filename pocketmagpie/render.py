@@ -132,6 +132,7 @@ from pocketmagpie.song import analysis_path, load_song, song_path
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
+    Busy,
     CutoutNotReady,
     Folder,
     Seconds,
@@ -152,9 +153,12 @@ from pocketmagpie.state import (
 from pocketmagpie.steady import Held, HeldPicture, Reading, Stabilising, Steadying
 from pocketmagpie.timing import FollowPath, Playback, Speed
 from pocketmagpie.tools import (
+    NotMadeYet,
+    Stalled,
     ToolError,
     colour_tags,
     ffmpeg_reads_options_from_files,
+    only_what_is_made,
     required_tools,
     run_tool,
     stream_values,
@@ -1097,7 +1101,12 @@ class Still(NamedTuple):
 
 
 def reel_frames(
-    folder: Folder, cut: Revision, name: str, frames: Sequence[int]
+    folder: Folder,
+    cut: Revision,
+    name: str,
+    frames: Sequence[int],
+    *,
+    shared_with_drafts: bool = False,
 ) -> dict[int, Still]:
     _require_render_tools(cut)
     reel_plan = _reel_plan(folder, cut, name, final=False)
@@ -1112,7 +1121,9 @@ def reel_frames(
                 span = range(piece.first, piece.first + piece.frames)
                 if here := [frame for frame in wanted if frame in span]:
                     with going_on_past_cut_outs():
-                        found |= _stills_of_piece(reel_plan, number, piece, here, make)
+                        found |= _stills_of_piece(
+                            reel_plan, number, piece, here, make, shared_with_drafts
+                        )
             if number in reel_plan.windows:
                 span = reel_plan.window_frames(number)
                 if here := [frame for frame in wanted if frame in span]:
@@ -1122,16 +1133,62 @@ def reel_frames(
     return found
 
 
+FAILURES_AFTER_A_LONG_WAIT = (Busy, Stalled, health.ShortOfMemory)
+
+
+def reel_frames_shared_with_drafts(
+    folder: Folder, cut: Revision, name: str, frames: Sequence[int]
+) -> dict[int, Still]:
+    try:
+        return reel_frames(folder, cut, name, frames, shared_with_drafts=True)
+    except FAILURES_AFTER_A_LONG_WAIT:
+        raise
+    except UserError:
+        return reel_frames(folder, cut, name, frames)
+
+
+# On four cloud processors, an ffmpeg for one still of a draft took as long as 10 to 45
+# frames of a whole shot, and the next draft uses a whole shot again.
+FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL = 45
+
+
+def _no_cut_outs_for_other_moments(_: Folder) -> AbstractContextManager[None]:
+    raise NotMadeYet
+
+
+def _whole_piece(
+    reel_plan: _ReelPlan, number: int, piece: _Piece, stills: int, make: SegmentMaker
+) -> Path | None:
+    shot = partial(reel_plan.shoot.shot, number, *piece)
+    is_as_quick = piece.frames <= stills * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
+    try:
+        with made_in_turn(_no_cut_outs_for_other_moments) as unjudged:
+            if is_as_quick:
+                segment = shot(make)
+            else:
+                with only_what_is_made():
+                    segment = shot()
+    except (NotMadeYet, UserError):
+        return None
+    note_unjudged(unjudged)
+    return segment
+
+
 def _stills_of_piece(
     reel_plan: _ReelPlan,
     number: int,
     piece: _Piece,
     wanted: list[int],
     make: SegmentMaker,
+    shared_with_drafts: bool,
 ) -> dict[int, Still]:
     shoot = reel_plan.shoot
+    video = None
     if reel_plan.in_pieces(number):
         video = shoot.shot(number, *piece, make)
+    elif shared_with_drafts:
+        video = _whole_piece(reel_plan, number, piece, len(wanted), make)
+    if video:
         return {frame: Still(video, frame - piece.first) for frame in wanted}
     found = {}
     from_the_start = [frame for frame in wanted if shoot.looks_back(frame)]

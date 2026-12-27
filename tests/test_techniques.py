@@ -11,6 +11,7 @@ from pocketmagpie import keys, techniques
 from pocketmagpie.assemble import load_revision, revision_path
 from pocketmagpie.cli import app
 from pocketmagpie.effects import Use
+from pocketmagpie.presets import presets
 from pocketmagpie.scan import library
 from pocketmagpie.sound import Placed
 from pocketmagpie.state import FolderSettings, UserError, open_folder
@@ -335,3 +336,43 @@ def test_a_technique_drops_a_held_camera_because_its_moment_is_of_the_old_clip()
         {"clip": "?1", "in": 0},
         {"clip": "?1", "in": 0, "steady": smoothed},
     ]
+
+
+@pytest.mark.parametrize(
+    "frames_off, is_on_the_shot", [(-0.000003, True), (0.4, True), (0.6, False)]
+)
+def test_what_starts_within_half_a_frame_before_the_shots_is_on_them(
+    folder, frames_off, is_on_the_shot
+):
+    frame = 1 / presets(folder).defaults.fps
+    laid = load_revision(folder)
+    laid.effects = [fade(1.5 - frames_off * frame, 2.1)]
+    laid.save(revision_path(folder, laid))
+
+    made = pmag("technique", "save", "last", "--shots", "3")
+
+    kept = [(e["from"], e["to"]) for e in made["fragment"].get("effects", [])]
+    if is_on_the_shot:
+        assert kept == [(0, 0.6)]
+        assert made["left_out"] == []
+    else:
+        assert kept == []
+        assert made["left_out"] == ["effect 1 fade: it starts before the technique"]
+
+
+@pytest.mark.parametrize("fps", [25, 60])
+@pytest.mark.parametrize("off", [-0.000001, 0.000001, -0.004, 0.004])
+def test_what_is_on_an_edge_of_the_shots_to_within_half_a_frame_is_on_it(fps, off):
+    collage = {"from": 1 + off, "to": 2 + off, "cells": []}
+    plan = {
+        "clips": [{"clip": "c001", "until": 1}, {"clip": "c002", "until": 2}],
+        "collages": [collage],
+        "sounds": [{"sound": "tick", "at": 1 + off}, {"sound": "tick", "at": 2 + off}],
+    }
+
+    cut_out = techniques._cut_out(plan, 2, 2, fps)
+
+    [kept] = cut_out.fragment["collages"]
+    assert (kept["from"], kept["to"]) == (0, 1)
+    assert [each["at"] for each in cut_out.fragment["sounds"]] == [max(0, off)]
+    assert cut_out.left_out == []

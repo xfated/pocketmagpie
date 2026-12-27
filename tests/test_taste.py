@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
@@ -840,3 +841,156 @@ def test_the_log_says_that_a_note_was_not_kept_but_no_words_of_the_others(
     log = (folder.state / "activity.jsonl").read_text()
     assert "Not kept yet" in log
     assert "Secretword" not in log
+
+
+def typed(text, *types, more=()):
+    options = [part for each in types for part in ("--video-type", each)]
+    return add(text, "like", "pacing", *options, *more)
+
+
+def types_of():
+    return {row["id"]: row.get("video_types") for row in listed()}
+
+
+def test_a_note_can_hold_only_for_some_kinds_of_video():
+    assert typed("Long holds", "cinematic", "travel")["video_types"] == [
+        "cinematic",
+        "travel",
+    ]
+    assert "video_types" not in typed("Warm colours")
+    assert types_of() == {"t1": ["cinematic", "travel"], "t2": None}
+    assert "[only cinematic, travel]  Long holds" in pmag("taste").stdout
+    assert taste_rows([])[0]["video_types"] == ["cinematic", "travel"]
+
+
+def test_the_file_holds_video_types_only_for_notes_that_have_them():
+    from pocketmagpie import taste
+
+    typed("Warm colours")
+    assert "video_types" not in taste._path().read_text()
+    typed("Long holds", "cinematic")
+    saved = json.loads(taste._path().read_text())
+    assert [each.get("video_types") for each in saved["tastes"]] == [
+        None,
+        ["cinematic"],
+    ]
+
+
+@pytest.mark.parametrize(
+    "types, why",
+    [
+        ([" "], "A video type has 1 to 40 characters"),
+        (["x" * 41], "A video type has 1 to 40 characters"),
+        (["slow\nfast"], "without line breaks"),
+        (["Vlog", "vlog"], "named twice"),
+        ([f"kind {number}" for number in range(11)], "at most 10 video types"),
+    ],
+)
+def test_bad_video_types_are_refused(types, why):
+    typed("Long holds")
+    options = [part for each in types for part in ("--video-type", each)]
+    for args in (
+        ["add", "--new", "x", "--kind", "like", "--topic", "look"],
+        ["edit", "t1"],
+    ):
+        refused = pmag("taste", *args, *options)
+        assert refused.exit_code == 1 and why in refused.stderr
+    assert types_of() == {"t1": None}
+
+
+def test_ten_video_types_of_forty_characters_are_kept():
+    kinds = [f"{number}".ljust(40, "x") for number in range(10)]
+    assert typed("Long holds", *kinds)["video_types"] == kinds
+
+
+def test_the_same_words_for_other_kinds_change_the_note():
+    typed("Long holds", "cinematic")
+    assert typed("long HOLDS", "vlog")["id"] == "t1"
+    assert types_of() == {"t1": ["vlog"]}
+    assert taste_rows([])[0]["changed_at"]
+    assert typed("Long holds")["id"] == "t1"
+    assert types_of() == {"t1": None}
+
+
+def test_the_same_words_for_the_same_kinds_change_nothing():
+    typed("Long holds", "Cinematic", "vlog")
+    typed("Long holds", "VLOG", "cinematic")
+    [row] = taste_rows([])
+    assert row["video_types"] == ["Cinematic", "vlog"] and "changed_at" not in row
+
+
+def test_video_types_are_changed_kept_and_taken_off_in_place():
+    typed("Long holds", "cinematic")
+    pmag("taste", "edit", "t1", "Longer holds", "--topic", "look")
+    assert types_of() == {"t1": ["cinematic"]}
+    assert pmag("taste", "edit", "t1", "--video-type", "vlog").exit_code == 0
+    assert types_of() == {"t1": ["vlog"]}
+    both = pmag("taste", "edit", "t1", "--video-type", "vlog", "--every-video")
+    assert both.exit_code == 1 and "leave out" in both.stderr
+    assert pmag("taste", "edit", "t1", "--every-video").exit_code == 0
+    assert types_of() == {"t1": None}
+
+
+def test_replacing_notes_without_video_types_keeps_theirs():
+    typed("Long holds", "cinematic")
+    typed("Very long holds", more=("--replaces", "t1"))
+    assert types_of() == {"t2": ["cinematic"]}
+    typed("Holds of any length", "vlog", more=("--replaces", "t2"))
+    assert types_of() == {"t3": ["vlog"]}
+
+
+def test_replacing_into_a_note_for_every_video_keeps_it_for_every_video():
+    typed("Long holds")
+    typed("Slow holds", "cinematic")
+    typed("long holds", more=("--replaces", "t2"))
+    assert types_of() == {"t1": None}
+
+
+@pytest.mark.parametrize(
+    "first, second, options, kept",
+    [
+        (["cinematic"], ["Cinematic", "vlog"], [], ["cinematic", "vlog"]),
+        (["cinematic"], [], [], None),
+        ([], [], [], None),
+        (["cinematic"], [], ["--video-type", "travel"], ["travel"]),
+    ],
+)
+def test_a_merged_note_holds_for_every_kind_of_its_notes(first, second, options, kept):
+    typed("Long holds", *first)
+    typed("Slow holds", *second)
+    merged("t1", "t2", *options)
+    assert types_of() == {"t3": kept}
+
+
+def test_a_merge_past_ten_video_types_asks_for_them():
+    typed("Long holds", *[f"a{number}" for number in range(6)])
+    typed("Slow holds", *[f"b{number}" for number in range(6)])
+    refused = pmag("taste", "merge", "t1", "t2")
+    assert refused.exit_code == 1 and "at most 10" in refused.stderr
+    assert merged("t1", "t2", "--video-type", "vlog")["video_types"] == ["vlog"]
+
+
+def test_undo_brings_back_the_video_types():
+    typed("Long holds", "cinematic")
+    typed("Slow holds", "vlog")
+    merged("t1", "t2")
+    assert [row["video_types"] for row in removed()] == [["cinematic"], ["vlog"]]
+    assert "[only vlog]  Slow holds" in pmag("taste", "removed").stdout
+    undone("t3")
+    assert types_of() == {"t1": ["cinematic"], "t2": ["vlog"]}
+
+
+def test_the_notes_to_compare_say_their_video_types(pmag):
+    _add(pmag, "Slow cuts", "--video-type", "cinematic")
+
+    asked = _add(pmag, "Cuts that take their time")
+
+    assert 't1 like [only cinematic]  "Slow cuts"' in asked.output
+
+
+def test_the_log_hides_video_types():
+    from pocketmagpie.cli import logged
+
+    line = logged(["taste", "edit", "t1", "--video-type", "Secretword"])
+    assert line == "taste edit t1 --video-type <text>"
+    assert logged(["taste", "edit", "t1", "--every-video"]).endswith("--every-video")

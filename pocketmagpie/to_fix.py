@@ -65,6 +65,7 @@ type What = Literal[
     "repeated",
     "unused_moments",
     "transitions",
+    "overused_transition",
     "uneven_transition",
     "comment",
     "not_vetted",
@@ -207,6 +208,7 @@ def optional_notes(
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
+        *([] if reference else _overused(used, checks.transition_uses)),
         *_uneven(used),
     ]
     return _no_more_than_fit(found)
@@ -819,6 +821,26 @@ def _too_many_kinds(
             f"{len(used)} kinds of transition, more than {most}: {', '.join(used)}.",
             shots=sorted(each.number for uses in used.values() for each in uses),
         )
+
+
+def _overused(used: dict[str, list[TransitionUse]], most: int) -> Iterator[CheckEntry]:
+    for kind, uses in used.items():
+        if kind not in transitions.SOFT_JOINS and len(uses) > most:
+            yield _entry(
+                "overused_transition",
+                _uses_said(kind, uses),
+                uses[most].at,
+                [each.number for each in uses],
+            )
+
+
+def _uses_said(kind: str, uses: Sequence[TransitionUse]) -> str:
+    return _naming_what_fits(
+        lambda times: (
+            f"The {kind} transition is used {len(uses)} times, at these seconds: {times}."
+        ),
+        _as_times([each.at for each in uses]),
+    )
 
 
 def _uneven(used: dict[str, list[TransitionUse]]) -> Iterator[CheckEntry]:

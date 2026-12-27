@@ -12,6 +12,8 @@ from pocketmagpie.state import State, UserError, actor, config_path, locked
 
 TASTE_LENGTH = 300
 MAX_TASTES = 100
+VIDEO_TYPE_LENGTH = 40
+MAX_VIDEO_TYPES = 10
 
 Kind = Literal["like", "dislike", "habit"]
 KINDS: tuple[Kind, ...] = get_args(Kind)
@@ -33,6 +35,9 @@ class Taste(State):
     actor: str
     at: AwareDatetime
     topic: Topic = "other"
+    video_types: list[str] = Field(
+        default_factory=list, exclude_if=lambda all_: not all_
+    )
     source: str | None = None
     said_at: AwareDatetime | None = None
     changed_at: AwareDatetime | None = None
@@ -135,6 +140,47 @@ def _checked_source(source: str | None) -> str | None:
     return checked_text(source, SOURCE_LENGTH, "A source", minimum=1)
 
 
+def _checked_type_count(video_types: list[str]) -> list[str]:
+    if len(video_types) > MAX_VIDEO_TYPES:
+        raise UserError(
+            f"There are at most {MAX_VIDEO_TYPES} video types. Fix: name fewer with "
+            "--video-type, or none when it holds for every video"
+        )
+    return video_types
+
+
+def type_set(video_types: list[str]) -> set[str]:
+    return {each.casefold() for each in video_types}
+
+
+def checked_video_types(video_types: Sequence[str]) -> list[str]:
+    checked = [
+        checked_text(each, VIDEO_TYPE_LENGTH, "A video type", minimum=1)
+        for each in video_types
+    ]
+    if len(type_set(checked)) < len(checked):
+        raise UserError("A video type is named twice. Fix: give each --video-type once")
+    return _checked_type_count(checked)
+
+
+def _all_video_types(notes: list[Taste]) -> list[str]:
+    if not all(note.video_types for note in notes):
+        return []
+    by_name: dict[str, str] = {}
+    for note in notes:
+        for each in note.video_types:
+            by_name.setdefault(each.casefold(), each)
+    return _checked_type_count(list(by_name.values()))
+
+
+def _set_video_types(note: Taste, video_types: list[str], now: datetime) -> None:
+    if type_set(note.video_types) == type_set(video_types):
+        return
+    note.video_types = video_types
+    note.said_at = note.changed_at = now
+    note.changed_by = actor()
+
+
 def _unknown(id: str) -> UserError:
     what = f"taste note {id}" if re.fullmatch(r"t\d+", id) else "such note"
     return UserError(f"There is no {what}. Fix: pmag taste list")
@@ -204,27 +250,35 @@ def add_taste(
     source: str | None = None,
     replaces: Sequence[str] = (),
     *,
+    video_types: Sequence[str] = (),
     is_compared: bool = True,
 ) -> Added:
     checked_kind = _one_kind(kind)
     checked_topic = _one_topic(topic)
     kept = checked_text(text, TASTE_LENGTH, "A taste note", minimum=1)
     checked_source = _checked_source(source)
+    given_types = checked_video_types(video_types)
     gone = list(dict.fromkeys(replaces))
     with _lock():
         saved = _saved()
-        for id in gone:
-            _found(saved, id)
+        replaced = [_found(saved, id) for id in gone]
         same = _other_with_text(saved, kept, set(gone))
         if same and same.kind != checked_kind:
             raise _opposite(same, checked_kind)
+        now = datetime.now().astimezone()
         if same and not gone:
+            _set_video_types(same, given_types, now)
+            saved.save(_path())
             return Added(same, [])
         if saved.tastes and not gone and not is_compared:
             raise NotCompared(saved.tastes)
-        now = datetime.now().astimezone()
-        made = same
-        if made is None:
+        kept_types = given_types
+        if gone and not given_types:
+            kept_types = _all_video_types([*replaced, *([same] if same else [])])
+        if same:
+            _set_video_types(same, kept_types, now)
+            made = same
+        else:
             if len(saved.tastes) - len(gone) >= MAX_TASTES:
                 raise _too_many_notes()
             number = _next_number(saved)
@@ -235,6 +289,7 @@ def add_taste(
                 actor=actor(),
                 at=now,
                 topic=checked_topic,
+                video_types=kept_types,
                 source=checked_source,
             )
             saved.tastes.append(made)
@@ -246,12 +301,16 @@ def add_taste(
 
 
 def merge_tastes(
-    ids: Sequence[str], text: str | None = None, kind: str | None = None
+    ids: Sequence[str],
+    text: str | None = None,
+    kind: str | None = None,
+    video_types: Sequence[str] = (),
 ) -> Taste:
     merged_ids = list(dict.fromkeys(ids))
     if len(merged_ids) < 2:
         raise UserError("One note can't be merged. Fix: name two or more")
     checked_kind = None if kind is None else _one_kind(kind)
+    given_types = checked_video_types(video_types)
     with _lock():
         saved = _saved()
         notes = [_found(saved, id) for id in merged_ids]
@@ -280,6 +339,7 @@ def merge_tastes(
             changed_at=now,
             changed_by=actor(),
             topic=newest.topic,
+            video_types=given_types or _all_video_types(notes),
             source=newest.source,
         )
         saved.next_number = number + 1
@@ -297,14 +357,17 @@ def edit_taste(
     kind: str | None = None,
     topic: str | None = None,
     source: str | None = None,
+    video_types: Sequence[str] | None = None,
 ) -> Taste:
-    if text is None and kind is None and topic is None and source is None:
+    if all(each is None for each in (text, kind, topic, source, video_types)):
         raise UserError(
-            "Nothing to change. Fix: give new text, --kind, --topic or --source"
+            "Nothing to change. Fix: give new text, --kind, --topic, --source, "
+            "--video-type or --every-video"
         )
     checked_kind = None if kind is None else _one_kind(kind)
     checked_topic = None if topic is None else _one_topic(topic)
     checked_source = _checked_source(source)
+    checked_types = None if video_types is None else checked_video_types(video_types)
     with _lock():
         saved = _saved()
         note = _found(saved, id)
@@ -328,6 +391,8 @@ def edit_taste(
         note.kind = checked_kind or note.kind
         note.topic = checked_topic or note.topic
         note.source = note.source if checked_source is None else checked_source
+        if checked_types is not None:
+            _set_video_types(note, checked_types, now)
         note.changed_at = now
         note.changed_by = actor()
         saved.save(_path())
@@ -354,6 +419,10 @@ def changed_since(when: datetime) -> list[str]:
     ]
 
 
+def _video_types_row(each: Taste) -> dict[str, Any]:
+    return {"video_types": each.video_types} if each.video_types else {}
+
+
 def taste_row(each: Taste) -> dict[str, Any]:
     row: dict[str, Any] = {
         "id": each.id,
@@ -363,7 +432,7 @@ def taste_row(each: Taste) -> dict[str, Any]:
         "text": each.text,
         "source": each.source,
         "at": each.at.isoformat(),
-    }
+    } | _video_types_row(each)
     if each.changed_at:
         row["changed_at"] = each.changed_at.isoformat()
         row["changed_by"] = each.changed_by
@@ -397,7 +466,7 @@ def newest_tastes(
     return sorted(_matching_tastes(kinds, topics), key=_last_said, reverse=True)
 
 
-def short_taste_row(each: Taste) -> dict[str, str]:
+def short_taste_row(each: Taste) -> dict[str, Any]:
     return {
         "id": each.id,
         "kind": each.kind,
@@ -405,7 +474,7 @@ def short_taste_row(each: Taste) -> dict[str, str]:
         "by": each.actor,
         "day": _last_said(each).date().isoformat(),
         "text": each.text,
-    }
+    } | _video_types_row(each)
 
 
 def topic_rows(notes: list[Taste]) -> list[dict[str, Any]]:
@@ -430,7 +499,7 @@ def removed_tastes() -> list[RemovedNote]:
     return sorted(_saved().removed_notes, key=lambda each: each.at, reverse=True)
 
 
-def removed_row(each: RemovedNote) -> dict[str, str]:
+def removed_row(each: RemovedNote) -> dict[str, Any]:
     row = short_taste_row(each.note) | {"removed": each.at.date().isoformat()}
     return row | ({"replaced_by": each.replaced_by} if each.replaced_by else {})
 

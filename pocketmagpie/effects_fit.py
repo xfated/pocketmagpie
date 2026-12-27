@@ -5,10 +5,11 @@ from typing import Annotated, Any, Literal, NamedTuple, Self, get_args
 
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
-from pocketmagpie import effect_recipes
+from pocketmagpie import effect_choices, effect_recipes
 from pocketmagpie.analyse import saved_movements
 from pocketmagpie.chat import KIT
 from pocketmagpie.edit import wrong_fields
+from pocketmagpie.effect_choices import EffectChoice
 from pocketmagpie.motion import Move
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_settings
@@ -98,6 +99,11 @@ ONE_INSTANT = 0.001
 LONGEST_UNMEASURED_END: Seconds = 1
 ROUNDED_TIME: Seconds = 0.01
 INDEX = f"{effect_recipes.EFFECTS_SKILL}/effects-index.json"
+ONLY_WHERE = "Use it only where the condition holds."
+MAKE_ANEW = (
+    "An idea to make anew for this video, with its own shapes, clips and timing. "
+    "Never paste saved settings."
+)
 CAMERA_OF_MOVE: dict[Move, Camera] = {
     "static": "still",
     "pan_left": "sideways",
@@ -412,11 +418,81 @@ def _picked_in_turn(
     return picked
 
 
+def _answered(choice: EffectChoice | None) -> dict[str, Any]:
+    if choice is None:
+        return {"choice": "liked"}
+    said = {
+        "choice": choice.choice,
+        "condition": choice.condition,
+        "guide": choice.guide,
+    }
+    return {key: value for key, value in said.items() if value}
+
+
+def _with_how_to_use(row: dict[str, Any]) -> dict[str, Any]:
+    said = [ONLY_WHERE] if row["choice"] == "sometimes" else []
+    if "guide" in row or "show" in row:
+        said.append(MAKE_ANEW)
+    return row | ({"use": " ".join(said)} if said else {})
+
+
+def _limited_to_its_kinds(choice: EffectChoice) -> dict[str, Any]:
+    kinds = f"Only in these kinds of video: {', '.join(choice.video_types)}"
+    return {
+        "choice": "sometimes",
+        "condition": choice.condition or kinds,
+        "video_types": choice.video_types,
+    }
+
+
+def _saved_parts(
+    video_types: Sequence[str],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    choices = effect_choices.every()
+    found: list[dict[str, Any]] = []
+    taken = []
+    for row in effect_recipes.saved_rows():
+        choice = effect_choices.for_saved_part(row["name"], row["about"], choices)
+        if choice is None:
+            found.append(row | _answered(choice))
+            continue
+        taken.append(choice.effect)
+        is_elsewhere = video_types and not effect_choices.holds_for(choice, video_types)
+        if choice.choice == "disliked" or is_elsewhere:
+            continue
+        chosen_texts = {
+            effect_choices.name_key(text) for text in (choice.effect, choice.guide)
+        }
+        if effect_choices.name_key(row["about"]) in chosen_texts:
+            row = row | {"about": ""}
+        if effect_choices.name_key(row["name"]) != effect_choices.name_key(
+            choice.effect
+        ):
+            row = row | {"name": choice.effect}
+        answer = _answered(choice)
+        if choice.video_types and not video_types:
+            answer |= _limited_to_its_kinds(choice)
+        found.append(row | answer)
+    return found, taken
+
+
+def _liked_own_names(
+    choices: dict[str, EffectChoice], listed_elsewhere: Sequence[str]
+) -> list[dict[str, Any]]:
+    elsewhere = set(map(effect_choices.name_key, listed_elsewhere))
+    return [
+        {"name": each.effect} | _answered(each)
+        for key, each in choices.items()
+        if each.choice != "disliked" and key not in elsewhere
+    ]
+
+
 def fit(
     folder: Folder,
     given: str,
     likes: Sequence[str] = (),
     dislikes: Sequence[str] = (),
+    video_types: Sequence[str] = (),
 ) -> dict[str, list[Any]]:
     moments = _checked_moments(given)
     liked_looks = _checked_looks(likes, "--likes")
@@ -424,8 +500,17 @@ def fit(
     seed = effect_recipes.plan_seed(folder)
     shapes = _shapes_of_the_video(folder)
     entries = index()
-    loved_names = effect_recipes.liked(entries)
-    unwanted = effect_recipes.disliked(entries)
+    choices = {
+        effect_choices.name_key(each.effect): each
+        for each in effect_choices.for_video(video_types)
+    }
+
+    def choice_of(name: str) -> EffectChoice | None:
+        return choices.get(effect_choices.name_key(name))
+
+    answers = {name: found.choice for name in entries if (found := choice_of(name))}
+    unwanted = {name for name, answer in answers.items() if answer == "disliked"}
+    loved_names = answers.keys() - unwanted
 
     offered = [
         name
@@ -546,8 +631,16 @@ def fit(
         )
 
     best_first = dict(sorted(loved.items(), key=lambda each: -each[1].score))
+    saved_parts, taken = _saved_parts(video_types)
+    recipe_rows = [row | _answered(choice_of(row["name"])) for row in rows(best_first)]
+    all_loved = [
+        *recipe_rows,
+        *saved_parts,
+        *_liked_own_names(choices, [*entries, *taken]),
+    ]
+    all_loved.sort(key=lambda row: row["choice"] == "sometimes")
     return {
-        "loved": rows(best_first) + effect_recipes.saved_rows(),
+        "loved": [_with_how_to_use(row) for row in all_loved],
         **{kind: rows(in_the_plans_order(found)) for kind, found in chosen.items()},
         "nothing_for": [
             moment.at

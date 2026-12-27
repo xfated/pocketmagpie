@@ -25,6 +25,7 @@ from pocketmagpie.timing import Playback
 from pocketmagpie.toolkit import Registry
 
 CUT = "cut"
+SOFT_JOINS = ("mix", "dip")
 MOVES_LITTLE = 0.01
 type Align = Literal["centre", "before", "after"]
 
