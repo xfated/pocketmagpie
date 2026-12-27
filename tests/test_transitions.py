@@ -688,14 +688,14 @@ TWO_TILES = {
 }
 
 
-def flashed(frames, seconds=2 / FPS):
+def flashed(cache, frames, seconds=2 / FPS):
     flash = {"colour": "#00ff00", "seconds": seconds}
     then = Then(
         transition="reveal",
         length=frames / FPS,
         settings={"matte": TWO_TILES, "flash": flash},
     )
-    drawn = graph(then, Window(64, 64, FPS, frames, Path(".")))
+    drawn = graph(then, Window(64, 64, FPS, frames, cache))
     shots = [
         f"color=c={colour}:s=64x64:r={FPS},format=gbrp,trim=end_frame={frames}[{name}]"
         for name, colour in (("a", "red"), ("b", "blue"))
@@ -708,16 +708,16 @@ def flashed(frames, seconds=2 / FPS):
     ]
 
 
-def test_a_flashing_tile_shows_the_colour_before_the_next_shot():
-    shown = flashed(12)
+def test_a_flashing_tile_shows_the_colour_before_the_next_shot(tmp_path):
+    shown = flashed(tmp_path, 12)
     assert shown[0] == ["a", "a"]
     assert ["b", "flash"] in shown
     assert shown[-1] == ["b", "b"]
 
 
 @pytest.mark.parametrize("frames", [2, 3])
-def test_a_reveal_as_short_as_its_flash_still_ends_on_the_next_shot(frames):
-    shown = flashed(frames, seconds=1)
+def test_a_reveal_as_short_as_its_flash_still_ends_on_the_next_shot(frames, tmp_path):
+    shown = flashed(tmp_path, frames, seconds=1)
     assert len(shown) == frames
     assert "flash" in shown[0] + shown[1]
     assert shown[-1] == ["b", "b"]
