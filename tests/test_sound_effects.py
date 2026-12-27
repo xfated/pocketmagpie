@@ -657,18 +657,15 @@ def test_a_sound_without_voice_is_saved_as_before():
     }
 
 
+def strongest_hz(samples):
+    return int(np.abs(np.fft.rfft(samples, MADE_RATE)).argmax())
+
+
 def test_a_chime_is_two_notes_that_fall():
     made = render("chime", Settings())
     half = len(made) // 4
 
-    def strongest(samples):
-        return np.argmax(np.abs(np.fft.rfft(samples, MADE_RATE)))
-
-    assert strongest(made[:half]) > strongest(made[2 * half : 3 * half]) * 1.1
-
-
-def strongest_hz(samples):
-    return int(np.abs(np.fft.rfft(samples, MADE_RATE)).argmax())
+    assert strongest_hz(made[:half]) > strongest_hz(made[2 * half : 3 * half]) * 1.1
 
 
 def test_a_blip_is_very_high_and_over_almost_at_once():
@@ -694,3 +691,11 @@ def test_a_rising_ring_fades_and_a_whine_swells():
     quarter = len(ring) // 4
     assert rms(ring[-quarter:]) < 0.3 * rms(ring[:quarter])
     assert loudest_share(whine) > 0.25
+
+
+def test_the_brightest_whine_keeps_its_octave_below_half_the_sample_rate():
+    end = render("whine", Settings(brightness=1))[-MADE_RATE // 10 :]
+    spectrum = np.abs(np.fft.rfft(end, MADE_RATE))
+    octave = 2 * spectrum.argmax()
+    assert octave < MADE_RATE / 2
+    assert spectrum[octave - 200 : octave + 200].max() > 0.1 * spectrum.max()

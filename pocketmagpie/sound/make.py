@@ -148,6 +148,7 @@ def _glitch(
     return np.round(wave_ * 4) / 4 * (1 - np.linspace(0, 1, len(time)))
 
 
+RING_SECONDS = 0.55
 BLIP_PARTIALS = (
     (7400, 1.0, 0.014),
     (9870, 0.4, 0.009),
@@ -156,7 +157,7 @@ BLIP_PARTIALS = (
 )
 
 
-def _pitch(settings: Settings) -> float:
+def _pitch_scale(settings: Settings) -> float:
     return 0.6 + 0.8 * settings.brightness
 
 
@@ -164,7 +165,7 @@ def _blip(time: np.ndarray, settings: Settings, rng: np.random.Generator) -> np.
     return np.asarray(
         sum(
             level
-            * np.sin(TWO_PI * hz * _pitch(settings) * time)
+            * np.sin(TWO_PI * hz * _pitch_scale(settings) * time)
             * np.exp(-time / decay)
             for hz, level, decay in BLIP_PARTIALS
         ),
@@ -180,7 +181,7 @@ def _glide(
     harmonics: tuple[float, ...],
 ) -> np.ndarray:
     along = time / seconds_of(time)
-    hz = _pitch(settings) * start_hz * (end_hz / start_hz) ** along
+    hz = _pitch_scale(settings) * start_hz * (end_hz / start_hz) ** along
     return np.asarray(
         sum(
             level * tone(number * hz, time)
@@ -190,7 +191,7 @@ def _glide(
     )
 
 
-def _eased(time: np.ndarray, in_share: float, out_share: float) -> np.ndarray:
+def _eased_ends(time: np.ndarray, in_share: float, out_share: float) -> np.ndarray:
     rise = ramp_in(time, in_share * seconds_of(time))
     fall = ramp_in(remaining(time), out_share)
     return np.asarray(
@@ -201,17 +202,20 @@ def _eased(time: np.ndarray, in_share: float, out_share: float) -> np.ndarray:
 def _whine(
     time: np.ndarray, settings: Settings, rng: np.random.Generator
 ) -> np.ndarray:
-    slow = 0.45 + 0.55 * np.sin(np.pi * np.linspace(0.1, 0.9, len(time)))
+    loudness = 0.45 + 0.55 * np.sin(np.pi * np.linspace(0.1, 0.9, len(time)))
     high = _glide(time, settings, 5900, 7400, (1.0, 0.18))
-    return np.asarray(high * slow * _eased(time, 0.05, 1 / 3), dtype=float)
+    return np.asarray(high * loudness * _eased_ends(time, 0.05, 1 / 3), dtype=float)
 
 
 def _rising_ring(
     time: np.ndarray, settings: Settings, rng: np.random.Generator
 ) -> np.ndarray:
     ring = _glide(time, settings, 2150, 2600, (1.0, 0.5, 0.22))
-    decay = np.exp(-time / (0.2 / 0.55 * seconds_of(time)))
-    return np.asarray(ring * decay * _eased(time, 0.04 / 0.55, 0.1 / 0.55), dtype=float)
+    decay = np.exp(-time / (0.2 / RING_SECONDS * seconds_of(time)))
+    return np.asarray(
+        ring * decay * _eased_ends(time, 0.04 / RING_SECONDS, 0.1 / RING_SECONDS),
+        dtype=float,
+    )
 
 
 RAIN_LONGEST_SECONDS, THUNDER_LONGEST_SECONDS = 120, 15
@@ -308,7 +312,10 @@ MOTION_KINDS: dict[str, Kind] = {
         1.5, _riser, "Noise that builds to its end: before a drop or a reveal."
     ),
     "rising_ring": Kind(
-        0.55, _rising_ring, "A ring that rises as it fades: the end of a whoosh.", 3
+        RING_SECONDS,
+        _rising_ring,
+        "A ring that rises as it fades: the end of a whoosh.",
+        3,
     ),
     "whine": Kind(
         0.6, _whine, "A thin, high tone that rises: a push in or a map that moves.", 3
