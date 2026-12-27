@@ -45,7 +45,6 @@ from pocketmagpie.mattes.subject import (
     Piece,
     cut_out_places,
     dilated,
-    landings,
     saved_paths,
 )
 from pocketmagpie.project import BEHIND_BLUR, Framing, Look
@@ -1313,11 +1312,16 @@ def _matte_of_the_picture(
 
 
 def _made_matte(
-    on: Placed, scene: Scene, size: tuple[int, int], mask: Mask, label: str
+    on: Placed,
+    scene: Scene,
+    size: tuple[int, int],
+    mask: Mask,
+    label: str,
+    flash: int | None = None,
 ) -> str:
     skipped = on.first - on.layer.first
     cache = scene.folder.state / "cache/effects"
-    source = _source(on, scene, skipped=0)
+    source = _source(on, scene, skipped=0, flash=flash)
     drawn = matte_frames(mask, size, scene.fps, source.frames, cache, label, source)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
@@ -1637,6 +1641,13 @@ def _outlined(
     return painted, grown
 
 
+def _without_hold(mask: Mask) -> Mask:
+    if not mask.cells:
+        return mask
+    cells = mask.cells.model_copy(update={"hold": 0})
+    return mask.model_copy(update={"cells": cells})
+
+
 def _flashed(
     picture: str,
     on: Placed,
@@ -1651,12 +1662,12 @@ def _flashed(
     frames = inset.flash.frames(scene.fps)
     skipped = on.first - on.layer.first
     paint = flat_colour(inset.flash.colour)
-    cut_out = (
-        inset.matte
-        if inset.matte and mattes.cut_from_the_inset(inset.matte.matte)
-        else None
+    mask = inset.matte
+    finder = mattes.landing_finder(mask.matte) if mask else None
+    pieced = mask if finder else None
+    landed = (
+        finder(pieced.settings, inset.from_, scene.fps) if finder and pieced else [0]
     )
-    landed = landings(cut_out.settings, inset.from_, scene.fps) if cut_out else [0]
     flashes = [
         range(max(landing - skipped, 0), landing + frames - skipped)
         for landing in landed
@@ -1664,11 +1675,17 @@ def _flashed(
     ]
     if not flashes:
         return picture
-    if not cut_out or cut_out.cells:
+    cut_out = pieced is not None and mattes.cut_from_the_inset(pieced.matte)
+    if not pieced or (cut_out and pieced.cells):
         painted = [f"{paint}:{enabled_on(each, scene.fps)}" for each in flashes]
         return ",".join([picture, *painted])
-    matte = _cut_out_matte(on, scene, size, framing, file, cut_out, frames)
     label = f"inset{number}"
+    if cut_out:
+        matte = _cut_out_matte(on, scene, size, framing, file, pieced, frames)
+    else:
+        matte = _made_matte(
+            on, scene, size, _without_hold(pieced), f"{label}_flashed", frames
+        )
     return (
         f"{picture},split[{label}_plain][{label}_paint];"
         f"[{label}_paint]{paint}[{label}_flat];"

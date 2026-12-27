@@ -318,7 +318,7 @@ class Laid(State):
         default=None,
         description="{colour, seconds}: the inset starts as a flat colour (white) for "
         "this long (0.04 s, at most 1) and then shows as itself; {} takes both "
-        "defaults. With a subject matte each piece flashes from when it lands, "
+        "defaults. With a subject or boxes matte each piece flashes from when it lands, "
         "and with cells the whole inset does at each landing. Drawn over fill. "
         "Refused with an inverted subject matte, unless it has cells.",
     )
@@ -1238,9 +1238,11 @@ def _refused(each: Laid, label: str) -> str | None:
 
 def _unseen_flash(each: Laid) -> str | None:
     matte = each.matte
-    if not (each.flash and matte and matte.invert) or matte.cells:
+    if not (each.flash and matte and matte.invert):
         return None
-    if not mattes.cut_from_the_inset(matte.matte):
+    if matte.cells and mattes.cut_from_the_inset(matte.matte):
+        return None
+    if not mattes.landing_finder(matte.matte):
         return None
     return (
         f"the flash would never show, because invert hides what the {matte.matte} "

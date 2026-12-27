@@ -359,6 +359,7 @@ def _written(
     for_inset=_inset_problem,
     inset_only="it cuts objects out of the inset's own clip",
     cut_from_the_inset=True,
+    lands_pieces=landings,
     edge_is_soft=_edge_is_soft,
     inputs=cutout_inputs,
     examples=[

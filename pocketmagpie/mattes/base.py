@@ -159,6 +159,11 @@ def used_versions(names: Iterable[str]) -> dict[str, str]:
     return {f"mattes/{name}": str(find(name).version) for name in names}
 
 
+def landing_finder(name: str) -> Callable[..., list[int]] | None:
+    finder: Callable[..., list[int]] | None = find(name).extra.get("lands_pieces")
+    return finder
+
+
 def cut_from_the_inset(name: str) -> bool:
     return bool(find(name).extra.get("cut_from_the_inset"))
 
