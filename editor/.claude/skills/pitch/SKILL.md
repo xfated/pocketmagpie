@@ -62,6 +62,10 @@ pictures and animated positions combine into most of what a plan can ask for.
 - Read what the video model saw, if you haven't: `watched_unread` in the answers of `pmag pitch`
   says how many clips are still unread (`pmag watch --results --json`).
 
+- When the plan names sounds for its joins, choose each now with the effects skill's `sounds.md`, and name it in the
+  pitch at its shot. Its peak meets the picture that the plan names. While the kit isn't fetched and nobody has
+  said yes to that, use a made kind (`pmag sounds make`) or a sound that is already there. When none really fits, leave it silent and say so.
+
 ## 3. Write each pitch
 
 A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.

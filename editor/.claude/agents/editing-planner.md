@@ -64,13 +64,18 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   aren't kept in places that they never belong to.
 - **The song plays it.** Give each piece its own time, taken from the `hits` or a steady run between them, and end the run on a strong hit.
   Then let the finished picture rest long enough to be enjoyed. Busy and calm take turns.
+- **What lands can be heard.** Plan the sound of every join together with its picture: what is heard, and on which piece or
+  moment it peaks. Take it from what is seen: a small tick or blip for each piece that switches on, a rush that ends on the
+  cut, the thing's own noise, such as water or a flame. Joins of one idea share a family of sounds that changes a little with
+  the size of the move. The song stays in front. Write "no sound" where its own hit already does the job, where words are sung
+  or spoken, where the picture rests, and where you can't say what makes the noise.
 - **An action is seen whole**, from where it starts.
 - **It ends**: the last picture answers the first, or completes the idea, and lands with the song.
 - Few moves made perfectly beat many rough ones. For the hardest, name an easier version of the same idea, never a plain cut.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the
 opening, the strongest moment and the last picture, with their times. The fourth is the editing idea in one sentence. End with a
-list of every join: its time, the moves that make it, what in the shots it is made from, how it differs from the one before. Then what to protect first
+list of every join: its time, the moves that make it, what in the shots it is made from, its sound with its time or "no sound", how it differs from the one before. Then what to protect first
 if time is short, and this line: "When a join comes out rough or too like another, build another version of the idea there,
 not a plain cut."
 
