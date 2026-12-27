@@ -240,6 +240,7 @@ from pocketmagpie.state import (
     MOST_PATHS,
     Brief,
     Config,
+    Director,
     Folder,
     Follow,
     HealthSettings,
@@ -6949,6 +6950,14 @@ def set_brief_(
             "cuts, transitions and captions too.",
         ),
     ] = None,
+    director: Annotated[
+        Director | None,
+        typer.Option(
+            help="Who plans the video: `story_first` tells a story with the best shots and "
+            "a few big moments, `editing_first` runs one editing idea through the "
+            "whole video and picks the shots that suit it.",
+        ),
+    ] = None,
     paths: Annotated[
         int | None,
         typer.Option(
@@ -6985,6 +6994,7 @@ def set_brief_(
         "reference": reference,
         "from_reference": from_reference,
         "follow": follow,
+        "director": director,
         "paths": paths,
         "one_pass": one_pass,
     }

@@ -625,6 +625,11 @@ class Follow(StrEnum):
     exactly = "exactly"
 
 
+class Director(StrEnum):
+    story_first = "story_first"
+    editing_first = "editing_first"
+
+
 MOST_PATHS = 6
 
 
@@ -641,6 +646,7 @@ class Brief(State):
     reference: str = ""
     from_reference: str = ""
     follow: Follow | None = None
+    director: Director = Director.story_first
     paths: int = Field(default=0, ge=0, le=MOST_PATHS)
     one_pass: bool = False
     actor: str | None = None

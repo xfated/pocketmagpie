@@ -12,7 +12,8 @@ skill says how, and the other skills cover each part of the work.
   `motion` sheets and `sheets` of `pmag reference`, and the `sheet` of `pmag reference parts` and `keep`.
 - Agree the brief before looking at footage, except for grade-folder, which makes no video.
   Plan the video before looking at any effect: a `planner` subagent makes the plan in plain words
-  from the highlights, and you match it to the tools after that (pitch).
+  from the highlights, and you match it to the tools after that (pitch). When the brief's `director` is
+  `editing_first`, an `editing-planner` makes it.
   When the brief's `paths` is 2 or more, a `builder` subagent makes a rough draft of each plan on its own
   workflow, and the user picks one to refine (explore). Otherwise pitch before building, and build only
   the pitch the user chose. When the user asks for a

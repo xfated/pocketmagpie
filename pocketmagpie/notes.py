@@ -8,6 +8,7 @@ from pocketmagpie.scan import File, library
 from pocketmagpie.state import (
     OWNER_ACTORS,
     Brief,
+    Director,
     Folder,
     Follow,
     Note,
@@ -194,7 +195,7 @@ def set_brief(folder: Folder, changes: dict[str, str | int | list[str]]) -> Brie
         )
     checked: dict[str, Any] = {}
     for field, value in changes.items():
-        if isinstance(value, int | Follow):
+        if isinstance(value, int | Follow | Director):
             checked[field] = value
         elif isinstance(value, list):
             if len(value) > BRIEF_PEOPLE:
