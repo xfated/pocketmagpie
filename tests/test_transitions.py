@@ -744,7 +744,9 @@ def test_a_grid_line_on_half_a_pixel_is_still_a_pixel_wide():
 @pytest.mark.parametrize(
     ("lines", "levels"), [({}, [0, 1, 1, 0]), ({"lines": False}, [0, 0, 0, 0])]
 )
-def test_a_reveal_of_cells_draws_their_grid_lines_between_its_ends(lines, levels):
+def test_a_reveal_of_cells_draws_their_grid_lines_between_its_ends(
+    lines, levels, tmp_path
+):
     then = Then(
         transition="reveal",
         length=4 / FPS,
@@ -753,7 +755,7 @@ def test_a_reveal_of_cells_draws_their_grid_lines_between_its_ends(lines, levels
             "cells": {"columns": 2, "rows": 1} | lines,
         },
     )
-    drawn = graph(then, Window(64, 64, FPS, 4, Path(".")))
+    drawn = graph(then, Window(64, 64, FPS, 4, tmp_path))
     shots = [
         f"color=c=red:s=64x64:r={FPS},format=gbrp,trim=end_frame=4[{name}]"
         for name in ("a", "b")
@@ -763,7 +765,7 @@ def test_a_reveal_of_cells_draws_their_grid_lines_between_its_ends(lines, levels
     assert pictures[:, 32, 16, 1].max() < 60
 
 
-def test_the_lines_of_a_reveal_take_their_colour():
+def test_the_lines_of_a_reveal_take_their_colour(tmp_path):
     then = Then(
         transition="reveal",
         length=4 / FPS,
@@ -772,7 +774,7 @@ def test_the_lines_of_a_reveal_take_their_colour():
             "cells": {"columns": 2, "rows": 1, "line_colour": "#00ff00"},
         },
     )
-    drawn = graph(then, Window(64, 64, FPS, 4, Path(".")))
+    drawn = graph(then, Window(64, 64, FPS, 4, tmp_path))
     shots = [
         f"color=c=black:s=64x64:r={FPS},format=gbrp,trim=end_frame=4[{name}]"
         for name in ("a", "b")
