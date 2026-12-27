@@ -9,17 +9,23 @@ does all the arithmetic, so take it in steps and change one block at a time.
 
 | Block | Say | Choices |
 |---|---|---|
-| What lands | `--pieces` | `strips:6`, `rows:4`, `grid:3x5`, `blocks:8`, `boxes` with `--box`, `objects` with a point `--at` on each |
+| What lands | `--pieces` | `strips:6`, `rows:4`, `grid:8`, `grid:3x5`, `bricks:4x9`, `blocks:8`, `boxes` with `--box`, `objects` with a point `--at` on each |
 | In which order | `--order` | `left`, `right`, `top`, `bottom`, `snake`, `diagonal`, `spiral`, `rings` with `--from x,y`, `random` with `--seed`, `given`; `--reverse`; `--together 2` for two at once |
 | When | `--every` | seconds apart such as `0.08`, `hits`, or a time for each |
 | How each one lands | `--flash white` | any colour, or none |
 | What the pieces show | `--show c012@3.5` | other clips first; left out, the next shot itself |
 | What stays in front | `--stays x,y` | a person or thing of the shot before, over all pieces until the cut |
-| Blocky cut-outs | `--cells 9x16` | with `objects` |
+| Blocky cut-outs | `--cells 8` | with `objects`; `--loose 0.5` keeps a rim of half a cell round the thing |
+| Grid lines | `--lines`, `--no-lines` | on for `grid` and `--cells`; `--line-colour`, `--lines-around 0.3` |
+| Gaps between pieces | `--gap 0.002` | on for `bricks`, 0 for others |
 
-`--cells` goes only with `objects`, `--show` goes neither with `objects` nor with `--still`, and `--stays`
+`--cells` goes only with `objects`, `--show` does not go with `objects`, and `--stays`
 needs every piece to land inside the shot before the cut. Neighbouring joins of one kind look like a template: carry one idea through
 and vary one block, such as the order.
+
+A grid needs its lines: without them the cells look like loose blocks. Small square cells read as a grid:
+`grid:8` in an upright frame, `grid:14` in a wide one. Lines of two joins of the same grid run as one stretch.
+`--show` with `--still` puts frozen strips of other places behind a person.
 
 ## Step by step
 
@@ -42,6 +48,8 @@ and vary one block, such as the order.
 - Even view, hard hit: `--pieces strips:6 --order random --every 0.08`
 - From the subject outwards: `--pieces grid:3x5 --order rings --from 0.5,0.3 --every 0.08 --flash white`
 - The main thing first, then its place: `--pieces objects --at 0.55,0.6 --every 0.3`
+- A white ring that leads the next shot: `--pieces grid:8 --order rings --every 0.034 --flash white --flash-seconds 0.1`
+- A brick wall from the subject: `--pieces bricks:4x9 --order rings --from 0.5,0.4 --every 0.08 --flash white`
 - Someone or something stays while the place changes: `--pieces blocks:8 --order random --every 0.1 --stays 0.55,0.6`
 - Places flash by, then the next: `--pieces rows:4 --show c004@2 --show c009@1 --every 0.1`
 
