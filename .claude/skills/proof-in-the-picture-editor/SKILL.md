@@ -20,7 +20,6 @@ These are opinions for planning and judging. Never build them into the engine as
   lantern or a door, may land first as its own proof.
 - **Declared:** the video lays its own system over the picture and shows it openly: grid lines, a colour card, a
   frame. Draw it over the old picture before anything changes, keep it while things change, and use it again later.
-  Pieces without their lines are random blocks.
 
 ## What a shot offers
 
@@ -44,18 +43,19 @@ objects and buildings.
 ## Building it
 
 1. **Announce, act, land.** Show the device or one piece of the next shot. Then change the picture. Then land: the new
-   shot is whole and holds clean for at least a third of a second, longer if it is busy, because viewers'
+   shot is whole and holds clean for at least a third of a second, because viewers'
    eyes scatter after a cut and need about that long to come together. In a fast run only the last shot must land.
 2. **Pick switch or speed, never half of each.** This is for pieces of picture and camera moves. Light and lines drawn
    over the picture may grow along their proof.
    - *Switch:* pieces appear in place, at final size, each with a flash of one flat colour of about 0.03 to 0.07 s. No
      sliding, growing or easing. The picture is still or frozen until all pieces are in. Steps are even, about 0.07 to
      0.11 s, and the last one lands on the hit or just before.
-   - *Speed:* both shots move the same way at the same speed. The cut sits at the fastest frame. Blur only while fast.
+   - *Speed:* both shots move the same way at the same speed. The start of the movement is the announcement. The cut sits at the fastest frame. Blur only while fast.
 3. **Something stays.** A person, a tower, a frame or the place where the eye rests holds through the change.
 4. **Explain every guest.** An object shown in a foreign place is there for about a second at most, and the next shot
    shows it in that same spot. No shot to explain it means no cut-out. An object left over from the old shot must fit the
    new place in size and light, or leave with its shot: a giant animal behind a building is a joke, so use it only as one.
+   A small picture laid in a corner is a guest too, unless such windows are the video's device.
 5. **One idea, developed.** Choose one device for the video, such as a grid, and change its scale, its direction or what its
    pieces are. A new trick at every cut is a showreel of tools. Rest after each run: a held shot, or one or two plain cuts.
 
@@ -83,16 +83,19 @@ it if there is one. Write every field for every join and every effect inside a s
 - **Against the example:** the parts the example has and this lacks: lines, colour card, order, still camera, rest.
   Write "no example" when there is none.
 - **Verdict:** the first of these that fits, and the exact change.
-  1. *Rebuild* when a declared device suits the shots but was never drawn, such as a grid without lines.
-  2. *Replace* when there is no proof, or the table says this shot breaks it. Try the video's own device first, then a plain cut.
+  1. *Rebuild* when the effect is itself a declared device whose lines, card or frame were never drawn, such as a grid
+     reveal without a grid.
+  2. *Replace* when there is no proof, or the shot breaks it by the table's row for the proof it uses. Try the video's own
+     device first, then a plain cut.
   3. *Rebuild* when announce, act or land is missing.
-  4. *Repair* when only a mask, a stray mark or a step is wrong.
+  4. *Repair* when it breaks any other rule under "Building it", or a mask, a stray mark or a step is wrong.
   5. *Keep.*
 
 A plain cut claims nothing: judge only its landing and whether it is a planned rest. A match cut needs no announcement: its
 proof is the shared shape, place or view.
 
-Never keep an effect because its idea is clever. End with the one change that would help the whole video most.
+End with the whole video: its one device or "none", how many joins are plain cuts, the longest run of them, and the one change
+that would help most.
 
 ## Where this editor differs
 
