@@ -43,12 +43,15 @@ Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` be
 
 ## 3. One idea
 
-Read what is ready with `pmag effects-menu --json`, every page: moves that work, each with what is seen. Hold it against
-your list. Which moves, alone or together, could these very clips carry? Open the `recipe` of those you consider, at most eight, to
-see what they need from a shot.
+Write three ideas in one line each, all made from your list and unlike each other: how does one place turn into the next, all the
+way through?
 
-Write three ideas in one line each, all made from both lists and unlike each other: how does one place turn into the next, all the
-way through? An idea is a family of moves that belong together, not one move repeated and not a sample of many. Take the one that these clips carry best and that this song can play. Say why. It should be possible to
+Only then read what is ready with `pmag effects-menu --json`, every page: moves that work, each with what is seen. Which of them,
+alone or together, make your ideas, or a better one? Open the `recipe` of those you consider, at most eight, to see what they need
+from a shot. A ready move serves the idea. Don't make an idea smaller to fit one.
+
+An idea is a family of moves that belong together, not one move repeated and not a sample of many: from one join to the next, change more than what is
+in the picture, such as which way it goes, what the pieces are, in which order they land, or what stays. Take the one that these clips carry best and that this song can play. Say why. It should be possible to
 say it in one sentence, and to do it differently every time. Then choose the shots that suit it, and leave out
 beautiful ones that don't.
 
@@ -64,18 +67,19 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   aren't kept in places that they never belong to.
 - **The song plays it.** Give each piece its own time, taken from the `hits` or a steady run between them, and end the run on a strong hit.
   Then let the finished picture rest long enough to be enjoyed. Busy and calm take turns.
-- **What lands can be heard.** Plan the sound of every join together with its picture: what is heard, and on which piece or
-  moment it peaks. Take it from what is seen: a small tick or blip for each piece that switches on, a rush that ends on the
-  cut, the thing's own noise, such as water or a flame. Joins of one idea share a family of sounds that changes a little with
-  the size of the move. The song stays in front. Write "no sound" where its own hit already does the job, where words are sung
-  or spoken, where the picture rests, and where you can't say what makes the noise.
+- **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
+  Take it from what is seen and tie it to that moment: a small, dry tick as each piece lands, a rush that is loudest where the
+  move is fastest and fades as it stops, the thing's own noise, such as water or a flame. Say its kind and length, and never
+  make it bigger than the move. Joins of one idea share a family of sounds that changes a little. The song stays in front.
+  Write "no sound" where its own hit already does the job, where it would cover sung or spoken words, where the picture
+  rests, and where you can't say what makes the noise.
 - **An action is seen whole**, from where it starts.
 - **It ends**: the last picture answers the first, or completes the idea, and lands with the song.
 - Few moves made perfectly beat many rough ones. For the hardest, name an easier version of the same idea, never a plain cut.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the
 opening, the strongest moment and the last picture, with their times. The fourth is the editing idea in one sentence. End with a
-list of every join: its time, the moves that make it, what in the shots it is made from, its sound with its time or "no sound", how it differs from the one before. Then what to protect first
+list of every join: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", how it differs from the one before. Then what to protect first
 if time is short, and this line: "When a join comes out rough or too like another, build another version of the idea there,
 not a plain cut."
 
