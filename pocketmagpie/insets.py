@@ -6,7 +6,7 @@ from pydantic import Field, field_validator, model_validator
 
 from pocketmagpie import timing
 from pocketmagpie.colour import Gamma, Grade
-from pocketmagpie.effects.base import Blend, Colour, Fraction, Mask
+from pocketmagpie.effects.base import Blend, Colour, Fraction, MadeBy, Mask
 from pocketmagpie.effects.halftone import Print
 from pocketmagpie.flicker import RemoveFlicker
 from pocketmagpie.framing import Box as Subject
@@ -312,6 +312,7 @@ class Inset(State):
     )
     print: Print | None = Field(default=None, exclude_if=lambda made: made is None)
     in_shot: bool = Field(default=False, exclude_if=lambda in_shot: not in_shot)
+    made_by: MadeBy | None = Field(default=None, exclude_if=lambda made: made is None)
 
     @property
     def mattes(self) -> list[Mask]:

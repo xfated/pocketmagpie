@@ -1,6 +1,6 @@
 import math
 from collections.abc import Sequence
-from itertools import batched
+from itertools import batched, chain, groupby
 from typing import Annotated, Literal, NamedTuple
 
 from pydantic import Field
@@ -14,9 +14,12 @@ MOST_SEED = 2**31 - 1
 SPIRAL_TURN_SHARE = 0.999
 NEAREST_REACH = 1e-6
 POINT_STEPS = 1000
+LAND_BY_LEVEL = ("diagonal", "rings")
 
 type Spots = Sequence[Sequence[int]]
-type OrderName = Literal["random", "rows", "columns", "spiral", "from", "list"]
+type OrderName = Literal[
+    "random", "rows", "columns", "spiral", "from", "list", "snake", "diagonal", "rings"
+]
 Seed = Annotated[
     int, Field(ge=0, le=MOST_SEED, description="Another seed, another random order.")
 ]
@@ -34,8 +37,11 @@ Spot = Annotated[
 ]
 ORDER_HELP = (
     "Which go first: random (see seed), rows from the top left, columns from the top "
-    "left, spiral out from the centre, from the point x, y, or list (sequence first, "
-    "then the rest in rows)."
+    "left, spiral out from the centre, from the point x, y, list (sequence first, "
+    "then the rest in rows), snake (rows from the top left, every second one running "
+    "back), diagonal (from the top left, those on one diagonal together) or rings "
+    "(stepped round rings out from the point x, y, each ring together). With diagonal "
+    "and rings, together counts diagonals or rings."
 )
 
 
@@ -70,6 +76,15 @@ def start_expression(
     if turns.order == "from":
         away = f"hypot(({column}+0.5)/{columns}-{turns.x},({row}+0.5)/{rows}-{turns.y})"
         return f"{away}/{_farthest(turns):.6f}"
+    if turns.order == "snake":
+        across = f"if(mod({row},2),{columns - 1}-{column},{column})"
+        return f"({row}*{columns}+{across})/{last}"
+    if turns.order == "diagonal":
+        return f"({column}+{row})/{max(columns + rows - 2, 1)}"
+    if turns.order == "rings":
+        x, y = _holding_cell(turns, columns, rows)
+        ring = f"floor(hypot({column}-{x},{row}-{y})+0.5)"
+        return f"{ring}/{_outermost_ring(turns, columns, rows)}"
     number = f"({row}*{columns}+{column}+1+{turns.seed * SEED_STEP:.6f})"
     return f"mod(abs(sin({number}*{RANDOM_SALT})*{RANDOM_SCALE}),1)"
 
@@ -81,6 +96,23 @@ def _spiral_rings(columns: int, rows: int) -> float:
 def _farthest(turns: Turns) -> float:
     x, y = turns.x, turns.y
     return max(math.hypot(max(x, 1 - x), max(y, 1 - y)), NEAREST_REACH)
+
+
+def _holding_cell(turns: Turns, columns: int, rows: int) -> Position:
+    return Position(
+        min(int(turns.x * columns), columns - 1), min(int(turns.y * rows), rows - 1)
+    )
+
+
+def _ring_of(turns: Turns, spot: Position, columns: int, rows: int) -> int:
+    centre = _holding_cell(turns, columns, rows)
+    away = math.hypot(spot.column - centre.column, spot.row - centre.row)
+    return math.floor(away + 0.5)
+
+
+def _outermost_ring(turns: Turns, columns: int, rows: int) -> int:
+    corners = [Position(x, y) for x in (0, columns - 1) for y in (0, rows - 1)]
+    return max(max(_ring_of(turns, each, columns, rows) for each in corners), 1)
 
 
 def _start_of(turns: Turns, spot: Position, columns: int, rows: int) -> float:
@@ -97,6 +129,12 @@ def _start_of(turns: Turns, spot: Position, columns: int, rows: int) -> float:
         return math.hypot(
             (column + 0.5) / columns - turns.x, (row + 0.5) / rows - turns.y
         )
+    if turns.order == "snake":
+        return row * columns + (columns - 1 - column if row % 2 else column)
+    if turns.order == "diagonal":
+        return column + row
+    if turns.order == "rings":
+        return _ring_of(turns, spot, columns, rows)
     number = row * columns + column + 1 + float(f"{turns.seed * SEED_STEP:.6f}")
     return math.fmod(abs(math.sin(number * RANDOM_SALT) * RANDOM_SCALE), 1)
 
@@ -135,7 +173,15 @@ def landing_groups(
         for spot in ranked(turns, columns, rows)
         if wanted is None or spot in wanted
     ]
-    return [list(group) for group in batched(picked, turns.together)]
+    levels: list[list[Position]] = [[spot] for spot in picked]
+    if turns.order in LAND_BY_LEVEL:
+        levels = [
+            list(level)
+            for _, level in groupby(
+                picked, key=lambda spot: _start_of(turns, spot, columns, rows)
+            )
+        ]
+    return [list(chain(*group)) for group in batched(levels, turns.together)]
 
 
 def ranked_points(turns: Turns, points: Sequence[tuple[float, float]]) -> list[int]:
@@ -152,6 +198,6 @@ def ranked_points(turns: Turns, points: Sequence[tuple[float, float]]) -> list[i
 
 
 def _point_steps(turns: Turns, count: int) -> int:
-    if turns.order == "spiral":
+    if turns.order in ("spiral", "snake"):
         return math.ceil(math.sqrt(count))
     return POINT_STEPS

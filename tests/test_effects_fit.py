@@ -179,7 +179,11 @@ def test_an_effect_says_the_movement_that_one_would_rule_it_out_by(word, expecte
 
 def test_the_index_asks_only_for_what_a_shot_can_have():
     known = {
-        name: set(get_args(field.annotation))
+        name: {
+            value
+            for part in (field.annotation, *get_args(field.annotation))
+            for value in get_args(part)
+        }
         for name, field in effects_fit.Shown.model_fields.items()
     } | {
         "camera": set(get_args(effects_fit.Camera)),
@@ -214,6 +218,7 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
             "plain": "About Tide",
             "why": ["next: water wild", "shot: light sun", "has words"],
             "bold": 2,
+            "suits": ["anything"],
             "recipe": effect_recipes.recipe_row("Tide", "")["recipe"],
             "also_at": [],
         }
@@ -837,6 +842,135 @@ def test_a_taste_note_that_names_an_effect_changes_no_list(planned, index):
     found = fit()
     assert found["loved"] == []
     assert sorted(names(found["effects"])) == ["Clones", "Tide"]
+
+
+MOST_SUITS = 7
+
+
+def test_every_entry_says_what_it_suits_in_known_words():
+    written = json.loads((KIT / effects_fit.INDEX).read_text())
+    for name, entry in effects_fit.index().items():
+        assert written[name]["suits"] == entry.suits, name
+        assert len(set(entry.suits)) == len(entry.suits), name
+        assert not set(entry.suits) & set(entry.wrong_on), name
+        assert len(entry.suits) <= MOST_SUITS, name
+        assert len(entry.not_because.split()) <= 15, name
+        assert bool(entry.not_because) == bool(entry.wrong_on), name
+
+
+MANY_COLOURS = {"cut_out": "several", "colours": "many"}
+
+
+@pytest.mark.parametrize(
+    "shown, is_offered",
+    [
+        ({"subject": "person", "face": "close"}, False),
+        ({"subject": "person", "face": "small"}, False),
+        ({"subject": "people"}, False),
+        ({"subject": "animal"}, False),
+        ({"subject": "view", "detail": "messy"}, False),
+        ({"subject": "building", "parts": "yes", "lines": "yes"}, True),
+        ({"subject": "object", "light": "lamps"}, True),
+    ],
+)
+def test_colour_pop_is_for_things_with_clear_parts_and_not_for_the_living(
+    planned, shown, is_offered
+):
+    found = fit(moment(**MANY_COLOURS | shown))
+    assert ("Colour pop, object by object" in names(found["effects"])) == is_offered
+
+
+def test_every_word_for_what_suits_is_told_in_a_few_plain_words():
+    assert set(effects_fit.SUITS) == set(get_args(effects_fit.Suit))
+    assert max(len(meaning.split()) for meaning in effects_fit.SUITS.values()) <= 8
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        {"suits": ["anything", "water"]},
+        {"wrong_on": ["anything"]},
+        {"suits": ["trees"]},
+        {"suits": []},
+    ],
+)
+def test_anything_stands_alone_and_other_words_must_be_known(words):
+    with pytest.raises(ValueError):
+        effects_fit.Entry(
+            places=["moment"], moves=["pops"], bold=2, plain="About it", **words
+        )
+
+
+@pytest.mark.parametrize(
+    "shown, tags",
+    [
+        ({"subject": "person", "face": "close"}, {"faces"}),
+        ({"subject": "person", "face": "away"}, {"people"}),
+        ({"subject": "person"}, set()),
+        ({"subject": "people", "face": "small"}, {"people", "groups"}),
+        ({"place": "nature"}, {"landscapes"}),
+        ({"place": "city", "light": "neon"}, {"city", "lights"}),
+        ({"subject": "animal", "place": "nature"}, {"animals"}),
+        (
+            {"subject": "building", "colours": "many", "lines": "yes", "parts": "yes"},
+            {"buildings", "distinct_colours", "strong_lines", "separate_parts"},
+        ),
+        ({"water": "calm", "detail": "calm"}, {"water", "calm"}),
+        ({"detail": "messy", "light": "sun"}, {"messy_detail"}),
+    ],
+)
+def test_the_tags_of_a_described_shot(shown, tags):
+    assert effects_fit.tags_of(effects_fit.Shot(**shot(**shown))) == tags
+
+
+def test_an_effect_that_suits_the_shot_comes_first_and_lists_it(planned, index):
+    index(Tide={}, Clones={"suits": ["lights"]}, Echo={"suits": ["food"]})
+    best = fit(moment(light="lamps"))["effects"][0]
+    assert (best["name"], best["suits"], best["why"]) == (
+        "Clones",
+        ["lights"],
+        ["suits lights"],
+    )
+
+
+MESSY = {"wrong_on": ["messy_detail"], "not_because": "Leaves turn into noise."}
+
+
+def test_an_effect_that_looks_wrong_on_the_shot_is_not_suggested(planned, index):
+    index(Tide=MESSY)
+    found = fit(moment(detail="messy"))
+    assert (found["effects"], found["nothing_for"]) == ([], ["1"])
+    assert names(fit(moment())["effects"]) == ["Tide"]
+
+
+def test_a_loved_effect_that_looks_wrong_stays_with_a_warning(planned, index):
+    index(Tide=MESSY)
+    like("Tide")
+    found = fit(moment(detail="messy"))
+    assert found["loved"][0]["warning"] == "Leaves turn into noise."
+    assert found["nothing_for"] == ["1"]
+    [row] = fit(moment("1", detail="messy"), moment("2"))["loved"]
+    assert (row["at"], row["also_at"], "warning" in row) == ("2", [], False)
+
+
+def test_a_person_whose_face_is_not_described_counts_as_a_person(planned, index):
+    index(Tide={"wrong_on": ["faces", "people"], "not_because": "Skin looks ill."})
+    assert fit(moment(subject="person"))["effects"] == []
+    assert fit(moment(subject="person", face="none"))["effects"] == []
+    assert names(fit(moment(subject="water"))["effects"]) == ["Tide"]
+
+
+@pytest.mark.parametrize(
+    "on, messy_first, messy_then",
+    [(None, False, False), ("next", True, False), ("shot", False, True)],
+)
+def test_a_join_is_judged_on_the_side_the_effect_plays_on(
+    planned, index, on, messy_first, messy_then
+):
+    index(Tide={"places": ["join"], "on": on} | MESSY)
+    messy = {"detail": "messy"}
+    assert bool(fit(join(first=messy))["transitions"]) == messy_first
+    assert bool(fit(join(then=messy))["transitions"]) == messy_then
 
 
 def test_the_menu_lists_every_effect_once_apart_from_disliked_ones(index):

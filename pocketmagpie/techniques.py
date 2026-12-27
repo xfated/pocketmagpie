@@ -1,8 +1,8 @@
-import math
 import re
 import shutil
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -15,7 +15,7 @@ from pocketmagpie.library import MOST_NAME_LENGTH, name_rule
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
 from pocketmagpie.sheets import newest_draft, stills_sheet
-from pocketmagpie.song import Beats, beat_of, load_song
+from pocketmagpie.song import Beats, beat_of, load_song, reel_seconds
 from pocketmagpie.state import (
     Folder,
     Seconds,
@@ -249,8 +249,12 @@ def _overlays(
     return kept
 
 
-def _renumbered_over(
-    part: dict[str, Any], kept: list[int], place: str, left_out: list[str]
+def renumbered_over(
+    part: dict[str, Any],
+    kept: list[int],
+    place: str,
+    left_out: list[str],
+    gone: str = "isn't in the technique",
 ) -> dict[str, Any]:
     renumbered = dict(part)
     for key in MATTE_KEYS & part.keys():
@@ -261,9 +265,7 @@ def _renumbered_over(
             settings["over"] = over | {"inset": kept.index(over["inset"]) + 1}
         else:
             del settings["over"]
-            left_out.append(
-                f"{place}: over, because inset {over['inset']} isn't in the technique"
-            )
+            left_out.append(f"{place}: over, because inset {over['inset']} {gone}")
         renumbered[key] = part[key] | {"settings": settings}
     return renumbered
 
@@ -277,7 +279,7 @@ def _insets_renumbered(
         if _overlays("insets", [each], span, [])
     ]
     return [
-        _renumbered_over(each, kept, f"inset {number}", left_out)
+        renumbered_over(each, kept, f"inset {number}", left_out)
         if number in kept
         else each
         for number, each in enumerate(found, 1)
@@ -404,25 +406,14 @@ def save(folder_: Folder, name: str, shots: str, about: str) -> Technique:
 
 
 def _start(folder_: Folder, at: str) -> Seconds:
-    if not at.endswith("b"):
-        try:
-            time = float(at)
-        except ValueError:
-            time = math.nan
-        if not math.isfinite(time) or time < 0:
-            raise UserError(
-                f"--at {at} isn't a time in the reel. Fix: give seconds from 0 such as "
-                "12.5, or a beat such as 16b"
-            )
-        return time
+    cut_beats = partial(_reel_beat, folder_)
+    return reel_seconds(at, "--at", cut_beats)
+
+
+def _reel_beat(folder_: Folder, number: float) -> Seconds:
     cut = load_revision(folder_)
-    beats = Beats.of(
-        load_song(folder_), cut.settings.song, presets(folder_).defaults.fps
-    )
-    try:
-        return beats.time(float(at[:-1]))
-    except ValueError as error:
-        raise UserError(f"--at {at}: {error}. Fix: choose another beat") from None
+    fps = presets(folder_).defaults.fps
+    return Beats.of(load_song(folder_), cut.settings.song, fps).time(number)
 
 
 def _filled(fragment: Any, clips: list[str]) -> Any:

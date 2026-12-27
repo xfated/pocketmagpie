@@ -6,7 +6,7 @@ from functools import partial
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
 from time import monotonic
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import cv2
 import numpy as np
@@ -127,6 +127,9 @@ from pocketmagpie.tools import ToolError, one_of_the_frames, run_tool
 from pocketmagpie.vet import Place, Vetted, note_shown, vetted
 from pocketmagpie.windows import plan, shot_frames
 from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
+
+if TYPE_CHECKING:
+    from pocketmagpie.piece_landings import Landings
 
 SHEET_PIXELS = 1200  # Claude pays for every pixel, and can't use many more.
 CAPTION_PIXELS = 20
@@ -456,6 +459,25 @@ def _newest_drafts(folder: Folder) -> dict[str, DraftVideo]:
 
 def newest_draft(folder: Folder) -> DraftVideo:
     return next(iter(_newest_drafts(folder).values()))
+
+
+def draft_landings(
+    folder: Folder, cut: Revision, video: Path, size: PlannedSize, fps: float
+) -> "Landings":
+    # piece_landings reads stills through this module, so a top import would be circular.
+    from pocketmagpie import piece_landings
+
+    seen_levels = folder_settings(folder).checks.piece_seen
+    return piece_landings.measure(folder, cut, video, size, fps, seen_levels)
+
+
+def newest_landings(folder: Folder) -> "Landings":
+    from pocketmagpie import piece_landings
+
+    if not piece_landings.has_pieces(load_revision(folder)):
+        return piece_landings.Landings()
+    video, size, fps, _ = newest_draft(folder)
+    return draft_landings(folder, load_revision(folder), video, size, fps)
 
 
 def draft_sheet(
@@ -1077,6 +1099,11 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         light = brightness(folder, cut, Path(rendered.files[0]))
     except (Busy, ShortOfMemory) as error:
         warnings.append(f"The light of the draft was not measured. {error}")
+    landings = None
+    try:
+        landings = draft_landings(folder, cut, Path(rendered.files[0]), size, fps)
+    except (Busy, ShortOfMemory) as error:
+        warnings.append(f"The landings of the draft were not measured. {error}")
     return ReviewPack(
         picks=pick_gaps(folder, used_files(cut)),
         revision=f"{cut.revision}{cut.alternative}",
@@ -1098,6 +1125,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             reference=reference,
             sound_levels=sound_levels(folder).sounds,
             brightness=light,
+            landings=landings,
         ),
         optional_notes=optional_notes(
             shown,
@@ -1110,6 +1138,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             beats=beats_in_reel(folder, cut.settings.song),
             reference=reference,
             clip_names={file.id: file.clip for file in clips(folder) if file.clip},
+            landings=landings,
         ),
         shots_sheet=str(
             contact_sheet(

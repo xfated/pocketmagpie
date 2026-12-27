@@ -5,7 +5,7 @@ from pydantic import Field, create_model, model_validator
 
 from pocketmagpie.effects.base import Fraction, Mask
 from pocketmagpie.keys import EASES_THAT_STAY_LISTED, EaseThatStays, eased
-from pocketmagpie.state import Folder, State, UserError
+from pocketmagpie.state import Folder, Seconds, State, UserError, frame_at
 from pocketmagpie.toolkit import Registry
 from pocketmagpie.transitions.base import Pace, Window
 
@@ -73,6 +73,40 @@ class Pacing(State):
                 "Fix: swap them, and use way close to run backwards"
             )
         return self
+
+
+def refuse_gone_before_it_lands(lands: Seconds, until: Seconds | None) -> None:
+    if until is not None and until <= lands:
+        raise ValueError(
+            f"until {until:g} must be after lands {lands:g}. "
+            "Fix: a later until, or leave it out"
+        )
+
+
+def landing_slots(
+    listed: list[dict[str, Any]], starts: Seconds, fps: float
+) -> list[int]:
+    begins = frame_at(starts, fps)
+    return sorted({max(frame_at(each["lands"], fps) - begins, 0) for each in listed})
+
+
+def landing_problem(
+    listed: list[dict[str, Any]], inset: "Inset", fps: float, what: str
+) -> str | None:
+    for number, each in enumerate(listed, 1):
+        if frame_at(each["lands"], fps) >= frame_at(inset.to, fps):
+            return (
+                f"{what} {number} lands at {each['lands']:g} s, which is not before "
+                f"the inset's end ({inset.to:g} s). Fix: land it earlier, or end "
+                "the inset later"
+            )
+        lands = max(frame_at(each["lands"], fps), frame_at(inset.from_, fps))
+        if "until" in each and frame_at(each["until"], fps) <= lands:
+            return (
+                f"{what} {number} goes at {each['until']:g} s, which is not after it "
+                "lands. Fix: a later until, or leave it out"
+            )
+    return None
 
 
 def refuse_pacing(settings: dict[str, Any], because: str) -> None:
@@ -157,6 +191,11 @@ def edit_problems(found: "Sequence[Inset]", fps: float) -> list[str]:
 
 def used_versions(names: Iterable[str]) -> dict[str, str]:
     return {f"mattes/{name}": str(find(name).version) for name in names}
+
+
+def landing_finder(name: str) -> Callable[..., list[int]] | None:
+    finder: Callable[..., list[int]] | None = find(name).extra.get("lands_pieces")
+    return finder
 
 
 def cut_from_the_inset(name: str) -> bool:

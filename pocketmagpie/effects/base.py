@@ -237,11 +237,15 @@ class Canvas(NamedTuple):
         return range(self.shot_first_frame, self.shot_first_frame + self.shot_frames)
 
 
+MadeBy = Literal["join", "pop"]
+
+
 class Use(State):
     effect: str
     from_: Seconds = Field(alias="from", ge=0)
     to: Seconds
     settings: dict[str, Any]
+    made_by: MadeBy | None = Field(default=None, exclude_if=lambda made: made is None)
 
 
 EFFECTS = Registry("effect")
@@ -282,7 +286,7 @@ type Blend = Literal[
 ]
 
 
-class Cells(State):
+class CellGrid(State):
     columns: CellCount = Field(description="Cells across.")
     rows: CellCount = Field(description="Cells down.")
     share: Annotated[float, Field(gt=0, le=1)] = Field(
@@ -290,6 +294,9 @@ class Cells(State):
         description="How much of a cell, 0 to 1, the matte must cover to turn all of "
         "it white.",
     )
+
+
+class Cells(CellGrid):
     hold: float = Field(
         default=0.3,
         ge=0,

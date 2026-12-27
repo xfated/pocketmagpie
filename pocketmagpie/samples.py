@@ -113,10 +113,16 @@ def _with_a_picture(name: str, kind: str, example: dict[str, Any]) -> dict[str, 
     return example | {"picture": kept[0]}
 
 
+def _use_of(
+    name: str, example: dict[str, Any], start: float, end: float
+) -> dict[str, Any]:
+    return {"effect": name, "from": start, "to": end, "settings": example}
+
+
 def _versions(kind: str, name: str, example: dict[str, Any]) -> dict[str, str]:
     if kind == "effect":
         return effects.used_hashes(
-            [effects.Use(effect=name, **{"from": 0}, to=1, settings=example)]
+            [effects.Use.model_validate(_use_of(name, example, 0, 1))]
         )
     matte = example.get("matte")
     return mattes.used_versions([matte["matte"]]) if matte else {}
@@ -130,11 +136,8 @@ def _file(name: str, tool: Tool, kind: str, example: dict[str, Any]) -> Path:
 
 
 def _effect_graph(name: str, example: dict[str, Any], cache: Path) -> str:
-    use = effects.Use(
-        effect=name,
-        **{"from": EFFECT_STARTS},
-        to=EFFECT_FRAMES / FPS,
-        settings=example,
+    use = effects.Use.model_validate(
+        _use_of(name, example, EFFECT_STARTS, EFFECT_FRAMES / FPS)
     )
     on = effects.Canvas(
         WIDTH, HEIGHT, FPS, use.from_, use.to, cache, 0, EFFECT_FRAMES, "effect"

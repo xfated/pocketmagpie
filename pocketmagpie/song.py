@@ -92,6 +92,25 @@ class Waveform(State):
     peaks: list[float]
 
 
+def reel_seconds(
+    text: str, option: str, beat_time: Callable[[float], Seconds]
+) -> Seconds:
+    try:
+        time = beat_time(float(text[:-1])) if text.endswith("b") else float(text)
+    except ValueError as error:
+        raise _no_reel_time(option, text, str(error)) from None
+    if not math.isfinite(time) or time < 0:
+        raise _no_reel_time(option, text, "it is not a number from 0")
+    return time
+
+
+def _no_reel_time(option: str, text: str, why: str) -> UserError:
+    return UserError(
+        f"{option} {text} isn't a time in the reel: {why}. Fix: give seconds from 0 "
+        "such as 12.5, or a beat such as 16b"
+    )
+
+
 @dataclass(frozen=True)
 class Beats:
     times: list[Seconds]

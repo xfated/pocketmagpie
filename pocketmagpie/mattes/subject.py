@@ -1,16 +1,17 @@
 from collections.abc import Iterator
 from itertools import chain
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, NamedTuple, Self
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from pocketmagpie import colour, timing
 from pocketmagpie.cutouts import (
     SavedCutouts,
+    Target,
     clip_video,
     cut_out_hash,
     cutout_inputs,
@@ -27,7 +28,14 @@ from pocketmagpie.cutouts import (
 )
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
-from pocketmagpie.mattes.base import find, matte, refuse_pacing
+from pocketmagpie.mattes.base import (
+    find,
+    landing_problem,
+    landing_slots,
+    matte,
+    refuse_gone_before_it_lands,
+    refuse_pacing,
+)
 from pocketmagpie.mattes.edge import crossing, shown_up_to
 from pocketmagpie.pointed import PointedObject
 from pocketmagpie.state import (
@@ -43,7 +51,7 @@ from pocketmagpie.timing import Playback
 from pocketmagpie.tools import encode_frames
 from pocketmagpie.transitions.base import Source, Window
 
-MOST_PIECES = 24
+MOST_PIECES = 48
 EDGE_SMOOTH_SECONDS = 0.2
 
 Side = Literal["left", "right", "up", "down"]
@@ -55,6 +63,16 @@ class Piece(PointedObject):
         ge=0,
         description="When the object snaps in, in seconds of the reel. A time before the inset starts counts as its start.",
     )
+    until: Seconds | None = Field(
+        default=None,
+        exclude_if=lambda until: until is None,
+        description="When it goes again, in seconds of the reel. Left out: it stays to the inset's end. List an object again, with a later lands, to bring it back. With the matte's cells, the cells of a piece that went stay white for their hold; hold 0 takes them at once.",
+    )
+
+    @model_validator(mode="after")
+    def _goes_after_it_lands(self) -> Self:
+        refuse_gone_before_it_lands(self.lands, self.until)
+        return self
 
 
 def _fixed_pieces(settings: dict[str, Any]) -> None:
@@ -109,17 +127,17 @@ def _ahead_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
                 f"piece {number} lands after the inset starts, but ahead needs the "
                 f"object from the start. Fix: set its lands to {inset.from_:g}"
             )
+        if "until" in each:
+            return (
+                f"piece {number} goes at {each['until']:g} s, but ahead shows the "
+                "object to the end. Fix: leave out until, or leave out ahead"
+            )
     return None
 
 
 def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | None:
-    for number, each in enumerate(settings["pieces"], 1):
-        if frame_at(each["lands"], fps) >= frame_at(inset.to, fps):
-            return (
-                f"piece {number} lands at {each['lands']:g} s, which is not before "
-                f"the inset's end ({inset.to:g} s). Fix: land it earlier, or end "
-                "the inset later"
-            )
+    if problem := landing_problem(settings["pieces"], inset, fps, "piece"):
+        return problem
     if settings.get("ahead") and (problem := _ahead_problem(settings, inset, fps)):
         return problem
     if inset.moves:
@@ -183,23 +201,47 @@ def _clip_range(
     return rounded(start), rounded(seek + source.frames / on.fps)
 
 
+class Cutout(NamedTuple):
+    target: Target
+    number: int
+    lands: Seconds
+
+
+def one_for_each_object(pieces: list[Piece]) -> list[Cutout]:
+    found: list[Cutout] = []
+    for number, each in enumerate(pieces, 1):
+        for place, cutout in enumerate(found):
+            if cutout.target == each.target:
+                found[place] = cutout._replace(lands=min(cutout.lands, each.lands))
+                break
+        else:
+            found.append(Cutout(each.target, number, each.lands))
+    return found
+
+
 def saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
-    found = []
+    found: list[tuple[Target, Path]] = []
     refusals: list[UserError] = []
     rate = proxy_rate(source.folder, source.clip)
-    for number, each in enumerate(pieces, 1):
-        start, end = _clip_range(on, source, each.lands, rate)
+    for target, number, lands in one_for_each_object(pieces):
+        start, end = _clip_range(on, source, lands, rate)
         try:
-            found.append(
-                saved_cutouts(source.folder, source.clip, start, end, each.target)
-            )
+            path = saved_cutouts(source.folder, source.clip, start, end, target)
+            found.append((target, path))
         except UserError as refusal:
             refusals.append(type(refusal)(f"Piece {number}: {refusal}"))
     if refusals:
         not_ready = all(isinstance(each, CutoutNotReady) for each in refusals)
         joined = CutoutNotReady if not_ready else UserError
         raise joined("\n".join(map(str, refusals)))
-    return found
+    return [
+        next(path for target, path in found if target == each.target) for each in pieces
+    ]
+
+
+def load_each_once(paths: list[Path]) -> list[SavedCutouts]:
+    loaded = {path: load_saved(path) for path in dict.fromkeys(paths)}
+    return [loaded[path] for path in paths]
 
 
 def cut_out_places(on: Window, source: Source, cut: SavedCutouts) -> list[float]:
@@ -263,6 +305,7 @@ def _landed_frames(
             if _drawn_on(
                 first + slot,
                 max(frame_at(each.lands, on.fps), begins),
+                _gone_on(each, on.fps),
                 source.flash,
             )
         ]
@@ -289,16 +332,23 @@ def _ahead_frames(
         yield np.rot90(turned, -turns).tobytes()
 
 
-def _drawn_on(frame: int, landing: int, flash: int | None) -> bool:
+def _gone_on(piece: Piece, fps: float) -> int | None:
+    return None if piece.until is None else frame_at(piece.until, fps)
+
+
+def shown_on(piece: Piece, frame: int, begins: int, fps: float) -> bool:
+    lands = max(frame_at(piece.lands, fps), begins)
+    return _drawn_on(frame, lands, _gone_on(piece, fps), None)
+
+
+def _drawn_on(frame: int, landing: int, gone: int | None, flash: int | None) -> bool:
+    if gone is not None and frame >= gone:
+        return False
     return landing <= frame and (flash is None or frame < landing + flash)
 
 
 def landings(settings: dict[str, Any], starts: Seconds, fps: float) -> list[int]:
-    begins = frame_at(starts, fps)
-    found = {
-        max(frame_at(each["lands"], fps) - begins, 0) for each in settings["pieces"]
-    }
-    return sorted(found)
+    return landing_slots(settings["pieces"], starts, fps)
 
 
 def _written(
@@ -343,7 +393,7 @@ def _written(
         return output
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    cuts = [load_saved(path) for path in paths]
+    cuts = load_each_once(paths)
     frames = (
         _ahead_frames(on, source, cuts, dilate, ahead, smooth, size)
         if ahead
@@ -359,6 +409,7 @@ def _written(
     for_inset=_inset_problem,
     inset_only="it cuts objects out of the inset's own clip",
     cut_from_the_inset=True,
+    lands_pieces=landings,
     edge_is_soft=_edge_is_soft,
     inputs=cutout_inputs,
     examples=[
@@ -379,7 +430,7 @@ def subject(
         Field(
             min_length=1,
             max_length=MOST_PIECES,
-            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.",
+            description="The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, optionally `until` it goes again, and what it is `of`; pieces with the same `lands` snap in as one, and one object needs one cut-out however often it is listed. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.",
         ),
     ],
     dilate: Annotated[
@@ -413,7 +464,7 @@ def subject(
         ),
     ] = True,
 ) -> str:
-    """Real objects cut out of the inset's own clip, which snap in one by one: a piece shows the inset where its object is, from the time it lands. White where the landed objects are, black elsewhere. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. A frozen inset (freeze) holds one frame so that nothing has to move with the objects."""
+    """Real objects cut out of the inset's own clip, which snap in one by one: a piece shows the inset where its object is, from the time it lands to the inset's end, or to the frame before until. White where the landed objects are, black elsewhere. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. A frozen inset (freeze) holds one frame so that nothing has to move with the objects."""
     assert on.source
     written = _written(on, on.source, pieces, dilate, ahead, smooth, fine)
     return (
