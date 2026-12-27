@@ -32,7 +32,8 @@ Behind = Literal["dark", "bright", "mixed", "busy"]
 Kind = Literal["effect", "text style", "text animation"]
 Job = Literal["hit", "soft", "carry", "notice", "remember", "play"]
 Movement = Literal[
-    "slides",
+    "swipes",
+    "moves_across",
     "zooms",
     "spins",
     "tilts",
@@ -54,6 +55,7 @@ Movement = Literal[
     "changes_colour",
     "repeats",
     "changes_speed",
+    "freezes",
     "stays_still",
     "only_sound",
 ]
@@ -104,6 +106,34 @@ JOBS: dict[Job, str] = {
     "notice": "point the eye at one thing",
     "remember": "bring back an earlier place or time",
     "play": "make them smile",
+}
+MOVES: dict[Movement, str] = {
+    "swipes": "the whole picture slides or whips away",
+    "moves_across": "something or light passes over the picture",
+    "zooms": "the view moves closer or further away",
+    "spins": "the picture turns round or rolls over",
+    "tilts": "a picture or word swings at an angle",
+    "flashes": "a sudden blink or burst of light",
+    "fades": "something slowly appears, disappears or changes",
+    "shakes": "the picture or a line trembles",
+    "stutters": "movement goes in jerky steps",
+    "blurs": "the picture goes soft or smears",
+    "tears": "paper or the picture rips",
+    "breaks_up": "the picture splits into blocks or pieces",
+    "pops": "something suddenly appears or disappears",
+    "grows": "something gets bigger or opens up",
+    "shrinks": "something gets smaller",
+    "follows": "something stays with a moving thing",
+    "draws": "lines or shapes draw themselves",
+    "flies": "something flies through the air",
+    "bends": "shapes bend, stretch or ripple",
+    "glows": "light shines or spreads softly",
+    "changes_colour": "colours change or look different",
+    "repeats": "copies or a moment show again",
+    "changes_speed": "time runs faster or slower",
+    "freezes": "the film stops for a moment",
+    "stays_still": "something simply stands there",
+    "only_sound": "only something to hear",
 }
 BEHIND: dict[Behind, str] = {
     "dark": "calm and dark or dim",

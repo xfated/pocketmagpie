@@ -109,12 +109,64 @@ def test_every_word_for_how_an_effect_moves_covers_several_effects():
     assert min(used.values()) >= 3
 
 
+def test_every_word_for_how_an_effect_moves_is_told_in_a_few_plain_words():
+    assert set(effects_fit.MOVES) == set(get_args(effects_fit.Movement))
+    assert max(len(meaning.split()) for meaning in effects_fit.MOVES.values()) <= 8
+
+
 @pytest.mark.parametrize(
     "word, expected",
     [
-        ("slides", ["Slide over", "Whip", "Negative whip", "Title wipe"]),
+        (
+            "swipes",
+            [
+                "Whip",
+                "Negative whip",
+                "Slide over",
+                "Spray lifts the scene",
+                "Balloon lifts the scene",
+                "Caught on a head",
+                "Fast-cut burst",
+                "35mm film strip, wide",
+                "35mm film strip, upright",
+                "Over the top",
+                "Soft lift",
+            ],
+        ),
+        (
+            "spins",
+            [
+                "Tiny planet",
+                "Reflection dive",
+                "Spin through",
+            ],
+        ),
+        (
+            "freezes",
+            [
+                "Open along lines",
+                "Object on a colour, with blocks",
+                "Paper stars behind a newsprint cut-out",
+                "Freeze and introduce",
+                "Photo viewfinder and click",
+                "Instant photo",
+                "Film camera viewfinder, wide",
+                "Film camera viewfinder, upright",
+                "Held picture",
+            ],
+        ),
+    ],
+)
+def test_a_change_to_what_swipes_spins_or_freezes_is_noticed(word, expected):
+    index = effects_fit.index()
+    assert [name for name in index if word in index[name].moves] == expected
+
+
+@pytest.mark.parametrize(
+    "word, expected",
+    [
+        ("moves_across", ["Passer-by wipe", "Title wipe", "Light sweep"]),
         ("zooms", ["Zoom-through", "Snap zoom", "Slow push", "Punch on a hit"]),
-        ("spins", ["Spin through", "Tiny planet", "Reflection dive"]),
         ("flashes", ["Flash cut", "Flash on a beat", "Negative whip", "Neon title"]),
         ("shakes", ["Gate weave", "VHS", "Glitch hit", "Hand-drawn circle"]),
         ("tears", ["Tear to the next place", "Torn edge", "Torn opening"]),
