@@ -144,7 +144,7 @@ def test_boxes_get_their_picture_back_go_dark_again_and_the_shot_returns(folder)
         folder, load_revision(folder), folder.root / video, drawn_size(), FPS, 2
     )
     assert [each.at for each in found.landings] == [0.5, 0.9, 1.1, 1.3]
-    assert [each.seen for each in found.landings] == [True, True, True, True]
+    assert [each.seen for each in found.landings] == [None, True, True, True]
     assert found.arrivals == []
 
 

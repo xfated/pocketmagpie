@@ -34,6 +34,17 @@ DETAIL_BLUR_SIGMA = 5
 LEAST_DETAIL_LEVELS = 2.0
 SAME_PICTURE_LEVELS = 12.0
 SAME_PICTURE_CORRELATION = 0.8
+# Measured on a drive under a steel bridge, too busy for the two limits above: 25.8 levels
+# and 0.849 at the cut, where the ordinary pairs around it gave 25.0/0.856 and 25.4/0.852.
+LEVELS_OVER_ORDINARY = 1.25
+CORRELATION_UNDER_ORDINARY = 0.05
+# A choice, not a measurement: an ordinary pair below this is no yardstick, as the picture
+# changes too much from frame to frame.
+LEAST_ORDINARY_CORRELATION = 0.6
+# The edge of a cut-out is blended with what is under it. On a kangaroo drawn 1280 high the
+# levels were 15.8 with the plain mask and 9.7 with 3 px taken off its edge.
+SOFT_EDGE_OF_HEIGHT = 3 / 1280
+WHOLE_BOX = (0.5, 0.5, 1, 1)
 
 Frame = int
 Mask = NDArray[np.bool_]
@@ -47,6 +58,7 @@ class Piece(NamedTuple):
     lands: Frame
     until: Frame | None
     region: Region
+    soft_edged: bool = False
 
     def shown_at(self, frame: Frame) -> bool:
         return self.lands <= frame and (self.until is None or frame < self.until)
@@ -95,7 +107,7 @@ def is_window_of_pieces(inset: Inset) -> bool:
     return inset.window and full and inset.matte is not None and is_counted(inset)
 
 
-def lies_in_its_own_shot(
+def shows_the_shot_it_lies_in(
     inset: Inset, file: str, begins: Frame, ends: Frame, fps: float
 ) -> bool:
     starts, stops = frame_at(inset.from_, fps), frame_at(inset.to, fps)
@@ -103,7 +115,16 @@ def lies_in_its_own_shot(
         is_window_of_pieces(inset)
         and inset.file == file
         and begins <= starts
-        and stops < ends
+        and stops <= ends
+    )
+
+
+def lies_in_its_own_shot(
+    inset: Inset, file: str, begins: Frame, ends: Frame, fps: float
+) -> bool:
+    ends_before_the_shot = frame_at(inset.to, fps) < ends
+    return ends_before_the_shot and shows_the_shot_it_lies_in(
+        inset, file, begins, ends, fps
     )
 
 
@@ -163,15 +184,39 @@ def measure(
     pictures = _decoded(video, frames, (size.width, size.height))
     hits = hits_in_reel(folder, cut.settings.song)
     judged = _judged(groups, handovers, fps)
+    drawn = _Drawn(cut, pieces, size, reel)
+    unchanged = _starts_unchanged(cut, borders, fps)
     return Landings(
         landings=[
-            _landing(reel, group, pictures, hits, judged, seen_levels)
+            _landing(
+                reel,
+                group,
+                pictures,
+                hits,
+                judged,
+                None if (group.frame, group.inset) in unchanged else seen_levels,
+            )
             for group in groups
         ],
         arrivals=[
-            _arrival(reel, each, groups, pictures, hits, judged) for each in handovers
+            _arrival(reel, each, drawn, groups, pictures, hits, judged)
+            for each in handovers
         ],
     )
+
+
+def _starts_unchanged(
+    cut: Revision, borders: list[Frame], fps: float
+) -> set[tuple[Frame, int]]:
+    shots = list(zip(cut.clips, pairwise(borders), strict=True))
+    return {
+        (frame_at(inset.from_, fps), number)
+        for number, inset in enumerate(cut.insets, 1)
+        if any(
+            shows_the_shot_it_lies_in(inset, clip.file, begins, ends, fps)
+            for clip, (begins, ends) in shots
+        )
+    }
 
 
 def _frame_range(inset: Inset, fps: float, frames: Frame) -> range:
@@ -187,7 +232,7 @@ def _pieces(
             continue
         shown = _frame_range(inset, fps, frames)
         if not inset.matte:
-            box = _box_region(inset, size, fps, (0.5, 0.5, 1, 1))
+            box = _box_region(inset, size, fps, WHOLE_BOX)
             found = [Piece(number, 1, shown.start, None, box)]
         elif inset.matte.matte == "boxes":
             found = [*_box_pieces(number, inset, size, fps)]
@@ -345,6 +390,7 @@ def _subject_pieces(
             lands,
             None if until is None else frame_at(until, fps),
             _cut_out_region(scene, number),
+            soft_edged=True,
         )
 
 
@@ -488,13 +534,13 @@ def _landing(
     pictures: dict[Frame, Picture],
     hits: Sequence[Seconds],
     judged: set[tuple[Frame, int, bool]],
-    seen_levels: float,
+    seen_levels: float | None,
 ) -> Landing:
     at = round(group.frame / reel.fps, 3)
     hit, off_by = _to_hit(at, hits)
     mask = _union(group.pieces, group.frame)
     seen = None
-    if mask is not None and group.frame > 0:
+    if seen_levels is not None and mask is not None and group.frame > 0:
         before = [
             _changed(pictures, each, mask) for each in reel.ordinary_before(group.frame)
         ]
@@ -511,6 +557,62 @@ def _landing(
     )
 
 
+class _Drawn(NamedTuple):
+    cut: Revision
+    pieces: list[Piece]
+    size: PlannedSize
+    reel: _Reel
+
+    def covered_above(self, inset: int, frame: Frame) -> Mask | None:
+        over: list[Piece] = []
+        for number, each in enumerate(self.cut.insets, 1):
+            shown = _frame_range(each, self.reel.fps, self.reel.frames)
+            if number <= inset or frame not in shown:
+                continue
+            if is_counted(each):
+                over += [
+                    piece
+                    for piece in self.pieces
+                    if piece.inset == number and piece.shown_at(frame)
+                ]
+            else:
+                box = _box_region(each, self.size, self.reel.fps, WHOLE_BOX)
+                over.append(Piece(number, 0, frame, None, box))
+        return _union(over, frame)
+
+    def flash_frames(self, inset: int) -> int:
+        flash = self.cut.insets[inset - 1].flash
+        return flash.frames(self.reel.fps) if flash else 0
+
+
+def _arriving_region(drawn: _Drawn, handover: _Handover) -> Mask | str:
+    flashed = drawn.flash_frames(handover.inset)
+    steady = [
+        each for each in handover.pieces if each.lands + flashed <= handover.before
+    ]
+    if not steady:
+        return "every landed piece still flashes on the frame before the hand-over"
+    mask = _union(steady, handover.before)
+    if mask is None:
+        return "the landed region is not on screen, or has no cut-out"
+    if all(each.soft_edged for each in steady):
+        mask = _inside_the_soft_edge(mask)
+    for frame in (handover.before, handover.after):
+        covered = drawn.covered_above(handover.inset, frame)
+        if covered is not None:
+            mask = mask & ~covered
+    if not mask.any():
+        return "later insets cover all of the landed region"
+    return mask
+
+
+def _inside_the_soft_edge(mask: Mask) -> Mask:
+    edge = math.ceil(SOFT_EDGE_OF_HEIGHT * mask.shape[0])
+    square = np.ones((2 * edge + 1, 2 * edge + 1), np.uint8)
+    inside = np.asarray(cv2.erode(mask.astype(np.uint8), square) > 0, bool)
+    return inside if inside.any() else mask
+
+
 class _Match(NamedTuple):
     dx: int
     dy: int
@@ -522,6 +624,16 @@ class _Match(NamedTuple):
         return (
             self.levels <= SAME_PICTURE_LEVELS
             and self.correlation >= SAME_PICTURE_CORRELATION
+        )
+
+    @property
+    def is_a_yardstick(self) -> bool:
+        return self.correlation >= LEAST_ORDINARY_CORRELATION
+
+    def is_about_as_good_as(self, ordinary: "_Match") -> bool:
+        return (
+            self.levels <= ordinary.levels * LEVELS_OVER_ORDINARY
+            and self.correlation >= ordinary.correlation - CORRELATION_UNDER_ORDINARY
         )
 
 
@@ -596,13 +708,13 @@ def _correlation(template: _Template, found: NDArray[np.float32]) -> float:
     return float((one * other).sum()) / spread if spread else 0.0
 
 
-def _ordinary_shift(
+def _ordinary_matches(
     reel: _Reel,
     handover: _Handover,
     pictures: dict[Frame, Picture],
     mask: Mask,
     search: int,
-) -> tuple[int, int]:
+) -> Iterator[_Match]:
     pairs = [
         (handover.before - 1, handover.before),
         (handover.after, handover.after + 1),
@@ -612,26 +724,23 @@ def _ordinary_shift(
             continue
         template = _template(pictures[first], mask, search)
         match = _best_match(template, pictures[second], search)
-        if match.is_same_picture:
-            return match.dx, match.dy
-    return 0, 0
+        if match.is_a_yardstick:
+            yield match
 
 
 def _measured_jump(
-    reel: _Reel, handover: _Handover, pictures: dict[Frame, Picture]
+    reel: _Reel, handover: _Handover, pictures: dict[Frame, Picture], mask: Mask
 ) -> dict[str, object]:
-    mask = _union(handover.pieces, handover.before)
-    if mask is None:
-        return {"unmeasured": "the landed region is not on screen, or has no cut-out"}
     height = mask.shape[0]
     search = math.ceil(SEARCH_OF_HEIGHT * height)
     template = _template(pictures[handover.before], mask, search)
     if not template.has_detail():
         return {"unmeasured": "the landed region has no detail to match, like flat sky"}
     match = _best_match(template, pictures[handover.after], search)
-    if not match.is_same_picture:
+    ordinary = list(_ordinary_matches(reel, handover, pictures, mask, search))
+    if not match.is_same_picture and not any(map(match.is_about_as_good_as, ordinary)):
         return {"same_picture": False}
-    across, down = _ordinary_shift(reel, handover, pictures, mask, search)
+    across, down = (ordinary[0].dx, ordinary[0].dy) if ordinary else (0, 0)
     dx, dy = match.dx - across, match.dy - down
     jump = math.hypot(dx, dy)
     return {
@@ -654,6 +763,7 @@ def _rest(reel: _Reel, groups: Sequence[_Group], frame: Frame) -> Seconds:
 def _arrival(
     reel: _Reel,
     handover: _Handover,
+    drawn: _Drawn,
     groups: Sequence[_Group],
     pictures: dict[Frame, Picture],
     hits: Sequence[Seconds],
@@ -661,6 +771,12 @@ def _arrival(
 ) -> Arrival:
     at = round(handover.frame / reel.fps, 3)
     hit, off_by = _to_hit(at, hits)
+    region = _arriving_region(drawn, handover)
+    measured = (
+        {"unmeasured": region}
+        if isinstance(region, str)
+        else _measured_jump(reel, handover, pictures, region)
+    )
     return Arrival.model_validate(
         {
             "at": at,
@@ -671,5 +787,5 @@ def _arrival(
             "judged": (handover.frame, handover.inset, True) in judged,
             "rest": _rest(reel, groups, handover.frame),
         }
-        | _measured_jump(reel, handover, pictures)
+        | measured
     )

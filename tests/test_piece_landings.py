@@ -11,6 +11,7 @@ from pocketmagpie.assemble import Clip, Revision, load_revision
 from pocketmagpie.cutouts import Of
 from pocketmagpie.effects.base import Mask
 from pocketmagpie.health import ShortOfMemory
+from pocketmagpie.insets import Flash, InsetBox
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import PlannedSize
@@ -286,3 +287,103 @@ def test_a_piece_that_has_gone_before_the_cut_does_not_arrive(folder):
     found = list(piece_landings._handovers(cut, [gone], [0, 15, 33], FPS))
 
     assert found == []
+
+
+def textured(seed):
+    noise = np.random.default_rng(seed).integers(40, 215, (50, 30), np.uint8)
+    return cv2.resize(noise, (180, 320), interpolation=cv2.INTER_CUBIC)
+
+
+def busy(picture, seed):
+    grain = np.random.default_rng(seed).normal(0, 17, picture.shape)
+    return cv2.cvtColor(np.uint8(np.clip(picture + grain, 0, 255)), cv2.COLOR_GRAY2BGR)
+
+
+@pytest.mark.parametrize(("after", "same"), [(1, True), (2, False)])
+def test_a_busy_picture_is_judged_against_how_well_it_matches_itself(after, same):
+    mask = np.zeros((320, 180), bool)
+    mask[60:260, 30:150] = True
+    handover = piece_landings._Handover(10, 2, 1, 9, 10, [])
+    reel = piece_landings._Reel(FPS, [0, 10, 20], {0, 10, 20})
+    pictures = {frame: busy(textured(1), frame) for frame in (8, 9)}
+    pictures |= {frame: busy(textured(after), frame) for frame in (10, 11)}
+
+    found = piece_landings._measured_jump(reel, handover, pictures, mask)
+
+    assert found["same_picture"] is same
+    assert found.get("jump", 0) == 0
+    cut_match = piece_landings._best_match(
+        piece_landings._template(pictures[9], mask, 16), pictures[10], 16
+    )
+    assert not cut_match.is_same_picture
+
+
+def block(left, top, right, bottom, soft_edged=False):
+    mask = np.zeros((1280, 720), bool)
+    mask[top:bottom, left:right] = True
+    return piece_landings.Piece(1, 1, 9, None, lambda frame: mask, soft_edged)
+
+
+def arriving(folder, pieces, later=(), flash=None):
+    build(window())
+    cut = load_revision(folder)
+    pieces_inset = cut.insets[0].model_copy(update={"flash": flash})
+    cut = cut.model_copy(update={"insets": [pieces_inset, *later]})
+    size = drawn_size().model_copy(update={"width": 720, "height": 1280})
+    reel = piece_landings._Reel(FPS, [0, 15, 33], set())
+    drawn = piece_landings._Drawn(cut, pieces, size, reel)
+    handover = piece_landings._Handover(15, 2, 1, 14, 15, pieces)
+    return piece_landings._arriving_region(drawn, handover)
+
+
+def test_a_cut_out_loses_its_blended_edge_unless_nothing_would_be_left(folder):
+    thick = arriving(folder, [block(100, 100, 200, 200, soft_edged=True)])
+    thin = arriving(folder, [block(100, 100, 105, 200, soft_edged=True)])
+    hard = arriving(folder, [block(100, 100, 200, 200)])
+
+    assert bounds(thick) == (103, 103, 197, 197)
+    assert bounds(thin) == (100, 100, 105, 200)
+    assert bounds(hard) == (100, 100, 200, 200)
+
+
+def test_pieces_that_still_flash_at_the_hand_over_are_not_measured(folder):
+    steady = block(100, 100, 200, 200)
+    flashing = block(300, 300, 400, 400)._replace(lands=14)
+    flash = Flash(seconds=0.04)
+
+    assert bounds(arriving(folder, [steady, flashing], flash=flash)) == (
+        (100, 100, 200, 200)
+    )
+    assert "still flashes" in arriving(folder, [flashing], flash=flash)
+
+
+def test_what_later_insets_cover_is_not_measured(folder):
+    build(window())
+    over = load_revision(folder).insets[0].model_copy(update={"window": False})
+    left_half = over.model_copy(
+        update={"box": InsetBox(x=0.25, y=0.5, width=0.5, height=1)}
+    )
+    everything = over.model_copy(
+        update={"box": InsetBox(x=0.5, y=0.5, width=1, height=1)}
+    )
+    piece = [block(300, 100, 500, 200)]
+
+    assert bounds(arriving(folder, piece, later=[left_half])) == (360, 100, 500, 200)
+    assert "cover all" in arriving(folder, piece, later=[everything])
+
+
+def test_the_first_pieces_of_a_window_on_its_own_shot_are_not_asked_to_be_seen(
+    folder,
+):
+    halves = [
+        {"x": x, "y": 0.5, "width": 0.5, "height": 1, "lands": lands}
+        for x, lands in ((0.25, 0.2), (0.75, 0.3))
+    ]
+    whole = {"x": 0.5, "y": 0.5, "width": 1, "height": 1}
+    matte = {"matte": "boxes", "settings": {"boxes": halves}}
+    build(window(start=1.2, box=whole, matte=matte), second=RED, first=SCROLLING)
+
+    first, second = pmag("landings")["landings"]
+
+    assert first["seen"] is None
+    assert second["seen"] is not None
