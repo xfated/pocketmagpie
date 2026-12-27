@@ -344,7 +344,8 @@ video; add `--every-video` for all of yours. Turn it off with `--no-end-card`, t
   the words rise below. `--background` has no effect.
 
 **Captions.** `pmag captions` turns the speech in your clips into text, timed to the reel.
-It uses the speech model that `just setup` downloads.
+It uses the speech model that `just setup` downloads. On Linux it skips clips in which it hears
+no voice and names them; `--every-clip` hears them too.
 
 **Voiceovers.** Record your own voice and add it with `pmag sounds add`, or have your Mac say a
 text in a generated English voice. That needs a model of several hundred MB, which only
@@ -592,11 +593,11 @@ except the voice model (`pmag models fetch voice`) and the larger cut-out model
 | Google Chrome | Shows the app |
 | Git hooks | Check every commit for errors and forbidden files |
 | Beat model | Finds the beats in a song |
-| Speech model | Turns speech into text, for captions |
+| Speech models | Turn speech into text, for captions, and find its language |
 | Video model | Watches your clips and writes down what happens (about 3 GB; run by llama.cpp on Linux) |
 | Cut-out model | Cuts out and follows things in a shot |
 | Larger cut-out model (only with `pmag models fetch cutouts-large`) | Can find more of an object from one point, and is slower (about 320 MB). Turn it on with `pmag set-folder cutouts.model=large` |
-| Subject finder and sound model (Linux only) | Find people and things, and name sounds; a Mac has Apple's own |
+| Subject finder and sound model (Linux only) | Find people and things, name sounds, and tell whether a clip has a voice; a Mac has Apple's own |
 | Stand-out model (Linux with 14 GB of memory or more) | Finds what stands out in a shot, such as a tree or a tower, to cut it out (about 1 GB) |
 | Voice model (only with `pmag models fetch voice`) | Says a text for a voiceover |
 | HyperFrames | Draws titles and other text, with a small browser of its own (about 400 MB together) |

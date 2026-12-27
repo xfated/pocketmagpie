@@ -285,6 +285,7 @@ def run_tool(
     allow_stills: bool = False,
     while_working: bool = False,
     also_writes: Path | None = None,
+    with_log: bool = False,
 ) -> bytes:
     """Absolute paths only, so none reads as an option. `output` must be inside `folder`.
 
@@ -325,7 +326,11 @@ def run_tool(
         if also_writes:
             # ffmpeg ends without an error, and without output, when this file exists.
             also_writes.unlink(missing_ok=True)
-        return _run(name, command, timeout, listed, while_working=while_working)
+        return _run(
+            *(name, command, timeout, listed),
+            while_working=while_working,
+            with_log=with_log,
+        )
 
     if output is None:
         command += ["pipe:1"] * (name == "ffmpeg")
@@ -476,6 +481,7 @@ def _run(
     env: dict[str, str] | None = None,
     while_working: bool = False,
     fine_codes: Sequence[int] = (0,),
+    with_log: bool = False,
 ) -> bytes:
     pipe, stopped = subprocess.PIPE, stop.get()
     with subprocess.Popen(
@@ -505,7 +511,7 @@ def _run(
         raise Aborted(str(_failed(name, errors)))
     if process.returncode not in fine_codes:
         raise _failed(name, errors)
-    return printed
+    return printed + errors if with_log else printed
 
 
 # A stuck ffmpeg 6.1 with three inputs still used 0.4% of a processor.
