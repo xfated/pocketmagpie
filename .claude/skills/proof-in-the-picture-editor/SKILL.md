@@ -97,9 +97,10 @@ there is one. Write every field for every join and every effect inside a shot:
   4. *Repair* when it breaks another rule under "Building it" or "People", or has a stray mark or a wrong mask or step.
   5. *Keep.*
 
-A plain cut claims nothing, so it needs no proof. *Keep* it when it lands and is a planned rest, part of a fast run, or a place
-where no device has proof. *Rebuild* it when it doesn't land. Otherwise *replace* it with the video's device. A match cut needs no announcement: its
-proof is the shared shape, place or view.
+A plain cut claims nothing, so it needs no proof. *Rebuild* it when it doesn't land where rule 1 says it must. *Keep* it when
+it is part of a fast run, a rest (one or two plain cuts after a run) or a place where no device has proof. Otherwise *replace*
+it with the video's device or, if it has none, with the one you would choose for the whole video. A match cut needs no
+announcement: its proof is the shared shape, place or view.
 
 End with the whole video: its one device or "none", how many joins are plain cuts, the longest run of them, and the one change
 that would help most.
