@@ -117,7 +117,14 @@ def first_white(levels):
 
 @pytest.mark.parametrize(
     "settings",
-    [{"order": "random", "seed": 7}, {"order": "spiral"}, {"order": "from", "x": 0.1}],
+    [
+        {"order": "random", "seed": 7},
+        {"order": "spiral"},
+        {"order": "from", "x": 0.1},
+        {"order": "snake"},
+        {"order": "diagonal"},
+        {"order": "rings", "x": 0.1, "y": 0.9},
+    ],
 )
 def test_the_tiles_open_in_the_order_that_a_collage_lands_in(library, settings):
     frames = opened(library, columns=4, rows=3, stagger=0.95, **settings)

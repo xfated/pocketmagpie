@@ -226,7 +226,7 @@ def _from_table(
 def _scattered(
     on: Window, turns: Turns, count: int, spread: float, strips: int, share: float
 ) -> str:
-    blocks = _blocks(count, turns.seed, on.width / on.height)
+    blocks = random_blocks(count, turns.seed, on.width / on.height)
     centres = [((b.left + b.right) / 2, (b.top + b.bottom) / 2) for b in blocks]
     groups = list(batched(ranked_points(turns, centres), turns.together))
     last = max(len(groups) - 1, 1)
@@ -247,7 +247,7 @@ def _pixels(start: float, end: float, size: int) -> slice:
     return slice(round(start * size), round(end * size))
 
 
-def _blocks(count: int, seed: int, aspect: float) -> list[Block]:
+def random_blocks(count: int, seed: int, aspect: float) -> list[Block]:
     chance = random.Random(seed)
     blocks = [Block(0.0, 0.0, 1.0, 1.0)]
     while len(blocks) < count:
