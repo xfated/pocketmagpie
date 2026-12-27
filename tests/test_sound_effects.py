@@ -693,9 +693,10 @@ def test_a_rising_ring_fades_and_a_whine_swells():
     assert loudest_share(whine) > 0.25
 
 
-def test_the_brightest_whine_keeps_its_octave_below_half_the_sample_rate():
+def test_the_brightest_whine_keeps_a_quiet_octave_below_half_the_sample_rate():
     end = render("whine", Settings(brightness=1))[-MADE_RATE // 10 :]
     spectrum = np.abs(np.fft.rfft(end, MADE_RATE))
     octave = 2 * spectrum.argmax()
     assert octave < MADE_RATE / 2
-    assert spectrum[octave - 200 : octave + 200].max() > 0.1 * spectrum.max()
+    share = spectrum[octave - 200 : octave + 200].max() / spectrum.max()
+    assert 0.1 < share < 0.4
