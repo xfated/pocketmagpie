@@ -179,7 +179,11 @@ def test_an_effect_says_the_movement_that_one_would_rule_it_out_by(word, expecte
 
 def test_the_index_asks_only_for_what_a_shot_can_have():
     known = {
-        name: set(get_args(field.annotation))
+        name: {
+            value
+            for part in (field.annotation, *get_args(field.annotation))
+            for value in get_args(part)
+        }
         for name, field in effects_fit.Shown.model_fields.items()
     } | {
         "camera": set(get_args(effects_fit.Camera)),
@@ -840,13 +844,40 @@ def test_a_taste_note_that_names_an_effect_changes_no_list(planned, index):
     assert sorted(names(found["effects"])) == ["Clones", "Tide"]
 
 
+MOST_SUITS = 7
+
+
 def test_every_entry_says_what_it_suits_in_known_words():
     written = json.loads((KIT / effects_fit.INDEX).read_text())
     for name, entry in effects_fit.index().items():
         assert written[name]["suits"] == entry.suits, name
         assert len(set(entry.suits)) == len(entry.suits), name
         assert not set(entry.suits) & set(entry.wrong_on), name
+        assert len(entry.suits) <= MOST_SUITS, name
         assert len(entry.not_because.split()) <= 15, name
+        assert bool(entry.not_because) == bool(entry.wrong_on), name
+
+
+MANY_COLOURS = {"cut_out": "several", "colours": "many"}
+
+
+@pytest.mark.parametrize(
+    "shown, is_offered",
+    [
+        ({"subject": "person", "face": "close"}, False),
+        ({"subject": "person", "face": "small"}, False),
+        ({"subject": "people"}, False),
+        ({"subject": "animal"}, False),
+        ({"subject": "view", "detail": "messy"}, False),
+        ({"subject": "building", "parts": "yes", "lines": "yes"}, True),
+        ({"subject": "object", "light": "lamps"}, True),
+    ],
+)
+def test_colour_pop_is_for_things_with_clear_parts_and_not_for_the_living(
+    planned, shown, is_offered
+):
+    found = fit(moment(**MANY_COLOURS | shown))
+    assert ("Colour pop, object by object" in names(found["effects"])) == is_offered
 
 
 def test_every_word_for_what_suits_is_told_in_a_few_plain_words():
