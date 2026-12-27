@@ -17,9 +17,13 @@ from pocketmagpie.sound.synth import (
     frequencies,
     lowpassed,
     noise,
+    ramp_in,
+    remaining,
+    seconds_of,
     spectrum_shaped,
     steady,
     swell,
+    tone,
 )
 from pocketmagpie.state import UserError
 
@@ -144,6 +148,72 @@ def _glitch(
     return np.round(wave_ * 4) / 4 * (1 - np.linspace(0, 1, len(time)))
 
 
+BLIP_PARTIALS = (
+    (7400, 1.0, 0.014),
+    (9870, 0.4, 0.009),
+    (4930, 0.18, 0.008),
+    (14300, 0.14, 0.006),
+)
+
+
+def _pitch(settings: Settings) -> float:
+    return 0.6 + 0.8 * settings.brightness
+
+
+def _blip(time: np.ndarray, settings: Settings, rng: np.random.Generator) -> np.ndarray:
+    return np.asarray(
+        sum(
+            level
+            * np.sin(TWO_PI * hz * _pitch(settings) * time)
+            * np.exp(-time / decay)
+            for hz, level, decay in BLIP_PARTIALS
+        ),
+        dtype=float,
+    )
+
+
+def _glide(
+    time: np.ndarray,
+    settings: Settings,
+    start_hz: float,
+    end_hz: float,
+    harmonics: tuple[float, ...],
+) -> np.ndarray:
+    along = time / seconds_of(time)
+    hz = _pitch(settings) * start_hz * (end_hz / start_hz) ** along
+    return np.asarray(
+        sum(
+            level * tone(number * hz, time)
+            for number, level in enumerate(harmonics, start=1)
+        ),
+        dtype=float,
+    )
+
+
+def _eased(time: np.ndarray, in_share: float, out_share: float) -> np.ndarray:
+    rise = ramp_in(time, in_share * seconds_of(time))
+    fall = ramp_in(remaining(time), out_share)
+    return np.asarray(
+        np.sin(rise * np.pi / 2) ** 2 * np.sin(fall * np.pi / 2) ** 2, dtype=float
+    )
+
+
+def _whine(
+    time: np.ndarray, settings: Settings, rng: np.random.Generator
+) -> np.ndarray:
+    slow = 0.45 + 0.55 * np.sin(np.pi * np.linspace(0.1, 0.9, len(time)))
+    high = _glide(time, settings, 5900, 7400, (1.0, 0.18))
+    return np.asarray(high * slow * _eased(time, 0.05, 1 / 3), dtype=float)
+
+
+def _rising_ring(
+    time: np.ndarray, settings: Settings, rng: np.random.Generator
+) -> np.ndarray:
+    ring = _glide(time, settings, 2150, 2600, (1.0, 0.5, 0.22))
+    decay = np.exp(-time / (0.2 / 0.55 * seconds_of(time)))
+    return np.asarray(ring * decay * _eased(time, 0.04 / 0.55, 0.1 / 0.55), dtype=float)
+
+
 RAIN_LONGEST_SECONDS, THUNDER_LONGEST_SECONDS = 120, 15
 RAIN_DULL_HZ, RAIN_BRIGHT_HZ, RAIN_LOW_CUT_HZ = 1500.0, 9000.0, 250.0
 RAIN_TICKS_PER_SECOND = 400
@@ -237,6 +307,12 @@ MOTION_KINDS: dict[str, Kind] = {
     "riser": Kind(
         1.5, _riser, "Noise that builds to its end: before a drop or a reveal."
     ),
+    "rising_ring": Kind(
+        0.55, _rising_ring, "A ring that rises as it fades: the end of a whoosh.", 3
+    ),
+    "whine": Kind(
+        0.6, _whine, "A thin, high tone that rises: a push in or a map that moves.", 3
+    ),
     "reverse_swell": Kind(
         0.8, _reverse_swell, "A swish played backwards: it swells into a hit."
     ),
@@ -251,6 +327,12 @@ MOTION_KINDS: dict[str, Kind] = {
     ),
     "click": Kind(
         0.06, _burst(110, 1800, 0.8), "A precise small click: a word, a tile."
+    ),
+    "blip": Kind(
+        0.055,
+        _blip,
+        "A tiny, very high blip: many tiles or pieces switching on one by one.",
+        0.2,
     ),
     "pop": Kind(
         0.12, _burst(55, 500, 0.1), "A soft pop: a sticker or cut-out appearing."

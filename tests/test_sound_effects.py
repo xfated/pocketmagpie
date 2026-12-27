@@ -367,7 +367,18 @@ def test_a_shimmer_rises():
     assert centroid_hz(fifths[2]) > centroid_hz(fifths[0])
 
 
-STEADY_KINDS = {"beep", "buzzer", "sub_drop", "tape_stop", "sparkle", "ting", "chime"}
+STEADY_KINDS = {
+    "beep",
+    "buzzer",
+    "sub_drop",
+    "tape_stop",
+    "sparkle",
+    "ting",
+    "chime",
+    "blip",
+    "whine",
+    "rising_ring",
+}
 
 
 @pytest.mark.parametrize("kind", [name for name in KINDS if name not in STEADY_KINDS])
@@ -654,3 +665,32 @@ def test_a_chime_is_two_notes_that_fall():
         return np.argmax(np.abs(np.fft.rfft(samples, MADE_RATE)))
 
     assert strongest(made[:half]) > strongest(made[2 * half : 3 * half]) * 1.1
+
+
+def strongest_hz(samples):
+    return int(np.abs(np.fft.rfft(samples, MADE_RATE)).argmax())
+
+
+def test_a_blip_is_very_high_and_over_almost_at_once():
+    samples = render("blip", Settings())
+    assert strongest_hz(samples) == pytest.approx(7400, abs=100)
+    energy = samples**2
+    assert energy[: len(energy) // 3].sum() > 0.9 * energy.sum()
+
+
+@pytest.mark.parametrize(
+    ("kind", "start_hz", "end_hz"),
+    [("whine", 5900, 7400), ("rising_ring", 2150, 2600)],
+)
+def test_a_glide_rises_from_its_first_pitch_to_its_last(kind, start_hz, end_hz):
+    samples = render(kind, Settings())
+    fifth = len(samples) // 5
+    assert strongest_hz(samples[:fifth]) == pytest.approx(start_hz, rel=0.05)
+    assert strongest_hz(samples[-fifth:]) == pytest.approx(end_hz, rel=0.05)
+
+
+def test_a_rising_ring_fades_and_a_whine_swells():
+    ring, whine = (render(kind, Settings()) for kind in ("rising_ring", "whine"))
+    quarter = len(ring) // 4
+    assert rms(ring[-quarter:]) < 0.3 * rms(ring[:quarter])
+    assert loudest_share(whine) > 0.25
