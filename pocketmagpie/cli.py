@@ -2593,7 +2593,7 @@ def effects_menu_(
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List every effect recipe with one line on what is seen, for choosing an idea before there is a plan. transitions turn one shot into the next, and effects happen within a shot or over several. Those that the user dislikes are left out. recipe is the file that says how it is made and which shots it needs."""
+    """List every effect recipe with one line on what is seen, for choosing an idea before there is a plan. transitions turn one shot into the next, and effects happen within a shot or over several. Those that the user dislikes are left out; choice says what they said of others, and one that is sometimes fits only where its condition holds. only_for names the one format that an effect is made for. recipe is the file that says how it is made and which shots it needs."""
     found = effects_fit.menu(video_type or [])
     if as_json:
         _print_page(found, page, *found)

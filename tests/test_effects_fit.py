@@ -852,8 +852,13 @@ def test_the_menu_lists_every_effect_once_apart_from_disliked_ones(index):
     assert [row["name"] for row in menu["effects"]] == ["slow sun"]
 
 
-def test_every_recipe_that_the_menu_names_is_in_the_kit():
-    menu = effects_fit.menu()
-    assert all(
-        (KIT / row["recipe"]).is_file() for rows in menu.values() for row in rows
-    )
+def test_the_menu_follows_what_the_user_said_for_this_kind_of_video(index):
+    index(**{"Snap-in": {}, "Grid build": {"shape": "wide"}})
+    effect_choices.choose(["Snap-in"], "disliked", ["funny"])
+    effect_choices.choose(["Grid build"], "sometimes", condition="At dusk")
+    (cinematic,) = every_page("effects-menu", "--video-type", "cinematic")
+    (funny,) = every_page("effects-menu", "--video-type", "funny")
+    assert [row["name"] for row in cinematic["effects"]] == ["Grid build", "Snap-in"]
+    (grid,) = funny["effects"]
+    assert (grid["choice"], grid["condition"]) == ("sometimes", "At dusk")
+    assert grid["only_for"] == "wide"

@@ -63,8 +63,8 @@ pictures and animated positions combine into most of what a plan can ask for.
   says how many clips are still unread (`pmag watch --results --json`).
 
 - When the plan names sounds for its joins, choose each now with the effects skill's `sounds.md`, and name it in the
-  pitch at its shot. Its peak meets the picture that the plan names. While the kit isn't fetched and nobody has
-  said yes to that, use a made kind (`pmag sounds make`) or a sound that is already there. When none really fits, leave it silent and say so.
+  pitch at its shot. Before anyone has agreed to fetch the kit, use a made kind (`pmag sounds make`) or a
+  sound that is already in the project. When none fits, leave it silent and say so.
 
 ## 3. Write each pitch
 

@@ -19,7 +19,7 @@ A row of good shots with a few tricks between plain cuts is the wrong video here
 - If you got a video to follow: `pmag reference <name> --json` with its `storyboards` and every sheet in `motion`,
   as closely as you were told, or as `follow` in the brief says. Its way of editing is then your idea.
 - `pmag taste list --json` and `pmag effect-choice list --json`. What they dislike is ruled out from the start, in
-  any form. Follow a note with `video_types` only when this video is of that kind.
+  any form, and an effect that is `sometimes` fits only where its `condition` holds. Follow a note with `video_types` only when this video is of that kind.
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has
   `pages`. Read the picture (`file`) of every clip. `left_out` lists the clips that aren't shown: ask for any of
   them by name. The pictures are right where the words (`seen`) are wrong. A clip with `must_use` has to be in the
@@ -48,7 +48,7 @@ Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` be
 Write three ideas in one line each, all made from your list and unlike each other: how does one place turn into the next, all the
 way through?
 
-Only then read what is ready with `pmag effects-menu --json`, every page: moves that work, each with what is seen. Which of them,
+Only then read what is ready with `pmag effects-menu --video-type <the kind of this video> --json`, every page: moves that work, each with what is seen. Which of them,
 alone or together, make your ideas, or a better one? Open the `recipe` of those you consider, at most eight, to see what they need
 from a shot. A ready move serves the idea. Don't make an idea smaller to fit one.
 
@@ -61,7 +61,7 @@ beautiful ones that don't.
 
 Second by second in plain words, so exact that someone who can't ask you anything builds what you see.
 
-- **Every join belongs to the idea.** Each is a new version of it, and each grows out of something that is really in the
+- **Every join belongs to the idea** and grows out of something that is really in the
   shot. Name the ready move or moves that make it, as the menu calls them, and what you change in them for this shot. Say what
   lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
   isn't in the menu is fine when you can say what it is put together from. A plain cut is there only where you want rest or a very fast burst, and you say so.
@@ -69,7 +69,7 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   follows soon and shows why it was there. Say where each piece is (parts of the frame) and in which clip second. A cut-out in
   a place where it wasn't filmed stays only briefly. The exception is a person or thing that stays exactly where it was in the
   frame while the places change behind it.
-- **The song plays it.** Give each piece its own time, taken from the `hits` or a steady run between them, and end the run on a strong hit.
+- **The song plays it.** Give each piece its own time, taken from the `hits` or a steady run between them, and end the sequence of pieces on a strong hit.
   Then let the finished picture rest long enough to be enjoyed. Busy and calm take turns.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
   Take it from what is seen and tie it to that moment: a small, dry tick as each piece lands, a rush that is loudest where the
@@ -79,11 +79,11 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   rests, and where you can't say what makes the noise.
 - **An action is seen whole**, from where it starts.
 - **It ends**: the last picture answers the first, or completes the idea, and lands with the song.
-- Few moves made perfectly beat many rough ones. For the hardest, name an easier version of the same idea, never a plain cut.
+- Few moves made perfectly beat many rough ones. For the hardest, name an easier version of the same idea.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the
 opening, the strongest moment and the last picture, with their times. The fourth is the editing idea in one sentence. End with a
-list of every join: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", how it differs from the one before. Then what to protect first
+list of every join: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", and how it differs from the one before. Then what to protect first
 if time is short, and this line: "When a join comes out rough or too like another, build another version of the idea there
 or change the shot, not a plain cut. Never keep a broken one."
 

@@ -141,7 +141,7 @@ Claude plans each video in one of two ways. Say which you want, or Claude asks:
 |---|---|---|
 | Starts from | your best shots and what happened | one editing idea, such as places that arrive piece by piece |
 | Then | tells a story, with a few big moments and clean cuts between | picks only the shots that suit the idea |
-| Joins | mostly clean cuts | nearly all made, each one different, in time with the song |
+| Joins | mostly clean cuts | nearly all special, each one different, in time with the song |
 | Good for | memories, people, real moments | showing off a trip with an edit that people watch twice |
 | Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people |
 
