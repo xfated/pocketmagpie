@@ -73,10 +73,11 @@ def _rounded(cells: RevealCells | None, on: Window) -> str:
 
 
 def _line_pixels(length: int, cells: int, half: float) -> list[tuple[int, int]]:
-    return [
-        (math.floor(at - half) + 1, math.ceil(at + half))
-        for at in (number * length / cells for number in range(1, cells))
-    ]
+    def line(at: float) -> tuple[int, int]:
+        first = math.floor(at - half) + 1
+        return first, max(first + 1, math.ceil(at + half))
+
+    return [line(number * length / cells) for number in range(1, cells)]
 
 
 def _lines_mask(on: Window, cells: RevealCells) -> str:

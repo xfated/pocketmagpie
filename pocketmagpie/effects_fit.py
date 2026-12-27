@@ -412,6 +412,14 @@ def tags_of(shot: Shown) -> set[Suit]:
     )
 
 
+def _is_a_person_seen_somehow(shot: Shown) -> bool:
+    return shot.subject in ("person", "people") and shot.face is None
+
+
+def _wrong_however_the_face_is_seen(entry: Entry) -> bool:
+    return {"faces", "people"} <= set(entry.wrong_on)
+
+
 def listed(meanings: dict[Any, str]) -> str:
     return ", ".join(f"{word} ({meaning})" for word, meaning in meanings.items())
 
@@ -503,17 +511,18 @@ def _seen(folder: Folder, moment: Moment) -> Seen:
     return seen
 
 
-def _tags_where_it_plays(entry: Entry, moment: Moment) -> set[Suit]:
+def _shots_it_plays_on(entry: Entry, moment: Moment) -> list[Shot]:
     shots: dict[Side, Shot] = {"shot": moment.shot}
     if moment.next:
         shots["next"] = moment.next
-    if entry.on in shots:
-        return tags_of(shots[entry.on])
-    return set().union(*map(tags_of, shots.values()))
+    return [shots[entry.on]] if entry.on in shots else list(shots.values())
 
 
-def _warning(entry: Entry, tags: set[Suit]) -> str:
+def _warning(entry: Entry, shots: list[Shot]) -> str:
+    tags = set().union(*map(tags_of, shots))
     wrong = [tag for tag in entry.wrong_on if tag in tags]
+    if not wrong and _wrong_however_the_face_is_seen(entry):
+        wrong = ["people"] if any(map(_is_a_person_seen_somehow, shots)) else []
     if not wrong:
         return ""
     return entry.not_because or f"Not for {', '.join(wrong)}"
@@ -548,7 +557,8 @@ def _match(
     liked = [f"they like {look}" for look in entry.looks if look in liked_looks]
     has = [f"has {each}" for each in entry.has]
     job = [f"job: {moment.job}"] if moment.job in entry.jobs else []
-    tags = _tags_where_it_plays(entry, moment)
+    shots = _shots_it_plays_on(entry, moment)
+    tags = set().union(*map(tags_of, shots))
     suited = [tag for tag in entry.suits if tag in tags]
     suits = [f"suits {tag}" for tag in suited]
     score = (
@@ -559,7 +569,7 @@ def _match(
         + (POINTS_FOR_THE_JOB if job else 0)
     )
     why = list(dict.fromkeys([*job, *liked, *needed, *asked, *suits, *has, *unknown]))
-    return Match(score, moment, why, _warning(entry, tags))
+    return Match(score, moment, why, _warning(entry, shots))
 
 
 def _row(

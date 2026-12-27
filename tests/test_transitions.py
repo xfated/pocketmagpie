@@ -22,7 +22,7 @@ from pocketmagpie.sheets import first_frame, whole_frames, whole_grid
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
 from pocketmagpie.transitions import Then, Window, graph
-from pocketmagpie.transitions.reveal import MatteUse
+from pocketmagpie.transitions.reveal import MINIMUM_HALF_LINE, MatteUse, _line_pixels
 
 FPS = 30
 SIZE = 320 * 180
@@ -730,6 +730,15 @@ def test_a_reveal_without_flash_saves_and_draws_what_it_did():
     drawn = graph(then, Window(32, 32, FPS, 12, Path(".")))
     assert drawn.endswith(",format=gbrp[m];[a][b][m]maskedmerge")
     assert "tpad" not in drawn and "split" not in drawn
+
+
+def test_a_grid_line_on_half_a_pixel_is_still_a_pixel_wide():
+    widths = {
+        stop - first
+        for length, cells in ((270, 8), (270, 12), (900, 8))
+        for first, stop in _line_pixels(length, cells, MINIMUM_HALF_LINE)
+    }
+    assert min(widths) == 1
 
 
 @pytest.mark.parametrize(("lines", "levels"), [({}, 1), ({"lines": False}, 0)])
