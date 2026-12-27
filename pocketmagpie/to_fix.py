@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from pocketmagpie import mattes, transitions
 from pocketmagpie.assemble import Clip, Revision, footage_runs_on, footage_span
-from pocketmagpie.beat_cuts import falls_between_beats
+from pocketmagpie.beat_cuts import ON_BEAT_SECONDS, falls_between_beats
 from pocketmagpie.colour import Grade
 from pocketmagpie.effects import Use
 from pocketmagpie.presets import built_in_vibes
@@ -26,6 +26,7 @@ from pocketmagpie.windows import Joined, plan, shot_frames
 if TYPE_CHECKING:
     from pocketmagpie.ink import Ink
     from pocketmagpie.moments import UnusedMoment
+    from pocketmagpie.piece_landings import Arrival, Landing, Landings
     from pocketmagpie.reference_check import (
         Inks,
         Places,
@@ -60,6 +61,9 @@ type What = Literal[
     "even_pace",
     "no_look",
     "darker",
+    "piece_jumps",
+    "piece_unseen",
+    "piece_off_hit",
     "cut_short",
     "clip_returns",
     "repeated",
@@ -138,6 +142,7 @@ def to_fix(
     reference: ReferenceCheck | None = None,
     sound_levels: Sequence[SoundLevel] = (),
     brightness: Brightness | None = None,
+    landings: Landings | None = None,
 ) -> list[CheckEntry]:
     borders, joined = _joined_shots(cut, fps, footage_lengths)
     starts = [border / fps for border in borders[:-1]]
@@ -151,6 +156,8 @@ def to_fix(
         *_not_vetted(vetted),
         *_vetted_bad(vetted),
         *_darker(brightness, checks.darker),
+        *_piece_jumps(landings, checks.piece_jump),
+        *_pieces_unseen(landings),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *reference_entries(reference, checks),
         *_repeated(
@@ -187,6 +194,7 @@ def optional_notes(
     beats: Sequence[Seconds] = (),
     reference: ReferenceCheck | None = None,
     clip_names: Mapping[str, str] | None = None,
+    landings: Landings | None = None,
 ) -> list[CheckEntry]:
     borders, joined = _joined_shots(cut, fps, footage_lengths)
     starts = [border / fps for border in borders[:-1]]
@@ -206,6 +214,7 @@ def optional_notes(
         *_hits_alone(cut, borders, joined, fps, hits, beats, checks.hits_alone),
         *_even_pace(song_parts, checks.even_pace),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
+        *_pieces_off_hit(landings),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
         *([] if reference else _overused(used, checks.transition_uses)),
@@ -655,6 +664,77 @@ def _darker(measured: Brightness | None, most: float) -> Iterator[CheckEntry]:
             f"The draft's light averages {measured.draft:.2f} of 1, and without its "
             f"grading {measured.ungraded:.2f}. Lift it, or say why it is meant to be darker.",
         )
+
+
+def _piece_jumps(landings: Landings | None, most: float) -> Iterator[CheckEntry]:
+    for each in landings.arrivals if landings else []:
+        if each.same_picture is False:
+            yield _entry(
+                "piece_jumps",
+                f"Inset {each.inset} shows another picture than shot {each.shot} when "
+                "it arrives. Fix: give both the same in, crops, moves and grade",
+                each.at,
+                [each.shot],
+            )
+        elif each.share is not None and each.share > most:
+            yield _entry(
+                "piece_jumps",
+                f"Inset {each.inset} moves {_moved(each)} when shot {each.shot} "
+                f"arrives. Fix: pmag edit join {each.shot - 1} sets the clip time so it "
+                "doesn't, or give both the same in, crops and moves",
+                each.at,
+                [each.shot],
+            )
+
+
+def _moved(arrival: Arrival) -> str:
+    assert arrival.dx is not None and arrival.dy is not None
+    ways = (
+        (arrival.dx, "right" if arrival.dx > 0 else "left"),
+        (arrival.dy, "down" if arrival.dy > 0 else "up"),
+    )
+    return and_joined([f"{abs(by):g} px {way}" for by, way in ways if by])
+
+
+def _pieces_unseen(landings: Landings | None) -> Iterator[CheckEntry]:
+    for each in landings.landings if landings else []:
+        if each.seen is False:
+            yield _entry(
+                "piece_unseen",
+                f"Nothing seems to change as inset {each.inset} lands here. Fix: land "
+                "it where its picture differs from what is under it, or flash it",
+                each.at,
+            )
+
+
+def _pieces_off_hit(landings: Landings | None) -> Iterator[CheckEntry]:
+    if not landings:
+        return
+    for landing in landings.landings:
+        if _is_off_hit(landing):
+            yield _off_hit_entry(f"Inset {landing.inset} lands", "its lands", landing)
+    for arrival in landings.arrivals:
+        if _is_off_hit(arrival):
+            yield _off_hit_entry(f"Shot {arrival.shot} arrives", "the cut", arrival)
+
+
+def _is_off_hit(event: Landing | Arrival) -> bool:
+    return (
+        event.judged
+        and event.off_by is not None
+        and abs(event.off_by) > ON_BEAT_SECONDS
+    )
+
+
+def _off_hit_entry(what: str, moved: str, event: Landing | Arrival) -> CheckEntry:
+    assert event.off_by is not None and event.hit is not None
+    side = "before" if event.off_by < 0 else "after"
+    return _entry(
+        "piece_off_hit",
+        f"{what} {abs(event.off_by):.2f} s {side} the hit. Fix: move {moved} to "
+        f"{event.hit:.2f} s, or a little before",
+        event.at,
+    )
 
 
 def _graded_for_a_look(grade: Grade) -> bool:
