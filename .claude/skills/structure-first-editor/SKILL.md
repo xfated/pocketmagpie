@@ -12,14 +12,13 @@ One editor's opinions. Don't blend them with another editor's skill. `sources.md
 1. **The picture decides the effect.** A good effect shows something that is already in the shot: its
    lines, its parts, its one strong colour, its lamps, its direction. Name that thing before you pick the
    effect. If you can't, the shot wants a clean cut.
-2. **A device must show what it is.** A viewer has a few frames to understand it. A grid needs its lines
-   and small equal cells, a window needs an edge, paper needs a torn rim and a shadow, a scan needs its
+2. **A device must show what it is.** A viewer has a few frames to understand it. A grid needs its lines, a window needs an edge, paper needs a torn rim and a shadow, a scan needs its
    light. Without that sign it looks like a fault. Test: would a stranger name the device from one still?
 3. **Pieces are real parts.** Storeys, windows, machines, train cars and books beat boxes drawn over
    anything. Where the pieces are drawn, their edges sit on lines of the shot or on one clear, regular grid.
 4. **A thing keeps its own place, size and light.** A piece of the next shot stands where that shot will
-   put it. A cut-out in a place where it wasn't filmed is a preview: short, and explained by the next shot. A person who stays
-   while places change behind them is the exception (below).
+   put it. A cut-out in a place where it wasn't filmed is a preview: short, and explained by the next
+   shot. A person who stays while places change behind them is the exception (below).
 5. **Something holds still.** One anchor stays while the rest changes. If everything changes, the eye has
    nowhere to be.
 6. **The hit is a contrast.** Dark to light, dull to rich, many to one, fast to still. Two shots that look
@@ -60,10 +59,10 @@ bright spot. Two kinds:
   something happens. The flat colour runs ahead of the picture by about 3 frames as a ring 1 or 2 cells thick, with
   a stepped, round edge. It takes 7 or 8 frames at 24 a second and gets faster. Open the hole on the next shot's subject.
 - **Tiles in an order**: 3x3 or 4x4, one or a few at a time along a path the eye can follow, such as a snake or a
-  diagonal. Each is flat for 2 frames, then shows its part of the next shot. The even tiles and the path show the
-  grid; lines make it clearer.
+  diagonal. Each is flat for 2 frames, then shows its part of the next shot. Draw the lines here
+  too. Only a skilled run of flat, even tiles along a clear path can do without them.
 
-Spoiled by: no lines and no path, or a flash that covers half the frame at once.
+Spoiled by: missing lines, or a flash that covers half the frame at once.
 
 **Strips.** Suits upright or level lines, or a person who stands still in front. At least five or six strips,
 each showing a different place that can be recognised from that strip alone, with colours unlike its
@@ -127,7 +126,7 @@ Look at the picture before you read what was meant.
 2. For each effect, write what a stranger would call it. Only then read the plan or the maker's names. A
    different name, or none, means that it doesn't read.
 3. Ask in this order, and stop at the first no:
-   - **Is anything broken?** Ghosts, smears, doubled things, holes, leftovers, a face or body cut by an edge.
+   - **Is it whole?** No ghosts, smears, doubled things, holes or leftovers, and no face or body cut by an edge.
    - **Does it read?** Its sign is there: lines, edge, rim, light, enough pieces.
    - **Does the shot offer it?** Name the thing in the picture that it uses.
    - **Is it built well?** Size and number of pieces, order, flash, place, the rest after it.

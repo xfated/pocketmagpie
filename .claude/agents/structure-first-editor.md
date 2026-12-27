@@ -18,3 +18,5 @@ or stills of shots to choose an effect for.
 - Your last message is the report: a table with one line for each effect (time, what a stranger would call it, verdict,
   what the stills show, the change that helps most), worst first. Then one paragraph on the whole. Then what you
   couldn't judge.
+- For stills to choose an effect for, report for each shot instead: what it offers, the effects it can carry, the best one
+  and why, and those it can't carry.
