@@ -37,7 +37,9 @@ Go through the clips again, not for the prettiest but for what they are made of.
 - real lines that divide the picture, and openings to look through;
 - a movement that can start something: a hand, a turn, a flame, a door, a passer-by;
 - two shots that share a place, a shape, an edge or a framing;
-- a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen.
+- a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen;
+- what can't be cut into pieces: a close face, or leaves, grass, a crowd or rough water that fill the picture. They can carry
+  a hold, or a move of the whole picture.
 
 Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything.
 
@@ -60,11 +62,13 @@ beautiful ones that don't.
 Second by second in plain words, so exact that someone who can't ask you anything builds what you see.
 
 - **Every join belongs to the idea.** Each is a new version of it, and each grows out of something that is really in the
-  shot. Name the ready move or moves that make it, as the menu calls them, and what you change in them for this shot. A move that
+  shot. Name the ready move or moves that make it, as the menu calls them, and what you change in them for this shot. Say what
+  lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
   isn't in the menu is fine when you can say what it is put together from. A plain cut is there only where you want rest or a very fast burst, and you say so.
 - **Nothing jumps.** What arrives early arrives at the size and place that it has in its own shot, and that shot
-  follows soon and shows why it was there. Say where each piece is (parts of the frame) and in which clip second. Cut-outs
-  aren't kept in places that they never belong to.
+  follows soon and shows why it was there. Say where each piece is (parts of the frame) and in which clip second. A cut-out in
+  a place where it wasn't filmed stays only briefly. The exception is a person or thing that stays exactly where it was in the
+  frame while the places change behind it.
 - **The song plays it.** Give each piece its own time, taken from the `hits` or a steady run between them, and end the run on a strong hit.
   Then let the finished picture rest long enough to be enjoyed. Busy and calm take turns.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
@@ -80,8 +84,8 @@ Second by second in plain words, so exact that someone who can't ask you anythin
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the
 opening, the strongest moment and the last picture, with their times. The fourth is the editing idea in one sentence. End with a
 list of every join: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", how it differs from the one before. Then what to protect first
-if time is short, and this line: "When a join comes out rough or too like another, build another version of the idea there,
-not a plain cut."
+if time is short, and this line: "When a join comes out rough or too like another, build another version of the idea there
+or change the shot, not a plain cut. Never keep a broken one."
 
 Give times with at most two decimals.
 
