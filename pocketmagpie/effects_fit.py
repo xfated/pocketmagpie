@@ -395,7 +395,8 @@ def words_for_a_shot() -> str:
 def tags_of(shot: Shown) -> set[Suit]:
     shown: dict[Suit, bool] = {
         "faces": shot.face == "close",
-        "people": shot.face in ("small", "away"),
+        "people": shot.face in ("small", "away")
+        or (shot.face == "none" and _is_a_person(shot)),
         "landscapes": shot.place == "nature" and shot.subject in SCENERY_SUBJECTS,
         "city": shot.place == "city" and shot.subject in SCENERY_SUBJECTS,
         "water": shot.water != "none",
@@ -412,8 +413,12 @@ def tags_of(shot: Shown) -> set[Suit]:
     )
 
 
+def _is_a_person(shot: Shown) -> bool:
+    return shot.subject in ("person", "people")
+
+
 def _is_a_person_seen_somehow(shot: Shown) -> bool:
-    return shot.subject in ("person", "people") and shot.face is None
+    return _is_a_person(shot) and shot.face is None
 
 
 def _wrong_however_the_face_is_seen(entry: Entry) -> bool:

@@ -956,7 +956,8 @@ def test_a_loved_effect_that_looks_wrong_stays_with_a_warning(planned, index):
 def test_a_person_whose_face_is_not_described_counts_as_a_person(planned, index):
     index(Tide={"wrong_on": ["faces", "people"], "not_because": "Skin looks ill."})
     assert fit(moment(subject="person"))["effects"] == []
-    assert names(fit(moment(subject="person", face="none"))["effects"]) == ["Tide"]
+    assert fit(moment(subject="person", face="none"))["effects"] == []
+    assert names(fit(moment(subject="water"))["effects"]) == ["Tide"]
 
 
 @pytest.mark.parametrize(

@@ -759,3 +759,22 @@ def test_a_reveal_of_cells_draws_their_grid_lines_unless_turned_off(lines, level
     pictures = rgb_frames(["-filter_complex", f"{';'.join(shots)};{drawn}"], 64, 64)
     assert [int(row[32, 1] > 60) for row in pictures[:, 32]] == [levels] * 4
     assert pictures[:, 32, 16, 1].max() < 60
+
+
+def test_the_lines_of_a_reveal_take_their_colour():
+    then = Then(
+        transition="reveal",
+        length=4 / FPS,
+        settings={
+            "matte": {"matte": "wipe"},
+            "cells": {"columns": 2, "rows": 1, "line_colour": "#00ff00"},
+        },
+    )
+    drawn = graph(then, Window(64, 64, FPS, 4, Path(".")))
+    shots = [
+        f"color=c=black:s=64x64:r={FPS},format=gbrp,trim=end_frame=4[{name}]"
+        for name in ("a", "b")
+    ]
+    pictures = rgb_frames(["-filter_complex", f"{';'.join(shots)};{drawn}"], 64, 64)
+    red, green, blue = pictures[0, 32, 32].astype(int)
+    assert green > 90 > max(red, blue)

@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
 from pocketmagpie import effects
@@ -90,6 +90,25 @@ def made_lines(shown: Sequence[Use], maker: MadeBy, fps: float) -> dict[int, Str
     }
 
 
+def _overlap(one: range, other: range) -> bool:
+    return max(one.start, other.start) < min(one.stop, other.stop)
+
+
+def _without(frames: range, covered: Iterable[range]) -> list[range]:
+    left = [frames]
+    for cover in covered:
+        left = [
+            part
+            for each in left
+            for part in (
+                range(each.start, min(each.stop, cover.start)),
+                range(max(each.start, cover.stop), each.stop),
+            )
+            if part
+        ]
+    return left
+
+
 def effect_of(stretch: Stretch, maker: MadeBy, fps: float) -> dict[str, Any]:
     return {
         "effect": "grid",
@@ -102,12 +121,24 @@ def effect_of(stretch: Stretch, maker: MadeBy, fps: float) -> dict[str, Any]:
 
 class Relined(NamedTuple):
     taken_out: set[int]
+    cut_short: dict[int, range]
     added: list[Stretch]
+
+    def of_the_laid(
+        self, laid: list[dict[str, Any]], fps: float
+    ) -> list[dict[str, Any]]:
+        return [
+            each | {"to": round(self.cut_short[number].stop / fps, 6)}
+            if number in self.cut_short
+            else each
+            for number, each in enumerate(laid)
+            if number not in self.taken_out
+        ]
 
 
 def unbroken(
     kept: dict[int, Stretch], wanted: Sequence[Stretch], taken_out: set[int]
-) -> Relined:
+) -> tuple[set[int], list[Stretch]]:
     added: list[Stretch] = []
     gone = set(taken_out)
     for stretch in wanted:
@@ -123,4 +154,67 @@ def unbroken(
             gone.update(beside)
             added = [each for each in added if each not in merged]
         added.append(stretch)
-    return Relined(gone, added)
+    return gone, added
+
+
+def drawn_once(
+    shown: Sequence[Use],
+    maker: MadeBy,
+    wanted: Sequence[Stretch],
+    taken_out: set[int],
+    fps: float,
+) -> Relined:
+    others: tuple[MadeBy, ...] = ("join", "pop")
+    laid = {
+        number: (made_by, stretch)
+        for made_by in others
+        for number, stretch in made_lines(shown, made_by, fps).items()
+        if number not in taken_out
+    }
+    uncovered = [
+        Stretch(part, new.settings)
+        for new in wanted
+        for part in _without(
+            new.frames,
+            [
+                old.frames
+                for made_by, old in laid.values()
+                if made_by != maker and old.settings == new.settings
+            ],
+        )
+    ]
+    existing = {number: stretch for number, (_, stretch) in laid.items()}
+    return _one_grid_at_a_time(existing, uncovered, taken_out)
+
+
+def _one_grid_at_a_time(
+    existing: dict[int, Stretch], new: Sequence[Stretch], taken_out: set[int]
+) -> Relined:
+    gone = set(taken_out)
+    cut_short: dict[int, range] = {}
+    added: list[Stretch] = []
+    for stretch in sorted(new, key=lambda each: each.frames.start):
+        frames, settings = stretch
+        if added and added[-1].settings != settings:
+            added[-1] = _ended_at(added[-1], frames.start)
+        for number, old in existing.items():
+            left = cut_short.get(number, old.frames)
+            if old.settings == settings or not _overlap(left, frames):
+                continue
+            if left.start <= frames.start:
+                cut_short[number] = range(left.start, frames.start)
+            else:
+                frames = range(frames.start, left.start)
+        added.append(Stretch(frames, settings))
+    gone.update(number for number, left in cut_short.items() if not left)
+    return Relined(
+        gone,
+        {number: left for number, left in cut_short.items() if left},
+        [each for each in added if each.frames],
+    )
+
+
+def _ended_at(stretch: Stretch, frame: int) -> Stretch:
+    return Stretch(
+        range(stretch.frames.start, min(stretch.frames.stop, frame)), stretch.settings
+    )

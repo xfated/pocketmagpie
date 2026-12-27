@@ -3177,6 +3177,11 @@ Loose = Annotated[
 ]
 
 
+def _say_grid_lines(lines: list[dict[str, Any]]) -> None:
+    for each in lines:
+        say(f"Grid lines from {each['from']:g} to {each['to']:g} s.")
+
+
 @edits.command("join")
 def edit_join(
     number: Annotated[
@@ -3292,8 +3297,10 @@ def edit_join(
     or not, and what stays in front. A grid gets thin grid lines unless --no-lines. The times and places are worked out, and written as
     insets of a new revision. The join itself becomes a cut. Covering pieces end with
     the last one on the cut; boxes, objects and --show end with the whole next shot on
-    the cut. When covering pieces are frozen and flash, the earlier ones go at the cut,
-    and only the last stay on for their flash. Cut-outs for objects and --stays are made by pmag draft, or by the pmag
+    the cut. When covering pieces are frozen and flash, those still flashing at the cut
+    stay until their flash ends, and the others go at the cut. With a gap, covering
+    pieces that flash all land that much earlier, so that the last flash ends on the
+    cut. Cut-outs for objects and --stays are made by pmag draft, or by the pmag
     cutouts commands a render prints.
 
     pmag edit join 3 --pieces strips:6 --flash white
@@ -3341,10 +3348,11 @@ def edit_join(
     listed = ", ".join(map(str, done.insets))
     if dry_run:
         say(f"Would add {len(done.insets)} insets:")
-        for each in done.added or []:
+        for each in [*(done.added or []), *done.lines]:
             say(json.dumps(each))
         return
     where = f"{done.alternative}, revision {done.revision}"
+    _say_grid_lines(done.lines)
     say(f"Joined at {done.cut:g} s with insets {listed}. Now at {where}.")
 
 
@@ -3437,6 +3445,7 @@ def edit_pop(
     The pieces go on, off and on again in steps, then the whole shot is back. Pieces are
     any objects, boxes or blocks of the shot itself. Written as one effect under the
     insets that dulls the shot and one inset of the same shot over it, in a new revision.
+    On a grid it also writes grid lines, unless --no-lines.
     Cut-outs for objects are made by pmag draft, or by the pmag cutouts commands a render
     prints.
 
@@ -3472,10 +3481,11 @@ def edit_pop(
     _say_replaced(done.replaced, dry_run)
     if dry_run:
         say("Would add:")
-        for each in done.added or []:
+        for each in [*(done.added or []), *done.lines]:
             say(json.dumps(each))
         return
     where = f"{done.alternative}, revision {done.revision}"
+    _say_grid_lines(done.lines)
     say(
         f"Popped {len(done.steps)} steps, with the whole shot back at {done.back:g} s. "
         f"Now at {where}."

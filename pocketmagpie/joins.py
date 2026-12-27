@@ -189,8 +189,27 @@ def _grid_pieces(columns: int, rows: int) -> list[Piece]:
     ]
 
 
-def _square_rows(columns: int, aspect: float) -> int:
-    return min(max(1, math.floor(columns / aspect + 0.5)), MOST_CELLS_ON_A_SIDE)
+def _rows_of_square_cells(columns: int, aspect: float) -> int:
+    return max(1, math.floor(columns / aspect + 0.5))
+
+
+def _square_rows(columns: int, aspect: float, asked: str) -> int:
+    rows = _rows_of_square_cells(columns, aspect)
+    if rows <= MOST_CELLS_ON_A_SIDE:
+        return rows
+    most = max(
+        (
+            each
+            for each in range(1, MOST_CELLS_ON_A_SIDE + 1)
+            if _rows_of_square_cells(each, aspect) <= MOST_CELLS_ON_A_SIDE
+        ),
+        default=0,
+    )
+    raise UserError(
+        f"{asked}: square cells would be {rows} rows, and at most "
+        f"{MOST_CELLS_ON_A_SIDE} can be. Fix: at most {most} columns, or give rows "
+        f"too, such as {columns}x{MOST_CELLS_ON_A_SIDE}"
+    )
 
 
 def _size_of(kind: str, size: str, aspect: float = 1) -> tuple[int, int]:
@@ -199,7 +218,7 @@ def _size_of(kind: str, size: str, aspect: float = 1) -> tuple[int, int]:
     found = re.fullmatch(forms.get(kind, r"(\d+)x(\d+)"), size)
     numbers = [int(each) for each in found.groups() if each] if found else []
     if kind == "grid" and len(numbers) == 1 and numbers[0]:
-        numbers.append(_square_rows(numbers[0], aspect))
+        numbers.append(_square_rows(numbers[0], aspect, f"--pieces {kind}:{size}"))
     shifted = numbers[-1] // 2 if kind == "bricks" and numbers else 0
     if not numbers or not all(numbers) or math.prod(numbers) + shifted > MOST_BOXES:
         raise UserError(
@@ -604,7 +623,7 @@ def cells_of(text: str | None, aspect: float) -> dict[str, int] | None:
     found = re.fullmatch(r"(\d+)(?:x(\d+))?", text)
     sides = [int(each) for each in found.groups() if each] if found else []
     if len(sides) == 1 and sides[0]:
-        sides.append(_square_rows(sides[0], aspect))
+        sides.append(_square_rows(sides[0], aspect, f"--cells {text}"))
     if not sides or not all(1 <= each <= MOST_CELLS_ON_A_SIDE for each in sides):
         raise UserError(
             f"--cells {text!r} can't be read. Fix: give columns x rows, such as 9x16, "
@@ -922,16 +941,22 @@ def _pieces_landing(
     groups = grouped(found, wanted)
     flash = flash_of(wanted.flash, wanted.flash_seconds)
     covers = found.covers_the_frame and not wanted.show
-    frames = landing_frames(
+    gapped = _gap_of(wanted.pieces.partition(":")[0], wanted) > 0
+    lead = flash.frames(fps) if flash and covers and gapped else 0
+    on_time = landing_frames(
         wanted.every,
         len(groups),
-        Span(starts, at, at, fps),
+        Span(starts + lead, at, at, fps),
         covers,
         lambda: hit_frames(folder, cut, fps),
         lambda number: Beats.of(load_song(folder), cut.settings.song, fps).time(number),
     )
+    frames = [frame - lead for frame in on_time]
+    if frames[0] < 0:
+        raise _too_early("the reel")
     landed = list(zip(frames, groups, strict=True))
-    end = min(at + flash.frames(fps), end_of_next) if flash and covers else at
+    runs_on = flash.frames(fps) if flash and covers and not gapped else 0
+    end = min(at + runs_on, end_of_next)
     first = next((frame for frame in frames if frame < end), None)
     if first is None:
         raise UserError(
@@ -1053,11 +1078,9 @@ def _join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     )
     relined = _relined(cut, cut_at, bool(earlier), stretch, lines.around, fps)
     added_lines = [grid_lines.effect_of(each, "join", fps) for each in relined.added]
-    if relined.taken_out or added_lines:
-        laid = plan.get("effects", [])
-        plan["effects"] = [
-            each for n, each in enumerate(laid) if n not in relined.taken_out
-        ] + added_lines
+    if relined.taken_out or relined.cut_short or added_lines:
+        laid = relined.of_the_laid(plan.get("effects", []), fps)
+        plan["effects"] = laid + added_lines
     built = edit.build(
         folder, json.dumps(plan), dry_run, command_of("join", number, wanted)
     )
@@ -1102,11 +1125,12 @@ def _relined(
     around: Seconds,
     fps: float,
 ) -> grid_lines.Relined:
-    kept = grid_lines.made_lines(shown_effects(cut, fps), "join", fps)
+    shown = shown_effects(cut, fps)
+    kept = grid_lines.made_lines(shown, "join", fps)
     own = {
         number: each
         for number, each in kept.items()
-        if replacing and each.frames.start < cut_at.at <= each.frames.stop
+        if replacing and _of_this_cut(each.frames, cut_at)
     }
     wanted = [
         part
@@ -1114,7 +1138,16 @@ def _relined(
         for part in _lines_of_neighbours(cut, cut_at, each, frame_at(around, fps), fps)
     ]
     wanted += [stretch] if stretch else []
-    return grid_lines.unbroken(kept, wanted, set(own))
+    gone, merged = grid_lines.unbroken(kept, wanted, set(own))
+    return grid_lines.drawn_once(shown, "join", merged, gone, fps)
+
+
+def _of_this_cut(lines: range, cut_at: AtCut) -> bool:
+    over_the_cut = lines.start < cut_at.at <= lines.stop
+    beside_lines_of_a_pop = (
+        cut_at.starts < lines.start <= cut_at.at and lines.stop < cut_at.end_of_next
+    )
+    return over_the_cut or beside_lines_of_a_pop
 
 
 def _lines_of_neighbours(

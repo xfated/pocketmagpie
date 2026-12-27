@@ -8,6 +8,7 @@ from pocketmagpie.effects.base import (
     GRAY_TO_RGB,
     CellGrid,
     Cells,
+    Colour,
     Fraction,
     flat_colour,
     rounded_to_cells,
@@ -51,6 +52,11 @@ class MatteUse(State):
 class RevealCells(CellGrid):
     lines: bool = Field(
         default=True, description="Thin lines of the grid over the picture."
+    )
+    line_colour: Colour = Field(
+        default="white",
+        exclude_if=lambda colour: colour == "white",
+        description="Of those lines: white, black or #rrggbb.",
     )
 
 
@@ -112,7 +118,7 @@ def _lined(on: Window, picture: str, cells: RevealCells | None) -> str:
     return (
         f"{picture}[{named}_shot];{_lines_mask(on, cells)}[{named}_mask];"
         f"[{named}_shot]split[{named}_under][{named}_painted];"
-        f"[{named}_painted]{flat_colour('white')}[{named}_flat];"
+        f"[{named}_painted]{flat_colour(cells.line_colour)}[{named}_flat];"
         f"[{named}_under][{named}_flat][{named}_mask]maskedmerge"
     )
 
@@ -175,10 +181,10 @@ def reveal(
         AfterValidator(_refuse_soft_cells),
         Field(
             exclude_if=lambda cells: cells is None,
-            description="{columns, rows, share, lines}: rounds the matte to a grid, so a cell "
+            description="{columns, rows, share, lines, line_colour}: rounds the matte to a grid, so a cell "
             "is all next shot once the matte covers that share of it (0.15). The flash "
             "steps with the cells, so a shape matte makes a round stepped ring that "
-            "leads the next shot. lines (true) draws thin lines of the grid over the "
+            "leads the next shot. lines (true) draws thin lines of the grid, in line_colour (white), over the "
             "picture, without which the cells look like loose blocks. Refused with soft.",
         ),
     ] = None,

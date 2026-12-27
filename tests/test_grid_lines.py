@@ -4,9 +4,11 @@ import numpy as np
 import pytest
 from helpers import fails, pmag
 from test_insets import FPS, RED, STEPS, draft_frames, folder, trip
+from typer.testing import CliRunner
 
 from pocketmagpie import joins
 from pocketmagpie.assemble import load_revision
+from pocketmagpie.cli import app
 from pocketmagpie.mattes.boxes import box_edges
 
 __all__ = ["folder", "trip"]
@@ -46,6 +48,12 @@ def three_shots():
 
 def join(*options, shot=1):
     return pmag("edit", "join", shot, *options)
+
+
+def said(*args):
+    result = CliRunner().invoke(app, [str(each) for each in args])
+    assert result.exit_code == 0, result.stderr
+    return result.stdout
 
 
 def lines_of(folder):
@@ -231,3 +239,79 @@ def test_popped_cells_have_lines_that_replace_takes_out(folder):
 
     assert lines_of(folder) == []
     assert [use.effect for use in load_revision(folder).effects] == ["tone"]
+
+
+def stretches(folder):
+    return sorted(
+        (use.from_, use.to, use.made_by, use.settings["columns"])
+        for use in load_revision(folder).effects
+        if use.effect == "grid"
+    )
+
+
+def pop_the_first_shot(grid, *options):
+    return pmag("edit", "pop", 1, "--pieces", grid, "--every", 0.1, *options)
+
+
+@pytest.mark.parametrize("pop_first", [False, True])
+def test_a_pop_and_a_join_on_one_shot_draw_each_line_once(folder, pop_first):
+    two_shots()
+    steps = [
+        lambda: pop_the_first_shot("grid:2x1", "--lines-around", 0),
+        lambda: join("--pieces", "grid:2x1", "--every", 0.1, "--lines-around", 0.3),
+    ]
+    for step in steps if pop_first else steps[::-1]:
+        step()
+
+    first, second = stretches(folder)
+
+    assert first[1] == second[0]
+    assert (first[0], second[1]) == (0, 0.8)
+
+
+@pytest.mark.parametrize("join_first_cut_first", [False, True])
+def test_lines_of_another_grid_end_where_the_later_ones_start(
+    folder, join_first_cut_first
+):
+    three_shots()
+    cuts = [(1, "grid:2x2"), (2, "grid:3x1")]
+    for shot, grid in cuts if join_first_cut_first else cuts[::-1]:
+        join("--pieces", grid, "--every", 0.1, shot=shot)
+
+    first, second = stretches(folder)
+
+    assert (first[3], second[3]) == (2, 3)
+    assert first[1] == second[0]
+    assert (first[0], second[1]) == (0, 1.3)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--pieces", "grid:14", "--together", "20"],
+        ["--pieces", "objects", "--at", "0.5,0.5", "--cells", "14"],
+    ],
+)
+def test_square_cells_that_need_too_many_rows_are_refused(folder, options):
+    two_shots()
+    refusal = fails("edit", "join", 1, *options, "--every", 0.1)
+    assert "at most 13 columns" in refusal
+
+
+def test_join_and_pop_say_which_grid_lines_they_write(folder):
+    two_shots()
+    options = ["--pieces", "grid:2x2", "--every", 0.1]
+    assert '"effect": "grid"' in said("edit", "join", 1, *options, "--dry-run")
+    assert "Grid lines from" in said("edit", "join", 1, *options)
+    assert '"effect": "grid"' in said("edit", "pop", 2, *options, "--dry-run")
+
+
+def test_a_join_with_a_gap_lands_a_flash_earlier_and_ends_on_the_cut(folder):
+    two_shots()
+    options = ["--pieces", "bricks:2x2", "--every", 0.1, "--flash", "white"]
+    done = join(*options, "--flash-seconds", 0.1, "--dry-run")
+    assert done["landings"][-1]["at"] == 0.4
+    assert done["added"][0]["to"] == done["cut"] == 0.5
+    without = join(*options, "--flash-seconds", 0.1, "--gap", 0, "--dry-run")
+    assert without["landings"][-1]["at"] == 0.5
+    assert without["added"][0]["to"] == 0.6

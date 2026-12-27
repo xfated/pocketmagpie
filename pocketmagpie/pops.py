@@ -368,14 +368,17 @@ def _pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
         wanted.replace,
         "pop this shot",
     )
-    effects = [
-        each
-        for number, each in enumerate(plan.get("effects", []))
-        if number not in earlier_effects
-    ]
     plan["insets"] = swap.insets
     stretch = lines.over(span.first, span.end, span.end, shot, fps)
-    added_lines = [grid_lines.effect_of(stretch, "pop", fps)] if stretch else []
+    relined = grid_lines.drawn_once(
+        joins.shown_effects(cut, fps),
+        "pop",
+        [stretch] if stretch else [],
+        earlier_effects,
+        fps,
+    )
+    effects = relined.of_the_laid(plan.get("effects", []), fps)
+    added_lines = [grid_lines.effect_of(each, "pop", fps) for each in relined.added]
     plan["effects"] = [*effects, dulling, *added_lines]
     warnings += [*swap.warnings, *lines.warnings]
     command = joins.command_of("pop", number, wanted)
