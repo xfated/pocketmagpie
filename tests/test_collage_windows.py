@@ -237,6 +237,20 @@ def test_no_more_than_48_cells_are_on_screen_at_once(folder):
             "until or border",
         ),
         ([window(RED)] * 121, {}, "at most 120"),
+        ([window(RED, round=1.5)], {}, "less than or equal to 1"),
+        ([window(RED, round=0.5, border={})], {}, "round is refused with border"),
+        ([window(RED, round=0.5, picked=True)], {}, "round is refused with border"),
+        (
+            [window(RED, round=0.5)],
+            {"opens": {"cell": 1, "from": 0.5}},
+            "cell 1 is round",
+        ),
+        (
+            [window(RED)],
+            {"behind": {"at": [0.5, 0.5]}, "opens": {"cell": 1, "from": 0.5}},
+            "opens is refused with behind",
+        ),
+        ([window(RED)], {"behind": {"at": [0.5, 0.5], "invert": True}}, "invert"),
     ],
 )
 def test_what_cant_be_shown_is_refused_with_why(folder, cells, more, says):
@@ -247,7 +261,7 @@ def test_a_collage_without_the_new_words_is_saved_as_before(folder):
     plain = {"clip": RED, "in": 0, "lands": 0}
     pmag("build", edit([plain], columns=2, rows=2))
     text = load_revision(folder).model_dump_json()
-    words = ("box", "until", "border", "flash", "scale")
+    words = ("box", "until", "border", "flash", "scale", "round", "behind")
     assert not any(f'"{word}":' in text for word in words)
 
 
@@ -255,7 +269,7 @@ def everything():
     cells = [
         {"clip": RED, "in": 0, "column": 1, "row": 1},
         window(BLUE, until=0.6, border={}, flash={}),
-        window(WHITE, lands=0.3),
+        window(WHITE, lands=0.3, round=0.5),
     ]
     scale = [{"at": 0, "value": 0.8}, {"at": 0.5, "value": 1, "ease": "cubic-out"}]
     return edit(cells, scale=scale)
@@ -264,7 +278,7 @@ def everything():
 def test_the_printed_edit_builds_the_same_revision(folder):
     first = pmag("build", everything())
     printed = json.dumps(pmag("build"))
-    words = ("box", "until", "border", "flash", "scale")
+    words = ("box", "until", "border", "flash", "scale", "round")
     assert all(f'"{word}":' in printed for word in words)
     assert pmag("build", printed)["revision"] == first["revision"]
 
@@ -370,3 +384,41 @@ def test_a_cell_cant_open_before_its_flash_ends(folder):
     early = edit(cells, opens={"cell": 1, "from": 0.4})
     assert "flash" in fails("build", early)
     pmag("build", edit(cells, opens={"cell": 1, "from": 0.5}))
+
+
+def test_the_printed_edit_keeps_what_the_collage_is_behind(folder):
+    given = json.loads(edit([window(WHITE)], behind={"at": [0.5, 0.5]}))
+    given["collages"][0]["to"] = 0.4
+    first = pmag("build", json.dumps(given))
+    printed = pmag("build")
+    assert printed["collages"][0]["behind"] == {"at": [0.5, 0.5]}
+    assert pmag("build", json.dumps(printed))["revision"] == first["revision"]
+
+
+HALF_AS_BIG_TO_HALF_AGAIN = [{"at": 0, "value": 0.7}, {"at": 29 / FPS, "value": 1.3}]
+
+
+@pytest.mark.parametrize("scale", [1, HALF_AS_BIG_TO_HALF_AGAIN])
+def test_a_round_cell_shows_the_shot_in_its_corners(folder, scale):
+    cells = [window(WHITE, box(0.5, 0.5, 0.5, 0.28125), round=1)]
+    frames = built_draft(cells, scale=scale, background=None)
+    for number in (2, 7):
+        size = scale if scale == 1 else 0.7 + 0.6 * number / 29
+        half = 45 * size
+        left, top = round(90 - half) + 2, round(160 - half) + 2
+        assert colour_at(frames, number, 90, 160) == "white"
+        assert colour_at(frames, number, left, 160) == "white"
+        assert colour_at(frames, number, 90, top) == "white"
+        assert colour_at(frames, number, left, top) == "red"
+
+
+@pytest.mark.parametrize("scale", [1, HALF_AS_BIG_TO_HALF_AGAIN])
+@pytest.mark.parametrize(
+    ("clip", "background", "shown_until"), [(WHITE, "white", 30), (RED, None, 15)]
+)
+def test_a_round_cell_has_no_dark_or_bright_rim(
+    folder, scale, clip, background, shown_until
+):
+    cells = [window(clip, box(0.3, 0.3, 0.31, 0.17), round=1)]
+    frames = built_draft(cells, scale=scale, background=background)[:shown_until]
+    assert np.abs(frames - frames[0, 0, 0]).max() < 8

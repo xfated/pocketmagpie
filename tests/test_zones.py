@@ -969,3 +969,60 @@ def test_new_cut_out_settings_make_a_draft_with_an_effect_behind_an_object_stale
     without = render.render_inputs(project, load_revision(project))
     pmag("set-folder", "cutouts.steady=0")
     assert without != render.render_inputs(project, load_revision(project))
+
+
+def collage_behind_the_marker(cell_clip, to=1):
+    cell = {"clip": cell_clip, "in": 0, "lands": 0}
+    cell["box"] = {"width": 0.5, "height": 0.5}
+    behind = ON_THE_MARKER
+    return {"from": 0, "to": to, "background": "white", "cells": [cell]} | {
+        "behind": behind
+    }
+
+
+def test_a_collage_behind_an_object_leaves_the_object_in_front(project, monkeypatch):
+    pan_cut(project, monkeypatch)
+    plain = rendered_frames(project, "landscape_1080")
+    collage = collage_behind_the_marker(file_of(project, "pan.mp4").clip)
+    pmag("build", json.dumps({"collages": [collage | {"behind": None}]}))
+    covering = rendered_frames(project, "landscape_1080")
+    pmag("build", json.dumps({"collages": [collage]}))
+    marker_cut_out(project)
+    behind = rendered_frames(project, "landscape_1080")
+    for number in (2, 7, 12):
+        marker = red_parts(plain[number]).astype(np.uint8)
+        inside = cv2.erode(marker, np.ones((5, 5), np.uint8)) > 0
+        outside = cv2.dilate(marker, np.ones((9, 9), np.uint8)) == 0
+        kept = np.abs(behind[number] - plain[number]).max(axis=-1)
+        covered = np.abs(behind[number] - covering[number]).max(axis=-1)
+        hidden = np.abs(covering[number] - plain[number]).max(axis=-1)
+        assert np.median(hidden[inside]) > 60, number
+        assert np.median(kept[inside]) < 10, number
+        assert np.percentile(covered[outside], 99) < 12, number
+
+
+def test_a_collage_behind_an_object_has_to_stay_inside_one_shot(project, monkeypatch):
+    build_mix(project, monkeypatch)
+    across = collage_behind_the_marker(file_of(project, "pan.mp4").clip, 0.7)
+    said = fails("build", json.dumps({"collages": [across]}))
+    assert "collage 1: behind needs the collage to stay inside one shot" in said
+    assert "keep it from 0.000 to 0.400 s (shot 1)" in said
+    pmag("build", json.dumps({"collages": [across | {"to": 0.4}]}))
+    clip = load_revision(project).clips[0]
+    assert f"--start 0 --end {clip.out:g} --of things --at 0.6,0.5" in fails("render")
+    clips = pmag("build")["clips"]
+    clips[0]["until"] = 0.3
+    moved = pmag("build", json.dumps({"clips": clips}))
+    assert "behind needs the collage to stay inside one shot" in moved["warnings"][0]
+    assert "behind needs the collage to stay inside one shot" in fails("render")
+
+
+def test_new_cut_out_settings_make_a_draft_with_a_collage_behind_an_object_stale(
+    project, monkeypatch
+):
+    pan_cut(project, monkeypatch)
+    collage = collage_behind_the_marker(file_of(project, "pan.mp4").clip)
+    pmag("build", json.dumps({"collages": [collage]}))
+    before = render.render_inputs(project, load_revision(project))
+    pmag("set-folder", "cutouts.steady=0")
+    assert before != render.render_inputs(project, load_revision(project))

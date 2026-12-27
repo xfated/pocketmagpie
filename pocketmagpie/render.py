@@ -166,6 +166,7 @@ from pocketmagpie.tools import (
 from pocketmagpie.transitions.dip import hold_frames
 from pocketmagpie.windows import (
     Joined,
+    behind_problems,
     carrying_shot,
     in_shot_problems,
     last_shot_problem,
@@ -237,7 +238,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
         **({"blend": str(DIFFERENCE_VERSION)} if "difference" in blends else {}),
         **_zone_inputs(folder, cut.clips),
-        **_effect_object_inputs(folder, drawn),
+        **_effect_object_inputs(folder, drawn, cut.collages),
         **_then_object_inputs(folder, cut.clips),
         **_making_of_inputs(cut.clips),
     }
@@ -269,8 +270,11 @@ def _zone_inputs(folder: Folder, shown: list[Clip]) -> dict[str, str]:
     return found
 
 
-def _effect_object_inputs(folder: Folder, uses: list[effects.Use]) -> dict[str, str]:
-    if not any(use.settings.get("object") for use in uses):
+def _effect_object_inputs(
+    folder: Folder, uses: list[effects.Use], collages: list[collage.Collage]
+) -> dict[str, str]:
+    cut_out = any(use.settings.get("object") for use in uses)
+    if not cut_out and not any(each.behind for each in collages):
         return {}
     return {
         "effects/object": str(zones.ZONES_VERSION),
@@ -911,7 +915,9 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
         _carried_by_its_shot(layer, cut.clips, counts, windows) for layer in layers
     ]
     drawn = _drawn_effects(cut, found, style.fps)
-    if astray := object_problems(drawn, counts, windows, style.fps):
+    astray = object_problems(drawn, counts, windows, style.fps)
+    astray += behind_problems(cut.collages, counts, windows, style.fps)
+    if astray:
         raise UserError("; ".join(astray))
     if problem := last_shot_problem(cut.clips[-1]):
         warnings.append(f"{problem}. A cut is used instead.")
@@ -2366,7 +2372,7 @@ class Shoot:
         fps = self.style.fps
         piece = range(first, first + frames)
         uses = [use for use in self.uses if _shows_in(use, piece, fps)]
-        gathered = self._collages(first, frames)
+        gathered = self._collages(first, frames, matte_of)
         begins_at = first if gathered else piece_begins_at(first, fps, uses)
         canvases = []
         for number, use in enumerate(uses):
@@ -2403,7 +2409,12 @@ class Shoot:
         drawn = Drawn(under_insets, [*gathered, *over_all], begins_at)
         return drawn, versions | effects.matte_versions(uses)
 
-    def _collages(self, first: int, frames: int) -> list[str]:
+    def _collages(
+        self,
+        first: int,
+        frames: int,
+        matte_of: Callable[[SoftObject], str] | None,
+    ) -> list[str]:
         chains = []
         for number, each in enumerate(self.cut.collages):
             whole = effects.Canvas(
@@ -2418,7 +2429,7 @@ class Shoot:
             )
             if not effects.touches(whole):
                 continue
-            cells = []
+            cells: list[str] = []
             for place, cell in enumerate(each.cells):
                 on = whole._replace(
                     start=cell.lands,
@@ -2427,13 +2438,20 @@ class Shoot:
                 )
                 if effects.touches(on):
                     cells.append(self._laid_cell(on, each, place))
+            laid: list[str] = []
             if each.background:
                 background = collage.background_chain(
                     whole, each.background, cells_follow=bool(cells)
                 )
-                chains.append(background)
-            chains += cells
-            chains += self._opening(number, each, whole)
+                laid.append(background)
+            laid += cells
+            laid += self._opening(number, each, whole)
+            if each.behind and laid:
+                on = whole._replace(
+                    instance=f"collage{number}behind", matte_of=matte_of
+                )
+                laid = [effects.behind_the_object(on, ",".join(laid), each.behind)]
+            chains += laid
         return chains
 
     def _laid_cell(self, on: effects.Canvas, shown: collage.Collage, place: int) -> str:
@@ -2442,13 +2460,13 @@ class Shoot:
         movie = self.cell(shown, cell)
         if not collage.is_scaled(shown):
             drawn = collage.drawn_on_cell(on, shown, place, 1)
-            return collage.cell_chain(on, movie, box, on.instance, drawn)
+            return collage.cell_chain(on, movie, box, on.instance, drawn, cell.round)
         made = collage.made_pixels(shown, cell, self.size, fps)
         largest = collage.largest_scale(shown, cell, fps)
         drawn = collage.drawn_on_cell(on, shown, place, largest)
         size = made.width, made.height
         return collage.moving_chain(
-            on, movie, box, size, shown.scale, on.instance, drawn
+            on, movie, box, size, shown.scale, on.instance, drawn, cell.round
         )
 
     def _opening(

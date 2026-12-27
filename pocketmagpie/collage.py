@@ -10,7 +10,7 @@ from pydantic import Field, model_validator
 from pocketmagpie import colour, insets
 from pocketmagpie.analyse import footage_length
 from pocketmagpie.colour import Gamma
-from pocketmagpie.compose import RGB, even_up
+from pocketmagpie.compose import RGB, cut_to, even_up
 from pocketmagpie.effects.base import (
     Canvas,
     CellCount,
@@ -25,6 +25,7 @@ from pocketmagpie.effects.base import (
     on_reel_time,
     shown_frames,
 )
+from pocketmagpie.effects.gate import Rounding, Window, window_matte
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop
 from pocketmagpie.insets import ROUNDING_NOISE
@@ -40,6 +41,7 @@ from pocketmagpie.order import (
     landing_groups,
     listed,
 )
+from pocketmagpie.pointed import SoftObject
 from pocketmagpie.scan import File
 from pocketmagpie.song import Time
 from pocketmagpie.state import Seconds, State, frame_at
@@ -97,6 +99,16 @@ def _unset(value: object) -> bool:
     return value is None
 
 
+def _square(rounding: float) -> bool:
+    return rounding == 0
+
+
+class BehindObject(SoftObject):
+    soft: Fraction = Field(
+        default=0.002, description="The width of the edge, a part of the height."
+    )
+
+
 class Cell(State):
     shot: str
     file: str
@@ -117,6 +129,7 @@ class Cell(State):
     until: Seconds | None = Field(default=None, exclude_if=_unset)
     border: Border | None = Field(default=None, exclude_if=_unset)
     flash: insets.Flash | None = Field(default=None, exclude_if=_unset)
+    round: Rounding = Field(default=0, exclude_if=_square)
 
 
 class Highlight(State):
@@ -176,6 +189,7 @@ class Collage(State):
     scale: Annotated[float | list[Key], SCALE] = Field(
         default=1, exclude_if=lambda scale: scale == 1
     )
+    behind: BehindObject | None = Field(default=None, exclude_if=_unset)
 
 
 def ends(collage: Collage, cell: Cell) -> Seconds:
@@ -332,8 +346,25 @@ def _over_the_shot(label: str, source: str, position: str) -> str:
     return f"null[{label}_shot];{source}[{label}];[{label}_shot][{label}]{mix}"
 
 
+def _round_corners(
+    on: Canvas, size: tuple[int, int], rounding: float, label: str
+) -> list[str]:
+    if not rounding:
+        return []
+    width, height = size
+    corner = rounding * min(size) / 2
+    window = Window(0, 0, width, height, corner, soft_edge=1, opacity=1)
+    mask = window_matte("cell-round", window, size, on.fps, on.cache)
+    return [cut_to(mask, label)]
+
+
 def cell_chain(
-    on: Canvas, made: Path, box: Pixels, label: str, drawn: Sequence[str] = ()
+    on: Canvas,
+    made: Path,
+    box: Pixels,
+    label: str,
+    drawn: Sequence[str] = (),
+    rounding: float = 0,
 ) -> str:
     shown = shown_frames(on)
     source = ",".join(
@@ -341,6 +372,7 @@ def cell_chain(
             *_movie(on, made, (box.width, box.height)),
             on_reel_time(on, shown),
             *drawn,
+            *_round_corners(on, (box.width, box.height), rounding, label),
             just_before_each_frame(on),
         ]
     )
@@ -411,6 +443,7 @@ def moving_chain(
     scale: float | list[Key],
     label: str,
     drawn: Sequence[str] = (),
+    rounding: float = 0,
 ) -> str:
     shown, fps = shown_frames(on), on.fps
     canvas = [even_up(edge + 2 * CLEAR_EDGE + 1) for edge in made_size]
@@ -434,6 +467,7 @@ def moving_chain(
             *_movie(on, made, made_size),
             on_reel_time(on, shown),
             *drawn,
+            *_round_corners(on, made_size, rounding, label),
             (
                 f"scale=w='{across.scaled_length}':h='{down.scaled_length}'"
                 ":eval=frame:flags=bicubic"
@@ -694,6 +728,21 @@ class Celled(State):
     picked: bool = Field(
         default=False, strict=True, description="One that highlight makes stand out."
     )
+    round: Rounding = Field(
+        default=0,
+        description="Rounds the cell's corners: 0 square, 1 fully round, the radius "
+        "a part of half the cell's shorter side. Refused with border, picked or a "
+        "cell that opens.",
+    )
+
+    @model_validator(mode="after")
+    def _round_has_no_square_lines(self) -> "Celled":
+        if self.round and (self.border or self.picked):
+            raise ValueError(
+                "round is refused with border or picked, whose lines are square. "
+                "Fix: leave out round, or the border and picked"
+            )
+        return self
 
     @model_validator(mode="after")
     def _both_or_neither_place(self) -> "Celled":
@@ -759,6 +808,15 @@ class Gathered(State):
         default=None,
         description="One cell grows to fill the frame, to carry on into a shot.",
     )
+    behind: BehindObject | None = Field(
+        default=None,
+        description="{at, of, guess, also, without, every_frame, soft, grow}: an "
+        "object of the shot that stands in front of the background and the cells, "
+        "such as a person. It reads the cut-out that pmag cutouts saved and pmag "
+        "check-cutout called good; a render without one prints the command. The "
+        "collage must start and end inside one shot, outside its transitions. "
+        "Refused with opens.",
+    )
 
 
 class Footage(NamedTuple):
@@ -819,6 +877,7 @@ def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[st
             "background": given.background,
             "cells": cells,
             "scale": given.scale,
+            "behind": given.behind,
         }
     )
     return collage, []
@@ -915,6 +974,8 @@ def _opening_problems(
     first, last = span
     if given.scale != 1:
         return ["opens is refused with scale. Fix: leave out scale or opens"]
+    if given.behind:
+        return ["opens is refused with behind. Fix: leave out behind or opens"]
     if opens.cell > len(cells):
         return [f"opens: there is no cell {opens.cell}, only {len(cells)}"]
     cell, start = cells[opens.cell - 1], frame_at(opens.from_, fps)
@@ -923,6 +984,13 @@ def _opening_problems(
             (
                 f"opens: cell {opens.cell} has until or border, which a cell that opens "
                 "can't have. Fix: leave them out, or open another cell"
+            )
+        ]
+    if cell.round:
+        return [
+            (
+                f"opens: cell {opens.cell} is round, and a cell that opens grows "
+                "square. Fix: leave out its round, or open another cell"
             )
         ]
     if not first <= start < last - 1:
@@ -1119,6 +1187,7 @@ def _cell(
             "until": None if until is None else round(until / fps, 6),
             "border": each.border,
             "flash": each.flash,
+            "round": each.round,
             "across": each.across,
             "down": each.down,
             "lands": round(landed, 6),
