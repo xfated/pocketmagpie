@@ -43,7 +43,13 @@ def index(monkeypatch):
     def use(**entries):
         made = {
             name.replace("_", " "): effects_fit.Entry.model_validate(
-                {"places": ["moment"], "bold": 2, "plain": f"About {name}"} | entry
+                {
+                    "places": ["moment"],
+                    "moves": ["stays_still"],
+                    "bold": 2,
+                    "plain": f"About {name}",
+                }
+                | entry
             )
             for name, entry in entries.items()
         }
@@ -93,6 +99,30 @@ def dislike(name):
 
 def test_every_recipe_has_an_entry_and_no_entry_is_without_a_recipe():
     assert set(effects_fit.index()) == set(effect_recipes.recipes())
+
+
+def test_every_word_for_how_an_effect_moves_covers_several_effects():
+    used = Counter(
+        word for entry in effects_fit.index().values() for word in set(entry.moves)
+    )
+    assert set(used) == set(get_args(effects_fit.Movement))
+    assert min(used.values()) >= 3
+
+
+@pytest.mark.parametrize(
+    "word, expected",
+    [
+        ("slides", ["Slide over", "Whip", "Negative whip", "Title wipe"]),
+        ("zooms", ["Zoom-through", "Snap zoom", "Slow push", "Punch on a hit"]),
+        ("spins", ["Spin through", "Tiny planet", "Reflection dive"]),
+        ("flashes", ["Flash cut", "Flash on a beat", "Negative whip", "Neon title"]),
+        ("shakes", ["Gate weave", "VHS", "Glitch hit", "Hand-drawn circle"]),
+        ("tears", ["Tear to the next place", "Torn edge", "Torn opening"]),
+    ],
+)
+def test_an_effect_says_the_movement_that_one_would_rule_it_out_by(word, expected):
+    index = effects_fit.index()
+    assert [name for name in expected if word not in index[name].moves] == []
 
 
 def test_the_index_asks_only_for_what_a_shot_can_have():

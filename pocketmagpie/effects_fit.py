@@ -31,6 +31,32 @@ VideoShape = Literal["wide", "upright"]
 Behind = Literal["dark", "bright", "mixed", "busy"]
 Kind = Literal["effect", "text style", "text animation"]
 Job = Literal["hit", "soft", "carry", "notice", "remember", "play"]
+Movement = Literal[
+    "slides",
+    "zooms",
+    "spins",
+    "tilts",
+    "flashes",
+    "fades",
+    "shakes",
+    "stutters",
+    "blurs",
+    "tears",
+    "breaks_up",
+    "pops",
+    "grows",
+    "shrinks",
+    "follows",
+    "draws",
+    "flies",
+    "bends",
+    "glows",
+    "changes_colour",
+    "repeats",
+    "changes_speed",
+    "stays_still",
+    "only_sound",
+]
 Has = Literal[
     "words",
     "place_names",
@@ -214,6 +240,7 @@ class Entry(State):
     jobs: list[Job] = Field(default_factory=list)
     shape: VideoShape | None = None
     looks: list[str] = Field(default_factory=list)
+    moves: list[Movement] = Field(min_length=1, max_length=3)
     bold: int = Field(ge=HELPER, le=3)
     plain: str = Field(min_length=1)
 
