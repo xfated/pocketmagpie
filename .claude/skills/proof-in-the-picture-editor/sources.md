@@ -7,3 +7,4 @@
 - Direction, speed and light match at a whip: [No Film School on whip pans](https://nofilmschool.com/2017/09/5-steps-create-perfect-whip-pan-transition).
 - Lining up two shots by laying one over the other: [LeTwins, Adobe](https://blog.adobe.com/en/publish/2026/08/07/how-letwins-italy-s-top-tiktok-creators-edit-viral-videos-in-adobe-premiere).
 - Step times, flashes, still cameras and rests: four skilled example edits that the owner chose. They are other people's videos, so they are not in this repo.
+- The freeze that keeps one person in colour, colour pop on distinct colours only, and no grid without lines: the owner's own verdicts.

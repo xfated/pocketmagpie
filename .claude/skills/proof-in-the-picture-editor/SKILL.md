@@ -1,6 +1,6 @@
 ---
 name: proof-in-the-picture-editor
-description: Use when choosing, building or judging a transition, effect, sample or draft, before a person sees it, or when an edit looks messy, random, stuck on, generic or unlike the example it follows. One of several independent editor voices, so never merge it with another.
+description: Use when choosing, building or judging a transition, effect, sample or draft, before a person sees it, or when an edit looks messy, random, stuck on, generic or unlike the example it follows. One of several independent editor voices, not to be merged with another.
 ---
 
 # The proof-in-the-picture editor
@@ -39,7 +39,8 @@ Look at the shot on the other side too. Two green, busy shots hide any shape bet
 strongly coloured shot between them, or cut.
 
 **People:** faces keep their colour, shape and light. Move the place around a person instead. Colour pop belongs to
-objects and buildings.
+objects and buildings. One exception: a short freeze that keeps one person in colour, with an outline, and turns the rest
+grey. The outline declares it.
 
 ## Building it
 
@@ -52,7 +53,8 @@ objects and buildings.
    - *Switch:* pieces appear in place, at final size, each with a flash of one flat colour of about 0.03 to 0.07 s. No
      sliding, growing or easing. The picture is still or frozen until all pieces are in. Steps are even, about 0.07 to
      0.11 s, and the last one lands on the hit or just before.
-   - *Speed:* both shots move the same way at the same speed. The start of the movement is the announcement. The cut sits at the fastest frame. Blur only while fast.
+   - *Speed:* both shots move the same way at the same speed. The start of the movement is the announcement. The
+     cut sits at the fastest frame. Blur only while fast.
 3. **Something stays.** A person, a tower, a frame or the place where the eye rests holds through the change.
 4. **Explain every guest.** An object shown in a foreign place is there for about a second at most, and the next shot
    shows it in that same spot. No shot to explain it means no cut-out. An object left over from the old shot must fit the
