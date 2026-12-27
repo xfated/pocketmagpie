@@ -30,7 +30,8 @@ These are opinions for planning and judging. Never build them into the engine as
 | A few things, each in its own strong colour | colour pop, thing by thing | the colour is also elsewhere, or a face would turn grey |
 | Points of light in the dark | streaks, blinks, glow | it is daylight, or the light is a flat bright sky |
 | A clean outline on a plain ground | cut-out, the subject arriving first, a title behind it | fur, spray, leaves, or feet that end in the air |
-| Real movement of the camera or of something crossing | whip pan, push, wipe on that movement | the next shot moves another way or stands still |
+| Real movement of the camera | whip pan, push | the next shot moves another way or stands still |
+| Something large crossing the frame close by | wipe along its edge | it is thin, soft-edged or never covers the full height |
 | The same shape, place or view in two shots | match cut, day and night swap | the sizes or horizons differ |
 | Leaves, grass, crowds, spray, waves | a declared grid or strips with bold lines, a real camera move, or a plain cut on a strong change of light, colour or size | anything that follows edges, picks out a colour or cuts out |
 
@@ -45,8 +46,9 @@ objects and buildings.
 1. **Announce, act, land.** Show the device or one piece of the next shot. Then change the picture. Then land: the new
    shot is whole and holds clean for at least a third of a second, because viewers'
    eyes scatter after a cut and need about that long to come together. In a fast run only the last shot must land.
+   For an effect inside one shot: its proof is seen plain, the effect plays, and the clean picture holds.
 2. **Pick switch or speed, never half of each.** This is for pieces of picture and camera moves. Light and lines drawn
-   over the picture may grow along their proof.
+   over the picture may grow along their proof, and a wipe may follow the thing that crosses.
    - *Switch:* pieces appear in place, at final size, each with a flash of one flat colour of about 0.03 to 0.07 s. No
      sliding, growing or easing. The picture is still or frozen until all pieces are in. Steps are even, about 0.07 to
      0.11 s, and the last one lands on the hit or just before.
@@ -88,7 +90,7 @@ it if there is one. Write every field for every join and every effect inside a s
   2. *Replace* when there is no proof, or the shot breaks it by the table's row for the proof it uses. Try the video's own
      device first, then a plain cut.
   3. *Rebuild* when announce, act or land is missing.
-  4. *Repair* when it breaks any other rule under "Building it", or a mask, a stray mark or a step is wrong.
+  4. *Repair* when it breaks any other rule under "Building it" or the rule about people, or a mask, a stray mark or a step is wrong.
   5. *Keep.*
 
 A plain cut claims nothing: judge only its landing and whether it is a planned rest. A match cut needs no announcement: its
