@@ -100,7 +100,7 @@ Once the user says yes, save it with one command (add `--no-one-pass` if the sav
 `one_pass` true):
 
 ```
-pmag brief set --director story_first --occasion "..." --audience "..." --person Mia --person Jun \
+pmag brief set --director "..." --occasion "..." --audience "..." --person Mia --person Jun \
   --good-moments "..." --mood "..." --length "45 s" --formats "vertical" \
   --song "song.m4a" --avoid "..." --reference liked_reel \
   --follow exactly --from-reference "one-word lyric captions; a longer ending" --paths 2

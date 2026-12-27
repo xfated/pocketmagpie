@@ -53,7 +53,7 @@ one video, story first.
 **Claude** saves it, and sets the machine values:
 
 ```
-pmag brief set --occasion "Mia's birthday" --audience "friends and family" \
+pmag brief set --director story_first --occasion "Mia's birthday" --audience "friends and family" \
   --person Mia --person "her parents" --person Jun \
   --good-moments "real laughs, the cake" --mood "slow warm details, build, peak" \
   --length "45 s" --formats "vertical" --song "song.m4a" --avoid "the man in the red cap" \
