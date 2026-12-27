@@ -32,6 +32,8 @@ sections the issue names. To work on an issue, use the `pmag-task` skill.
   `scripts/effect_speed.py`: draw what stands still once, and only what is seen.
 - After changing a command, run `pmag docs --for-editor`, update the affected editor skills
   and run the editor kit tests (once task 40 has added them).
+- Before the user sees a sample, a demo or a new effect, let the `structure-first-editor` subagent judge it, beside
+  example edits when there are any, and fix what it finds.
 - `editor/` holds instructions for editor sessions only. Never put builder rules there.
 - Before adding a package, read `DEPENDENCIES.md`.
 - Outside engines such as HyperFrames: follow section 1.3. They go behind `pmag`, and you always

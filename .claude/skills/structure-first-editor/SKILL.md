@@ -69,7 +69,7 @@ vehicles, food, flowers against green. First the whole shot is dull but still ha
 one real part at a time gets rich colour, on the hits, and at last the whole picture with its sky. Each part
 must be big enough to see on a phone. Keep the off state much duller than the on state. Not for faces and
 skin: a grey face looks ill, and a half-coloured one looks like a fault. A small person seen from behind can
-change along with their scene. Not for shots of trees or grass: one colour everywhere, no parts to pick.
+change along with their scene. One person in colour with everyone else grey is another device (see the freeze). Not for shots of trees or grass: one colour everywhere, no parts to pick.
 
 **The next shot's object arrives first.** Suits an object with a clean edge that people know at once. It pops on
 in its final place and holds, for a few frames in a fast run and for about a second at most. It
@@ -89,14 +89,16 @@ and still going. Opposite directions or still shots make it a gimmick. Not from 
 **Zoom through.** Suits a real opening or a centre: a doorway, a tunnel, an eye, the sun. It gets faster until
 the cut and slower after it. The two centres sit in the same spot. On a flat wall there is nothing to go through.
 
-**Match cut.** Suits a shared shape, line or pose at the same place and size. Overlay the two stills to check.
+**Match cut.** Suits one simple shape, line or pose at the same place and size in both shots. Overlay the two stills
+to check. A stranger must be able to name what they share at phone size: "both are about this wide" isn't a match.
 Needs no other effect: a flash on top hides the match.
 
 **Words behind something.** Suits a clear outline with a calm area above it. Heavy, narrow letters. Cover at
 most a third of the word, and never its first or last letter. Not with leaves or flying hair in front.
 
 **Freeze with a cut-out.** Suits a peak of action with a sharp, whole subject: a jump, a splash, a look at the
-camera. The background must change enough (flat colour, dull, soft) that the freeze looks meant.
+camera. The background must change enough (flat colour, dull, soft) that the freeze looks meant. With several people, one at a
+time in colour with an outline and the others grey works well: it is short, and it says who is meant.
 
 **Speed ramp.** Suits one action with a clear peak, or a camera that travels to a view. Fast on the way, slow at
 the peak, on the hit. Slow parts need real extra frames. Not on people just walking.
@@ -115,6 +117,7 @@ Look at the picture before you read what was meant.
 
 1. Watch the whole at about 8 stills a second. Then every frame of each join and effect, from 5 frames before
    to 5 after. Look at a few full-size frames too: small sheets hide broken edges.
+   For anything that follows or holds a thing, note that thing's place on every frame: a jerk doesn't show on sheets.
 2. For each effect, write what a stranger would call it. Only then read the plan or the maker's names. A
    different name, or none, means that it doesn't read.
 3. Ask in this order, and stop at the first no:
