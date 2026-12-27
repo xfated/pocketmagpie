@@ -60,7 +60,7 @@ bright spot. Two kinds:
   a stepped, round edge. It takes 7 or 8 frames at 24 a second and gets faster. Open the hole on the next shot's subject.
 - **Tiles in an order**: 3x3 or 4x4, one or a few at a time along a path the eye can follow, such as a snake or a
   diagonal. Each is flat for 2 frames, then shows its part of the next shot. Draw the lines here
-  too. Only a skilled run of flat, even tiles along a clear path can do without them.
+  too.
 
 Spoiled by: missing lines, or a flash that covers half the frame at once.
 
