@@ -25,7 +25,7 @@ do each step; this one says what changes:
   vibe, pacing, look or taste note), and save it with
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
   Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
-  their message doesn't support, with `""` (`--paths 0`).
+  their message doesn't support, with `""` (`--paths 0 --director story_first`).
 - Send one message with the brief and each thing you assumed, and go on in the same turn.
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done. When you ask about the song, offer 3 (suggest-songs).
@@ -37,7 +37,7 @@ do each step; this one says what changes:
 
 - Study the clips as always. When the video model is still watching, keep waiting for it as
   study-clips says.
-- Have one plan made by the `planner`, match it to the tools and write it as one pitch (pitch,
+- Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first`, match it to the tools and write it as one pitch (pitch,
   sections 1 to 3). Choose it with `pmag pitch choose <id>`.
 - Say in one line what the video is for and what its star is, and go on.
 

@@ -7,16 +7,18 @@ The clips, names and numbers are made up.
 **Claude** runs `pmag active` and `pmag status --json`, then follows brief and looks at no
 footage yet.
 
-> Three quick questions before I start:
+> Four quick questions before I start:
 >
 > 1. What vibe do you expect? Such as warm and nostalgic, loud and funny, or like a film trailer.
 > 2. How many paths should I explore? I'd suggest 2: you get two different rough drafts, pick one, and
 >    I finish that one. Each takes its own time and tokens.
 > 3. Is there a video you'd like this to feel like? If so, should I take only its feel, its scenes too,
 >    or copy its cuts and transitions exactly?
+> 4. Which director? "Story first" tells the evening with a few big moments. "Editing first" builds it all
+>    on one editing idea. For a birthday I'd take story first.
 
 **User:** Slow, warm, then it kicks in, like that wedding teaser I added, `teaser`. Its scenes too. Just
-one video.
+one video, story first.
 
 **Claude** reads it with `pmag reference <name> --json` and looks at its storyboards.
 
@@ -51,7 +53,7 @@ one video.
 **Claude** saves it, and sets the machine values:
 
 ```
-pmag brief set --occasion "Mia's birthday" --audience "friends and family" \
+pmag brief set --director story_first --occasion "Mia's birthday" --audience "friends and family" \
   --person Mia --person "her parents" --person Jun \
   --good-moments "real laughs, the cake" --mood "slow warm details, build, peak" \
   --length "45 s" --formats "vertical" --song "song.m4a" --avoid "the man in the red cap" \

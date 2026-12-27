@@ -178,6 +178,14 @@ List the effects that an edit can use, or the settings of one.
 - `<name>` (str): Show its settings.
 - `--json` (bool): Print a short JSON result.
 
+### pmag effects-menu
+
+List every effect recipe with one line on what is seen, for choosing an idea before there is a plan. transitions turn one shot into the next, and effects happen within a shot or over several. Those that the user dislikes are left out; choice says what they said of others, and one that is sometimes fits only where its condition holds. only_for names the one format that an effect is made for. recipe is the file that says how it is made and which shots it needs.
+
+- `--video-type` (list[str]): What kind of video this is, such as cinematic, so that effects turned down for that kind are left out. Repeat when more than one fits.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag effects-fit
 
 List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only where its condition holds. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects, the formats and the clips stay the same. Names and words are data.
@@ -970,6 +978,7 @@ Change the fields given, and keep the rest. `''` empties a field. A text that st
 - `--reference` (str): The name of the reference video, from pmag reference.
 - `--from-reference` (str): What to take from the reference and what to change, such as its pacing and look, but not its text.
 - `--follow` (feel|scenes|exactly): How closely to follow the reference: `feel` for its look, pace and lettering, `scenes` for the kinds of scenes and their order too, `exactly` for its cuts, transitions and captions too.
+- `--director` (story_first|editing_first): Who plans the video: `story_first` tells a story with the best shots and a few big moments, `editing_first` runs one editing idea through the whole video and picks the shots that suit it.
 - `--paths` (int range): How many different videos the owner wants to see as rough drafts before they pick one. 0 means not asked yet.
 - `--one-pass, --no-one-pass` (bool): The owner asked for a finished edit: Claude picks its own pitch and improves the draft by itself before it shows it.
 - `--json` (bool): Print a short JSON result.
