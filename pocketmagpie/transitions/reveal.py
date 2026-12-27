@@ -1,9 +1,16 @@
 from typing import Annotated, Any
 
-from pydantic import Field, ValidationInfo, field_validator
+from pydantic import AfterValidator, Field, ValidationInfo, field_validator
 
 from pocketmagpie import mattes
-from pocketmagpie.effects.base import Fraction, flat_colour, soft_edge
+from pocketmagpie.effects.base import (
+    CellCount,
+    Cells,
+    Fraction,
+    flat_colour,
+    rounded_to_cells,
+    soft_edge,
+)
 from pocketmagpie.insets import Flash
 from pocketmagpie.state import Seconds, State, UserError
 from pocketmagpie.transitions.base import Window, transition
@@ -38,6 +45,34 @@ class MatteUse(State):
         return checked
 
 
+class RevealCells(State):
+    columns: CellCount = Field(description="Cells across.")
+    rows: CellCount = Field(description="Cells down.")
+    share: Annotated[float, Field(gt=0, le=1)] = Field(
+        default=0.15,
+        description="How much of a cell, 0 to 1, the matte must cover to turn all of "
+        "it white.",
+    )
+
+
+def _refuse_soft_cells(
+    cells: RevealCells | None, info: ValidationInfo
+) -> RevealCells | None:
+    if cells and info.data.get("soft"):
+        raise ValueError(
+            "soft would be lost when the matte is rounded to cells. "
+            "Fix: leave soft out, or leave cells out"
+        )
+    return cells
+
+
+def _rounded(cells: RevealCells | None, on: Window) -> str:
+    if not cells:
+        return ""
+    grid = Cells(**dict(cells), hold=0)
+    return f",format=gray{rounded_to_cells(grid, (on.width, on.height), on.fps)}"
+
+
 def _flash_frames(seconds: Seconds, on: Window) -> int:
     return min(max(1, round(seconds * on.fps)), on.frames // 2)
 
@@ -59,6 +94,11 @@ def _flashing(on: Window, flash: Flash, matte: str, flash_frames: int) -> str:
     examples=[
         {"matte": {"matte": "wipe"}},
         {"matte": {"matte": "tiles"}, "flash": {}},
+        {
+            "matte": {"matte": "shape"},
+            "cells": {"columns": 9, "rows": 16},
+            "flash": {},
+        },
         {
             "matte": {"matte": "shape", "settings": {"shape": "box"}},
             "soft": 0.1,
@@ -86,6 +126,17 @@ def reveal(
             "and at most half the window.",
         ),
     ] = None,
+    cells: Annotated[
+        RevealCells | None,
+        AfterValidator(_refuse_soft_cells),
+        Field(
+            exclude_if=lambda cells: cells is None,
+            description="{columns, rows, share}: rounds the matte to a grid, so a cell "
+            "is all next shot once the matte covers that share of it (0.15). The flash "
+            "steps with the cells, so a shape matte makes a round stepped ring that "
+            "leads the next shot. Refused with soft.",
+        ),
+    ] = None,
 ) -> str:
     """Shows the next shot where a matte is white, over spare footage of both. Place it with align."""
     found = mattes.find(matte.matte)
@@ -94,7 +145,7 @@ def reveal(
     drawn = found.make(
         matte_window, **dict(found.settings.model_validate(matte.settings))
     )
-    finished = f"{drawn}{soft_edge(soft, on.height)},format=gbrp"
+    finished = f"{drawn}{soft_edge(soft, on.height)}{_rounded(cells, on)},format=gbrp"
     if flash:
         return _flashing(on, flash, finished, flash_frames)
     return f"{finished}[m];[a][b][m]maskedmerge"
