@@ -200,6 +200,7 @@ Read `cut-outs.md` first.
 - **Title inside a window**: words behind a mirror, a shop window or a car window
 - **Bars close behind the subject**: cinema bars shut while the subject stays in front. They can open again in a later shot
 - **New places behind a person**: strips of other shots replace the background while the person stays. Leaves them in a new place
+- **Wall of clips behind someone**: small clips of the trip hang behind a person and grow to a wall
 - **Cut-out on a colour**: the subject alone on a flat colour. Leaves a plain colour that the next shot can start from
 - **Silhouette flash**: the subject as a white shape for an instant before it is seen
 - **Vanish on the beat**: someone is gone while the scene plays on. Leaves the empty place

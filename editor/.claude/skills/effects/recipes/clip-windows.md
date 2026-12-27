@@ -1,6 +1,6 @@
 **Clip windows**, one long shot of a person that fills up with small clips of the trip: they land round them faster and faster, change on their own, and end up covering nearly the whole frame. For an opening or a recap of a place, a day or a year. A `collages` entry of cells with a `box`, `background` null, and a slow `scale`:
 **Needs:** one calm shot that runs for the whole time (5 to 12 s) with a person or thing in the middle, and about 45 different moments for 10 s. No moment twice; one long clip can give two that look different. With fewer moments make it shorter: 20 fill 5 s.
-**Not** when the shot itself is busy, when the video already has a grid or many insets, or when each clip needs time to be understood.
+**Not** when the clips should hang behind the person (**Wall of clips behind someone**), when the shot itself is busy, when the video already has a grid or many insets, or when each clip needs time to be understood.
 **Fill it up:**
 - *Faster and faster:* the long shot alone for a beat, then a window every beat, then every half beat, then every quarter, about 22 in the first half.
 - *All round, the bottom a little ahead:* start at the bottom left, then jump to another part of the frame with each window: right side, bottom right, upper left, bottom middle (over the feet), upper right. At any moment the bottom has one or two windows more than the top. The small ones that close the gaps come last, spread over the whole frame. By the middle of the time only the person and a thin strip round them are left of the long shot.
