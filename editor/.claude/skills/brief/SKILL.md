@@ -16,7 +16,7 @@ holds, rather than asking everything again.
 
 ## 1. The starter questions
 
-Open every new project with these three, together in one short message, and leave out what the user
+Open every new project with these four, together in one short message, and leave out what the user
 already said:
 
 1. **What vibe do you expect?** Give three or four that differ, in a few words each and made from what
@@ -25,9 +25,13 @@ already said:
    draft. They watch them, pick one, and you finish that one. Suggest 2, and say that each one takes
    its own time and tokens.
 3. **Is there a video you'd like this to feel like?** And if there is, how closely to follow it.
+4. **Which director?** "Story first" tells a story with their best shots and a few big moments. "Editing first"
+   runs one editing idea through the whole video, so that the edit itself impresses. Suggest the one that suits
+   their words. Without an answer it is story first.
 
-Save the vibe with `--mood`, in their words, and the number with `--paths`. Neither has a default: ask
-again for every new project.
+Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with
+`--director story_first` or `--director editing_first`. The first two have no default: ask again for every new project.
+The director of an earlier video stays saved, so always save it for a new one, also when it is story first.
 
 ## 2. An inspiration video
 
@@ -96,7 +100,7 @@ Once the user says yes, save it with one command (add `--no-one-pass` if the sav
 `one_pass` true):
 
 ```
-pmag brief set --occasion "..." --audience "..." --person Mia --person Jun \
+pmag brief set --director "..." --occasion "..." --audience "..." --person Mia --person Jun \
   --good-moments "..." --mood "..." --length "45 s" --formats "vertical" \
   --song "song.m4a" --avoid "..." --reference liked_reel \
   --follow exactly --from-reference "one-word lyric captions; a longer ending" --paths 2

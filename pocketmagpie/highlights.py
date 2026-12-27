@@ -35,7 +35,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.watch import ClipNotes, saved_parts
 
-FOR_THE_TOOLS_NOT_THE_STORY = {"actor", "at", "one_pass", "paths"}
+FOR_THE_TOOLS_NOT_THE_STORY = {"actor", "at", "director", "one_pass", "paths"}
 ROUGH_STRETCHES_TOLD = 3
 ROUGH_DESCRIPTION = (
     "Dark, blurred or shaky stretches. The pictures say whether they add something or "
