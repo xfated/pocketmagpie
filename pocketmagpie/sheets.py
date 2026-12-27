@@ -1986,7 +1986,7 @@ def _with_neutral_zones(clip: Clip) -> Clip:
     return clip.model_copy(update={"grade": Grade(), "zones": zones})
 
 
-def _without_grading(cut: Revision, removed: Collection[str]) -> Revision:
+def _without_grades_and_effects(cut: Revision, removed: Collection[str]) -> Revision:
     plain = ungraded_reel(cut)
     return plain.model_copy(
         update={
@@ -2023,7 +2023,9 @@ def _ungraded_frames(
 ) -> dict[int, Still]:
     step = render_step(folder, final=False)
     with cancellable(step.stamps), render_lock(folder, step, holder):
-        return reel_frames(folder, _without_grading(cut, removed), size.format, frames)
+        return reel_frames(
+            folder, _without_grades_and_effects(cut, removed), size.format, frames
+        )
 
 
 MEASURING_HOLDS_THE_RENDER_LOCK = (
