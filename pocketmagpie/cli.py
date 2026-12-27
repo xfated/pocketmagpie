@@ -3294,14 +3294,15 @@ def edit_join(
     """Join two shots piece by piece: pieces of the next shot land before the cut.
 
     Mix the blocks: what lands (--pieces), in which order, when (--every), with a flash
-    or not, and what stays in front. A grid gets thin grid lines unless --no-lines. The times and places are worked out, and written as
-    insets of a new revision. The join itself becomes a cut. Covering pieces end with
-    the last one on the cut; boxes, objects and --show end with the whole next shot on
-    the cut. When covering pieces are frozen and flash, those still flashing at the cut
-    stay until their flash ends, and the others go at the cut. With a gap, covering
-    pieces that flash all land that much earlier, so that the last flash ends on the
-    cut. Cut-outs for objects and --stays are made by pmag draft, or by the pmag
-    cutouts commands a render prints.
+    or not, and what stays in front. A grid gets thin grid lines unless --no-lines. The
+    times and places are worked out, and written as insets of a new revision. The join
+    itself becomes a cut. Covering pieces end with the last one on the cut; boxes,
+    objects and --show end with the whole next shot on the cut. When covering pieces are
+    frozen and flash, those still flashing at the cut stay until their flash ends, and
+    the others go at the cut. With a gap and --every in seconds, covering pieces that
+    flash all land that much earlier, so that the last flash ends on the cut. Cut-outs
+    for objects and --stays are made by pmag draft, or by the pmag cutouts commands a
+    render prints.
 
     pmag edit join 3 --pieces strips:6 --flash white
 

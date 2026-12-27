@@ -25,8 +25,8 @@ and vary one block, such as the order.
 
 A grid needs its lines: without them the cells look like loose blocks. Small square cells read as a grid:
 `grid:8` in an upright frame, `grid:14` in a wide one. Lines of two joins of the same grid run as one stretch, and where lines of another grid start, the
-earlier ones end. With gaps and `--flash`, pieces that cover the frame all land one flash earlier, so the last
-flash ends on the cut.
+earlier ones end. With gaps, `--flash` and seconds in `--every`, pieces
+that cover the frame all land one flash earlier, so the last flash ends on the cut.
 `--show` with `--still` puts frozen strips of other places behind a person.
 
 ## Step by step

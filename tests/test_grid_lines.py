@@ -315,3 +315,12 @@ def test_a_join_with_a_gap_lands_a_flash_earlier_and_ends_on_the_cut(folder):
     without = join(*options, "--flash-seconds", 0.1, "--gap", 0, "--dry-run")
     assert without["landings"][-1]["at"] == 0.5
     assert without["added"][0]["to"] == 0.6
+
+
+def test_landings_at_given_times_stay_there_with_a_gap_and_a_flash(folder):
+    two_shots()
+    options = ["--pieces", "rows:2", "--gap", 0.01, "--every", "0.2,0.5"]
+    assert [
+        landing["at"]
+        for landing in join(*options, "--flash", "white", "--dry-run")["landings"]
+    ] == [0.2, 0.5]

@@ -942,7 +942,8 @@ def _pieces_landing(
     flash = flash_of(wanted.flash, wanted.flash_seconds)
     covers = found.covers_the_frame and not wanted.show
     gapped = _gap_of(wanted.pieces.partition(":")[0], wanted) > 0
-    lead = flash.frames(fps) if flash and covers and gapped else 0
+    is_spaced = re.fullmatch(SECONDS_APART, wanted.every)
+    lead = flash.frames(fps) if flash and covers and gapped and is_spaced else 0
     on_time = landing_frames(
         wanted.every,
         len(groups),
