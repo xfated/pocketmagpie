@@ -5,10 +5,11 @@ from itertools import pairwise
 from typing import Any, NamedTuple
 
 from pocketmagpie import edit, joins
-from pocketmagpie.assemble import Clip, Revision, assemble_step, load_revision
+from pocketmagpie.assemble import Revision, assemble_step, load_revision
+from pocketmagpie.effects.base import Use
+from pocketmagpie.insets import Inset
 from pocketmagpie.mattes.boxes import MOST_BOXES
 from pocketmagpie.mattes.subject import MOST_PIECES
-from pocketmagpie.piece_landings import dullings, is_a_pop
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import kept_clips
 from pocketmagpie.song import Beats, load_song, reel_seconds
@@ -17,6 +18,7 @@ from pocketmagpie.transitions.base import CUT
 
 DULL = "dull"
 DIM_BUT_VISIBLE_STOPS = -3
+DULLING_EFFECTS = ("tone", "flat")
 RESTS: dict[str, dict[str, float]] = {
     DULL: {"saturation": -0.6, "contrast": -0.4},
     "grey": {"saturation": -1},
@@ -222,20 +224,41 @@ def _dulling(rest: str, span: joins.Span) -> dict[str, Any]:
     }
 
 
-def _earlier_pop(
-    cut: Revision, clip: Clip, shot: range, fps: float
-) -> tuple[set[int], set[int]]:
-    insets = {
+def _dulls(use: Use, inset: Inset, fps: float) -> bool:
+    return (
+        use.effect in DULLING_EFFECTS
+        and use.settings.get("under_insets", False)
+        and _frames(use.from_, use.to, fps) == _frames(inset.from_, inset.to, fps)
+    )
+
+
+def _frames(start: Seconds, end: Seconds, fps: float) -> range:
+    return range(frame_at(start, fps), frame_at(end, fps))
+
+
+def _inside(inset: Inset, shot: range, fps: float) -> bool:
+    frames = _frames(inset.from_, inset.to, fps)
+    return shot.start <= frames.start and frames.stop <= shot.stop
+
+
+def _earlier_pop(cut: Revision, shot: range, fps: float) -> tuple[set[int], set[int]]:
+    popped = {
         number: inset
         for number, inset in enumerate(joins.shown_before_the_end(cut, fps))
-        if is_a_pop(inset, cut.effects, clip.file, shot.start, shot.stop, fps)
+        if inset.made_by == "pop" and _inside(inset, shot, fps)
     }
-    total = frame_at(edit.reel_length(cut), fps)
-    shown = [each for each in cut.effects if frame_at(each.from_, fps) < total]
-    effects = {
-        number for inset in insets.values() for number in dullings(inset, shown, fps)
+    total = edit.reel_length(cut)
+    shown = [
+        each
+        for each in cut.effects
+        if edit.starts_before_the_end(each.from_, total, fps)
+    ]
+    dulled = {
+        number
+        for number, use in enumerate(shown)
+        if any(_dulls(use, inset, fps) for inset in popped.values())
     }
-    return set(insets), effects
+    return set(popped), dulled
 
 
 def _warnings(
@@ -318,14 +341,14 @@ def _pop(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Pop:
     )
     warnings = _warnings(cut, number, shot, frames, fps)
     file = next(each for each in kept_clips(folder) if each.id == clip.file)
-    framed = joins.framed_as_the_shot(folder, clip, file, "The shot", "the pieces")
-    if framed.crops:
-        inset["crops"] = framed.crops
-    warnings += framed.warnings
+    warnings += joins.framed_as_the_shot(
+        folder, inset, clip, file, "The shot", "the pieces"
+    )
     if flash := joins.flash_of(wanted.flash, wanted.flash_seconds):
         inset["flash"] = flash.model_dump(mode="json")
     dulling = _dulling(wanted.rest, span)
-    earlier_insets, earlier_effects = _earlier_pop(cut, clip, shot, fps)
+    earlier_insets, earlier_effects = _earlier_pop(cut, shot, fps)
+    inset = joins.made_by("pop", inset)
     swap = joins.swapped(
         plan.get("insets", []),
         earlier_insets,

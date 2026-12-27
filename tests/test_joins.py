@@ -458,3 +458,50 @@ def test_stays_is_refused_when_a_piece_lands_before_its_shot(folder):
         "--dry-run",
     )
     assert "inside the shot" in refusal
+
+
+def retimed(folder, shot, change):
+    plan = edit.show(folder, as_seconds=True)
+    plan["clips"][shot] |= change
+    pmag("build", json.dumps(plan))
+
+
+@pytest.mark.parametrize(
+    ("shot", "change"),
+    [
+        (0, {"until": 0.4}),
+        (0, {"until": 0.6}),
+        (0, {"speed": 2}),
+        (1, {"until": 1.0}),
+        (1, {"speed": 1.5}),
+    ],
+)
+@pytest.mark.parametrize("stays", [(), ("--stays", "0.5,0.5")])
+def test_a_join_is_still_replaced_after_either_shot_is_retimed(
+    folder, shot, change, stays
+):
+    pmag("build", json.dumps(steps_after_red()))
+    join = ["edit", "join", 1, "--pieces", "strips:3", "--every", 0.1, *stays]
+    first = pmag(*join)
+    retimed(folder, shot, change)
+
+    assert "--replace" in fails(*join)
+    again = pmag(*join, "--replace")
+
+    assert [each["inset"] for each in again["replaced"]] == first["insets"]
+    assert [each.made_by for each in load_revision(folder).insets] == (
+        ["join"] * len(first["insets"])
+    )
+
+
+def test_a_hand_made_split_screen_that_ends_on_the_cut_stays(folder):
+    panel = {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1, "lands": 0.2}
+    split = clone(STEPS, matte={"matte": "boxes", "settings": {"boxes": [panel]}})
+    pmag("build", json.dumps(steps_after_red() | {"insets": [split]}))
+
+    done = pmag("edit", "join", 1, "--pieces", "rows:2", "--every", 0.1)
+
+    assert (done["replaced"], done["insets"]) == ([], [2])
+    assert [
+        each.get("made_by") for each in edit.show(folder, as_seconds=True)["insets"]
+    ] == [None, "join"]

@@ -282,7 +282,7 @@ type Blend = Literal[
 ]
 
 
-class Cells(State):
+class CellGrid(State):
     columns: CellCount = Field(description="Cells across.")
     rows: CellCount = Field(description="Cells down.")
     share: Annotated[float, Field(gt=0, le=1)] = Field(
@@ -290,6 +290,9 @@ class Cells(State):
         description="How much of a cell, 0 to 1, the matte must cover to turn all of "
         "it white.",
     )
+
+
+class Cells(CellGrid):
     hold: float = Field(
         default=0.3,
         ge=0,

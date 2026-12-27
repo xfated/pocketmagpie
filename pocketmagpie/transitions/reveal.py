@@ -4,7 +4,7 @@ from pydantic import AfterValidator, Field, ValidationInfo, field_validator
 
 from pocketmagpie import mattes
 from pocketmagpie.effects.base import (
-    CellCount,
+    CellGrid,
     Cells,
     Fraction,
     flat_colour,
@@ -45,14 +45,8 @@ class MatteUse(State):
         return checked
 
 
-class RevealCells(State):
-    columns: CellCount = Field(description="Cells across.")
-    rows: CellCount = Field(description="Cells down.")
-    share: Annotated[float, Field(gt=0, le=1)] = Field(
-        default=0.15,
-        description="How much of a cell, 0 to 1, the matte must cover to turn all of "
-        "it white.",
-    )
+class RevealCells(CellGrid):
+    pass
 
 
 def _refuse_soft_cells(

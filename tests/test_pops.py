@@ -207,6 +207,7 @@ def test_a_pop_on_the_first_shot_can_be_replaced(folder):
 
     assert [each["clip"] for each in again["replaced"]] == [RED]
     assert len(load_revision(folder).effects) == 1
+    assert [each.made_by for each in load_revision(folder).insets] == ["pop"]
 
 
 def test_a_hand_made_window_on_its_own_shot_is_no_pop(folder):

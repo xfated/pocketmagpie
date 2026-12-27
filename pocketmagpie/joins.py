@@ -21,7 +21,6 @@ from pocketmagpie.order import (
     landing_groups,
     ranked_points,
 )
-from pocketmagpie.piece_landings import is_window_of_pieces
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import kept_clips
@@ -47,7 +46,6 @@ JoinOrder = Literal[
 ObjectKind = Literal["people", "things"]
 HITS = "hits"
 SECONDS_APART = r"\d*\.?\d+"
-SAME_MOMENT_SECONDS = 0.001
 FULL_FRAME = {"x": 0.5, "y": 0.5, "width": 1.0, "height": 1.0}
 BY_CENTRE: dict[str, Callable[[tuple[float, float]], tuple[float, float]]] = {
     "left": lambda centre: (centre[0], centre[1]),
@@ -391,6 +389,10 @@ def window_inset(
     }
 
 
+def made_by(maker: insets.MadeBy, made: dict[str, Any]) -> dict[str, Any]:
+    return made | {"made_by": maker}
+
+
 def next_shot_inset(
     part: dict[str, Any],
     clip: Clip,
@@ -571,18 +573,14 @@ def _would_jump(clip: Clip, shot: int) -> str | None:
     )
 
 
-class Framed(NamedTuple):
-    crops: dict[str, Any]
-    warnings: list[str]
-
-
 def framed_as_the_shot(
     folder: Folder,
+    inset: dict[str, Any],
     clip: Clip,
     file: File,
     shot: str = "The next shot",
     check: str = "the cut",
-) -> Framed:
+) -> list[str]:
     found = presets(folder)
     settings = project_settings(folder)
     assert file.video
@@ -615,7 +613,9 @@ def framed_as_the_shot(
             f"Colour matching measures each inset on its own, so check {check} for a "
             "change of brightness."
         )
-    return Framed(crops, warnings)
+    if crops:
+        inset["crops"] = crops
+    return warnings
 
 
 def _refuse_cut_number(cut: Revision, number: int) -> None:
@@ -633,93 +633,32 @@ def frame_aspect(folder: Folder) -> float:
     return across / down
 
 
-def _moment(inset: insets.Inset, expected: Seconds | None) -> bool:
-    return expected is not None and abs(inset.in_ - expected) < SAME_MOMENT_SECONDS
-
-
-def _plays_like(inset: insets.Inset, clip: Clip) -> bool:
-    return (inset.speed, inset.reverse) == (clip.speed, clip.reverse)
-
-
-def _meets_the_next_shot(
-    inset: insets.Inset, clip: Clip, cut: int, fps: float, source_fps: float
-) -> bool:
-    if inset.file != clip.file:
-        return False
-    if inset.freeze:
-        return _moment(inset, first_frame_time(clip, source_fps))
-    span = Span(frame_at(inset.from_, fps), cut, frame_at(inset.to, fps), fps)
-    return _plays_like(inset, clip) and _moment(inset, playing_in(clip, span, math.inf))
-
-
-def _continues_the_shot(
-    inset: insets.Inset, clip: Clip, starts: int, fps: float
-) -> bool:
-    matte = inset.matte and inset.matte.matte
-    if matte != "subject" or inset.file != clip.file or inset.freeze != clip.freeze:
-        return False
-    if clip.freeze or clip.reverse:
-        return _moment(inset, clip.in_) and (clip.freeze or _plays_like(inset, clip))
-    if not isinstance(clip.speed, int | float) or not _plays_like(inset, clip):
-        return False
-    passed = (frame_at(inset.from_, fps) - starts) / fps * clip.speed
-    return _moment(inset, clip.in_ + passed)
-
-
-def _shows_boxes_from_its_start(inset: insets.Inset, fps: float) -> bool:
-    if not inset.matte or inset.matte.matte != "boxes":
-        return False
-    begins = frame_at(inset.from_, fps)
-    return all(
-        frame_at(box["lands"], fps) <= begins and "until" not in box
-        for box in inset.matte.settings["boxes"]
-    )
-
-
-class CutAfter(NamedTuple):
-    shot: Clip
-    next_shot: Clip
-    starts: int
-    at: int
-    end_of_next: int
-    fps: float
-    source_fps: float
-
-
-def earlier_join(shown: Sequence[insets.Inset], cut: CutAfter) -> set[int]:
-    fps = cut.fps
-    on_the_cut = {}
+def earlier_join(
+    shown: Sequence[insets.Inset],
+    starts: int,
+    at: int,
+    end_of_next: int,
+    fps: float,
+) -> set[int]:
+    found = set()
     for number, inset in enumerate(shown):
         flashed = inset.flash.frames(fps) if inset.flash else 0
-        ends = frame_at(inset.to, fps)
         if (
-            is_window_of_pieces(inset)
-            and frame_at(inset.from_, fps) < cut.at + flashed
-            and ends in (cut.at, min(cut.at + flashed, cut.end_of_next))
+            inset.made_by == "join"
+            and frame_at(inset.from_, fps) < at + flashed
+            and starts + flashed < frame_at(inset.to, fps) <= end_of_next
         ):
-            on_the_cut[number] = inset
-    joined = {
-        number
-        for number, inset in on_the_cut.items()
-        if _meets_the_next_shot(inset, cut.next_shot, cut.at, fps, cut.source_fps)
-        or (
-            frame_at(inset.to, fps) == cut.at
-            and _shows_boxes_from_its_start(inset, fps)
-        )
-    }
-    if not joined:
-        return set()
-    return joined | {
-        number
-        for number, inset in on_the_cut.items()
-        if frame_at(inset.to, fps) == cut.at
-        and _continues_the_shot(inset, cut.shot, cut.starts, fps)
-    }
+            found.add(number)
+    return found
 
 
 def shown_before_the_end(cut: Revision, fps: float) -> list[insets.Inset]:
-    total = frame_at(edit.reel_length(cut), fps)
-    return [each for each in cut.insets if frame_at(each.from_, fps) < total]
+    total = edit.reel_length(cut)
+    return [
+        each
+        for each in cut.insets
+        if edit.starts_before_the_end(each.from_, total, fps)
+    ]
 
 
 class Swap(NamedTuple):
@@ -802,15 +741,43 @@ def join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
         return _join(folder, number, wanted, dry_run)
 
 
-def _join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
-    cut = load_revision(folder)
-    _refuse_cut_number(cut, number)
-    fps = presets(folder).defaults.fps
-    shot, after = cut.clips[number - 1], cut.clips[number]
-    spans = edit.reel_spans(cut, fps)
-    starts, at = (frame_at(each, fps) for each in spans[number - 1])
-    end_of_next = frame_at(spans[number][1], fps)
-    plan = edit.show(folder, as_seconds=True)
+class AtCut(NamedTuple):
+    folder: Folder
+    number: int
+    shot: Clip
+    next_shot: Clip
+    part: dict[str, Any]
+    next_part: dict[str, Any]
+    files: dict[str, File]
+    starts: int
+    at: int
+    end_of_next: int
+
+
+class Pieces(NamedTuple):
+    landed: list[tuple[int, list[Piece]]]
+    span: Span
+    flash: insets.Flash | None
+
+    @property
+    def inside(self) -> list[tuple[int, list[Piece]]]:
+        return [(frame, group) for frame, group in self.landed if frame < self.span.end]
+
+
+class Made(NamedTuple):
+    insets: list[dict[str, Any]]
+    warnings: list[str]
+
+
+def _pieces_landing(
+    folder: Folder,
+    cut: Revision,
+    wanted: Wanted,
+    starts: int,
+    at: int,
+    end_of_next: int,
+    fps: float,
+) -> Pieces:
     found = layout(wanted, frame_aspect(folder))
     if len(found.pieces) > MOST_PIECES and wanted.pieces == "objects":
         raise UserError(f"At most {MOST_PIECES} objects. Fix: give fewer --at")
@@ -827,70 +794,109 @@ def _join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     )
     landed = list(zip(frames, groups, strict=True))
     end = min(at + flash.frames(fps), end_of_next) if flash and covers else at
-    inside = [(frame, group) for frame, group in landed if frame < end]
-    if not inside:
+    first = next((frame for frame in frames if frame < end), None)
+    if first is None:
         raise UserError(
             "Every piece would land on the cut, which is a plain cut. Fix: a smaller "
             "--together, or --flash"
         )
-    span = Span(inside[0][0], at, end, fps)
-    files = {file.id: file for file in kept_clips(folder)}
-    part, next_part = plan["clips"][number - 1], plan["clips"][number]
-    next_file = files[after.file]
+    return Pieces(landed, Span(first, at, end, fps), flash)
+
+
+def _next_shot_pieces(cut_at: AtCut, pieces: Pieces, wanted: Wanted) -> Made:
+    after, span = cut_at.next_shot, pieces.span
+    next_file = cut_at.files[after.file]
     assert next_file.video
-    warnings: list[str] = []
+    lengths = load_shots(cut_at.folder).lengths
+    matte = _matte(pieces.inside, span, wanted)
+    inset, frozen_warnings = next_shot_inset(
+        cut_at.next_part,
+        after,
+        span,
+        matte,
+        (next_file.video.fps, footage_length(lengths, next_file)),
+        wanted.still,
+    )
+    framed_warnings = framed_as_the_shot(cut_at.folder, inset, after, next_file)
+    if inset.get("freeze") and not after.freeze and span.end > span.cut:
+        _go_at_the_cut(matte, span.seconds(span.cut))
+    jump = _would_jump(after, cut_at.number + 1)
+    warnings = [*framed_warnings, *frozen_warnings, *([jump] if jump else [])]
+    return Made([inset], warnings)
+
+
+def _staying_piece(cut_at: AtCut, pieces: Pieces, stays: str, of: ObjectKind) -> Made:
+    x, y = numbers_of(stays, 2, "--stays", "x,y")
+    inset = stays_inset(
+        cut_at.part,
+        cut_at.shot,
+        pieces.span._replace(end=cut_at.at),
+        cut_at.starts,
+        (x, y),
+        of,
+    )
+    warnings = framed_as_the_shot(
+        cut_at.folder,
+        inset,
+        cut_at.shot,
+        cut_at.files[cut_at.shot.file],
+        "The shot before the cut",
+    )
+    jump = _would_jump(cut_at.shot, cut_at.number)
+    return Made([inset], [*warnings, *([jump] if jump else [])])
+
+
+def _join_insets(cut_at: AtCut, pieces: Pieces, wanted: Wanted) -> Made:
     if wanted.show:
-        made = shown_insets(inside, span, wanted)
+        made = Made(shown_insets(pieces.inside, pieces.span, wanted), [])
     else:
-        framed = framed_as_the_shot(folder, after, next_file)
-        length = footage_length(load_shots(folder).lengths, next_file)
-        matte = _matte(inside, span, wanted)
-        inset, frozen_warnings = next_shot_inset(
-            next_part,
-            after,
-            span,
-            matte,
-            (next_file.video.fps, length),
-            wanted.still,
-        )
-        if framed.crops:
-            inset["crops"] = framed.crops
-        if inset.get("freeze") and not after.freeze and end > at:
-            _go_at_the_cut(matte, span.seconds(at))
-        made = [inset]
-        warnings += [*framed.warnings, *frozen_warnings]
-        warnings += [each for each in [_would_jump(after, number + 1)] if each]
-    if flash:
-        made = [each | {"flash": flash.model_dump(mode="json")} for each in made]
+        made = _next_shot_pieces(cut_at, pieces, wanted)
+    if pieces.flash:
+        flash = pieces.flash.model_dump(mode="json")
+        made = Made([each | {"flash": flash} for each in made.insets], made.warnings)
     if wanted.stays:
-        point = numbers_of(wanted.stays, 2, "--stays", "x,y")
-        stays = stays_inset(
-            part,
-            shot,
-            span._replace(end=at),
-            starts,
-            (point[0], point[1]),
-            wanted.stays_of,
-        )
-        framed = framed_as_the_shot(
-            folder, shot, files[shot.file], "The shot before the cut"
-        )
-        if framed.crops:
-            stays["crops"] = framed.crops
-        made.append(stays)
-        warnings += framed.warnings
-        warnings += [each for each in [_would_jump(shot, number)] if each]
-    if part.get("then", {}).get("transition", CUT) != CUT:
-        warnings.append(
-            f"The {shot.then.transition} after shot {number} was replaced by a cut."
-        )
-    part["then"] = {"transition": CUT}
-    shown = shown_before_the_end(cut, fps)
-    after_cut = CutAfter(shot, after, starts, at, end_of_next, fps, next_file.video.fps)
+        stays = _staying_piece(cut_at, pieces, wanted.stays, wanted.stays_of)
+        made = Made(made.insets + stays.insets, made.warnings + stays.warnings)
+    return Made([made_by("join", each) for each in made.insets], made.warnings)
+
+
+def _cut_after_the_shot(cut_at: AtCut) -> list[str]:
+    replaced = cut_at.part.get("then", {}).get("transition", CUT) != CUT
+    cut_at.part["then"] = {"transition": CUT}
+    if not replaced:
+        return []
+    then = cut_at.shot.then.transition
+    return [f"The {then} after shot {cut_at.number} was replaced by a cut."]
+
+
+def _join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
+    cut = load_revision(folder)
+    _refuse_cut_number(cut, number)
+    fps = presets(folder).defaults.fps
+    spans = edit.reel_spans(cut, fps)
+    starts, at = (frame_at(each, fps) for each in spans[number - 1])
+    end_of_next = frame_at(spans[number][1], fps)
+    plan = edit.show(folder, as_seconds=True)
+    pieces = _pieces_landing(folder, cut, wanted, starts, at, end_of_next, fps)
+    cut_at = AtCut(
+        folder,
+        number,
+        cut.clips[number - 1],
+        cut.clips[number],
+        plan["clips"][number - 1],
+        plan["clips"][number],
+        {file.id: file for file in kept_clips(folder)},
+        starts,
+        at,
+        end_of_next,
+    )
+    made = _join_insets(cut_at, pieces, wanted)
+    cut_warnings = _cut_after_the_shot(cut_at)
+    earlier = earlier_join(shown_before_the_end(cut, fps), starts, at, end_of_next, fps)
     swap = swapped(
         plan.get("insets", []),
-        earlier_join(shown, after_cut),
-        made,
+        earlier,
+        made.insets,
         wanted.replace,
         "join this cut",
     )
@@ -898,19 +904,20 @@ def _join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     built = edit.build(
         folder, json.dumps(plan), dry_run, command_of("join", number, wanted)
     )
+    warnings = [*made.warnings, *cut_warnings, *swap.warnings, *built.warnings]
     return Join(
         alternative=built.alternative,
         revision=built.revision,
-        cut=span.seconds(at),
+        cut=pieces.span.seconds(at),
         landings=[
-            Landing(at=span.seconds(frame), box=piece.box, point=piece.point)
-            for frame, group in landed
+            Landing(at=pieces.span.seconds(frame), box=piece.box, point=piece.point)
+            for frame, group in pieces.landed
             for piece in group
         ],
         insets=swap.added,
         replaced=swap.replaced,
-        warnings=list(dict.fromkeys([*warnings, *swap.warnings, *built.warnings])),
-        added=made if dry_run else None,
+        warnings=list(dict.fromkeys(warnings)),
+        added=made.insets if dry_run else None,
     )
 
 

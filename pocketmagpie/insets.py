@@ -268,6 +268,7 @@ class Paint(State):
 
 
 MatteOver = Literal["box", "frame"]
+MadeBy = Literal["join", "pop"]
 
 
 class Inset(State):
@@ -312,6 +313,7 @@ class Inset(State):
     )
     print: Print | None = Field(default=None, exclude_if=lambda made: made is None)
     in_shot: bool = Field(default=False, exclude_if=lambda in_shot: not in_shot)
+    made_by: MadeBy | None = Field(default=None, exclude_if=lambda made: made is None)
 
     @property
     def mattes(self) -> list[Mask]:

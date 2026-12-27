@@ -1,6 +1,6 @@
 import math
 from collections.abc import Callable, Iterator, Sequence
-from itertools import pairwise
+from itertools import pairwise, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -12,7 +12,6 @@ from pydantic import Field
 from pocketmagpie import compose
 from pocketmagpie.assemble import Revision
 from pocketmagpie.beat_cuts import hits_in_reel, nearest_off
-from pocketmagpie.effects.base import Use
 from pocketmagpie.insets import Inset
 from pocketmagpie.mattes.boxes import box_edges
 from pocketmagpie.mattes.subject import Piece as SubjectPiece
@@ -28,6 +27,9 @@ from pocketmagpie.windows import shot_frames
 RUN_SECONDS = 0.15
 ARRIVES_WITHIN_FRAMES = 2
 ORDINARY_PAIRS = 3
+# A 24 fps clip in a 30 fps reel repeats one reel frame in five, so the motion of five pairs
+# on each side of a hand-over always holds that repeat and the steps.
+PAIRS_BESIDE_A_HANDOVER = 5
 SEARCH_OF_HEIGHT = 0.05
 SMALLEST_TEMPLATE_PIXELS = 8
 TIE_LEVELS_PER_PIXEL = 0.01
@@ -48,7 +50,6 @@ LEAST_ORDINARY_CORRELATION = 0.6
 # levels were 15.8 with the plain mask and 9.7 with 3 px taken off its edge.
 SOFT_EDGE_OF_HEIGHT = 3 / 1280
 WHOLE_BOX = (0.5, 0.5, 1, 1)
-DULLING_EFFECTS = ("tone", "flat")
 
 Frame = int
 Mask = NDArray[np.bool_]
@@ -122,34 +123,6 @@ def shows_the_shot_it_lies_in(
     )
 
 
-def _dulls(use: Use, span: tuple[Frame, Frame], fps: float) -> bool:
-    return (
-        use.effect in DULLING_EFFECTS
-        and use.settings.get("under_insets", False)
-        and (frame_at(use.from_, fps), frame_at(use.to, fps)) == span
-    )
-
-
-def dullings(inset: Inset, effects: Sequence[Use], fps: float) -> list[int]:
-    span = frame_at(inset.from_, fps), frame_at(inset.to, fps)
-    return [number for number, use in enumerate(effects) if _dulls(use, span, fps)]
-
-
-def is_a_pop(
-    inset: Inset,
-    effects: Sequence[Use],
-    file: str,
-    begins: Frame,
-    ends: Frame,
-    fps: float,
-) -> bool:
-    return (
-        shows_the_shot_it_lies_in(inset, file, begins, ends, fps)
-        and frame_at(inset.to, fps) < ends
-        and bool(dullings(inset, effects, fps))
-    )
-
-
 def has_pieces(cut: Revision) -> bool:
     return any(map(is_counted, cut.insets))
 
@@ -184,6 +157,9 @@ class _Reel(NamedTuple):
     def ordinary_before(self, frame: Frame) -> list[Frame]:
         earlier = range(frame - ORDINARY_PAIRS, frame)
         return [each for each in earlier if self.is_ordinary(each)]
+
+    def ordinary_run(self, outwards: range) -> list[Frame]:
+        return list(takewhile(self.is_ordinary, outwards))
 
 
 def measure(
@@ -324,8 +300,9 @@ def _returns(
 
 
 def _pops_a_shot(cut: Revision, inset: Inset, borders: list[Frame], fps: float) -> bool:
-    return any(
-        is_a_pop(inset, cut.effects, clip.file, begins, ends, fps)
+    return inset.made_by == "pop" and any(
+        shows_the_shot_it_lies_in(inset, clip.file, begins, ends, fps)
+        and frame_at(inset.to, fps) < ends
         for clip, (begins, ends) in zip(cut.clips, pairwise(borders), strict=True)
     )
 
@@ -477,7 +454,9 @@ def _frames_needed(
         for frame in [*reel.ordinary_before(group.frame), group.frame]:
             found |= {frame - 1, frame}
     for each in handovers:
-        found |= {each.before - 1, each.before, each.after, each.after + 1}
+        found |= {each.before, each.after}
+        for second in _ordinary_pairs(reel, each):
+            found |= {second - 1, second}
     return sorted(frame for frame in found if 0 <= frame < reel.frames)
 
 
@@ -703,6 +682,12 @@ def _correlation(template: _Template, found: NDArray[np.float32]) -> float:
     return float((one * other).sum()) / spread if spread else 0.0
 
 
+def _ordinary_pairs(reel: _Reel, handover: _Handover) -> list[Frame]:
+    before = range(handover.before, handover.before - PAIRS_BESIDE_A_HANDOVER, -1)
+    after = range(handover.after + 1, handover.after + 1 + PAIRS_BESIDE_A_HANDOVER)
+    return [*reel.ordinary_run(before), *reel.ordinary_run(after)]
+
+
 def _ordinary_matches(
     reel: _Reel,
     handover: _Handover,
@@ -710,17 +695,28 @@ def _ordinary_matches(
     mask: Mask,
     search: int,
 ) -> Iterator[_Match]:
-    pairs = [
-        (handover.before - 1, handover.before),
-        (handover.after, handover.after + 1),
-    ]
-    for first, second in pairs:
-        if not reel.is_ordinary(second) or first < 0:
-            continue
-        template = _template(pictures[first], mask, search)
+    for second in _ordinary_pairs(reel, handover):
+        template = _template(pictures[second - 1], mask, search)
         match = _best_match(template, pictures[second], search)
         if match.is_a_yardstick:
             yield match
+
+
+def _as_good_as_the_worst(match: _Match, ordinary: Sequence[_Match]) -> bool:
+    if not ordinary:
+        return False
+    worst = _Match(
+        0,
+        0,
+        max(each.levels for each in ordinary),
+        min(each.correlation for each in ordinary),
+    )
+    return match.is_about_as_good_as(worst)
+
+
+def _beyond(motion: int, ordinary: Sequence[int]) -> int:
+    lowest, highest = min(ordinary, default=0), max(ordinary, default=0)
+    return motion - min(max(motion, lowest), highest)
 
 
 def _measured_jump(
@@ -733,10 +729,10 @@ def _measured_jump(
         return {"unmeasured": "the landed region has no detail to match, like flat sky"}
     match = _best_match(template, pictures[handover.after], search)
     ordinary = list(_ordinary_matches(reel, handover, pictures, mask, search))
-    if not match.is_same_picture and not any(map(match.is_about_as_good_as, ordinary)):
+    if not (match.is_same_picture or _as_good_as_the_worst(match, ordinary)):
         return {"same_picture": False}
-    across, down = (ordinary[0].dx, ordinary[0].dy) if ordinary else (0, 0)
-    dx, dy = match.dx - across, match.dy - down
+    dx = _beyond(match.dx, [each.dx for each in ordinary])
+    dy = _beyond(match.dy, [each.dy for each in ordinary])
     jump = math.hypot(dx, dy)
     return {
         "same_picture": True,

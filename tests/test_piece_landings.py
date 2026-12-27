@@ -21,18 +21,18 @@ from pocketmagpie.to_fix import optional_notes
 
 FPS = 30
 LONG_EDGE = 320
-RED, SCROLLING = "c001", "c002"
+RED, SCROLLING, SCROLLING_24 = "c001", "c002", "c003"
 CUT_AT = 0.5
 SCROLL_PIXELS_A_FRAME = 3
 DRAFT_PIXELS_A_SOURCE_PIXEL = LONG_EDGE / 240
 
 
-def scrolling(path, still):
+def scrolling(path, still, fps=FPS):
     noise = np.random.default_rng(1).integers(0, 255, (60, 260), np.uint8)
     texture = cv2.resize(noise, (1040, 240), interpolation=cv2.INTER_CUBIC)
     cv2.imwrite(str(still), texture)
     ffmpeg(
-        *("-loop", "1", "-framerate", FPS, "-i", still, "-t", "3"),
+        *("-loop", "1", "-framerate", fps, "-i", still, "-t", "3"),
         *("-vf", f"crop=320:240:{SCROLL_PIXELS_A_FRAME}*n:0,format=yuv420p"),
         *("-crf", "8", path),
     )
@@ -45,7 +45,9 @@ def trip(shared_template, tmp_path_factory):
             *("-f", "lavfi", "-i", f"color=c=red:s=320x240:r={FPS}:d=3"),
             *("-pix_fmt", "yuv420p", made / "a_red.mp4"),
         )
-        scrolling(made / "b_scrolling.mp4", tmp_path_factory.mktemp("still") / "n.png")
+        still = tmp_path_factory.mktemp("still") / "n.png"
+        scrolling(made / "b_scrolling.mp4", still)
+        scrolling(made / "c_scrolling_24.mp4", still, fps=24)
         folder = open_folder(made)
         scan(folder)
         FolderSettings(presets={"draft": {"long_edge": LONG_EDGE}}).save(
@@ -125,6 +127,36 @@ def test_a_wrong_clip_time_moves_by_the_scroll_and_the_draft_check_names_it(fold
     ]
     assert f"Inset 1 moves {found['jump']:g} px right" in entry["detail"]
     assert "pmag edit join 1" in entry["detail"]
+
+
+@pytest.mark.parametrize(
+    ("clip", "speed"), [(SCROLLING_24, 1), (SCROLLING, 1.5)], ids=["24fps", "speed"]
+)
+@pytest.mark.parametrize("ends_frame", range(17, 22))
+def test_a_clip_whose_frames_do_not_advance_evenly_arrives_without_a_jump(
+    folder, clip, speed, ends_frame
+):
+    lands = 6 / FPS
+    shots = [
+        {"clip": RED, "in": 1, "until": CUT_AT},
+        {"clip": clip, "in": 1, "until": CUT_AT + 0.6, "speed": speed},
+    ]
+    start = 1 - (CUT_AT - lands) * speed
+    over_the_cut = {"from": lands, "to": ends_frame / FPS, "speed": speed}
+    inset = window(clip, start=start) | over_the_cut
+    pmag("build", json.dumps({"clips": shots, "insets": [inset]}))
+
+    found = arrival()
+
+    assert found["same_picture"] is True
+    assert found["jump"] <= 1.5
+
+
+def test_a_wrong_clip_time_is_still_a_jump_in_a_clip_of_uneven_steps(folder):
+    late = 6
+    build(window(SCROLLING_24, start=1 - (CUT_AT - 0.2) + late / FPS), SCROLLING_24)
+
+    assert arrival()["dx"] >= 3 * SCROLL_PIXELS_A_FRAME
 
 
 def test_a_shifted_crop_moves_by_the_shift(folder):
@@ -305,8 +337,8 @@ def test_a_busy_picture_is_judged_against_how_well_it_matches_itself(after, same
     mask[60:260, 30:150] = True
     handover = piece_landings._Handover(10, 2, 1, 9, 10, [])
     reel = piece_landings._Reel(FPS, [0, 10, 20], {0, 10, 20})
-    pictures = {frame: busy(textured(1), frame) for frame in (8, 9)}
-    pictures |= {frame: busy(textured(after), frame) for frame in (10, 11)}
+    pictures = {frame: busy(textured(1), frame) for frame in range(4, 10)}
+    pictures |= {frame: busy(textured(after), frame) for frame in range(10, 16)}
 
     found = piece_landings._measured_jump(reel, handover, pictures, mask)
 

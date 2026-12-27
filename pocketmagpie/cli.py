@@ -2159,7 +2159,9 @@ def build(
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, remove_flicker, crops, moves, matte,
     within, matte_over, window, fill, flash, shadow, paint, outline, blend, grade,
-    print, in_shot}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    print, in_shot, made_by}. `made_by` is written by pmag edit join and edit pop, whose
+    --replace takes out only the insets that carry it: give it back as printed, and leave
+    it out of an inset made by hand. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity, rotation, motion_blur, soft}: x and y are the centre
     and width and height are parts of the frame, so two boxes of width 0.5 are side by
@@ -3221,7 +3223,8 @@ def edit_join(
         bool, typer.Option(help="Freeze the pieces on the next shot's first frame.")
     ] = False,
     replace: Annotated[
-        bool, typer.Option(help="Take out what an earlier join put on this cut.")
+        bool,
+        typer.Option(help="Take out the insets that an earlier join put on this cut."),
     ] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print the insets and change nothing.")
@@ -3350,7 +3353,10 @@ def edit_pop(
         float | None, typer.Option(help="How long it flashes, 0.04 if left out.")
     ] = None,
     replace: Annotated[
-        bool, typer.Option(help="Take out what an earlier pop put on this shot.")
+        bool,
+        typer.Option(
+            help="Take out what an earlier pop put on this shot: its insets and dulling."
+        ),
     ] = False,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Print what would be added only.")

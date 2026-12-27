@@ -378,6 +378,13 @@ class Laid(State):
         "that shot is seen, transitions included. Left out: it stays where it is, over "
         "the transition.",
     )
+    made_by: insets.MadeBy | None = Field(
+        default=None,
+        description="join or pop: pmag edit join and edit pop write it on the insets "
+        "they add, and with --replace take out only insets that carry it. Keep it on "
+        "an inset that you change. It does not change the picture. Left out: made by "
+        "hand.",
+    )
     out: float | None = Field(
         default=None,
         ge=0,
@@ -677,6 +684,7 @@ def _printed_inset(
         "grade": inset.grade,
         "print": inset.print,
         "in_shot": inset.in_shot,
+        "made_by": inset.made_by,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -1550,6 +1558,7 @@ def _inset(
             "grade": each.grade,
             "print": each.print,
             "in_shot": each.in_shot,
+            "made_by": each.made_by,
             "crops": each.crops,
         }
     )
