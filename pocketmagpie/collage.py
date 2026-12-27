@@ -41,7 +41,7 @@ from pocketmagpie.order import (
     landing_groups,
     listed,
 )
-from pocketmagpie.pointed import SoftObject
+from pocketmagpie.pointed import GROW_HELP, Grow, SoftObject
 from pocketmagpie.scan import File
 from pocketmagpie.song import Time
 from pocketmagpie.state import Seconds, State, frame_at
@@ -107,6 +107,9 @@ class BehindObject(SoftObject):
     soft: Fraction = Field(
         default=0.002, description="The width of the edge, a part of the height."
     )
+    # On a real 1080x1920 clip of a man in front of an orange tent, this took the orange
+    # off his outline.
+    grow: Grow = Field(default=-0.002, description=GROW_HELP)
 
 
 class Cell(State):

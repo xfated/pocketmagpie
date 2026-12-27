@@ -971,6 +971,20 @@ def test_new_cut_out_settings_make_a_draft_with_an_effect_behind_an_object_stale
     assert without != render.render_inputs(project, load_revision(project))
 
 
+@pytest.mark.parametrize(
+    ("grow", "side"), [(-0.05, MARKER - 18), (0, MARKER), (0.05, MARKER + 18)]
+)
+def test_an_objects_edge_moves_outwards_and_inwards(grow, side):
+    left, top = MARKER_CORNER_ON_FIRST_FRAME
+    matte = np.zeros((HIGH, WIDE), np.uint8)
+    matte[top : top + MARKER, left : left + MARKER] = 255
+    thing = SoftObject(at=(0.6, 0.5), soft=0, grow=grow)
+    cut_out = SimpleNamespace(matte_at=lambda _: matte)
+    shown = zones.Window(None, thing, (WIDE, HIGH), None, cut_out).at(0)
+    middle_row = shown[top + MARKER // 2] > 127
+    assert np.count_nonzero(middle_row) == side
+
+
 def collage_behind_the_marker(cell_clip, to=1):
     cell = {"clip": cell_clip, "in": 0, "lands": 0}
     cell["box"] = {"width": 0.5, "height": 0.5}

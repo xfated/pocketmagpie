@@ -1,10 +1,16 @@
-from typing import ClassVar
+from typing import Annotated, ClassVar
 
 from pydantic import Field
 
 from pocketmagpie.cutouts import Of, Target
 from pocketmagpie.sam import Guess
 from pocketmagpie.state import Fraction, State
+
+Grow = Annotated[float, Field(ge=-0.05, le=0.2)]
+GROW_HELP = (
+    "Moves the cut-out's edge outwards, a part of the height. Below 0 trims it, which "
+    "takes off a rim of the old background."
+)
 
 
 class PointedObject(State):
@@ -57,9 +63,6 @@ class SoftObject(PointedObject):
     soft: Fraction = Field(
         default=0.01, description="The width of the edge, a part of the height."
     )
-    grow: Fraction = Field(
-        default=0,
-        le=0.2,
-        exclude_if=lambda grown: grown == 0,
-        description="Grows the cut-out's edge outwards, a part of the height.",
+    grow: Grow = Field(
+        default=0, exclude_if=lambda grown: grown == 0, description=GROW_HELP
     )
