@@ -34,6 +34,18 @@ Four edits by four makers are few. Treat a number as a start, not a law.
   off the split line, one panel leads.
 - Cut-outs that look pasted: [colour, light and shadow](https://dev.to/miatanaka/why-composited-people-look-pasted-lighting-and-color-coherence-111o).
 
+**Sound effects**
+- Measured, not heard, in three of the four skilled edits: a click for each fast shot, a high blip for each tile in the picture's own
+  rhythm (every 0.078 s while the song steps at 0.122), a tick for each silhouette, the song down by about 20 dB before a door opens.
+- [Zella](https://zellahq.com/blog/sound-design-at-cuts-whoosh-impact-riser/) and
+  [CreatorsSuite](https://creatorssuite.ai/blog/how-to-add-sound-effects-to-a-video): the whoosh peaks in the middle of the move, the impact sits on the
+  frame, the riser ends on the moment, and not every cut gets a sound. Zella also quotes a tool that keeps effects four
+  seconds apart. That is left out: skilled fast runs are far denser.
+- Early or late: [a study of audio and picture](https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2015.00736/full) cites
+  about 75 ms early and 188 ms late as the limits for a hammer. People differ a lot.
+- [Lens Distortions](https://lensdistortions.com/?p=93284): finding the places matters most, and silence between setup and payoff.
+- Clean, real recordings before made ones is the owner's verdict. "The song speaks first" and the advice on phones are own opinion.
+
 **From the owner's verdicts**
 - Colour pop suits distinct colours, lights, strong lines and segments. It doesn't suit people, and trees are messy.
 - A grid without its lines doesn't look like a grid.

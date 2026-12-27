@@ -116,6 +116,34 @@ busy pictures mixed are mud.
 
 An effect that isn't here: ask what it must show to be named, what it takes from the shot, and what stays still.
 
+## Sound effects
+
+**A sound has a source in the picture.** The viewer sees what makes it: a piece that lands, a thing that moves, water,
+fire, a door. If you can't name the source, there is no sound.
+
+- **The song speaks first.** Where its own hit already lands on the move, it is the sound effect. Add one only for
+  what the song doesn't play: the small steps between two hits, a movement with a length, a real noise.
+- **Runs of pieces**: one tiny, dry, high sound for each piece that switches on, exactly in the rhythm of the
+  picture, also when that isn't the song's. All from one family, with small changes in pitch. It is a texture, not a
+  row of events. Skilled edits do this with tiles, silhouettes and very fast cuts.
+- **One big move**: one sound with the size and speed of the move. A slow slide gets a soft rush, a whip a short sharp one.
+  A sound that is bigger than the picture makes the picture look weak.
+- **Real things**: their own noise, from the clip or a real recording: a wave, a burner, a train. It beats a whoosh.
+- **When**: a sharp sound sits on the frame where the thing lands, or a frame late, never early. People forgive a late sound
+  more than an early one. A rush peaks where the movement is fastest, and its tail ends with the move. A riser's
+  source is the hit that it leads into, and it stops there: one that leads to nothing is a broken promise.
+- **How loud**: under the song, so that it is missed when it is gone but not noticed when it is there. A tick needs a gap in the
+  song's high tones, not more volume. Phones don't play deep tones: a low boom needs a middle part too.
+- **Silence is a tool.** Rests and quiet views stay free of effects, and nothing covers sung or
+  spoken words. Before the biggest moment the song can dip,
+  so that a small real sound, such as a latch, carries it.
+- **Not every join.** Leave out the sound of most plain cuts. The same whoosh twice in a row is a habit, not a choice.
+- Clean sounds only, with no grain or distortion unless the picture has it too, such as a projector.
+
+You can't hear. Judge place, source, kind, length and level from the plan and from measurements: loudness over time,
+a picture of the sound, and the frame where the thing lands. Never say that something sounds good. For a sound,
+**keep** means only that a person should now listen to it.
+
 ## Judge a finished piece
 
 Look at the picture before you read what was meant.
@@ -143,5 +171,5 @@ Give each effect one verdict:
   shot could carry instead.
 - **drop**: a clean cut is better here.
 
-Say how sure you are. You see stills and hear nothing, so rhythm and sound are guesses unless they were measured.
+Say how sure you are. You see stills and hear nothing, so rhythm is a guess unless it was measured.
 Don't be kind, and don't invent faults.
