@@ -43,7 +43,13 @@ def index(monkeypatch):
     def use(**entries):
         made = {
             name.replace("_", " "): effects_fit.Entry.model_validate(
-                {"places": ["moment"], "bold": 2, "plain": f"About {name}"} | entry
+                {
+                    "places": ["moment"],
+                    "moves": ["stays_still"],
+                    "bold": 2,
+                    "plain": f"About {name}",
+                }
+                | entry
             )
             for name, entry in entries.items()
         }
@@ -93,6 +99,82 @@ def dislike(name):
 
 def test_every_recipe_has_an_entry_and_no_entry_is_without_a_recipe():
     assert set(effects_fit.index()) == set(effect_recipes.recipes())
+
+
+def test_every_word_for_how_an_effect_moves_covers_several_effects():
+    used = Counter(
+        word for entry in effects_fit.index().values() for word in set(entry.moves)
+    )
+    assert set(used) == set(get_args(effects_fit.Movement))
+    assert min(used.values()) >= 3
+
+
+def test_every_word_for_how_an_effect_moves_is_told_in_a_few_plain_words():
+    assert set(effects_fit.MOVES) == set(get_args(effects_fit.Movement))
+    assert max(len(meaning.split()) for meaning in effects_fit.MOVES.values()) <= 8
+
+
+@pytest.mark.parametrize(
+    "word, expected",
+    [
+        (
+            "swipes",
+            [
+                "Whip",
+                "Negative whip",
+                "Slide over",
+                "Spray lifts the scene",
+                "Balloon lifts the scene",
+                "Caught on a head",
+                "Fast-cut burst",
+                "35mm film strip, wide",
+                "35mm film strip, upright",
+                "Over the top",
+                "Soft lift",
+            ],
+        ),
+        (
+            "spins",
+            [
+                "Tiny planet",
+                "Reflection dive",
+                "Spin through",
+            ],
+        ),
+        (
+            "freezes",
+            [
+                "Open along lines",
+                "Object on a colour, with blocks",
+                "Paper stars behind a newsprint cut-out",
+                "Freeze and introduce",
+                "Photo viewfinder and click",
+                "Instant photo",
+                "Film camera viewfinder, wide",
+                "Film camera viewfinder, upright",
+                "Held picture",
+            ],
+        ),
+    ],
+)
+def test_a_change_to_what_swipes_spins_or_freezes_is_noticed(word, expected):
+    index = effects_fit.index()
+    assert [name for name in index if word in index[name].moves] == expected
+
+
+@pytest.mark.parametrize(
+    "word, expected",
+    [
+        ("moves_across", ["Passer-by wipe", "Title wipe", "Light sweep"]),
+        ("zooms", ["Zoom-through", "Snap zoom", "Slow push", "Punch on a hit"]),
+        ("flashes", ["Flash cut", "Flash on a beat", "Negative whip", "Neon title"]),
+        ("shakes", ["Gate weave", "VHS", "Glitch hit", "Hand-drawn circle"]),
+        ("tears", ["Tear to the next place", "Torn edge", "Torn opening"]),
+    ],
+)
+def test_an_effect_says_the_movement_that_one_would_rule_it_out_by(word, expected):
+    index = effects_fit.index()
+    assert [name for name in expected if word not in index[name].moves] == []
 
 
 def test_the_index_asks_only_for_what_a_shot_can_have():
@@ -755,3 +837,28 @@ def test_a_taste_note_that_names_an_effect_changes_no_list(planned, index):
     found = fit()
     assert found["loved"] == []
     assert sorted(names(found["effects"])) == ["Clones", "Tide"]
+
+
+def test_the_menu_lists_every_effect_once_apart_from_disliked_ones(index):
+    index(
+        glass_door={"places": ["join", "moment"]},
+        slow_sun={},
+        torn_map={"places": ["join"]},
+        thin_letters={"kind": "text style"},
+    )
+    effect_choices.choose(["torn map"], "disliked", is_own_name=True)
+    (menu,) = every_page("effects-menu")
+    assert [row["name"] for row in menu["transitions"]] == ["glass door"]
+    assert [row["name"] for row in menu["effects"]] == ["slow sun"]
+
+
+def test_the_menu_follows_what_the_user_said_for_this_kind_of_video(index):
+    index(**{"Snap-in": {}, "Grid build": {"shape": "wide"}})
+    effect_choices.choose(["Snap-in"], "disliked", ["funny"])
+    effect_choices.choose(["Grid build"], "sometimes", condition="At dusk")
+    (cinematic,) = every_page("effects-menu", "--video-type", "cinematic")
+    (funny,) = every_page("effects-menu", "--video-type", "funny")
+    assert [row["name"] for row in cinematic["effects"]] == ["Grid build", "Snap-in"]
+    (grid,) = funny["effects"]
+    assert (grid["choice"], grid["condition"]) == ("sometimes", "At dusk")
+    assert grid["only_for"] == "wide"

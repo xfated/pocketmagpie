@@ -31,6 +31,34 @@ VideoShape = Literal["wide", "upright"]
 Behind = Literal["dark", "bright", "mixed", "busy"]
 Kind = Literal["effect", "text style", "text animation"]
 Job = Literal["hit", "soft", "carry", "notice", "remember", "play"]
+Movement = Literal[
+    "swipes",
+    "moves_across",
+    "zooms",
+    "spins",
+    "tilts",
+    "flashes",
+    "fades",
+    "shakes",
+    "stutters",
+    "blurs",
+    "tears",
+    "breaks_up",
+    "pops",
+    "grows",
+    "shrinks",
+    "follows",
+    "draws",
+    "flies",
+    "bends",
+    "glows",
+    "changes_colour",
+    "repeats",
+    "changes_speed",
+    "freezes",
+    "stays_still",
+    "only_sound",
+]
 Has = Literal[
     "words",
     "place_names",
@@ -78,6 +106,34 @@ JOBS: dict[Job, str] = {
     "notice": "point the eye at one thing",
     "remember": "bring back an earlier place or time",
     "play": "make them smile",
+}
+MOVES: dict[Movement, str] = {
+    "swipes": "the whole picture slides or whips away",
+    "moves_across": "something or light passes over the picture",
+    "zooms": "the view moves closer or further away",
+    "spins": "the picture turns round or rolls over",
+    "tilts": "a picture or word swings at an angle",
+    "flashes": "a sudden blink or burst of light",
+    "fades": "something slowly appears, disappears or changes",
+    "shakes": "the picture or a line trembles",
+    "stutters": "movement goes in jerky steps",
+    "blurs": "the picture goes soft or smears",
+    "tears": "paper or the picture rips",
+    "breaks_up": "the picture splits into blocks or pieces",
+    "pops": "something suddenly appears or disappears",
+    "grows": "something gets bigger or opens up",
+    "shrinks": "something gets smaller",
+    "follows": "something stays with a moving thing",
+    "draws": "lines or shapes draw themselves",
+    "flies": "something flies through the air",
+    "bends": "shapes bend, stretch or ripple",
+    "glows": "light shines or spreads softly",
+    "changes_colour": "colours change or look different",
+    "repeats": "copies or a moment show again",
+    "changes_speed": "time runs faster or slower",
+    "freezes": "the film stops for a moment",
+    "stays_still": "something simply stands there",
+    "only_sound": "only something to hear",
 }
 BEHIND: dict[Behind, str] = {
     "dark": "calm and dark or dim",
@@ -214,6 +270,7 @@ class Entry(State):
     jobs: list[Job] = Field(default_factory=list)
     shape: VideoShape | None = None
     looks: list[str] = Field(default_factory=list)
+    moves: list[Movement] = Field(min_length=1, max_length=3)
     bold: int = Field(ge=HELPER, le=3)
     plain: str = Field(min_length=1)
 
@@ -485,6 +542,38 @@ def _liked_own_names(
         for key, each in choices.items()
         if each.choice != "disliked" and key not in elsewhere
     ]
+
+
+def menu(video_types: Sequence[str] = ()) -> dict[str, list[dict[str, Any]]]:
+    choices = {
+        effect_choices.name_key(each.effect): each
+        for each in effect_choices.for_video(video_types)
+    }
+
+    def choice_of(name: str) -> EffectChoice | None:
+        return choices.get(effect_choices.name_key(name))
+
+    offered = {
+        name: entry
+        for name, entry in sorted(index().items())
+        if entry.kind == "effect"
+        and not ((choice := choice_of(name)) and choice.choice == "disliked")
+    }
+
+    def rows(of_joins: bool) -> list[dict[str, Any]]:
+        return [
+            {
+                "name": name,
+                "plain": entry.plain,
+                "recipe": effect_recipes.recipe_row(name, entry.plain)["recipe"],
+            }
+            | ({"only_for": entry.shape} if entry.shape else {})
+            | (_answered(choice) if (choice := choice_of(name)) else {})
+            for name, entry in offered.items()
+            if ("join" in entry.places) == of_joins
+        ]
+
+    return {"transitions": rows(of_joins=True), "effects": rows(of_joins=False)}
 
 
 def fit(

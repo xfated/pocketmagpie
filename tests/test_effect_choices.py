@@ -57,7 +57,12 @@ def planned(tmp_path):
 def index(monkeypatch):
     def use(*names):
         made = {
-            name: effects_fit.Entry(places=["moment"], bold=2, plain=f"About {name}")
+            name: effects_fit.Entry(
+                places=["moment"],
+                moves=["stays_still"],
+                bold=2,
+                plain=f"About {name}",
+            )
             for name in names
         }
         monkeypatch.setattr(effects_fit, "index", lambda: made)

@@ -33,11 +33,15 @@ also lists the recordings (`recordings`).
 
 | Group | For | Kinds |
 |---|---|---|
-| motion and hits | a change in the picture: a cut, a landing, a small detail | `whoosh`, `swish`, `riser`, `reverse_swell`, `hit`, `thump`, `boom`, `whoomp`, `tick`, `click`, `pop`, `shutter`, `sparkle`, `ting`, `glitch` |
+| motion and hits | a change in the picture: a cut, a landing, a small detail | `whoosh`, `swish`, `riser`, `rising_ring`, `whine`, `reverse_swell`, `hit`, `thump`, `boom`, `whoomp`, `tick`, `click`, `blip`, `pop`, `shutter`, `sparkle`, `ting`, `glitch` |
 | cinematic | trailer weight: builds, big arrivals, falls, tension | `impact`, `braam`, `sub_drop`, `downer`, `drone`, `tonal_riser`, `reverse_cymbal`, `ping`, `sting`, `heartbeat`, `whip`, `ringing` |
 | vlog and retro | jokes, on-screen text and prices, rewinds, old film and tape looks | `beep`, `scratch`, `tape_stop`, `rewind`, `typing`, `cash_register`, `buzzer`, `static`, `projector`, `vinyl`, `clock`, `shimmer`, `chime` |
 | nature and people | the sound of the place, water, weather, birds and insects, a crowd's applause | `rain`, `thunder`, `waves`, `wind`, `crickets`, `drip`, `applause`, `birds`, `stream`, `waterfall`, `underwater` |
 
+- `blip` once for each tile or piece as it switches on, at the same moment, near -6; `whine`
+  during a push in or a moving map, near -22; `rising_ring` from the loudest moment of a
+  whoosh, near -22. They are pure high tones, so louder soon hurts, and a phone speaker may
+  play them faintly.
 - Stack sounds for a big moment, as trailer editors do: a build that ends on the cut, a hit
   on it for the attack and a `sub_drop` under it for weight. Give each a job and turn the
   lower layers down; two sounds in the same band only blur each other.

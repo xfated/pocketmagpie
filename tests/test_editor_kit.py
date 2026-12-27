@@ -68,6 +68,7 @@ def test_each_subagent_keeps_the_kit_limits(agent):
     guides = {
         "clip-reader": "study-clips",
         "planner": "pitch",
+        "editing-planner": "pitch",
         "builder": "explore",
         "reviewer": "judge-draft",
         "viewer": "judge-draft",

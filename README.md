@@ -133,6 +133,21 @@ Other things you can ask for:
 - "Which song would suit this video?" Claude searches the web for songs by what they are about,
   their lyrics or what is trending. Put a recording of the one you like in your folder.
 
+## Two directors
+
+Claude plans each video in one of two ways. Say which you want, or Claude asks:
+
+| | Story first | Editing first |
+|---|---|---|
+| Starts from | your best shots and what happened | one editing idea, such as places that arrive piece by piece |
+| Then | tells a story, with a few big moments and clean cuts between | picks only the shots that suit the idea |
+| Joins | mostly clean cuts | nearly all special, each one different, in time with the song |
+| Good for | memories, people, real moments | showing off a trip with an edit that people watch twice |
+| Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people |
+
+Story first is what you get when you don't choose. "Editing first" learns most from videos you like, so
+add one or two.
+
 ## Several videos from the same clips
 
 A workflow is one direction for your footage, such as a quiet story of two people or a fast, grand

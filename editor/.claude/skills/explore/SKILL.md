@@ -15,7 +15,7 @@ How many paths there are is the user's choice for each project, and is asked wit
 ## 1. One plan for each path
 
 - The brief is confirmed, the clips are studied, and the song, length and format are set.
-- Start one `planner` for each path, one after the other (pitch, section 1). Each path can follow an
+- Start one `planner`, or `editing-planner` when the brief's `director` is `editing_first`, for each path, one after the other (pitch, section 1). Each path can follow an
   inspiration video more or less closely: tell the planner how closely its own does.
 
 Send the user the ideas in one message, a name and one sentence each, and go on without
@@ -55,5 +55,5 @@ Leave the other workflows as they are. The user can come back to them.
 
 Read its plan (`pmag plan show <plan id> --json`, with the new id if the builder reports one) and the
 builder's list of what to fix first. Then improve it in rounds as the one-pass skill says in section 3,
-starting with that list, until it holds. The idea stays the one they picked: make it cleaner, and don't
+starting with that list, until it holds. Add the sounds that the plan names for its joins: the rough draft has none. The idea stays the one they picked: make it cleaner, and don't
 make it another video.

@@ -12,7 +12,8 @@ skill says how, and the other skills cover each part of the work.
   `motion` sheets and `sheets` of `pmag reference`, and the `sheet` of `pmag reference parts` and `keep`.
 - Agree the brief before looking at footage, except for grade-folder, which makes no video.
   Plan the video before looking at any effect: a `planner` subagent makes the plan in plain words
-  from the highlights, and you match it to the tools after that (pitch).
+  from the highlights, and you match it to the tools after that (pitch). When the brief's `director` is
+  `editing_first`, an `editing-planner` makes it.
   When the brief's `paths` is 2 or more, a `builder` subagent makes a rough draft of each plan on its own
   workflow, and the user picks one to refine (explore). Otherwise pitch before building, and build only
   the pitch the user chose. When the user asks for a
@@ -66,7 +67,7 @@ skill says how, and the other skills cover each part of the work.
 - Always say no when a tool or skill offers to send usage data, feedback or a usage check.
 - Qwen, the video model on this Mac, watches the clips in the background and you read its
   notes (study-clips). Start clip-reader subagents only when the user asks for them, one at
-  a time unless the user asks for more. They keep these rules. Start a `planner` for each plan without asking, and one `builder` for each path of the explore
+  a time unless the user asks for more. They keep these rules. Start a `planner` or `editing-planner` for each plan without asking, and one `builder` for each path of the explore
   skill, side by side, a `viewer` for the hard moves of the edit (build-edit) and for each draft, and a `reviewer` before the user gets a finished draft
   (judge-draft). Start no other subagent.
 - Before the watch queue, a render or any subagent, read `pmag health --json`. If `room`
