@@ -132,7 +132,7 @@ def boxes(
         ),
     ],
 ) -> str:
-    """Level boxes that appear at their own times: each is white from the frame it lands to the inset's end, or to the frame before until. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. The inset's flash paints only the box that just landed. pmag edit join writes these for you."""
+    """Level boxes that appear at their own times: each is white from the frame it lands to the inset's end, or to the frame before until. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. The inset's flash paints only the box that just landed. pmag edit join and pmag edit pop write these for you."""
     assert on.source
     drawn = [
         found

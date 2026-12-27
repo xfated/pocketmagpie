@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import colour, inset_canvas, mattes, moves, shadows, steady, timing
-from pocketmagpie.cutouts import HALF, cut_out_size, load_saved
+from pocketmagpie.cutouts import HALF, cut_out_size
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
     Blend,
@@ -45,7 +45,9 @@ from pocketmagpie.mattes.subject import (
     Piece,
     cut_out_places,
     dilated,
+    load_each_once,
     saved_paths,
+    shown_on,
 )
 from pocketmagpie.project import BEHIND_BLUR, Framing, Look
 from pocketmagpie.proxies import proxy_size, reads_original
@@ -1510,7 +1512,7 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
     )
     settings = inset.matte.settings
     pieces = [Piece.model_validate(each) for each in settings["pieces"]]
-    cuts = [load_saved(path) for path in saved_paths(on, source, pieces)]
+    cuts = load_each_once(saved_paths(on, source, pieces))
     numbers = [cut_out_places(on, source, cut) for cut in cuts]
     size = box_pixels(inset, scene.frame, inset.box.drawn_scale())
     framing = _framing(inset, file, scene, inset.crops.get(scene.format), size)
@@ -1522,7 +1524,7 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
         landed = [
             cut.matte(shown[frame - layer.first])
             for piece, cut, shown in zip(pieces, cuts, numbers, strict=True)
-            if frame >= max(frame_at(piece.lands, scene.fps), layer.first)
+            if shown_on(piece, frame, layer.first, scene.fps)
         ]
         if not landed:
             return None

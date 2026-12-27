@@ -42,6 +42,7 @@ from pocketmagpie import (
     moves,
     pipeline,
     places,
+    pops,
     recipe_apply,
     recommend,
     reference_parts,
@@ -3269,6 +3270,127 @@ def edit_join(
         return
     where = f"{done.alternative}, revision {done.revision}"
     say(f"Joined at {done.cut:g} s with insets {listed}. Now at {where}.")
+
+
+@edits.command("pop")
+def edit_pop(
+    number: Annotated[
+        int, typer.Argument(help="The number of the shot in the reel, from 1.")
+    ],
+    pieces: Annotated[
+        str, typer.Option(help=f"What gets its picture back: {joins.PIECES_HELP}.")
+    ],
+    box: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="With boxes: x,y,width,height, centre and parts of the frame."
+        ),
+    ] = None,
+    at: Annotated[
+        list[str] | None,
+        typer.Option(help="With objects: x,y of a point on a thing of the shot."),
+    ] = None,
+    of: Annotated[
+        joins.ObjectKind, typer.Option(help="With objects: what the points are on.")
+    ] = "things",
+    cells: Annotated[
+        str | None,
+        typer.Option(
+            help="With objects: round them to a grid, such as 9x16. The cells of a "
+            "piece that goes off go with it at once."
+        ),
+    ] = None,
+    seed: Annotated[int, typer.Option(min=0, help="Another seed, other blocks.")] = 0,
+    steps: Annotated[
+        str | None,
+        typer.Option(
+            help="Which pieces are on in each step: / between steps, + within one, - "
+            "for none, all for all, such as '1 / - / 1+3 / all'. Pieces are numbered "
+            "as given, a grid in reading order. Left out: each alone in turn, once."
+        ),
+    ] = None,
+    start: Annotated[
+        str | None,
+        typer.Option(
+            help="When the shot goes dull: reel seconds or a beat such as 8b. Left "
+            "out: the shot's start."
+        ),
+    ] = None,
+    every: Annotated[
+        str,
+        typer.Option(
+            help="When the steps begin: hits (the song hits from the start on), "
+            "seconds apart such as 0.2, or reel times and beats such as 3.5,12b, one "
+            "for each step and one more, when the whole shot comes back."
+        ),
+    ] = joins.HITS,
+    rest: Annotated[
+        str,
+        typer.Option(
+            help="What the shot is where no piece is on: dull, grey, dark, or a "
+            "colour such as black or #c8102e."
+        ),
+    ] = pops.DULL,
+    flash: Annotated[
+        str | None,
+        typer.Option(
+            help="A colour each piece flashes as it comes on. Left out: none."
+        ),
+    ] = None,
+    flash_seconds: Annotated[
+        float | None, typer.Option(help="How long it flashes, 0.04 if left out.")
+    ] = None,
+    replace: Annotated[
+        bool, typer.Option(help="Take out what an earlier pop put on this shot.")
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print what would be added only.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Pop parts of one shot: it goes dull, and pieces of it get their picture back.
+
+    The pieces go on, off and on again in steps, then the whole shot is back. Pieces are
+    any objects, boxes or blocks of the shot itself. Written as one effect under the
+    insets that dulls the shot and one inset of the same shot over it, in a new revision.
+    Cut-outs for objects are made by pmag draft, or by the pmag cutouts commands a render
+    prints.
+
+    pmag edit pop 2 --pieces objects --at 0.3,0.6 --at 0.7,0.5 --every 0.2
+
+    pmag edit pop 2 --pieces grid:3x3 --steps '1+9 / 5 / - / 3+7 / all' --rest black
+    """
+    wanted = pops.Wanted(
+        pieces,
+        box or [],
+        at or [],
+        of,
+        cells,
+        seed,
+        steps,
+        start,
+        every,
+        rest,
+        flash,
+        flash_seconds,
+        replace,
+    )
+    done = pops.pop(announced_folder(), number, wanted, dry_run)
+    if as_json:
+        _print_json(done.model_dump(mode="json", exclude_none=True))
+        return
+    for warning in done.warnings:
+        say(f"Warning: {warning}")
+    if dry_run:
+        say("Would add:")
+        for each in done.added or []:
+            say(json.dumps(each))
+        return
+    where = f"{done.alternative}, revision {done.revision}"
+    say(
+        f"Popped {len(done.steps)} steps, with the whole shot back at {done.back:g} s. "
+        f"Now at {where}."
+    )
 
 
 @edits.command("pin")

@@ -2,7 +2,7 @@ import math
 from collections.abc import Callable, Iterator, Sequence
 from itertools import pairwise
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import cv2
 import numpy as np
@@ -89,6 +89,24 @@ def is_counted(inset: Inset) -> bool:
     return inset.window
 
 
+def is_window_of_pieces(inset: Inset) -> bool:
+    box = inset.box
+    full = (box.x, box.y, box.width, box.height, box.scale) == (0.5, 0.5, 1, 1, 1)
+    return inset.window and full and inset.matte is not None and is_counted(inset)
+
+
+def lies_in_its_own_shot(
+    inset: Inset, file: str, begins: Frame, ends: Frame, fps: float
+) -> bool:
+    starts, stops = frame_at(inset.from_, fps), frame_at(inset.to, fps)
+    return (
+        is_window_of_pieces(inset)
+        and inset.file == file
+        and begins <= starts
+        and stops < ends
+    )
+
+
 def has_pieces(cut: Revision) -> bool:
     return any(map(is_counted, cut.insets))
 
@@ -137,7 +155,8 @@ def measure(
         return Landings()
     borders = shot_frames(cut.clips, fps)[1]
     pieces = [*_pieces(folder, cut, size, fps, borders[-1])]
-    groups = _groups(pieces)
+    returns = [*_returns(cut, pieces, borders, (size.width, size.height), fps)]
+    groups = _groups([*pieces, *returns])
     handovers = [*_handovers(cut, pieces, borders, fps)]
     reel = _Reel(fps, borders, _breaks(cut, groups, borders, fps))
     frames = _frames_needed(reel, groups, handovers)
@@ -248,6 +267,39 @@ class _Rectangle(NamedTuple):
         return found
 
 
+def _returns(
+    cut: Revision,
+    pieces: Sequence[Piece],
+    borders: list[Frame],
+    box: tuple[int, int],
+    fps: float,
+) -> Iterator[Piece]:
+    for number, inset in enumerate(cut.insets, 1):
+        own = [each for each in pieces if each.inset == number]
+        if not own or not _pops_a_shot(cut, inset, borders, fps):
+            continue
+        back = frame_at(inset.to, fps)
+        still_on = [each for each in own if each.shown_at(back - 1)]
+        yield Piece(number, 0, back, None, _all_but(still_on, back - 1, box))
+
+
+def _pops_a_shot(cut: Revision, inset: Inset, borders: list[Frame], fps: float) -> bool:
+    return any(
+        lies_in_its_own_shot(inset, clip.file, begins, ends, fps)
+        for clip, (begins, ends) in zip(cut.clips, pairwise(borders), strict=True)
+    )
+
+
+def _all_but(pieces: Sequence[Piece], on: Frame, box: tuple[int, int]) -> Region:
+    def region(frame: Frame) -> Mask:
+        covered = _union(pieces, on)
+        width, height = box
+        everything = np.ones((height, width), bool)
+        return everything if covered is None else everything & ~covered
+
+    return region
+
+
 def _subject_pieces(
     folder: Folder,
     cut: Revision,
@@ -258,9 +310,12 @@ def _subject_pieces(
     fps: float,
 ) -> Iterator[Piece]:
     assert inset.matte
-    for place, piece in enumerate(inset.matte.settings["pieces"], 1):
+    listed = inset.matte.settings["pieces"]
+    for place, piece in enumerate(listed, 1):
         alone = inset.matte.model_copy(
-            update={"settings": inset.matte.settings | {"pieces": [piece]}}
+            update={
+                "settings": inset.matte.settings | {"pieces": [_cut_as(piece, listed)]}
+            }
         )
         layer = compose.Layer(
             inset.model_copy(update={"matte": alone}),
@@ -283,7 +338,25 @@ def _subject_pieces(
             inset_layers=[layer],
         )
         lands = _lands_on(piece["lands"], inset, fps)
-        yield Piece(number, place, lands, None, _cut_out_region(scene, number))
+        until = piece.get("until")
+        yield Piece(
+            number,
+            place,
+            lands,
+            None if until is None else frame_at(until, fps),
+            _cut_out_region(scene, number),
+        )
+
+
+def _cut_as(piece: dict[str, Any], listed: list[dict[str, Any]]) -> dict[str, Any]:
+    timing = ("lands", "until")
+    target = {name: value for name, value in piece.items() if name not in timing}
+    earliest = min(
+        each["lands"]
+        for each in listed
+        if {name: value for name, value in each.items() if name not in timing} == target
+    )
+    return target | {"lands": earliest}
 
 
 def _cut_out_region(scene: compose.Scene, number: int) -> Region:
@@ -313,6 +386,8 @@ def _handovers(
     for number, inset in enumerate(cut.insets, 1):
         own = [each for each in pieces if each.inset == number]
         shown = _frame_range(inset, fps, borders[-1])
+        if _pops_a_shot(cut, inset, borders, fps):
+            continue
         for shot, (clip, (begins, ends)) in enumerate(
             zip(cut.clips, pairwise(borders), strict=True), 1
         ):
@@ -329,6 +404,8 @@ def _handovers(
             before = shown.stop - 1 if hands_over_later else min(begins, shown.stop) - 1
             after = shown.stop if hands_over_later else begins
             landed = [each for each in own if each.shown_at(before)]
+            if not landed:
+                continue
             yield _Handover(begins, shot, number, before, after, landed)
             break
 
@@ -342,7 +419,13 @@ def _breaks(
         for group in groups
         if (flash := cut.insets[group.inset - 1].flash)
     }
-    return {*borders, *ends, *flashes, *(group.frame for group in groups)}
+    goes = {
+        each.until
+        for group in groups
+        for each in group.pieces
+        if each.until is not None
+    }
+    return {*borders, *ends, *flashes, *goes, *(group.frame for group in groups)}
 
 
 def _frames_needed(

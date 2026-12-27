@@ -1837,6 +1837,27 @@ Join two shots piece by piece: pieces of the next shot land before the cut. Mix 
 - `--dry-run` (bool): Print the insets and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag edit pop
+
+Pop parts of one shot: it goes dull, and pieces of it get their picture back. The pieces go on, off and on again in steps, then the whole shot is back. Pieces are any objects, boxes or blocks of the shot itself. Written as one effect under the insets that dulls the shot and one inset of the same shot over it, in a new revision. Cut-outs for objects are made by pmag draft, or by the pmag cutouts commands a render prints. pmag edit pop 2 --pieces objects --at 0.3,0.6 --at 0.7,0.5 --every 0.2 pmag edit pop 2 --pieces grid:3x3 --steps '1+9 / 5 / - / 3+7 / all' --rest black
+
+- `<number>` (int, required): The number of the shot in the reel, from 1.
+- `--pieces` (str, required): What gets its picture back: strips:6 (full height, side by side), rows:4, grid:3x5 (columns x rows), blocks:8 (random sizes), boxes (with --box) or objects (with --at).
+- `--box` (list[str]): With boxes: x,y,width,height, centre and parts of the frame.
+- `--at` (list[str]): With objects: x,y of a point on a thing of the shot.
+- `--of` (people|things, default things): With objects: what the points are on.
+- `--cells` (str): With objects: round them to a grid, such as 9x16. The cells of a piece that goes off go with it at once.
+- `--seed` (int range): Another seed, other blocks.
+- `--steps` (str): Which pieces are on in each step: / between steps, + within one, - for none, all for all, such as '1 / - / 1+3 / all'. Pieces are numbered as given, a grid in reading order. Left out: each alone in turn, once.
+- `--start` (str): When the shot goes dull: reel seconds or a beat such as 8b. Left out: the shot's start.
+- `--every` (str, default hits): When the steps begin: hits (the song hits from the start on), seconds apart such as 0.2, or reel times and beats such as 3.5,12b, one for each step and one more, when the whole shot comes back.
+- `--rest` (str, default dull): What the shot is where no piece is on: dull, grey, dark, or a colour such as black or #c8102e.
+- `--flash` (str): A colour each piece flashes as it comes on. Left out: none.
+- `--flash-seconds` (float): How long it flashes, 0.04 if left out.
+- `--replace, --no-replace` (bool): Take out what an earlier pop put on this shot.
+- `--dry-run` (bool): Print what would be added only.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag edit pin
 
 Keep a clip when the reel is cut again.
@@ -3168,7 +3189,7 @@ Examples:
 
 ### boxes
 
-Level boxes that appear at their own times: each is white from the frame it lands to the inset's end, or to the frame before until. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. The inset's flash paints only the box that just landed. pmag edit join writes these for you.
+Level boxes that appear at their own times: each is white from the frame it lands to the inset's end, or to the frame before until. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. The inset's flash paints only the box that just landed. pmag edit join and pmag edit pop write these for you.
 
 - `boxes` (required): {"description": "The boxes that appear one by one: {x, y, width, height, lands, until}. x and y are the box's centre.", "items": {"$ref": "#/$defs/Box"}, "maxItems": 256, "minItems": 1, "type": "array"}
 - Shared: ease, way, from, to
@@ -3254,9 +3275,9 @@ Examples:
 
 ### subject
 
-Real objects cut out of the inset's own clip, which snap in one by one: a piece shows the inset where its object is, from the time it lands. White where the landed objects are, black elsewhere. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. A frozen inset (freeze) holds one frame so that nothing has to move with the objects.
+Real objects cut out of the inset's own clip, which snap in one by one: a piece shows the inset where its object is, from the time it lands to the inset's end, or to the frame before until. White where the landed objects are, black elsewhere. Works only as an inset's matte, and the pace settings (ease, way, from, to) change nothing and are refused. A frozen inset (freeze) holds one frame so that nothing has to move with the objects.
 
-- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, and what it is `of`; pieces with the same `lands` snap in as one. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 24, "minItems": 1, "type": "array"}
+- `pieces` (required): {"description": "The objects of the inset's clip that snap in, each with its point `at`, the reel time it `lands`, optionally `until` it goes again, and what it is `of`; pieces with the same `lands` snap in as one, and one object needs one cut-out however often it is listed. Their cut-outs must be saved first with `pmag cutouts <clip> --start <s> --end <e> --of things --at x,y` (`--of people` for a person); a render without them refuses and prints the exact command for each piece.", "items": {"$ref": "#/$defs/Piece"}, "maxItems": 48, "minItems": 1, "type": "array"}
 - `dilate`: {"default": 0, "description": "Grows every cut-out's edge, a part of the picture's height. 0 is as cut.", "maximum": 1, "minimum": 0, "type": "number"}
 - `ahead`: {"anyOf": [{"enum": ["left", "right", "up", "down"], "type": "string"}, {"type": "null"}], "default": null, "description": "Also shows everything on this side of the objects, the side they move towards: left, right, up or down. For a passer-by wipe: cut to the next shot, and lay over it an inset of the clip before with this matte, so the next shot appears behind the passer-by's trailing edge. All of the inset shows until the object is first seen, and none of it once it has gone. Each object's edge is drawn steadily, one place for each row, and only ever moves that way. Every piece lands at the inset's start, and it is refused with freeze and with the inset's flash."}
 - `smooth`: {"default": 0.2, "description": "Only with ahead: the time over which the edge is steadied, in seconds. An even walk keeps its place at any value, while the shake of the cut-out's edge goes. 0 follows the edge of each frame as it is cut.", "maximum": 1, "minimum": 0, "type": "number"}

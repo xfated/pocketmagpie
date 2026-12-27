@@ -276,3 +276,13 @@ def test_a_judged_landing_off_the_hit_is_an_optional_note():
     [note] = notes
     assert note.detail.startswith("Inset 2 lands 0.12 s before the hit. Fix:")
     assert "1.12 s" in note.detail
+
+
+def test_a_piece_that_has_gone_before_the_cut_does_not_arrive(folder):
+    build(window())
+    cut = load_revision(folder)
+    gone = piece_landings.Piece(1, 1, 9, 12, lambda frame: None)
+
+    found = list(piece_landings._handovers(cut, [gone], [0, 15, 33], FPS))
+
+    assert found == []

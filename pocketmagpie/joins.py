@@ -21,6 +21,7 @@ from pocketmagpie.order import (
     landing_groups,
     ranked_points,
 )
+from pocketmagpie.piece_landings import is_window_of_pieces
 from pocketmagpie.presets import presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import kept_clips
@@ -122,7 +123,7 @@ class Join(State):
     added: list[dict[str, Any]] | None = None
 
 
-def _numbers(text: str, count: int, option: str, form: str) -> list[float]:
+def numbers_of(text: str, count: int, option: str, form: str) -> list[float]:
     try:
         found = [float(each) for each in text.split(",")]
     except ValueError:
@@ -140,7 +141,7 @@ def _box_piece(x: float, y: float, width: float, height: float) -> Piece:
 
 
 def _given_box(text: str) -> Piece:
-    x, y, width, height = _numbers(text, 4, "--box", "x,y,width,height")
+    x, y, width, height = numbers_of(text, 4, "--box", "x,y,width,height")
     if not width or not height:
         raise UserError(f"--box {text!r} has no size. Fix: a width and height above 0")
     return _box_piece(x, y, width, height)
@@ -194,7 +195,7 @@ def layout(wanted: Wanted, aspect: float) -> Layout:
     if kind == "boxes" and wanted.boxes and not size:
         return Layout([_given_box(each) for each in wanted.boxes], None, "given", False)
     if kind == "objects" and wanted.at and not size:
-        points = [tuple(_numbers(each, 2, "--at", "x,y")) for each in wanted.at]
+        points = [tuple(numbers_of(each, 2, "--at", "x,y")) for each in wanted.at]
         pieces = [Piece((x, y), point=(x, y)) for x, y in points]
         return Layout(pieces, None, "given", False)
     raise UserError(
@@ -224,7 +225,7 @@ def _refuse_stray_options(kind: str, wanted: Wanted) -> None:
 
 def grouped(found: Layout, wanted: Wanted) -> list[list[Piece]]:
     order = wanted.order or found.default_order
-    x, y = _numbers(wanted.point, 2, "--from", "x,y")
+    x, y = numbers_of(wanted.point, 2, "--from", "x,y")
     if order in BY_CENTRE or order == "given":
         ranked = (
             list(found.pieces)
@@ -318,7 +319,7 @@ def landing_frames(
     elif re.fullmatch(r"\d*\.?\d+", every):
         frames = _stepped_back(float(every), count, span, covers)
     else:
-        times = [_time(each.strip(), beat_time) for each in every.split(",")]
+        times = [time_of(each.strip(), beat_time) for each in every.split(",")]
         frames = _at_times(
             [frame_at(each, span.fps) for each in times], count, span.cut, covers
         )
@@ -327,15 +328,17 @@ def landing_frames(
     return frames
 
 
-def _time(text: str, beat_time: Callable[[float], Seconds]) -> Seconds:
+def time_of(
+    text: str, beat_time: Callable[[float], Seconds], option: str = "--every"
+) -> Seconds:
     try:
         if text.endswith("b"):
             return beat_time(float(text[:-1]))
         return float(text)
     except ValueError as error:
         raise UserError(
-            f"--every {text!r} can't be read: {error}. Fix: give hits, seconds, or "
-            "reel times and beats such as 3.5,12b"
+            f"{option} {text!r} can't be read: {error}. Fix: give seconds or beats "
+            "such as 3.5 or 12b"
         ) from None
 
 
@@ -367,11 +370,11 @@ COPIED_FRAMING = ("crops", "grade")
 COPIED_PLAYING = ("speed", "reverse", "steady", "remove_flicker")
 
 
-def _copied(part: dict[str, Any], names: Sequence[str]) -> dict[str, Any]:
+def copied(part: dict[str, Any], names: Sequence[str]) -> dict[str, Any]:
     return {name: part[name] for name in names if name in part}
 
 
-def _window(
+def window_inset(
     clip: str, in_: Seconds, span: Span, matte: dict[str, Any]
 ) -> dict[str, Any]:
     return {
@@ -394,7 +397,7 @@ def next_shot_inset(
     still: bool,
 ) -> tuple[dict[str, Any], str | None]:
     source_fps, length = source
-    made = _window(part["clip"], 0, span, matte) | _copied(part, COPIED_FRAMING)
+    made = window_inset(part["clip"], 0, span, matte) | copied(part, COPIED_FRAMING)
     playing = None if still or clip.freeze else playing_in(clip, span, length)
     if playing is None:
         warning = None
@@ -411,33 +414,49 @@ def next_shot_inset(
             "in": first_frame_time(clip, source_fps),
             "freeze": True,
         }, warning
-    return made | {"in": playing} | _copied(part, COPIED_PLAYING), None
+    return made | {"in": playing} | copied(part, COPIED_PLAYING), None
+
+
+class Shown(NamedTuple):
+    piece: Piece
+    lands: Seconds
+    until: Seconds | None = None
+
+    @property
+    def times(self) -> dict[str, Seconds]:
+        until = {} if self.until is None else {"until": self.until}
+        return {"lands": self.lands} | until
+
+
+def matte_of(
+    shown: Sequence[Shown], of: ObjectKind, cells: dict[str, Any] | None
+) -> dict[str, Any]:
+    if shown[0].piece.point is None:
+        boxes = [each.piece.box | each.times for each in shown if each.piece.box]
+        return {"matte": "boxes", "settings": {"boxes": boxes}}
+    pieces = [
+        {"at": list(each.piece.point), **each.times, "of": of}
+        for each in shown
+        if each.piece.point
+    ]
+    made: dict[str, Any] = {"matte": "subject", "settings": {"pieces": pieces}}
+    if cells:
+        made["cells"] = cells
+    return made
 
 
 def _matte(
     landed: list[tuple[int, list[Piece]]], span: Span, wanted: Wanted
 ) -> dict[str, Any]:
-    if landed[0][1][0].point is None:
-        boxes = [
-            piece.box | {"lands": span.seconds(frame)}
-            for frame, group in landed
-            for piece in group
-            if piece.box
-        ]
-        return {"matte": "boxes", "settings": {"boxes": boxes}}
-    pieces = [
-        {"at": list(piece.point), "lands": span.seconds(frame), "of": wanted.of}
-        for frame, group in landed
-        for piece in group
-        if piece.point
+    shown = [
+        Shown(piece, span.seconds(frame)) for frame, group in landed for piece in group
     ]
-    made: dict[str, Any] = {"matte": "subject", "settings": {"pieces": pieces}}
-    if wanted.cells:
-        made["cells"] = _cells(wanted.cells)
-    return made
+    return matte_of(shown, wanted.of, cells_of(wanted.cells))
 
 
-def _cells(text: str) -> dict[str, int]:
+def cells_of(text: str | None) -> dict[str, int] | None:
+    if not text:
+        return None
     found = re.fullmatch(r"(\d+)x(\d+)", text)
     sides = [int(each) for each in found.groups()] if found else []
     if not sides or not all(1 <= each <= MOST_CELLS_ON_A_SIDE for each in sides):
@@ -469,7 +488,7 @@ def shown_insets(
         )
     others = [_other(each) for each in wanted.show]
     return [
-        _window(
+        window_inset(
             (other := others[number % len(others)]).clip,
             other.in_,
             span._replace(first=frame),
@@ -477,6 +496,25 @@ def shown_insets(
         )
         for number, (frame, group) in enumerate(landed)
     ]
+
+
+def as_the_shot(
+    part: dict[str, Any],
+    clip: Clip,
+    starts: int,
+    ends: int,
+    span: Span,
+    matte: dict[str, Any],
+) -> dict[str, Any]:
+    made = window_inset(part["clip"], clip.in_, span, matte) | copied(
+        part, COPIED_FRAMING
+    )
+    if clip.freeze:
+        return made | {"freeze": True}
+    assert isinstance(clip.speed, int | float)
+    if passed := ends - span.end if clip.reverse else span.first - starts:
+        made["in"] = _microseconds_down(clip.in_ + passed / span.fps * clip.speed)
+    return made | copied(part, COPIED_PLAYING)
 
 
 def stays_inset(
@@ -492,27 +530,17 @@ def stays_inset(
             "--stays needs the pieces to land inside the shot before the cut, but the "
             "first lands earlier. Fix: a smaller --every or a larger --together"
         )
-    piece = {"at": list(point), "lands": span.seconds(span.first), "of": of}
-    matte = {"matte": "subject", "settings": {"pieces": [piece]}}
-    made = _window(part["clip"], clip.in_, span, matte) | _copied(part, COPIED_FRAMING)
-    if clip.freeze:
-        return made | {"freeze": True}
-    if not isinstance(clip.speed, int | float):
+    if not clip.freeze and not isinstance(clip.speed, int | float):
         raise UserError(
             "--stays can't follow a shot with a keyed speed. Fix: leave out --stays"
         )
-    if not clip.reverse:
-        passed = (span.first - starts) / span.fps * clip.speed
-        made["in"] = _microseconds_down(clip.in_ + passed)
-    return made | _copied(part, COPIED_PLAYING)
+    shown = Shown(Piece(point, point=point), span.seconds(span.first))
+    matte = matte_of([shown], of, None)
+    return as_the_shot(part, clip, starts, span.end, span, matte)
 
 
 def joins_the_cut(inset: insets.Inset, cut: int, end_of_next: int, fps: float) -> bool:
-    box = inset.box
-    full = (box.x, box.y, box.width, box.height, box.scale) == (0.5, 0.5, 1, 1, 1)
-    if not (inset.window and full and inset.matte):
-        return False
-    if inset.matte.matte not in ("boxes", "subject"):
+    if not is_window_of_pieces(inset):
         return False
     flashed = inset.flash.frames(fps) if inset.flash else 0
     return frame_at(inset.from_, fps) < cut + flashed and frame_at(inset.to, fps) in (
@@ -521,7 +549,7 @@ def joins_the_cut(inset: insets.Inset, cut: int, end_of_next: int, fps: float) -
     )
 
 
-def _unfollowed_by_insets(clip: Clip) -> list[str]:
+def unfollowed_by_insets(clip: Clip) -> list[str]:
     soft = clip.soft[0].value if isinstance(clip.soft, list) else clip.soft
     found = (
         ("moves", clip.moves),
@@ -533,7 +561,7 @@ def _unfollowed_by_insets(clip: Clip) -> list[str]:
 
 
 def _would_jump(clip: Clip, shot: int) -> str | None:
-    if not (names := _unfollowed_by_insets(clip)):
+    if not (names := unfollowed_by_insets(clip)):
         return None
     return (
         f"Shot {shot} has {', '.join(names)}, which an inset does not copy, so the "
@@ -546,7 +574,13 @@ class Framed(NamedTuple):
     warnings: list[str]
 
 
-def _framed_as_the_shot(folder: Folder, clip: Clip, file: File) -> Framed:
+def framed_as_the_shot(
+    folder: Folder,
+    clip: Clip,
+    file: File,
+    shot: str = "The next shot",
+    check: str = "the cut",
+) -> Framed:
     found = presets(folder)
     settings = project_settings(folder)
     assert file.video
@@ -571,12 +605,12 @@ def _framed_as_the_shot(folder: Folder, clip: Clip, file: File) -> Framed:
             }
     if settings.framing.follow and clip.track:
         warnings.append(
-            "The next shot follows its subject, which the pieces measure on their own, "
-            "so check the cut for a jump."
+            f"{shot} follows its subject, which the pieces measure on their own, "
+            f"so check {check} for a jump."
         )
     if settings.colour_match:
         warnings.append(
-            "Colour matching measures each inset on its own, so check the cut for a "
+            f"Colour matching measures each inset on its own, so check {check} for a "
             "change of brightness."
         )
     return Framed(crops, warnings)
@@ -590,7 +624,7 @@ def _refuse_cut_number(cut: Revision, number: int) -> None:
         )
 
 
-def _aspect(folder: Folder) -> float:
+def frame_aspect(folder: Folder) -> float:
     found = presets(folder)
     names = project_settings(folder).formats or found.defaults.formats
     across, down = found.formats[names[0]].shape()
@@ -622,14 +656,14 @@ def _without_earlier_join(
     return [each for number, each in enumerate(laid) if number not in earlier]
 
 
-def _flash(wanted: Wanted) -> insets.Flash | None:
-    if not wanted.flash:
-        if wanted.flash_seconds is not None:
+def flash_of(colour: str | None, seconds: float | None) -> insets.Flash | None:
+    if not colour:
+        if seconds is not None:
             raise UserError("--flash-seconds needs --flash. Fix: give a colour too")
         return None
-    given: dict[str, Any] = {"colour": wanted.flash}
-    if wanted.flash_seconds is not None:
-        given["seconds"] = wanted.flash_seconds
+    given: dict[str, Any] = {"colour": colour}
+    if seconds is not None:
+        given["seconds"] = seconds
     try:
         return insets.Flash.model_validate(given)
     except ValueError as error:
@@ -639,12 +673,12 @@ def _flash(wanted: Wanted) -> insets.Flash | None:
         ) from None
 
 
-def command_of(number: int, wanted: Wanted) -> str:
-    words = ["edit", "join", str(number)]
+def command_of(verb: str, number: int, wanted: Any) -> str:
+    words = ["edit", verb, str(number)]
     for name, value in wanted._asdict().items():
         option = "--from" if name == "point" else f"--{name.replace('_', '-')}"
         option = "--box" if name == "boxes" else option
-        if value == Wanted._field_defaults.get(name):
+        if value == type(wanted)._field_defaults.get(name):
             continue
         if value is True:
             words.append(option)
@@ -664,18 +698,18 @@ def join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     starts, at = (frame_at(each, fps) for each in spans[number - 1])
     end_of_next = frame_at(spans[number][1], fps)
     plan = edit.show(folder, as_seconds=True)
-    found = layout(wanted, _aspect(folder))
+    found = layout(wanted, frame_aspect(folder))
     if len(found.pieces) > MOST_PIECES and wanted.pieces == "objects":
         raise UserError(f"At most {MOST_PIECES} objects. Fix: give fewer --at")
     groups = grouped(found, wanted)
-    flash = _flash(wanted)
+    flash = flash_of(wanted.flash, wanted.flash_seconds)
     covers = found.covers_the_frame and not wanted.show
     frames = landing_frames(
         wanted.every,
         len(groups),
         Span(0, at, at, fps),
         covers,
-        lambda: _hit_frames(folder, cut, fps),
+        lambda: hit_frames(folder, cut, fps),
         lambda number: Beats.of(load_song(folder), cut.settings.song, fps).time(number),
     )
     landed = list(zip(frames, groups, strict=True))
@@ -695,7 +729,7 @@ def join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     else:
         file = files[after.file]
         assert file.video
-        framed = _framed_as_the_shot(folder, after, file)
+        framed = framed_as_the_shot(folder, after, file)
         length = footage_length(load_shots(folder).lengths, file)
         inset, warning = next_shot_inset(
             next_part,
@@ -713,7 +747,7 @@ def join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     if flash:
         made = [each | {"flash": flash.model_dump(mode="json")} for each in made]
     if wanted.stays:
-        point = _numbers(wanted.stays, 2, "--stays", "x,y")
+        point = numbers_of(wanted.stays, 2, "--stays", "x,y")
         stays = stays_inset(
             part,
             shot,
@@ -731,7 +765,9 @@ def join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     part["then"] = {"transition": CUT}
     kept = _without_earlier_join(cut, plan, (at, end_of_next), fps, wanted.replace)
     plan["insets"] = [*kept, *made]
-    built = edit.build(folder, json.dumps(plan), dry_run, command_of(number, wanted))
+    built = edit.build(
+        folder, json.dumps(plan), dry_run, command_of("join", number, wanted)
+    )
     return Join(
         alternative=built.alternative,
         revision=built.revision,
@@ -747,5 +783,5 @@ def join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     )
 
 
-def _hit_frames(folder: Folder, cut: Revision, fps: float) -> list[int]:
+def hit_frames(folder: Folder, cut: Revision, fps: float) -> list[int]:
     return [frame_at(each.at, fps) for each in reel_onsets(folder, cut.settings.song)]
