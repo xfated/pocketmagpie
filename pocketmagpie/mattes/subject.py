@@ -28,7 +28,14 @@ from pocketmagpie.cutouts import (
 )
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
-from pocketmagpie.mattes.base import find, matte, refuse_pacing
+from pocketmagpie.mattes.base import (
+    find,
+    landing_problem,
+    landing_slots,
+    matte,
+    refuse_gone_before_it_lands,
+    refuse_pacing,
+)
 from pocketmagpie.mattes.edge import crossing, shown_up_to
 from pocketmagpie.pointed import PointedObject
 from pocketmagpie.state import (
@@ -64,11 +71,7 @@ class Piece(PointedObject):
 
     @model_validator(mode="after")
     def _goes_after_it_lands(self) -> Self:
-        if self.until is not None and self.until <= self.lands:
-            raise ValueError(
-                f"until {self.until:g} must be after lands {self.lands:g}. "
-                "Fix: a later until, or leave it out"
-            )
+        refuse_gone_before_it_lands(self.lands, self.until)
         return self
 
 
@@ -133,19 +136,8 @@ def _ahead_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
 
 
 def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | None:
-    for number, each in enumerate(settings["pieces"], 1):
-        if frame_at(each["lands"], fps) >= frame_at(inset.to, fps):
-            return (
-                f"piece {number} lands at {each['lands']:g} s, which is not before "
-                f"the inset's end ({inset.to:g} s). Fix: land it earlier, or end "
-                "the inset later"
-            )
-        lands = max(frame_at(each["lands"], fps), frame_at(inset.from_, fps))
-        if "until" in each and frame_at(each["until"], fps) <= lands:
-            return (
-                f"piece {number} goes at {each['until']:g} s, which is not after it "
-                "lands. Fix: a later until, or leave it out"
-            )
+    if problem := landing_problem(settings["pieces"], inset, fps, "piece"):
+        return problem
     if settings.get("ahead") and (problem := _ahead_problem(settings, inset, fps)):
         return problem
     if inset.moves:
@@ -209,21 +201,21 @@ def _clip_range(
     return rounded(start), rounded(seek + source.frames / on.fps)
 
 
-class _Cutout(NamedTuple):
+class Cutout(NamedTuple):
     target: Target
     number: int
     lands: Seconds
 
 
-def _one_for_each_object(pieces: list[Piece]) -> list[_Cutout]:
-    found: list[_Cutout] = []
+def one_for_each_object(pieces: list[Piece]) -> list[Cutout]:
+    found: list[Cutout] = []
     for number, each in enumerate(pieces, 1):
         for place, cutout in enumerate(found):
             if cutout.target == each.target:
                 found[place] = cutout._replace(lands=min(cutout.lands, each.lands))
                 break
         else:
-            found.append(_Cutout(each.target, number, each.lands))
+            found.append(Cutout(each.target, number, each.lands))
     return found
 
 
@@ -231,7 +223,7 @@ def saved_paths(on: Window, source: Source, pieces: list[Piece]) -> list[Path]:
     found: list[tuple[Target, Path]] = []
     refusals: list[UserError] = []
     rate = proxy_rate(source.folder, source.clip)
-    for target, number, lands in _one_for_each_object(pieces):
+    for target, number, lands in one_for_each_object(pieces):
         start, end = _clip_range(on, source, lands, rate)
         try:
             path = saved_cutouts(source.folder, source.clip, start, end, target)
@@ -356,11 +348,7 @@ def _drawn_on(frame: int, landing: int, gone: int | None, flash: int | None) -> 
 
 
 def landings(settings: dict[str, Any], starts: Seconds, fps: float) -> list[int]:
-    begins = frame_at(starts, fps)
-    found = {
-        max(frame_at(each["lands"], fps) - begins, 0) for each in settings["pieces"]
-    }
-    return sorted(found)
+    return landing_slots(settings["pieces"], starts, fps)
 
 
 def _written(

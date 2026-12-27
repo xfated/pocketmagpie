@@ -5,7 +5,13 @@ from pydantic import Field, model_validator
 
 from pocketmagpie.effects.base import Fraction
 from pocketmagpie.insets import Inset
-from pocketmagpie.mattes.base import matte, refuse_pacing
+from pocketmagpie.mattes.base import (
+    landing_problem,
+    landing_slots,
+    matte,
+    refuse_gone_before_it_lands,
+    refuse_pacing,
+)
 from pocketmagpie.song import Time
 from pocketmagpie.state import Seconds, State, frame_at
 from pocketmagpie.transitions.base import Source, Window
@@ -32,11 +38,7 @@ class Box(State):
 
     @model_validator(mode="after")
     def _goes_after_it_lands(self) -> Self:
-        if self.until is not None and self.until <= self.lands:
-            raise ValueError(
-                f"until {self.until:g} must be after lands {self.lands:g}. "
-                "Fix: a later until, or leave it out"
-            )
+        refuse_gone_before_it_lands(self.lands, self.until)
         return self
 
 
@@ -50,32 +52,14 @@ def _inset_problem(settings: dict[str, Any], inset: Inset, fps: float) -> str | 
             "the boxes are parts of the inset's own box, so matte_over frame would "
             "move them. Fix: leave out matte_over"
         )
-    begins = frame_at(inset.from_, fps)
-    for number, each in enumerate(settings["boxes"], 1):
-        lands = max(frame_at(each["lands"], fps), begins)
-        if lands >= frame_at(inset.to, fps):
-            return (
-                f"box {number} lands at {each['lands']:g} s, which is not before "
-                f"the inset's end ({inset.to:g} s). Fix: land it earlier, or end "
-                "the inset later"
-            )
-        if "until" in each and frame_at(each["until"], fps) <= lands:
-            return (
-                f"box {number} goes at {each['until']:g} s, which is not after it "
-                "lands. Fix: a later until, or leave it out"
-            )
-    return None
+    return landing_problem(settings["boxes"], inset, fps, "box")
 
 
 def landings(settings: dict[str, Any], starts: Seconds, fps: float) -> list[int]:
-    begins = frame_at(starts, fps)
-    found = {
-        max(frame_at(each["lands"], fps) - begins, 0) for each in settings["boxes"]
-    }
-    return sorted(found)
+    return landing_slots(settings["boxes"], starts, fps)
 
 
-def _edges(centre: float, edge: float, size: int) -> tuple[int, int]:
+def box_edges(centre: float, edge: float, size: int) -> tuple[int, int]:
     low, high = (
         math.floor((centre + half) * size + HALF_A_PIXEL_DRIFT)
         for half in (-edge / 2, edge / 2)
@@ -95,8 +79,8 @@ def _shown_frames(box: Box, source: Source, fps: float) -> range:
 
 
 def _drawn(on: Window, box: Box, shown: range) -> str | None:
-    left, right = _edges(box.x, box.width, on.width)
-    top, bottom = _edges(box.y, box.height, on.height)
+    left, right = box_edges(box.x, box.width, on.width)
+    top, bottom = box_edges(box.y, box.height, on.height)
     if right <= left or bottom <= top or not shown:
         return None
     return (
