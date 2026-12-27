@@ -741,8 +741,10 @@ def test_a_grid_line_on_half_a_pixel_is_still_a_pixel_wide():
     assert min(widths) == 1
 
 
-@pytest.mark.parametrize(("lines", "levels"), [({}, 1), ({"lines": False}, 0)])
-def test_a_reveal_of_cells_draws_their_grid_lines_unless_turned_off(lines, levels):
+@pytest.mark.parametrize(
+    ("lines", "levels"), [({}, [0, 1, 1, 0]), ({"lines": False}, [0, 0, 0, 0])]
+)
+def test_a_reveal_of_cells_draws_their_grid_lines_between_its_ends(lines, levels):
     then = Then(
         transition="reveal",
         length=4 / FPS,
@@ -757,7 +759,7 @@ def test_a_reveal_of_cells_draws_their_grid_lines_unless_turned_off(lines, level
         for name in ("a", "b")
     ]
     pictures = rgb_frames(["-filter_complex", f"{';'.join(shots)};{drawn}"], 64, 64)
-    assert [int(row[32, 1] > 60) for row in pictures[:, 32]] == [levels] * 4
+    assert [int(row[32, 1] > 60) for row in pictures[:, 32]] == levels
     assert pictures[:, 32, 16, 1].max() < 60
 
 
@@ -776,5 +778,5 @@ def test_the_lines_of_a_reveal_take_their_colour():
         for name in ("a", "b")
     ]
     pictures = rgb_frames(["-filter_complex", f"{';'.join(shots)};{drawn}"], 64, 64)
-    red, green, blue = pictures[0, 32, 32].astype(int)
+    red, green, blue = pictures[1, 32, 32].astype(int)
     assert green > 90 > max(red, blue)

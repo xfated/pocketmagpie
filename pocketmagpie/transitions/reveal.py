@@ -111,6 +111,10 @@ def _lines_mask(on: Window, cells: RevealCells) -> str:
     )
 
 
+def _between_the_ends(on: Window) -> str:
+    return f"between(n,1,{on.frames - 2})"
+
+
 def _lined(on: Window, picture: str, cells: RevealCells | None) -> str:
     if not cells or not cells.lines:
         return picture
@@ -119,7 +123,8 @@ def _lined(on: Window, picture: str, cells: RevealCells | None) -> str:
         f"{picture}[{named}_shot];{_lines_mask(on, cells)}[{named}_mask];"
         f"[{named}_shot]split[{named}_under][{named}_painted];"
         f"[{named}_painted]{flat_colour(cells.line_colour)}[{named}_flat];"
-        f"[{named}_under][{named}_flat][{named}_mask]maskedmerge"
+        f"[{named}_under][{named}_flat][{named}_mask]maskedmerge="
+        f"enable='{_between_the_ends(on)}'"
     )
 
 
