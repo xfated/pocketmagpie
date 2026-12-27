@@ -837,3 +837,28 @@ def test_a_taste_note_that_names_an_effect_changes_no_list(planned, index):
     found = fit()
     assert found["loved"] == []
     assert sorted(names(found["effects"])) == ["Clones", "Tide"]
+
+
+def test_the_menu_lists_every_effect_once_apart_from_disliked_ones(index):
+    index(
+        glass_door={"places": ["join", "moment"]},
+        slow_sun={},
+        torn_map={"places": ["join"]},
+        thin_letters={"kind": "text style"},
+    )
+    effect_choices.choose(["torn map"], "disliked", is_own_name=True)
+    (menu,) = every_page("effects-menu")
+    assert [row["name"] for row in menu["transitions"]] == ["glass door"]
+    assert [row["name"] for row in menu["effects"]] == ["slow sun"]
+
+
+def test_the_menu_follows_what_the_user_said_for_this_kind_of_video(index):
+    index(**{"Snap-in": {}, "Grid build": {"shape": "wide"}})
+    effect_choices.choose(["Snap-in"], "disliked", ["funny"])
+    effect_choices.choose(["Grid build"], "sometimes", condition="At dusk")
+    (cinematic,) = every_page("effects-menu", "--video-type", "cinematic")
+    (funny,) = every_page("effects-menu", "--video-type", "funny")
+    assert [row["name"] for row in cinematic["effects"]] == ["Grid build", "Snap-in"]
+    (grid,) = funny["effects"]
+    assert (grid["choice"], grid["condition"]) == ("sometimes", "At dusk")
+    assert grid["only_for"] == "wide"

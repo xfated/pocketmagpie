@@ -240,6 +240,7 @@ from pocketmagpie.state import (
     MOST_PATHS,
     Brief,
     Config,
+    Director,
     Folder,
     Follow,
     HealthSettings,
@@ -2577,6 +2578,30 @@ def effects_(
 ) -> None:
     """List the effects that an edit can use, or the settings of one."""
     _list_tools({"effects": effects.EFFECTS}, name, as_json)
+
+
+@app.command("effects-menu")
+def effects_menu_(
+    video_type: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--video-type",
+            help="What kind of video this is, such as cinematic, so that effects "
+            "turned down for that kind are left out. Repeat when more than one fits.",
+        ),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """List every effect recipe with one line on what is seen, for choosing an idea before there is a plan. transitions turn one shot into the next, and effects happen within a shot or over several. Those that the user dislikes are left out; choice says what they said of others, and one that is sometimes fits only where its condition holds. only_for names the one format that an effect is made for. recipe is the file that says how it is made and which shots it needs."""
+    found = effects_fit.menu(video_type or [])
+    if as_json:
+        _print_page(found, page, *found)
+        return
+    for title, rows in found.items():
+        say(f"{title}:")
+        for row in rows:
+            say(f"  {row['name']}: {row['plain']} ({row['recipe']})")
 
 
 @app.command("effects-fit")
@@ -6950,6 +6975,14 @@ def set_brief_(
             "cuts, transitions and captions too.",
         ),
     ] = None,
+    director: Annotated[
+        Director | None,
+        typer.Option(
+            help="Who plans the video: `story_first` tells a story with the best shots and "
+            "a few big moments, `editing_first` runs one editing idea through the "
+            "whole video and picks the shots that suit it.",
+        ),
+    ] = None,
     paths: Annotated[
         int | None,
         typer.Option(
@@ -6986,6 +7019,7 @@ def set_brief_(
         "reference": reference,
         "from_reference": from_reference,
         "follow": follow,
+        "director": director,
         "paths": paths,
         "one_pass": one_pass,
     }
