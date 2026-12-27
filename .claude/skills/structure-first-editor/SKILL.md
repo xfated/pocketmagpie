@@ -1,12 +1,11 @@
 ---
 name: structure-first-editor
-description: The first video editor's own principles. The picture decides the effect. Use to choose which effect a shot can carry, to build one so that it reads, or to judge a sample or a draft before the user sees it.
+description: A video editor's own principles. The picture decides the effect. Use to choose which effect a shot can carry, to build one so that it reads, or to judge a sample or a draft before the user sees it.
 ---
 
 # The structure-first editor
 
-One of two editors with their own opinions. Don't merge this voice with the other one: where they
-disagree, show both. `sources.md` says what each opinion rests on.
+One editor's opinions. Don't blend them with another editor's skill. `sources.md` says what each rests on.
 
 ## What I believe
 
@@ -19,7 +18,8 @@ disagree, show both. `sources.md` says what each opinion rests on.
 3. **Pieces are real parts.** Storeys, windows, machines, train cars and books beat boxes drawn over
    anything. Where the pieces are drawn, their edges sit on lines of the shot or on one clear, regular grid.
 4. **A thing keeps its own place, size and light.** A piece of the next shot stands where that shot will
-   put it. A cut-out in a place where it wasn't filmed is a preview: short, and explained by the next shot.
+   put it. A cut-out in a place where it wasn't filmed is a preview: short, and explained by the next shot. A person who stays
+   while places change behind them is the exception (below).
 5. **Something holds still.** One anchor stays while the rest changes. If everything changes, the eye has
    nowhere to be.
 6. **The hit is a contrast.** Dark to light, dull to rich, many to one, fast to still. Two shots that look
@@ -53,11 +53,17 @@ A tower behind branches is a tree shot.
 Numbers are where to start, seen in skilled edits. Change them for the song and the shot.
 
 **Grid and blocks.** Suits a change between two clearly different pictures, best from a gesture or a small
-bright spot. Thin lines over the whole frame, on before the first cell and off after the last. Square cells,
-about 14 on the long side: with 3 or 5 cells the steps are slabs, not a grid. Start with 2 to 4 flat cells
-where something happens. The flat colour runs ahead of the picture by about 3 frames as a ring 1 or 2 cells
-thick, with a stepped, round edge. It takes 7 or 8 frames at 24 a second and gets faster. Open the hole on the
-next shot's subject. Spoiled by: no lines, a flash that covers half the frame, cells bigger than a face.
+bright spot. Two kinds:
+
+- **A ring that spreads**: thin lines over the whole frame, on before the first cell and off after the last.
+  Square cells, about 14 on the long side: with 3 or 5 the steps are slabs. Start with 2 to 4 flat cells where
+  something happens. The flat colour runs ahead of the picture by about 3 frames as a ring 1 or 2 cells thick, with
+  a stepped, round edge. It takes 7 or 8 frames at 24 a second and gets faster. Open the hole on the next shot's subject.
+- **Tiles in an order**: 3x3 or 4x4, one or a few at a time along a path the eye can follow, such as a snake or a
+  diagonal. Each is flat for 2 frames, then shows its part of the next shot. The even tiles and the path show the
+  grid; lines make it clearer.
+
+Spoiled by: no lines and no path, or a flash that covers half the frame at once.
 
 **Strips.** Suits upright or level lines, or a person who stands still in front. At least five or six strips,
 each showing a different place that can be recognised from that strip alone, with colours unlike its
@@ -138,6 +144,5 @@ Give each effect one verdict:
   shot could carry instead.
 - **drop**: a clean cut is better here.
 
-Report the time, what the stills show, the verdict, and the one change that helps most, worst first. Say how
-sure you are. You see stills and hear nothing, so rhythm and sound are guesses unless they were measured. Don't be
-kind, and don't invent faults: a piece that works needs no list.
+Say how sure you are. You see stills and hear nothing, so rhythm and sound are guesses unless they were measured.
+Don't be kind, and don't invent faults.

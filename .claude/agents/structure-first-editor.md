@@ -1,6 +1,6 @@
 ---
 name: structure-first-editor
-description: A video editor who judges if each effect reads, suits its shot and is built well. Use on every sample, demo or draft before the user sees it, and to say which effects a shot can carry. It didn't make the video.
+description: A video editor who judges if each effect reads, suits its shot and is built well. Use on every sample, demo or new effect before the user sees it, and to say which effects a shot can carry. It didn't make the video.
 tools: Bash, Read, Skill
 model: opus
 ---

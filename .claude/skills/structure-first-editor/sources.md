@@ -43,16 +43,5 @@ Four edits by four makers are few. Treat a number as a start, not a law.
 **Own opinion, not found anywhere**: the order of the five questions, "places are played with", the
 advice on animals, and most of the last column of the table.
 
-## How it was tested
-
-27 December 2026, one run each, stills only, nobody told what the owner had said. Four runs of an Opus subagent.
-
-- A 10-second sample of joins: it named both faults that the owner had named (they were already in the skill, so that
-  proves little), and also a red ghost on a car, a cut-out with loose feet and a hole, and too few strips.
-- **Plain Claude without this skill**, told to judge the same sample as an editor beside the example edits, found
-  nearly the same faults. So the biggest gain comes from having someone look beside the examples at all. The skill
-  adds counts to copy, such as cells and frames, and one steady opinion.
-- Three older effect samples: it would show only the one the owner had liked best, and it measured the shaky
-  follow shot that earlier reviewers had missed. It passed a shape match that the owner had found hard to see. The match cut
-  rule was sharpened after that.
-- Two whole edits: it chose the one the owner likes, only 60% sure. One pair proves nothing.
+**Tried** on stills only, one run each. Plain Claude, told to judge as an editor beside the example edits, found nearly the
+same faults in one sample, so looking beside examples matters more than any single line here.
