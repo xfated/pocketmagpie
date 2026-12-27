@@ -34,6 +34,7 @@ from pocketmagpie import (
     file_grades,
     health,
     inbox,
+    joins,
     localmodel,
     machine,
     maps,
@@ -2177,7 +2178,7 @@ def build(
     (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
     `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
     colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
-    matte each piece flashes from when it lands. `paint` {kind, tier,
+    or `boxes` matte each piece flashes from when it lands. `paint` {kind, tier,
     subject, canvas, line, sketch, brush, loose, relief, hold, seed} draws a frozen
     inset's picture by hand over its time, the subject first and the background last,
     over the shot or on a plain `canvas` colour ({} takes the defaults); it is refused
@@ -3134,6 +3135,139 @@ def edit_typing(
         return
     where = f"{done.alternative}, revision {done.revision}"
     say(f"Zoomed on {len(done.bursts)} bursts with {done.taps} taps. Now at {where}.")
+
+
+@edits.command("join")
+def edit_join(
+    number: Annotated[
+        int, typer.Argument(help="The number of the shot before the cut.")
+    ],
+    pieces: Annotated[str, typer.Option(help=f"What lands: {joins.PIECES_HELP}.")],
+    box: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="With boxes: x,y,width,height, centre and parts of the frame."
+        ),
+    ] = None,
+    at: Annotated[
+        list[str] | None,
+        typer.Option(help="With objects: x,y of a point on a thing of the next shot."),
+    ] = None,
+    of: Annotated[
+        joins.ObjectKind, typer.Option(help="With objects: what the points are on.")
+    ] = "things",
+    cells: Annotated[
+        str | None,
+        typer.Option(help="With objects: round them to a grid, such as 9x16."),
+    ] = None,
+    order: Annotated[
+        joins.JoinOrder | None,
+        typer.Option(
+            help="Which land first. left starts at the left. given: as listed. Left "
+            "out: left for strips, top for rows, snake for grid, random for blocks, "
+            "given for boxes and objects."
+        ),
+    ] = None,
+    from_: Annotated[
+        str, typer.Option("--from", help="With rings: the point x,y they start at.")
+    ] = "0.5,0.5",
+    seed: Annotated[
+        int, typer.Option(min=0, help="Another seed, other blocks and random order.")
+    ] = 0,
+    reverse: Annotated[bool, typer.Option(help="Turn the order around.")] = False,
+    together: Annotated[int, typer.Option(min=1, help="How many land at once.")] = 1,
+    every: Annotated[
+        str,
+        typer.Option(
+            help="When they land: hits (the last song hits before the cut), seconds "
+            "apart such as 0.08, or reel times and beats such as 3.5,12b, one for each "
+            "landing."
+        ),
+    ] = joins.HITS,
+    flash: Annotated[
+        str | None,
+        typer.Option(help="A colour each piece flashes as it lands. Left out: none."),
+    ] = None,
+    flash_seconds: Annotated[
+        float | None, typer.Option(help="How long it flashes, 0.04 if left out.")
+    ] = None,
+    show: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="clip@seconds: a piece shows this other clip in place of the next "
+            "shot. Given more than once, the landings take them in turn."
+        ),
+    ] = None,
+    stays: Annotated[
+        str | None,
+        typer.Option(
+            help="x,y of a person or thing of the shot before the cut, which stays in "
+            "front of the pieces until the cut."
+        ),
+    ] = None,
+    stays_of: Annotated[
+        joins.ObjectKind, typer.Option(help="What the point of --stays is on.")
+    ] = "things",
+    still: Annotated[
+        bool, typer.Option(help="Freeze the pieces on the next shot's first frame.")
+    ] = False,
+    replace: Annotated[
+        bool, typer.Option(help="Take out what an earlier join put on this cut.")
+    ] = False,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print the insets and change nothing.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Join two shots piece by piece: pieces of the next shot land before the cut.
+
+    Mix the blocks: what lands (--pieces), in which order, when (--every), with a flash
+    or not, and what stays in front. The times and places are worked out, and written as
+    insets of a new revision. The join itself becomes a cut. Covering pieces end with
+    the last one on the cut; boxes, objects and --show end with the whole next shot on
+    the cut. Cut-outs for objects and --stays are made by pmag draft, or by the pmag
+    cutouts commands a render prints.
+
+    pmag edit join 3 --pieces strips:6 --flash white
+
+    pmag edit join 3 --pieces grid:3x5 --order rings --from 0.5,0.3 --every 0.08
+
+    pmag edit join 3 --pieces objects --at 0.3,0.6 --at 0.7,0.5 --stays 0.5,0.7 --stays-of people
+    """
+    wanted = joins.Wanted(
+        pieces,
+        box or [],
+        at or [],
+        of,
+        cells,
+        order,
+        from_,
+        seed,
+        reverse,
+        together,
+        every,
+        flash,
+        flash_seconds,
+        show or [],
+        stays,
+        stays_of,
+        still,
+        replace,
+    )
+    done = joins.join(announced_folder(), number, wanted, dry_run)
+    if as_json:
+        _print_json(done.model_dump(mode="json", exclude_none=True))
+        return
+    for warning in done.warnings:
+        say(f"Warning: {warning}")
+    listed = ", ".join(map(str, done.insets))
+    if dry_run:
+        say(f"Would add {len(done.insets)} insets:")
+        for each in done.added or []:
+            say(json.dumps(each))
+        return
+    where = f"{done.alternative}, revision {done.revision}"
+    say(f"Joined at {done.cut:g} s with insets {listed}. Now at {where}.")
 
 
 @edits.command("pin")
