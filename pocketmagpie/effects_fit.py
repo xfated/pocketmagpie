@@ -487,6 +487,32 @@ def _liked_own_names(
     ]
 
 
+def menu(video_types: Sequence[str] = ()) -> dict[str, list[dict[str, Any]]]:
+    unwanted = {
+        effect_choices.name_key(each.effect)
+        for each in effect_choices.for_video(video_types)
+        if each.choice == "disliked"
+    }
+    offered = {
+        name: entry
+        for name, entry in sorted(index().items())
+        if entry.kind == "effect" and effect_choices.name_key(name) not in unwanted
+    }
+
+    def rows(of_joins: bool) -> list[dict[str, Any]]:
+        return [
+            {
+                "name": name,
+                "plain": entry.plain,
+                "recipe": effect_recipes.recipe_row(name, entry.plain)["recipe"],
+            }
+            for name, entry in offered.items()
+            if ("join" in entry.places) == of_joins
+        ]
+
+    return {"transitions": rows(of_joins=True), "effects": rows(of_joins=False)}
+
+
 def fit(
     folder: Folder,
     given: str,

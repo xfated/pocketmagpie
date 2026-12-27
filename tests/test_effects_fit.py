@@ -755,3 +755,23 @@ def test_a_taste_note_that_names_an_effect_changes_no_list(planned, index):
     found = fit()
     assert found["loved"] == []
     assert sorted(names(found["effects"])) == ["Clones", "Tide"]
+
+
+def test_the_menu_lists_every_effect_once_apart_from_disliked_ones(index):
+    index(
+        glass_door={"places": ["join", "moment"]},
+        slow_sun={},
+        torn_map={"places": ["join"]},
+        thin_letters={"kind": "text style"},
+    )
+    effect_choices.choose(["torn map"], "disliked", is_own_name=True)
+    (menu,) = every_page("effects-menu")
+    assert [row["name"] for row in menu["transitions"]] == ["glass door"]
+    assert [row["name"] for row in menu["effects"]] == ["slow sun"]
+
+
+def test_every_recipe_that_the_menu_names_is_in_the_kit():
+    menu = effects_fit.menu()
+    assert all(
+        (KIT / row["recipe"]).is_file() for rows in menu.values() for row in rows
+    )

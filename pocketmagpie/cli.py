@@ -2580,6 +2580,30 @@ def effects_(
     _list_tools({"effects": effects.EFFECTS}, name, as_json)
 
 
+@app.command("effects-menu")
+def effects_menu_(
+    video_type: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--video-type",
+            help="What kind of video this is, such as cinematic, so that effects "
+            "turned down for that kind are left out. Repeat when more than one fits.",
+        ),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """List every effect recipe with one line on what is seen, for choosing an idea before there is a plan. transitions turn one shot into the next, and effects happen within a shot or over several. Those that the user dislikes are left out. recipe is the file that says how it is made and which shots it needs."""
+    found = effects_fit.menu(video_type or [])
+    if as_json:
+        _print_page(found, page, *found)
+        return
+    for title, rows in found.items():
+        say(f"{title}:")
+        for row in rows:
+            say(f"  {row['name']}: {row['plain']} ({row['recipe']})")
+
+
 @app.command("effects-fit")
 def effects_fit_(
     moments: Annotated[
