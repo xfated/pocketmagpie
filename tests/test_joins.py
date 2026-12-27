@@ -111,6 +111,21 @@ def test_hits_give_the_last_ones_before_the_cut():
         frames("hits", 3, True, hits=[50])
 
 
+def test_hits_and_steps_before_the_shot_are_left_to_it_but_given_times_are_kept():
+    inside = joins.Span(40, 60, 60, 30)
+
+    def of(every, count):
+        return joins.landing_frames(
+            every, count, inside, True, lambda: [10, 30, 50], lambda beat: beat
+        )
+
+    with pytest.raises(UserError, match="only 1 song hits in the shot"):
+        of("hits", 3)
+    with pytest.raises(UserError, match="before the shot before the cut"):
+        of("0.4", 3)
+    assert of("0.5,1.0,2.0", 3) == [15, 30, 60]
+
+
 def test_times_and_beats_name_each_landing():
     assert frames("0.5,2b,2.0", 3, True) == [15, 30, 60]
     with pytest.raises(UserError, match="on the cut.*Fix: "):
@@ -289,7 +304,10 @@ def test_other_clips_get_one_inset_a_landing(folder):
         (["--pieces", "stripes:3"], "is not complete"),
         (["--pieces", "boxes"], "is not complete"),
         (["--pieces", "strips:3", "--at", "0.5,0.5"], "--at works only"),
-        (["--pieces", "strips:9", "--every", "0.1"], "before the reel starts"),
+        (
+            ["--pieces", "strips:9", "--every", "0.1"],
+            "before the shot before the cut starts",
+        ),
     ],
 )
 def test_a_join_that_cannot_be_made_is_refused(folder, options, says):
@@ -310,7 +328,7 @@ def test_stays_is_refused_when_a_piece_lands_before_its_shot(folder):
         "--pieces",
         "strips:4",
         "--every",
-        0.1,
+        "0.2,0.3,0.4,0.5",
         "--stays",
         "0.5,0.5",
         "--dry-run",

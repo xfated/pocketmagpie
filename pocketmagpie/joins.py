@@ -257,9 +257,9 @@ def _batched(ranked: list[Piece], wanted: Wanted) -> list[list[Piece]]:
     return [list(group) for group in batched(ranked, wanted.together)]
 
 
-def _too_early(first: int) -> UserError:
+def _too_early(before: str) -> UserError:
     return UserError(
-        "The first piece would land before the reel starts. Fix: a smaller --every "
+        f"The first piece would land before {before} starts. Fix: a smaller --every "
         "or a larger --together, or join a later cut"
     )
 
@@ -278,15 +278,16 @@ def _stepped_back(seconds: float, count: int, span: Span, covers: bool) -> list[
     ]
 
 
-def _on_hits(hits: Sequence[int], count: int, cut: int, covers: bool) -> list[int]:
+def _on_hits(hits: Sequence[int], count: int, span: Span, covers: bool) -> list[int]:
     needed = count - 1 if covers else count
-    before = sorted({each for each in hits if 0 <= each < cut})
+    before = sorted({each for each in hits if span.first <= each < span.cut})
     if len(before) < needed:
         raise UserError(
-            f"There are only {len(before)} song hits before the cut, and {needed} are "
-            "needed. Fix: a larger --together, fewer pieces, or --every with seconds"
+            f"There are only {len(before)} song hits in the shot before the cut, and "
+            f"{needed} are needed. Fix: --every with seconds, such as 0.08, a larger "
+            "--together, or fewer pieces"
         )
-    return [*before[len(before) - needed :], *([cut] if covers else [])]
+    return [*before[len(before) - needed :], *([span.cut] if covers else [])]
 
 
 def _at_times(times: Sequence[int], count: int, cut: int, covers: bool) -> list[int]:
@@ -315,16 +316,18 @@ def landing_frames(
     beat_time: Callable[[float], Seconds],
 ) -> list[int]:
     if every == HITS:
-        frames = _on_hits(hits(), count, span.cut, covers)
+        frames = _on_hits(hits(), count, span, covers)
     elif re.fullmatch(r"\d*\.?\d+", every):
         frames = _stepped_back(float(every), count, span, covers)
+        if frames[0] < span.first:
+            raise _too_early("the shot before the cut")
     else:
         times = [time_of(each.strip(), beat_time) for each in every.split(",")]
         frames = _at_times(
             [frame_at(each, span.fps) for each in times], count, span.cut, covers
         )
     if frames[0] < 0:
-        raise _too_early(frames[0])
+        raise _too_early("the reel")
     return frames
 
 
@@ -707,7 +710,7 @@ def join(folder: Folder, number: int, wanted: Wanted, dry_run: bool) -> Join:
     frames = landing_frames(
         wanted.every,
         len(groups),
-        Span(0, at, at, fps),
+        Span(starts, at, at, fps),
         covers,
         lambda: hit_frames(folder, cut, fps),
         lambda number: Beats.of(load_song(folder), cut.settings.song, fps).time(number),
