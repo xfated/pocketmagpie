@@ -71,6 +71,7 @@ moments got a sound and ask how they sound.
 |---|---|
 | any sound: the kit of 320 effects, the kinds you can make, recordings, copying a reference's sounds | `sounds.md` |
 | anything with a cut-out, an `object` or a `subject` matte | `cut-outs.md` |
+| a join in which the next shot arrives in pieces, or something stays while the place changes | `joins-from-blocks.md` |
 | the joins of 1 to 3 seconds | `joins.md` |
 | looks through a camera | `camera-looks.md` |
 | maps from place names | `maps.md` |
@@ -153,14 +154,14 @@ For flying into a real object, or out into one, use the first. The others are an
 - **Iris to a picture**: a circle grows and holds, so a picture sits in a round window
 - **Through an opening**: the next place shows inside an eye, a window or a clock face, and the view flies in
 - **Word opens into the next shot**: a word with the next clip inside it grows until it is the whole frame
-- **Block reveal**: rectangles of the next shot pop in on the beats until it covers the frame
+- **Block reveal**: pieces of the next shot (blocks, strips, rows, a grid) switch on in their places until it covers the frame. One command, with many mixes: `joins-from-blocks.md`
 - **Window tiles**: one part of the next shot turns over tile by tile inside this one
 - **Strip tiles in bursts**: small tiles that open in thin strips, a quarter of them at a time
-- **Grid cells that follow**: only the cells that a moving person of the next shot touches show that shot
+- **Grid cells that follow**: only the cells that something of the next shot touches show that shot, and they follow it: a person, an animal, a car, any one thing
 - **Snap-in**: the next shot, frozen, arrives object by object on the beat, then runs. A piece says most where this shot makes sense of it: beside a person, on the ground, on a line
 - **Snap-in in groups**: the same with pieces that land together
 - **Flash, then snap**: an object of the next shot lands as a white shape, then as itself
-- **Silhouette flicker**: the white shape of the next person blinks before they are there
+- **Silhouette flicker**: the white shape of the next person or thing blinks before it is there
 - **Dull pieces, then colour**: a snap-in whose pieces land dull and then get their colour
 - **Object on a colour, with blocks**: only the object stays on a flat colour, while blocks of its real scene come and go
 - **Sketch, then pop**: a quick drawing of the next shot's main thing over this shot, which pops into the real one
@@ -180,38 +181,38 @@ Showpieces of 1 to 3 seconds. Read `joins.md` before you pick one, and check the
 - **Memory wall**: the shot shrinks onto a wall of the reel's earlier shots, which becomes the next. For the ending
 - **Rising peak**: the next mountain or skyline rises behind this one. From and into clear skylines
 - **Sky changes first**: the sky becomes the next place while the bridge or trees before it stay. From a clear sky behind fine shapes
-- **Passer-by wipe**: behind the back of someone who crosses is the next shot. From a close crosser, into anything
-- **Dragged line**: the line of a split screen catches on a walker and opens the scene behind them. Leaves a split screen
-- **Plucked lines**: a bird flies through a grid of scenes and bends its lines. Leaves a grid
+- **Passer-by wipe**: behind someone or something that crosses is the next shot. From a close crosser, into anything
+- **Dragged line**: the line of a split screen catches on whoever or whatever crosses it and opens the scene behind. Leaves a split screen
+- **Plucked lines**: something that flies, runs or rolls through a grid of scenes bends its lines. Leaves a grid
 - **Spray lifts the scene**: a geyser below pushes the upper scene out. From a calm place to a wild one
-- **Balloon lifts the scene**: a balloon pushes the old scene up and out. Into what lies under it
+- **Balloon lifts the scene**: something that rises, such as a balloon, pushes the old scene up and out. Into what lies under it
 - **Water fills the next scene**: a waterfall pours into the lower scene until the frame is under water
-- **Caught on a head**: the next scene comes down like a blind and drapes over someone, who is left standing in it
+- **Caught on a head**: the next scene comes down like a blind and drapes over a head, a statue or a tower, which is left standing in it
 - **Flying light**: the subject shrinks to a spark that flies and grows into the next subject. From and into clear outlines
-- **Torn opening**: paper sheets pop up behind a person, and the next shot opens through them. From someone near the camera, into a very different place
+- **Torn opening**: paper sheets pop up behind a person or thing, and the next shot opens through them. From a subject near the camera, into a very different place
 - **Paper stars behind a newsprint cut-out**: the subject freezes as a newspaper picture while torn stars open the next shot. From an animal or a pose, on a strong beat
 - **Torn newspaper strips**: the next shot arrives as torn strips of newsprint, then turns to colour. Into one clear subject
 - **Front page**: the shot becomes a photo in a newspaper, and the view dives into another photo. For news the story has, such as an arrival
 
 ### With a person or thing cut out
 Read `cut-outs.md` first.
-- **Title behind a person**: big words between the people and the scene. The words can stay up over the cut
+- **Title behind a person**: big words between the subject, a person or a thing, and the scene. The words can stay up over the cut
 - **Title behind branches or steel**: big words in the sky behind a bridge, trees or masts. From a clear sky
 - **Title inside a window**: words behind a mirror, a shop window or a car window
 - **Bars close behind the subject**: cinema bars shut while the subject stays in front. They can open again in a later shot
-- **New places behind a person**: strips of other shots replace the background while the person stays. Leaves them in a new place
+- **New places behind a person**: strips of other shots replace the background while the person or thing stays. Leaves it in a new place
 - **Cut-out on a colour**: the subject alone on a flat colour. Leaves a plain colour that the next shot can start from
 - **Silhouette flash**: the subject as a white shape for an instant before it is seen
-- **Vanish on the beat**: someone is gone while the scene plays on. Leaves the empty place
-- **Appear on the beat**: the empty place, and on the beat they are there
-- **Freeze and introduce**: the shot stops and goes dim, and friends step out one by one with their names. Near the start of a video
-- **Clones**: one person two to four times in the same place, also when the camera moved
-- **Clones of light**: the copies as glowing outlines, lines that become the person, or fading echoes
-- **Colour follows someone**: grey ahead of a walker or car, colour behind
-- **Colour pop, object by object**: a dull shot whose things get their colour back one at a time
+- **Vanish on the beat**: someone or something is gone while the scene plays on. Leaves the empty place
+- **Appear on the beat**: the empty place, and on the beat someone or something is there
+- **Freeze and introduce**: the shot stops and goes dim, and people or things step out one by one with their names. Near the start of a video
+- **Clones**: one person or thing two to four times in the same place, also when the camera moved
+- **Clones of light**: the copies as glowing outlines, lines that become the real one, or fading echoes
+- **Colour follows someone**: grey ahead of whatever crosses the frame, colour behind
+- **Colour pop, object by object**: parts of a dull shot get their colour, lose it and get it back, some in, some out, until all is back. One command: `pmag edit pop`
 - **Things light up one by one**: each object glares and settles. Good right before **Flying light**
 - **Lights go out one by one**: signs, lamps or candles go dark on the beats, and the next shot comes on. For the end of an evening
-- **Sharp vehicle**: a car, train or boat stays sharp while all round it streaks. Makes a slow ride look fast
+- **Sharp vehicle**: what moves, such as a car, a runner or a boat, stays sharp while all round it streaks. Makes a slow ride look fast
 - **Glint on an object**: a bar of light that crosses only the object
 - **Trace**: a line along the edge of a real thing. Leaves an outline that can become a line, a frame or the next shape
 - **Skyline light**: a glowing line runs over a whole landmark from end to end, then goes out, or its lines become three pictures that land on the beats
@@ -272,7 +273,7 @@ A line can travel: end one where the next thing starts.
 - **Map over footage**: the shot blurred, showing through the water of a map
 
 ### Many clips at once
-- **Clip windows**: one long shot of a person fills up with small clips of the trip
+- **Clip windows**: one long shot of a person or thing fills up with small clips of the trip
 - **Grid build**: a grid of short shots lands on 16th notes under a title
 - **Row build**: three insets land side by side, one a beat
 - **Cell swap**: one cell of a collage changes its clip while the others stay
