@@ -396,7 +396,7 @@ Measure the light and colour of the clips of the reel. It changes nothing. For e
 
 ### pmag scene-light
 
-Measure the grade that puts an inset in the light of the shot under it. For a cut-out from one scene laid over another. It compares the whole picture the inset was filmed in with the whole picture of every shot under it, at 3 moments of each, and changes nothing. grade replaces the inset's grade in pmag build. It is a full match, so scale it down when it goes too far. filmed and scene are numbers of pmag scopes: filmed without the inset's grade and zones, which are drawn on top of the suggested grade, scene with the grade and zones of the shots, both without the reel's grade and look. over lists those shots. Collages, other insets and effects are not seen. A subject that fills most of its picture counts as its light, so trust the eye there.
+Measure the grade that puts an inset in the light of the shot under it. For a cut-out from one scene laid over another. It compares the whole picture the inset was filmed in with the whole picture of every shot under it, at 3 moments of each, and changes nothing. grade replaces the inset's grade in pmag build. It is a full match, so scale it down when it goes too far. filmed and scene are numbers of pmag scopes: filmed without the inset's grade and zones (its zones are drawn on top of the suggested grade), scene with the grade and zones of the shots, both without the reel's grade and look. over lists those shots. Collages, other insets and effects are not seen. A subject that fills most of its picture counts as its light, so trust the eye there.
 
 - `<inset>` (int, required): The number of the inset, from 1, as in pmag build.
 - `--json` (bool): Print a short JSON result.
