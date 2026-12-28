@@ -2295,7 +2295,7 @@ def build(
     inside the collage: every cell's place and size around `around`, a point [x, y] of the
     frame (its middle), moved by parts of a pixel. A border grows with its cell.
     `background` still fills the whole frame. `grows` (0 to 1, in place of `scale`) is the
-    part by which each cell with a box gets larger every second from when it lands, away
+    part by which each cell gets larger every second from when it lands, away
     from `around`.
     A cell's `soft` (0 to 0.3, a part of the frame's height) fades its edge out. Its
     `object` {at, of, grow, ...} shows only that thing of its clip, with `grow` (0.03, a
