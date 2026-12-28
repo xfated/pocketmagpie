@@ -15,7 +15,8 @@ A row of good shots with a few tricks between plain cuts is the wrong video here
 
 - `pmag reference parts --json`, every page, with the sheet of every part: moments from videos this user
   likes. When there are any, they are the level to reach. For each, write one line for yourself: what is seen, what in
-  the shot it is made from, why it works. Learn from how they think. Copy none.
+  the shot it is made from, why it works. A part may say it itself: what its two shots share (`shares`), what is lost without it
+  (`lost_without`), and which effects make it and when (`steps`, in seconds from the main hit). Learn from how they think. Copy none.
 - If you got a video to follow: `pmag reference <name> --json` with its `storyboards` and every sheet in `motion`,
   as closely as you were told, or as `follow` in the brief says. Its way of editing is then your idea.
 - `pmag taste list --json` and `pmag effect-choice list --json`. What they dislike is ruled out from the start, in
@@ -55,7 +56,9 @@ the way through, and what does the order of the places tell without words?
 
 Only then read what is ready with `pmag effects-menu --video-type <the kind of this video> --json`, every page: moves that work, each with what is seen. Which of them,
 alone or together, make your ideas, or a better one? Open the `recipe` of those you consider, at most eight, to see what they need
-from a shot. A ready move serves the idea. Don't make an idea smaller to fit one.
+from a shot. Then go back to the parts whose
+`shares` is like what one of your pairs shares: their `steps` show how moves go together. Change the subject, the timing and the marks.
+A ready move serves the idea. Don't make an idea smaller to fit one.
 
 An idea is a family of moves that belong together, not one move repeated and not a sample of many: from one join to the next, change more than what is
 in the picture, such as which way it goes, what the pieces are, in which order they land, or what stays. Take the one that these clips carry best and that this song can play. Say why. It should be possible to
