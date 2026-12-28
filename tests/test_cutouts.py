@@ -816,7 +816,7 @@ def test_a_rounded_corner_is_brought_back_to_the_edge_in_the_picture():
     sail, coarse = a_sail_and_its_coarse_cut_out()
     sky = 150 + np.linspace(0, 40, 1280)
     picture = np.where(sail, 90, sky).astype(np.uint8)
-    found = along_the_picture(coarse, picture)
+    found = along_the_picture(coarse, in_three_channels(picture))
     assert 2 * wrong_pixels(found, sail) < wrong_pixels(coarse > 127, sail)
 
 
@@ -824,8 +824,31 @@ def test_a_cut_out_stays_where_the_picture_shows_no_edge():
     sail, coarse = a_sail_and_its_coarse_cut_out()
     blocks = np.random.default_rng(1).integers(60, 200, (64, 64), np.uint8)
     picture = blocks.repeat(20, 0).repeat(20, 1)
-    found = along_the_picture(coarse, picture)
+    found = along_the_picture(coarse, in_three_channels(picture))
     assert wrong_pixels(found, sail) < 1.5 * wrong_pixels(coarse > 127, sail)
+
+
+def in_three_channels(grey):
+    return np.dstack([grey] * 3)
+
+
+def test_an_edge_between_two_colours_of_equal_brightness_is_found():
+    sail, coarse = a_sail_and_its_coarse_cut_out()
+    red, green = np.uint8([255, 0, 0]), np.uint8([0, 130, 0])
+    picture = np.where(sail[..., None], red, green)
+    found = along_the_picture(coarse, picture)
+    assert 2 * wrong_pixels(found, sail) < wrong_pixels(coarse > 127, sail)
+
+
+def test_a_thin_dark_part_of_a_light_thing_stays():
+    body, ear = (slice(600, 900), slice(500, 800)), (slice(520, 600), slice(640, 646))
+    picture = np.full((1280, 1280, 3), (90, 140, 80), np.uint8)
+    picture[body] = 220
+    picture[ear] = 30
+    cut_out = np.zeros((1280, 1280), np.uint8)
+    cut_out[body] = cut_out[ear] = 255
+    found = along_the_picture(cv2.resize(cut_out, (640, 640)), picture)
+    assert found[ear].mean() > 0.9
 
 
 def test_a_made_picture_beside_the_saved_ones_goes_on_with_their_movement():

@@ -143,6 +143,7 @@ def to_fix(
     sound_levels: Sequence[SoundLevel] = (),
     brightness: Brightness | None = None,
     landings: Landings | None = None,
+    scenes_may_return: bool = False,
 ) -> list[CheckEntry]:
     borders, joined = _joined_shots(cut, fps, footage_lengths)
     starts = [border / fps for border in borders[:-1]]
@@ -160,11 +161,10 @@ def to_fix(
         *_pieces_unseen(landings),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *reference_entries(reference, checks),
-        *_repeated(
-            cut.clips,
-            starts,
-            fps,
-            _looped_spans(reference, checks.reference_cuts),
+        *(
+            []
+            if scenes_may_return
+            else _repeats_of_its_own(cut, starts, fps, reference, checks)
         ),
         *_sounds_off(sound_levels),
         *(
@@ -195,6 +195,7 @@ def optional_notes(
     reference: ReferenceCheck | None = None,
     clip_names: Mapping[str, str] | None = None,
     landings: Landings | None = None,
+    scenes_may_return: bool = False,
 ) -> list[CheckEntry]:
     borders, joined = _joined_shots(cut, fps, footage_lengths)
     starts = [border / fps for border in borders[:-1]]
@@ -219,6 +220,11 @@ def optional_notes(
         *_too_many_kinds(used, checks.transition_kinds),
         *([] if reference else _overused(used, checks.transition_uses)),
         *_uneven(used),
+        *(
+            _repeats_of_its_own(cut, starts, fps, reference, checks)
+            if scenes_may_return
+            else []
+        ),
     ]
     return _no_more_than_fit(found)
 
@@ -778,6 +784,17 @@ def _box_fills_the_frame(use: Use) -> bool:
 def _keyed_values(use: Use, name: str, default: float) -> list[float]:
     given = use.settings.get(name, default)
     return [key["value"] for key in given] if isinstance(given, list) else [given]
+
+
+def _repeats_of_its_own(
+    cut: Revision,
+    starts: list[Seconds],
+    fps: float,
+    reference: ReferenceCheck | None,
+    checks: CheckSettings,
+) -> Iterator[CheckEntry]:
+    looped = _looped_spans(reference, checks.reference_cuts)
+    return _repeated(cut.clips, starts, fps, looped)
 
 
 def _repeated(

@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from pocketmagpie import effect_recipes
+from pocketmagpie.effect_recipes import WHOLE_EFFECT, EarlierName, Variant
 from pocketmagpie.notes import checked_text
 from pocketmagpie.state import State, UserError, config_path, locked
 from pocketmagpie.taste import checked_video_types, type_set
@@ -27,6 +28,7 @@ class EffectChoice(State):
         default_factory=list, exclude_if=lambda all_: not all_
     )
     guide: str = Field(default="", exclude_if=lambda guide: not guide)
+    only_rules_out: bool = Field(default=False, exclude=True)
 
 
 class EffectChoices(State):
@@ -37,13 +39,111 @@ def _path() -> Path:
     return config_path().with_name("effect-choices.json")
 
 
-def every() -> list[EffectChoice]:
+def as_kept() -> list[EffectChoice]:
     return EffectChoices.load(_path()).choices if _path().exists() else []
+
+
+def every() -> list[EffectChoice]:
+    return _under_todays_names(as_kept())
 
 
 def for_video(video_types: Sequence[str]) -> list[EffectChoice]:
     given = checked_video_types(video_types)
-    return [each for each in every() if holds_for(each, given)]
+    return _under_todays_names(
+        [
+            each.model_copy(update={"video_types": []})
+            for each in as_kept()
+            if holds_for(each, given)
+        ]
+    )
+
+
+def _under_todays_names(kept: Sequence[EffectChoice]) -> list[EffectChoice]:
+    earlier = _earlier_names()
+    together: dict[str, list[tuple[Variant, EffectChoice]]] = {}
+    for each in kept:
+        name, variant = _todays(each.effect, earlier)
+        together.setdefault(name_key(name), []).append((variant, each))
+    listed = {name_key(name): name for name in effect_recipes.recipes()}
+    variants_of: dict[str, set[Variant]] = {}
+    for now, variant in effect_recipes.earlier_names().values():
+        variants_of.setdefault(now, set()).add(variant)
+    return [
+        _as_one(
+            name := listed.get(key, answers[-1][1].effect),
+            answers,
+            variants_of.get(name, set()),
+        )
+        for key, answers in together.items()
+    ]
+
+
+def _earlier_names() -> dict[str, EarlierName]:
+    saved = {name_key(row["name"]) for row in effect_recipes.saved_rows()}
+    return {
+        name_key(name): meant
+        for name, meant in effect_recipes.earlier_names().items()
+        if name_key(name) not in saved
+    }
+
+
+def _todays(name: str, earlier: dict[str, EarlierName]) -> EarlierName:
+    return earlier.get(name_key(name), EarlierName(name, WHOLE_EFFECT))
+
+
+def _as_one(
+    name: str,
+    answers: Sequence[tuple[Variant, EffectChoice]],
+    all_variants: set[Variant],
+) -> EffectChoice:
+    asked = {variant for variant, _ in answers}
+    _, newest = answers[-1]
+    if asked == {WHOLE_EFFECT}:
+        return newest.model_copy(update={"effect": name})
+    choices = {each.choice for _, each in answers}
+    kinds = [each.video_types for _, each in answers]
+    is_alike_in_kinds = all(each == kinds[0] for each in kinds)
+    is_disliked = (
+        choices == {"disliked"}
+        and is_alike_in_kinds
+        and (WHOLE_EFFECT in asked or asked == all_variants)
+    )
+    is_unanimous = is_disliked or choices == {"liked"}
+    return EffectChoice(
+        effect=name,
+        choice=newest.choice if is_unanimous else "sometimes",
+        condition=""
+        if is_disliked
+        else _condition_of_the_variants(answers, names_kinds=not is_alike_in_kinds),
+        video_types=sorted({kind for each in kinds for kind in each})
+        if all(kinds)
+        else [],
+        guide=next((each.guide for _, each in reversed(answers) if each.guide), ""),
+        only_rules_out=choices == {"disliked"},
+    )
+
+
+def _condition_of_the_variants(
+    answers: Sequence[tuple[Variant, EffectChoice]], *, names_kinds: bool
+) -> str:
+    def limits(each: EffectChoice) -> str:
+        kinds = f"in {', '.join(each.video_types)}" if each.video_types else ""
+        said = [each.condition, kinds if names_kinds else ""]
+        return f" ({'; '.join(filter(None, said))})" if any(said) else ""
+
+    def said(*wanted: Answer) -> str:
+        return ", ".join(
+            (variant or "otherwise") + limits(each)
+            for variant, each in answers
+            if each.choice in wanted
+        )
+
+    liked, disliked = said("liked", "sometimes"), said("disliked")
+    return ". ".join(
+        f"{verdict}: {variants}"
+        for verdict, variants in (("They like", liked), ("Not", disliked))
+        if variants
+    )
 
 
 def holds_for(each: EffectChoice, video_types: Sequence[str]) -> bool:
@@ -77,18 +177,19 @@ def name_key(name: str) -> str:
     return " ".join(re.split(r"[\s_-]+", name.casefold()))
 
 
+def _names_in_the_skill() -> list[str]:
+    return [*effect_recipes.earlier_names(), *effect_recipes.recipes()]
+
+
 def _known_names() -> dict[str, str]:
-    names = [
-        *effect_recipes.recipes(),
-        *(row["name"] for row in effect_recipes.saved_rows()),
-    ]
-    return {name.casefold(): name for name in names}
+    saved = [row["name"] for row in effect_recipes.saved_rows()]
+    return {name_key(name): name for name in [*_names_in_the_skill(), *saved]}
 
 
 def _unknown(names: Sequence[str], known: dict[str, str]) -> UserError:
     said = []
     for name in names:
-        close = difflib.get_close_matches(name.casefold(), known)
+        close = difflib.get_close_matches(name_key(name), known)
         nearest = ", ".join(known[each] for each in close)
         said.append(
             f"There is no effect called {name}."
@@ -105,9 +206,9 @@ def _named(names: Sequence[str], is_own_name: bool) -> list[str]:
     given = [
         checked_text(name, NAME_LENGTH, "An effect name", minimum=1) for name in names
     ]
-    if not is_own_name and (unknown := [n for n in given if n.casefold() not in known]):
+    if not is_own_name and (unknown := [n for n in given if name_key(n) not in known]):
         raise _unknown(unknown, known)
-    by_key = {name.casefold(): known.get(name.casefold(), name) for name in given}
+    by_key = {name_key(name): known.get(name_key(name), name) for name in given}
     return list(by_key.values())
 
 
@@ -126,8 +227,8 @@ def _checked_guide(guide: str, names: Sequence[str], is_own_name: bool) -> str:
     kept = checked_text(filled, GUIDE_LENGTH, "A guide", lines=True)
     if not kept:
         return kept
-    listed = {name.casefold() for name in effect_recipes.recipes()}
-    if not is_own_name or any(name.casefold() in listed for name in names):
+    listed = set(map(name_key, _names_in_the_skill()))
+    if not is_own_name or any(name_key(name) in listed for name in names):
         raise UserError(
             "A guide is only for an effect that isn't in the effects skill. Fix: give "
             "it with --own-name and a name of its own, or leave it out"
@@ -140,7 +241,7 @@ def _checked_guide(guide: str, names: Sequence[str], is_own_name: bool) -> str:
 def _refuse_without_guide(made: Sequence[EffectChoice]) -> None:
     known = _known_names()
     for each in made:
-        is_own = each.effect.casefold() not in known
+        is_own = name_key(each.effect) not in known
         if is_own and each.choice != "disliked" and not each.guide:
             raise UserError(
                 f"{each.effect} isn't in the effects skill, so it needs a guide to make "
@@ -163,7 +264,7 @@ def choose(
     given = _named(names, is_own_name)
     kept_guide = _checked_guide(guide, given, is_own_name)
     with locked(_path().with_suffix(".lock")):
-        by_key = {each.effect.casefold(): each for each in every()}
+        by_key = {name_key(each.effect): each for each in as_kept()}
         made = [
             EffectChoice(
                 effect=name,
@@ -171,12 +272,17 @@ def choose(
                 condition=kept_condition,
                 video_types=kinds,
                 guide=kept_guide
-                or (old.guide if (old := by_key.get(name.casefold())) else ""),
+                or (old.guide if (old := by_key.get(name_key(name))) else ""),
             )
             for name in given
         ]
         _refuse_without_guide(made)
-        by_key |= {each.effect.casefold(): each for each in made}
+        earlier = _earlier_names()
+        by_key = {
+            key: old
+            for key, old in by_key.items()
+            if not any(_covers(name, old.effect, earlier) for name in given)
+        } | {name_key(each.effect): each for each in made}
         if len(by_key) > MAX_CHOICES:
             raise UserError(
                 f"At most {MAX_CHOICES} effects can be kept. Fix: forget some with "
@@ -186,16 +292,26 @@ def choose(
     return made
 
 
+def _covers(name: str, kept_name: str, earlier: dict[str, EarlierName]) -> bool:
+    now, variant = _todays(name, earlier)
+    kept_now, kept_variant = _todays(kept_name, earlier)
+    return name_key(now) == name_key(kept_now) and variant in (
+        WHOLE_EFFECT,
+        kept_variant,
+    )
+
+
 def forget(name: str) -> str:
     with locked(_path().with_suffix(".lock")):
-        kept = every()
-        gone = [each for each in kept if each.effect.casefold() == name.casefold()]
+        kept, earlier = as_kept(), _earlier_names()
+        gone = [each for each in kept if _covers(name, each.effect, earlier)]
         if not gone:
             raise UserError(
                 "Nothing is kept for that effect. Fix: pmag effect-choice list"
             )
         EffectChoices(choices=[each for each in kept if each not in gone]).save(_path())
-    return gone[0].effect
+    same = [each.effect for each in gone if name_key(each.effect) == name_key(name)]
+    return same[0] if same else _todays(gone[0].effect, earlier).now
 
 
 def row(each: EffectChoice) -> dict[str, Any]:

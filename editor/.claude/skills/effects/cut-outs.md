@@ -58,6 +58,17 @@ Without `--at` Vision follows the biggest thing; a crowd or a flash gives "No cl
   on the first frame with a subject (for people too, followed or not); people close together merge into one
   thing; `jump` counts frames Vision found; a subject lost for longer than `cutouts.fill`
   frames is picked again on the next frame with a cut-out at `--at`, or the biggest one.
+- **Whatever stands in a scene that it wasn't filmed in needs three things**: the scene's light,
+  its sharpness and a shadow on its ground, except where the points below on light,
+  sharpness and shadow say to leave one out. Show it whole, with its feet inside the frame: feet cut off by the frame's edge have no
+  ground to stand on.
+  - Feet in grass or sand are the first thing a cut-out loses. Give each foot its own `--also`
+    point when the sheet shows one missing. Two cut-outs of the same thing add up when both are
+    pieces with the same `lands`, so one with whole ears can complete one with whole feet.
+    Judge each good if what it misses is whole in the other.
+  - When either camera moves, the feet slide over the ground. Compare two stills, the first and
+    the last, and give the box `x` and `y` keys that move with the ground.
+  - Then look at stills, zoomed in at the edge, the thin parts such as ears and hands, and the feet.
 - **Someone from one scene in another looks pasted on until the light agrees.** Build it, then
   `pmag scene-light <inset> --json` measures the `grade` that takes the inset from the light it
   was filmed in to that of the shot under it. Start at about two thirds of each number and look
@@ -81,7 +92,7 @@ Without `--at` Vision follows the biggest thing; a crowd or a flash gives "No cl
   flat, so not where a wall or a step begins behind them, and it needs their feet in the
   cut-out and on the scene's ground: place the box first. It stays with the feet, so leave it
   out while they jump or fly. Look at the feet, zoomed in, on a few frames of a step.
-- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the list's "With a person or thing cut out"), `pmag object-keys` reads them to place keys (see **Call-out that follows**), a grade zone's `object` reads them (see the color-grader skill), and so does `object` of any effect (see **Title behind a person** and **Vanish on the beat**), and the `trace` effect draws round them (see **Trace**). Of the transitions only `through` reads them by itself, cut from the join's own footage (see **Fly through an object**); the rising peak, passer-by and flying light recipes use them with insets.
+- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the list's "Effects with something cut out"), `pmag object-keys` reads them to place keys (see **Call-out** (it or the camera moves)), a grade zone's `object` reads them (see the color-grader skill), and so does `object` of any effect (see **Title behind something** (a subject) and **Appear or vanish** (vanish)), and the `trace` effect draws round them (see **Trace**). Of the transitions only `through` reads them by itself, cut from the join's own footage (see **Fly through something** (into a cut-out thing)); **Rises from behind**, **Something passes and wipes** and **Flying light** use them with insets.
 - An inset with the `subject` matte can have a `speed`, also a changing one, and `reverse`, and
   its cut-out follows. `at` is still a point on the first frame of the clip's range, which
   `reverse` shows last.

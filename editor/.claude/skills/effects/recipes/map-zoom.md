@@ -1,0 +1,3 @@
+**Map zoom**, a wide map first, then one even zoom down to the place, while the area around it fills in.
+**Choose for this video:** what shows first and last (a continent, a country, an area, a town, a street), which area fills in, length, pins and names.
+**From a country to a town:** `{"effects": [{"effect": "map", "from": 0.0, "to": 4.0, "settings": {"views": [{"at": 0.5, "show": ["Canada"]}, {"at": 3.0, "show": ["Banff, Alberta, Canada"], "ease": "cubic-in-out"}], "region_borders": true, "highlight": [{"region": "Alberta, Canada", "opacity": [{"at": 2.0, "value": 0}, {"at": 3.0, "value": 0.7}]}], "pins": [{"place": "Banff, Alberta, Canada", "from": 3.0}]}}], "sounds": [{"sound": "whoosh", "at": 1.75, "align": "peak", "volume": -12}]}`

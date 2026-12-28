@@ -37,7 +37,7 @@ do each step; this one says what changes:
 
 - Study the clips as always. When the video model is still watching, keep waiting for it as
   study-clips says.
-- Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first`, match it to the tools and write it as one pitch (pitch,
+- Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first` or the `movie-planner` when it says `movie` (movie), match it to the tools and write it as one pitch (pitch,
   sections 1 to 3). Choose it with `pmag pitch choose <id>`.
 - Say in one line what the video is for and what its star is, and go on.
 
@@ -67,7 +67,7 @@ are settled, as pmag-driver says (**The hidden magpie**), before the final check
 Stop when one of these is true:
 
 - **It holds.** Every entry is fixed or has its reason, nothing in judge-draft's list fails, no 6 or more of
-  the last `viewer` is open or three viewers are used up, each fault of the `reviewer` (judge-draft) is repaired or has its reason,
+  the last `viewer` is open or three viewers are used up, each fault of the `reviewer` (judge-draft) or `movie-reviewer` (movie) is repaired or has its reason,
   and the cold story, when it could be read, shows no fault of the edit.
 - **It no longer gets better.** Two rounds in a row left the same entries, and you can name no
   fix that you haven't tried. Go back to the best draft with `pmag edit restore <revision>`,

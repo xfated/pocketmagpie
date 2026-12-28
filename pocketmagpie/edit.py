@@ -276,8 +276,9 @@ class Laid(State):
         description="{matte, settings, invert, soft, cells}: a second matte that also "
         "limits the inset, so it shows only where both mattes are white, as for a cell "
         "of a grid whose lines bend: a string upright as matte and a string level as "
-        "within. Needs matte. A matte that is made from the inset's own clip, "
-        "subject or tones, can only be matte.",
+        "within. Needs matte. subject can only be matte. tones can be within when matte "
+        "is not tones too, such as to take the sky between its leaves from a tree that "
+        "subject cuts out.",
     )
     matte_over: insets.MatteOver = Field(
         default="box",
@@ -1280,10 +1281,17 @@ def _within_problem(each: Laid) -> str | None:
             "within needs a matte, which it limits. "
             "Fix: give it as matte, or leave out within"
         )
-    if mattes.made_from_own_clip(each.within.matte):
+    if mattes.cut_from_the_inset(each.within.matte):
         return (
             f"the {each.within.matte} matte is made from the inset's own clip, so it "
             "can only be matte. Fix: swap matte and within"
+        )
+    if mattes.made_from_the_picture(each.within.matte) and mattes.made_from_the_picture(
+        each.matte.matte
+    ):
+        return (
+            "matte and within can't both be made from the inset's picture. "
+            "Fix: give every range in one tones matte, and leave out within"
         )
     return None
 
@@ -1353,6 +1361,11 @@ def _ground_problem(each: Laid, shadow: insets.Shadow) -> str | None:
             f"a shadow on the ground is not allowed with the {each.matte.matte} matte, "
             "which has no feet to start at. Fix: leave out ground, or use a subject matte"
         )
+    if each.within and mattes.made_from_the_picture(each.within.matte):
+        return (
+            f"a shadow on the ground is not allowed within the {each.within.matte} "
+            "matte. Fix: leave out ground or within"
+        )
     if shadow.model_fields_set & {"x", "y"}:
         return (
             "a shadow on the ground starts at the feet, so its own x and y have no "
@@ -1397,11 +1410,12 @@ def _matte_over_problem(each: Laid) -> str | None:
             "the frame agree only for a box as large as the frame. "
             "Fix: leave out window"
         )
-    if mattes.made_from_own_clip(each.matte.matte):
-        return (
-            f"the {each.matte.matte} matte is made from the inset's own clip, so it "
-            "lies where the picture does. Fix: leave out matte_over"
-        )
+    for mask in filter(None, (each.matte, each.within)):
+        if mattes.made_from_own_clip(mask.matte):
+            return (
+                f"the {mask.matte} matte is made from the inset's own clip, so it "
+                "lies where the picture does. Fix: leave out matte_over"
+            )
     if isinstance(each.box.scale, list):
         return (
             "keys of scale are not allowed with matte_over frame, because only x and "

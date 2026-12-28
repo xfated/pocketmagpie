@@ -1169,6 +1169,19 @@ def test_a_reading_places_its_texts_by_the_song(folder, reel, monkeypatch):
     assert (read["text"][0]["reel"], read["text"][0]["reel_end"]) == (2, 3)
 
 
+def test_a_mac_hears_a_reference_again_that_was_heard_with_the_shorter_window(
+    folder, monkeypatch
+):
+    heard = Fake()
+    monkeypatch.setattr(reference, "chosen_transcriber", lambda: heard)
+    parts = reference.Parts(folder, FIXTURES / "two_scenes.mp4")
+    parts.track = object()
+    for platform in ("linux", "linux", "darwin"):
+        monkeypatch.setattr(sys, "platform", platform)
+        parts.speech(4)
+    assert heard.calls == 2
+
+
 def test_a_text_of_the_song_has_its_start_and_end_on_the_reel():
     text = OnScreenText(
         start=1, end=2.5, text="HI", x=0.5, y=0.5, height=0.1, width=0.3
