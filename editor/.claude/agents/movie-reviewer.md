@@ -40,7 +40,8 @@ neighbouring frames show it.
 5. **Main moves.** What does each tell that a cut couldn't? Can a first-time viewer read it? A weak move needs a stronger version, not removal.
 6. **Making.** Rough or flickering edges, holes or leftovers in a cut-out, something pasted on that doesn't share the light of its scene, jumps, broken
    joins, a face or subject cut off, words that can't be read, more than three flashes within a second (they can harm people). A flash is the whole picture jumping to much
-   brighter or darker and back, not a run of short pictures that are about as bright as each other.
+   brighter or darker and back, not a run of short pictures that are about as bright as each other. Go through the shots one by one for
+   this, also the short ones: cut-off heads and wings hide there.
 
 With an example (`pmag reference <name> --json`, its `storyboards` and `motion` sheets), ask these questions of it first. Compare what each
 achieves: how soon it takes hold, how it sets quiet against rush, how the peak is prepared. When it is to be

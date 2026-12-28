@@ -16,7 +16,7 @@ The other skills still say how to do each step. This one says what changes when 
 
 - Go through the main moves with the pitch skill, section 2. A move means something in this film, so choose what makes it by
   that meaning, not by its name.
-- A planned plain cut stays a plain cut.
+- A planned plain cut stays a plain cut. A made join stays a made one: when it can't be built, take the easier way that the plan names.
 - In the pitch, `idea` holds the film in one sentence, and the `link` of a shot what its join carries over.
 
 ## 3. Build in the order of what matters
@@ -26,7 +26,10 @@ The other skills still say how to do each step. This one says what changes when 
 3. The fast runs. Look at every frame of a run: each picture is whole, and they share what the plan says ties them.
 4. Everything between. Check for every join that what should carry over really does: the last frame of a shot beside the first of the next.
 
-When the shots are in place, and before any hard move, bring them into the light that the plan describes: match the grades on `pmag contact-sheet --grade`, add
+When the shots are in place, look at the first, middle and last frame of each: whoever or whatever the shot is for is whole, with some room
+around the head. `pmag place` works out the crop, or choose other seconds.
+
+Then, before any hard move, bring them into the light that the plan describes: match the grades on `pmag contact-sheet --grade`, add
 the look, then compare all shots on `pmag frames --edit --count 48`, and each fast run with its own `--start` and `--end`. Correct those that fall out without a reason in the plan, then check that skin looks alive, the darks
 keep their shapes and the bright parts aren't burnt. A join looks right or wrong only in its final light.
 
