@@ -67,18 +67,10 @@ def _checked_step(step: Step, place: str, start: Seconds, end: Seconds) -> Step:
             f"{start:g} to {end:g} s. Fix: change from and to, which are seconds into "
             "the reference, or change --start and --end"
         )
-    return Step.model_validate(
-        {
-            "effect": None
-            if step.effect is None
-            else _known_effect(step.effect, place),
-            "on": checked_words(
-                step.on, ON_LENGTH, f"{place}: on", "say what it acts on"
-            ),
-            "from": first,
-            "to": last,
-            "job": step.job,
-        }
+    effect = None if step.effect is None else _known_effect(step.effect, place)
+    on = checked_words(step.on, ON_LENGTH, f"{place}: on", "say what it acts on")
+    return step.model_copy(
+        update={"effect": effect, "on": on, "from_": first, "to": last}
     )
 
 
