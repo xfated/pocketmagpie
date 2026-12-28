@@ -28,15 +28,19 @@ A row of good shots with a few tricks between plain cuts is the wrong video here
   is shows where it builds, drops and rests. Read its `lyrics` so that nothing goes against them. They go on screen only when the
   user asks.
 
-## 2. Look for things to build from
+## 2. Look for shots that belong together
 
-Go through the clips again, not for the prettiest but for what they are made of. Note clip, seconds and what it has:
+An edit that looks skilled starts before any effect: two shots share something, and the join only makes that visible. So look
+for pairs first, all through the clips. Two shots can share a thing, a place in the frame, a shape, an angle, a movement or a meaning.
+Write each pair down: both clips, the seconds, where in the frame it is, and what they share. Prefer pairs that a stranger sees at
+once.
+
+Then go through the clips again for what a join can be made of. Note clip, seconds and what it has:
 
 - parts with clear edges, or the same thing many times: windows, storeys, carriages, sails, boats, animals, steps;
 - something that can stay in place while the rest changes: a person from behind, a hand, a post, a tower;
 - real lines that divide the picture, and openings to look through;
 - a movement that can start something: a hand, a turn, a flame, a door, a passer-by;
-- two shots that share a place, a shape, an edge or a framing;
 - a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen;
 - what can't be cut into pieces: a close face, or leaves, grass, a crowd or rough water that fill the picture. They can carry
   a hold, or a move of the whole picture.
@@ -45,8 +49,8 @@ Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` be
 
 ## 3. One idea
 
-Write three ideas in one line each, all made from your list and unlike each other: how does one place turn into the next, all the
-way through?
+Write three ideas in one line each, all made from your pairs and unlike each other: how does one place turn into the next, all
+the way through, and what does the order of the places tell without words?
 
 Only then read what is ready with `pmag effects-menu --video-type <the kind of this video> --json`, every page: moves that work, each with what is seen. Which of them,
 alone or together, make your ideas, or a better one? Open the `recipe` of those you consider, at most eight, to see what they need
@@ -54,18 +58,20 @@ from a shot. A ready move serves the idea. Don't make an idea smaller to fit one
 
 An idea is a family of moves that belong together, not one move repeated and not a sample of many: from one join to the next, change more than what is
 in the picture, such as which way it goes, what the pieces are, in which order they land, or what stays. Take the one that these clips carry best and that this song can play. Say why. It should be possible to
-say it in one sentence, and to do it differently every time. Then choose the shots that suit it, and leave out
-beautiful ones that don't.
+say it in one sentence, and to do it differently every time. Then choose the pairs that suit it, put them in an order that tells something, and leave out
+beautiful shots that don't belong.
 
 ## 4. The plan
 
 Second by second in plain words, so exact that someone who can't ask you anything builds what you see.
 
-- **Every join belongs to the idea** and grows out of something that is really in the
-  shot. Name the ready move or moves that make it, as the menu calls them, and what you change in them for this shot. Say what
+- **Every join belongs to the idea** and shows what its two shots share. It is made from something that is really in the
+  shot, such as its own lights, edges and passers-by. Name the ready move or moves that make it, as the menu calls them, and what you change in them for this shot. Say what
   lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
   isn't in the menu is fine when you can say what it is put together from. A plain cut is the calm that lets the next built join stand out, or part of a very fast burst. Say which. Several in a
   row outside a burst mean that a join is missing.
+- **A small riddle, then its answer.** Where it can, a join lets a piece of the next shot show up first, so that one wonders for a
+  moment, and the eye already rests where the answer comes. What only points and leads nowhere is decoration: leave it out.
 - **One accent holds the video together:** one small sign that suits the idea, such as a blink, a thin line or a
   colour. It comes back at some of the joins, on the whole picture, on a part of it or on a single thing. Its size and place
   change, its style doesn't, and it never replaces the join's own move. The whole picture
@@ -80,8 +86,7 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   build one scene out of several places, unless the user asks for that. The exception is a person or thing that stays exactly where it
   was in the frame while whole places change behind it.
 - **The song plays it.** A short run of small steps announces, the hit lands, and a calm clearly longer than the run follows. Give each piece its own time, taken from the `hits` or a steady run between
-  them. The last piece lands on a strong hit. Where the run leads into another shot, that piece prepares it, for example by
-  its place, shape, tilt or movement. Busy and calm take turns.
+  them. The last piece lands on a strong hit. Busy and calm take turns, and a place is known before it is disturbed.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
   Take it from what is seen and tie it to that moment: a small, dry tick as each piece lands, a rush that is loudest where the
   move is fastest and fades as it stops, the thing's own noise, such as water or a flame. Say its kind and length, and never
@@ -104,6 +109,7 @@ Give times with at most two decimals.
 
 - With the sound off, would they say "whoever edited this is good" within three seconds, and again later?
 - Which stretch of two seconds or more could any app have made from the same shots? Change it, unless it is the rest after something.
+- For each join: what do the two shots share, and what would be lost without its effect? If nothing, change the pair or drop the effect.
 - Does anything look stuck on, or go against a dislike, the brief or their own words?
 
 Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
