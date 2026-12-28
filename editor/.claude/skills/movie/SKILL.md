@@ -21,13 +21,18 @@ The other skills still say how to do each step. This one says what changes when 
 
 ## 3. Build in the order of what matters
 
+Put the shots in place, then give them one light before any hard move: grade them, add the look, and compare all of them on `pmag contact-sheet --grade`.
+Correct those that fall out, then check that skin looks alive, the darks keep their shapes and the bright parts aren't burnt. A join looks right or
+wrong only in its final light.
+
 1. The opening and its answer, the last picture, and the longest hold, at their planned times.
 2. The strongest moment, and what makes room for it.
 3. The fast runs. Look at every frame of a run: each picture is whole, and they share what the plan says ties them.
 4. Everything between. Check for every join that what should carry over really does: the last frame of a shot beside the first of the next.
-5. The light of neighbouring shots, then the look.
 
 When a stretch doesn't hold, change the shot, its length or its place before you add an effect.
+
+When parts are built apart, put them together by their times in the video. Look at every frame around each seam for a repeat, a gap or a change of colour.
 
 ## 4. Check
 
@@ -37,6 +42,9 @@ judge-draft, with these differences:
   no reason for.
 - Never more than three flashes within a second, whatever the plan says: the whole picture jumping to much brighter or
   darker and back. A run of short pictures that are about as bright as each other isn't one.
+- A correction names the frames, what is wrong there, what a good version shows, and what already works and must stay. Compare each new
+  version with the best one so far, side by side, and keep the better. After two corrections of the same thing without a gain, change the shot or the way it is made.
+- Every question that the plan opens still has its answer on screen, in the time it was given.
 - Ask yourself, without the plan: what did I wonder, and when was I answered?
 
 ## 5. The last look

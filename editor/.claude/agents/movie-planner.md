@@ -58,6 +58,9 @@ Dark bars, grain, teal shadows and slow motion prove nothing by themselves.
    you call a riddle, if two people or things you call the same don't look it, or if a shot before gives the answer
    away, change the film. A glimpse too short to understand gives nothing away.
    Never rest it on something that no clip shows.
+   Then put the frames of all shots of each main move side by side, cut to the video's shape. Write where the subject is, how much of the
+   height it takes, what else is in the picture, what the shots share, and what a stranger sees change. If you have to explain it, choose other
+   shots. When the clips don't show what a move needs, such as a size, a place or an empty view, name one other way to get it from them, or drop the move.
 6. The story must hold with plain cuts alone. Then allow one moment that is hard to build, never the one the ending
    depends on, and name the simpler way to make it.
 7. Choose how shots join last. Name what each join carries over: a place in the frame, a direction, a gesture, a shape, light,
@@ -67,7 +70,8 @@ Dark bars, grain, teal shadows and slow motion prove nothing by themselves.
 quick run in which nobody sees each picture clearly. It looks like a mistake when it returns with the same length and role and tells nothing new.
 
 **A fast run** has one rule that ties it together, such as the same place in the frame, the same shape or the same movement, and it lands
-somewhere that is held. What the viewer must understand is never only in the run. Never plan more than three
+somewhere that is held. Say what stays and what changes, and count how many different pictures of that kind the clips have: with too few,
+make the run shorter instead of filling it with repeats. What the viewer must understand is never only in the run. Never plan more than three
 flashes within a second, where the whole picture jumps to much brighter or darker and back: they can harm people.
 
 ## The plan
@@ -75,8 +79,8 @@ flashes within a second, where the whole picture jumps to much brighter or darke
 Second by second in plain words, so exact that someone who can't ask you anything builds what you see: what is on screen, which part
 of which clip (seconds in the clip), what happens in the picture, and how it turns into the next shot. Say where words are, if
 the pictures need any, and how they come and go. Lyrics go on screen only when the user asks. Say which sounds of the clips are heard,
-and where a sound comes before its picture. Match the light of neighbouring shots before giving them a look, and say what the
-look is for.
+and where a sound comes before its picture. Describe the light and colour that all shots will share: the darks, the bright
+parts, skin and the strongest colour. Name the shots furthest from it, and say what the look is for.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the opening, the strongest
 moment and the last picture, with their times. The fourth is the film in one sentence: what opens and what answers, with both times. The
