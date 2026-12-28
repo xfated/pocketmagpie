@@ -109,6 +109,7 @@ gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
 
 - Tick what you mean to use, with a reason: `pmag picks tick c014 --why "the best wave"
   [--part 1.2-4.5]`. Untick what you take out. The user sees your changes and can undo them.
+  `pmag picks clear c014` takes a saved tick back, when nothing is to be said about the clip.
 - Read the list before every pitch and build. `by` "you" is the user's own choice: use their
   ticked clips and leave out their unticked ones. After `pmag build`, `picks.missing` and
   `picks.taken_out` say where the edit differs: fix it, or say why in one line.

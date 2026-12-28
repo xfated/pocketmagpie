@@ -102,6 +102,34 @@ def test_undo_puts_back_only_what_claude_changed(folder, claude):
     assert rows()["c001"]["part"] == [1, 2] and "why" not in rows()["c002"]
 
 
+def test_a_cleared_tick_is_as_if_never_said_and_keeps_the_good_mark(folder):
+    use_clips(folder, "a", "b")
+    pmag("picks", "good", "c002")
+    pmag("picks", "tick", "c002", "c003", "--asked")
+    pmag("picks", "untick", "c001")
+    assert pmag("picks", "clear", "c001", "c002", "c003") == {
+        "cleared": ["c001", "c002", "c003"]
+    }
+    assert ticked() == ["c001", "c002"] and rows()["c002"]["good"]
+    assert not any("by" in row or "part" in row for row in rows().values())
+    saved = json.loads((folder.artifacts / "picks.json").read_text())["picks"]
+    assert list(saved) == ["b"]
+
+
+@pytest.mark.parametrize("claude_changed_it", [False, True])
+def test_claude_does_not_clear_the_owners_tick_unless_asked(
+    folder, claude, claude_changed_it
+):
+    pmag("picks", "untick", "c001")
+    claude()
+    if claude_changed_it:
+        pmag("picks", "tick", "c001", "--asked")
+    said = fails("picks", "clear", "c002", "c001")
+    assert "c001" in said and "--asked" in said
+    pmag("picks", "clear", "c001", "--asked")
+    assert "by" not in rows()["c001"] and "changed" not in rows()["c001"]
+
+
 def test_only_a_person_marks_changes_as_seen(folder, claude):
     claude()
     pmag("picks", "tick", "c001")
@@ -190,12 +218,12 @@ def test_undo_after_a_build_restores_what_was_ticked(folder, claude):
     assert ticked() == ["c001", "c002"]
 
 
-@pytest.mark.parametrize("put_back", ["undo", "untick"])
+@pytest.mark.parametrize("put_back", ["undo", "untick", "clear"])
 def test_taking_back_a_tick_leaves_the_clip_out_again(folder, claude, put_back):
     change_settings(folder, {"exclude_clips": ["c001"]})
     claude()
     pmag("picks", "tick", "c001")
-    pmag("picks", put_back, *(["c001"] if put_back == "untick" else []))
+    pmag("picks", put_back, *([] if put_back == "undo" else ["c001"]))
     assert project_settings(folder).exclude_clips == ["c001"]
     assert rows()["c001"]["ticked"] is False and "changed" not in rows()["c001"]
 

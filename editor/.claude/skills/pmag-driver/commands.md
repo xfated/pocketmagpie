@@ -1359,6 +1359,14 @@ Take clips out of the video.
 - `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
 - `--json` (bool): Print a short JSON result.
 
+### pmag picks clear
+
+Take saved ticks back, as if nobody had said anything about the clips.
+
+- `<names>` (list[str], repeatable, required): Such as c001 c002.
+- `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag picks good
 
 Mark clips as good moments. It doesn't put them in the video.
