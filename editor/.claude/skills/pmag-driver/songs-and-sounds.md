@@ -27,6 +27,15 @@
   the owner 2 or 3 of its places, and on their yes run `pmag songs join <part> <part>...`
   (`<song>:-<leave> <other>:<enter>-`), then `pmag song --kept <name>`. Ask them to listen
   at each `joined[].at`. A joined song is only as cleared as its parts.
+- `join` plays parts one after another at the first one's tempo. Use `pmag songs mix '<json>'`
+  (`--help` gives the plan) when parts must overlap, such as a lead-in under the end of another or
+  one song's voice over another, start on a chosen beat, or have their own gain and fades, or
+  when two tempos should meet in the middle. On the owner's yes, run `pmag songs lyrics` on
+  the songs first, so that the checks can see voices, read `checks` and `warnings`, and fix what
+  wasn't meant. Ask them to listen at each `joined[].at`. In a listening test on two songs these
+  worked: meeting at the middle tempo, coming in on the first beat of a section, changing songs
+  in a gap between sung lines and hearing one voice at a time. A voice can lie over another
+  song only where the chords fit.
 - `pmag hits --json` lists the song's hits in reel seconds with the beat name an edit can use.
 - After taking a song, read `kept.proposed`: parts that may not be the song (silence, an
   ending stitch, talking). Show the owner each one with its times and reason. Run

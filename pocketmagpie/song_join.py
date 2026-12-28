@@ -210,7 +210,7 @@ def gain_to(wanted: float | None, found: float | None) -> float:
     return 0 if wanted is None or found is None else wanted - found
 
 
-def _piece(asked: AskedPart, source: SourceSong) -> Piece:
+def piece_of(asked: AskedPart, source: SourceSong) -> Piece:
     start = 0 if asked.start is None else asked.start
     end = source.length if asked.end is None else asked.end
     if end > source.length + 0.01 or start >= source.length:
@@ -281,7 +281,7 @@ def _level(piece: Piece, first: Piece) -> float:
 def plan_join(
     asked: list[AskedPart], sources: dict[str, SourceSong], fade_beats: float
 ) -> Plan:
-    pieces = [_piece(part, sources[part.name]) for part in asked]
+    pieces = [piece_of(part, sources[part.name]) for part in asked]
     beat = _snap_and_stretch(pieces)
     fades = _fade_pieces(pieces, fade_beats * beat)
     _refuse_short(pieces, fades)
@@ -309,7 +309,7 @@ def plan_join(
     return Plan(pieces, fades, parts)
 
 
-def _piece_filters(piece: Piece) -> list[str]:
+def piece_filters(piece: Piece) -> list[str]:
     start = piece.start - piece.run_before * piece.stretch
     end = piece.end + piece.run_after * piece.stretch
     filters = [
@@ -327,7 +327,7 @@ def _piece_filters(piece: Piece) -> list[str]:
 
 def join_filter(plan: Plan) -> str:
     lines = [
-        f"[{number}:a:0]{','.join(_piece_filters(piece))}[p{number}]"
+        f"[{number}:a:0]{','.join(piece_filters(piece))}[p{number}]"
         for number, piece in enumerate(plan.pieces)
     ]
     made = "p0"
