@@ -31,7 +31,7 @@ from pocketmagpie.cutouts import (
 )
 from pocketmagpie.framing import TrackPoint
 from pocketmagpie.keys import Key
-from pocketmagpie.pointed import SoftObject
+from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
@@ -234,8 +234,10 @@ def test_a_key_picks_light_and_hues_that_wrap_but_no_hue_in_grey():
     assert together == pytest.approx(1)
 
 
-def colours_through(zoned, tmp_path, source):
-    graph = f"{source},format=gbrpf32le,{zoned.filters('', (64, 64), 30)}format=rgb24"
+def colours_through(zoned, tmp_path, source, side=64):
+    graph = (
+        f"{source},format=gbrpf32le,{zoned.filters('', (side, side), 30)}format=rgb24"
+    )
     raw = subprocess.run(
         [
             *(find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", graph),
@@ -244,7 +246,7 @@ def colours_through(zoned, tmp_path, source):
         check=True,
         capture_output=True,
     ).stdout
-    return np.frombuffer(raw, np.uint8).reshape(64, 64, 3) / 255
+    return np.frombuffer(raw, np.uint8).reshape(side, side, 3) / 255
 
 
 @pytest.mark.parametrize("invert", [False, True])
@@ -299,7 +301,7 @@ def test_following_moves_with_the_picture_with_what_is_inside_or_not_at_all(
     moved = 0 if follow != "inside" else 2 * 25 / WIDE
     assert centre == pytest.approx((60 + MARKER) / WIDE + moved, abs=0.01)
     if track:
-        assert track.lost_share == 0
+        assert track.lost_share() == 0
         assert zones.following(filmed, zone.shape) == track
 
 
@@ -375,8 +377,40 @@ def test_following_counts_the_frames_where_it_lost_its_place(tmp_path):
     write_video(tmp_path / "flat.mp4", [np.full((HIGH, WIDE, 3), 90, np.uint8)] * 10)
     footage = shape_follow.Footage(tmp_path / "flat.mp4", (WIDE, HIGH), RATE, 0, 9)
     track = shape_follow.follow(tmp_path / "cache", footage, 4, None)
-    assert track.lost_share == 1
+    assert track.lost_share() == 1
     assert track.matrix(9) == pytest.approx(np.eye(3))
+
+
+def test_the_lost_share_counts_only_the_frames_that_are_shown():
+    still = shape_follow.as_affine(np.eye(3))
+    lost = [False] * 6 + [True] * 5
+    track = shape_follow.Track(
+        first=10, from_drawn_in_mask_pixels=[still] * 11, lost=lost
+    )
+    assert track.lost_share() == 0.5
+    assert track.lost_share(lambda frame: frame < 16) == 0
+    assert track.lost_share(lambda frame: frame >= 16) == 1
+
+
+def test_a_zone_that_is_off_where_its_shape_is_lost_reports_none_lost(
+    monkeypatch, tmp_path
+):
+    still = shape_follow.as_affine(np.eye(3))
+    lost = [False] * 5 + [True] * 5
+    track = shape_follow.Track(
+        first=0, from_drawn_in_mask_pixels=[still] * 10, lost=lost
+    )
+    monkeypatch.setattr(zones, "following", lambda *_: track)
+    filmed = SimpleNamespace(rate=10)
+    shape = {"points": [[0, 0], [1, 0], [1, 1]], "at": 0}
+    grade = {"exposure": 0.5}
+    going = [{"at": 0.3, "value": 1}, {"at": 0.5, "value": 0}]
+    whole = zones.Zone.model_validate({"shape": shape, "grade": grade})
+    partly = zones.Zone.model_validate(
+        {"shape": shape, "grade": grade, "amount": going}
+    )
+    assert zones.lost_share(filmed, whole) > 0.5
+    assert zones.lost_share(filmed, partly) == 0
 
 
 def test_a_shape_is_followed_to_every_frame_asked_for_far_outside_the_shot(project):
@@ -530,6 +564,27 @@ def build_mix(folder, monkeypatch):
     pmag("build", json.dumps({"clips": plan}))
 
 
+@pytest.mark.parametrize("making_of", [None, {"start": 0, "every": 0.2, "steps": True}])
+def test_a_zone_comes_on_at_the_same_moment_in_a_steadied_slow_shot(
+    project, monkeypatch, making_of
+):
+    keys = [{"at": 0.6, "value": 0}, {"at": 0.62, "value": 1}]
+    darker = {"grade": {"exposure": -2}, "amount": keys}
+    slow = {"in": 0.4, "speed": 0.4, "until": 1.3}
+
+    def comes_on(steady):
+        shot = slow | steady
+        pan_cut(project, monkeypatch, "landscape_1080", **shot)
+        plain = rendered_frames(project, "landscape_1080").mean(axis=(1, 2, 3))
+        shown = {"making_of": making_of} if making_of else {}
+        pan_cut(project, monkeypatch, "landscape_1080", zones=[darker], **shot, **shown)
+        graded = rendered_frames(project, "landscape_1080").mean(axis=(1, 2, 3))
+        return np.argmax(graded < plain * 0.8)
+
+    steadied = comes_on({"steady": {"smoothing": 1, "edges": "zoom"}})
+    assert 0 < steadied == comes_on({})
+
+
 @pytest.mark.parametrize("longest", [60_000, 100])
 def test_a_shot_played_from_the_start_of_its_file_is_trimmed_wherever_its_filters_are(
     tmp_path, monkeypatch, longest
@@ -601,6 +656,39 @@ def test_an_object_zone_reads_its_cut_out_and_says_how_to_make_a_missing_one(
     left, right = coloured[:, : half - 4].mean(), coloured[:, half + 4 :].mean()
     assert left < 8
     assert right > 60
+
+
+def test_an_object_zone_and_no_other_cut_out_draws_on_a_photo_shot(
+    project, monkeypatch
+):
+    picture = np.full((HIGH, WIDE, 3), (20, 60, 90), np.uint8)
+    picture[:, : WIDE // 2] = (20, 60, 255)
+    cv2.imwrite(str(project.root / "half.png"), picture)
+    scan(project)
+    make_proxies(project)
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    song_and_lengths(project)
+    clip = file_of(project, "half.png").clip
+    pmag("set", "formats=landscape_1080")
+    pmag("build", json.dumps({"clips": [{"clip": clip, "in": 0, "until": 1}]}))
+    thing = {"grade": GREYED, "object": {"at": [0.25, 0.5], "soft": 0}}
+    pmag("edit", "zones", 1, json.dumps([thing]))
+    assert f"pmag cutouts {clip} --start 0 --end 1" in fails("render")
+    size = cut_out_size(file_of(project, "half.png").video)
+    matte = np.zeros((size[1], size[0]), bool)
+    matte[:, : size[0] // 2] = True
+    save_fake_cutouts(
+        project, clip, 0, 1, Of.things, (0.25, 0.5), matte.shape, lambda _: matte
+    )
+    coloured = np.ptp(rendered_frames(project, "landscape_1080")[5], axis=-1)
+    half = coloured.shape[1] // 2
+    assert coloured[:, : half - 8].mean() < 8
+    assert coloured[:, half + 8 :].mean() > 40
+    for effect, more in (("flat", {"colour": "white"}), ("erase", {})):
+        settings = {"object": thing["object"]} | more
+        use = {"effect": effect, "from": 0, "to": 1, "settings": settings}
+        pmag("build", json.dumps({"effects": [use]}))
+        assert "is a photo" in fails("render")
 
 
 def test_without_zones_the_filters_and_the_fingerprint_are_as_before(
@@ -687,6 +775,215 @@ def test_zones_that_can_do_nothing_are_refused_with_a_fix(tmp_path, monkeypatch)
     assert load_revision(folder).clips[0].zones == []
 
 
+def amount_keys(*values, ends=(0, 1)):
+    return [{"at": at, "value": value} for at, value in zip(ends, values, strict=True)]
+
+
+def test_a_zone_that_changes_over_time_may_be_the_whole_picture(tmp_path, monkeypatch):
+    folder = open_folder(make_trip(tmp_path, 192))
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    build_two_shots(folder, monkeypatch)
+    warm = {"grade": {"warmth": 0.2}}
+
+    def refused(zone):
+        said = fails("edit", "zones", 1, json.dumps([zone]))
+        assert "Fix:" in said
+        return said
+
+    fading = warm | {"amount": amount_keys(1, 0)}
+    pmag("edit", "zones", 1, json.dumps([fading]))
+    assert pmag("build")["clips"][0]["zones"] == [fading]
+    assert "pmag edit grade --clip" in refused(warm | {"amount": 0.5})
+    assert "pmag edit grade --clip" in refused(fading | {"invert": True})
+    assert "never on" in refused(warm | {"amount": amount_keys(0, 0)})
+    assert "out of order" in refused(warm | {"amount": amount_keys(1, 0, ends=(1, 0))})
+    assert "after the end" in refused(
+        warm | {"amount": amount_keys(1, 0, ends=(0, 99))}
+    )
+    late = zones.late_problem([Zone.model_validate(fading)], 0, photo=True)
+    assert "a photo" in late and "Fix:" in late
+    held = Zone.model_validate(warm | {"amount": amount_keys(1, 0, ends=(0, 5))})
+    assert zones.late_problem([held], 5, photo=False) is None
+    plain = a_zone(key={"light": [0.5, 1]})
+    assert "zone 2" in zones.late_problem([plain, held], 4, photo=False)
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["forwards", "reversed"])
+def test_two_zones_give_a_shot_a_different_grade_at_each_end(
+    project, monkeypatch, reverse
+):
+    pan_cut(project, monkeypatch, formats="landscape_1080", reverse=reverse)
+    plain = rendered_frames(project, "landscape_1080")
+    leaving = {"grade": {"exposure": -2}, "amount": amount_keys(1, 0)}
+    coming = {"grade": {"exposure": 1}, "amount": amount_keys(0, 1)}
+    pmag("edit", "zones", 1, json.dumps([leaving, coming]))
+    change = rendered_frames(project, "landscape_1080").mean((1, 2, 3))
+    change -= plain.mean((1, 2, 3))
+    start, end = (change[-1], change[0]) if reverse else (change[0], change[-1])
+    assert start < -25 and end > 12
+
+
+def test_amounts_multiply_and_a_zone_that_is_off_is_not_drawn(project):
+    file = file_of(project, "pan.mp4")
+    filmed = zones.Filmed(project, file, 0, 2, False)
+    off_at_first = a_zone(
+        key={"light": [0.5, 1]}, amount=amount_keys(0, 1, ends=(1, 2))
+    )
+    assert zones.stages(filmed, [off_at_first], [0.0, 15.0], 30) == ()
+    [half] = zones.stages(filmed, [off_at_first], [45.0], 30)
+    assert half.amount
+    [always] = zones.stages(filmed, [off_at_first], [60.0], 30)
+    assert always.amount is None
+    assert zones.stages(filmed, [off_at_first], [60.0], 30, shown_by=[[0.0, 0.0]]) == ()
+    [shown] = zones.stages(filmed, [off_at_first], [60.0], 30, mask_of_last=True)
+    assert shown.amount is None
+    on = a_zone(key={"light": [0.5, 1]})
+    assert len(zones.stages(filmed, [off_at_first, on], [0.0], 30)) == 1
+
+
+DETAIL_SIDE = 64
+
+
+def detailed(tmp_path, zone, side=DETAIL_SIDE, mask=None):
+    stripes = "geq=lum='if(lt(X,W/2),0,if(lt(mod(X,W/8),W/16),100,150))':cb=128:cr=128"
+    source = f"color=s={side}x{side}:r=30,format=yuv444p,{stripes},format=rgb24"
+    stages = (zones.stage(tmp_path / "cubes", zone, mask),) if zone else ()
+    zoned = Zoned(stages).filters("", (side, side), 30)
+    raw = subprocess.run(
+        [
+            *(find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i"),
+            f"{source},format=gbrpf32le,{zoned}format=rgb24",
+            *("-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"),
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    picture = np.frombuffer(raw, np.uint8).reshape(side, side, 3).astype(float)
+    return picture[side // 2, :, 1]
+
+
+def spread(row):
+    stripes = row[len(row) * 5 // 8 : len(row) * 7 // 8]
+    return stripes.max() - stripes.min()
+
+
+def test_clarity_changes_the_contrast_of_details_and_leaves_black_black(tmp_path):
+    plain = detailed(tmp_path, None)
+    more = detailed(tmp_path, a_zone(grade={}, clarity=1))
+    less = detailed(tmp_path, a_zone(grade={}, clarity=-1))
+    assert spread(less) < 0.5 * spread(plain)
+    assert spread(more) > 1.3 * spread(plain)
+    assert more[: DETAIL_SIDE // 4].max() == less[: DETAIL_SIDE // 4].max() == 0
+
+
+def test_clarity_looks_the_same_at_twice_the_size(tmp_path):
+    zone = a_zone(grade={}, clarity=1)
+    small = detailed(tmp_path, zone, 128)
+    large = detailed(tmp_path, zone, 256).reshape(128, 2).mean(1)
+    assert np.abs(small - large).mean() < 3
+
+
+@pytest.mark.parametrize("invert", [False, True])
+@pytest.mark.parametrize("key", [None, {"light": [0.2, 1], "soft": 0.02}])
+def test_clarity_and_the_grade_stay_inside_the_mask(tmp_path, invert, key):
+    left_third = np.zeros((DETAIL_SIDE, DETAIL_SIDE), np.uint8)
+    left_third[:, : DETAIL_SIDE * 3 // 4] = 255
+    mask = tmp_path / "mask.mkv"
+    encode_frames([left_third.tobytes()], (DETAIL_SIDE, DETAIL_SIDE), 30, mask)
+    plain = detailed(tmp_path, None)
+    zone = a_zone(
+        grade={"exposure": 1},
+        clarity=1,
+        shape={"points": [(0, 0), (1, 0), (1, 1)], "at": 0},
+        key=key,
+        invert=invert,
+    )
+    found = detailed(tmp_path, zone, mask=mask)
+    outside = slice(DETAIL_SIDE * 3 // 4, None)
+    inside = slice(DETAIL_SIDE // 2, DETAIL_SIDE * 3 // 4)
+    graded, kept = (outside, inside) if invert else (inside, outside)
+    assert np.abs(found[kept] - plain[kept]).max() <= 1
+    assert found[graded].mean() > plain[graded].mean() + 20
+
+
+GLOW_SIDE = 128
+FAR_CORNER = (slice(-16, None), slice(-16, None))
+PAST_THE_MASK = (slice(56, 72), slice(66, 72))
+
+
+def glowing(tmp_path, zone, ground=0, light=255, amount=None):
+    half = np.zeros((GLOW_SIDE, GLOW_SIDE), np.uint8)
+    half[:, : GLOW_SIDE // 2] = 255
+    mask = tmp_path / "half.mkv"
+    encode_frames([half.tobytes()], (GLOW_SIDE, GLOW_SIDE), 30, mask)
+    stages = ()
+    if zone:
+        stage = zones.stage(tmp_path / "cubes", zone, mask if zone.windowed else None)
+        if amount is not None:
+            video = zones.amount_video(tmp_path, [amount], 30)
+            stage = stage._replace(amount=video)
+        stages = (stage,)
+    lamp = f"between(X,40,63)*between(Y,52,75)*{light - ground}+{ground}"
+    source = (
+        f"color=s={GLOW_SIDE}x{GLOW_SIDE}:r=30,format=gbrp,"
+        f"geq=r='{lamp}':g='{lamp}':b='{lamp}'"
+    )
+    return colours_through(Zoned(stages), tmp_path, source, GLOW_SIDE) * 255
+
+
+LEFT_HALF = {"points": [(0, 0), (0.5, 0), (0.5, 1), (0, 1)], "at": 0}
+
+
+def test_bloom_spills_light_past_the_mask_and_keeps_white_and_far_black(tmp_path):
+    plain = glowing(tmp_path, None)
+    found = glowing(tmp_path, a_zone(grade={}, bloom=1, shape=LEFT_HALF))
+    spilled = found - plain
+    assert spilled[PAST_THE_MASK].min() > 8
+    assert spilled[FAR_CORNER].max() == 0
+    assert found[plain == 255].min() == 255
+    inverted = a_zone(grade={}, bloom=1, shape=LEFT_HALF, invert=True)
+    assert np.abs(glowing(tmp_path, inverted) - plain).max() <= 1
+
+
+def test_a_dark_part_of_the_mask_gives_no_bloom(tmp_path):
+    plain = glowing(tmp_path, None, ground=60, light=115)
+    found = glowing(tmp_path, a_zone(grade={}, bloom=1), ground=60, light=115)
+    assert np.abs(found - plain).max() <= 1
+
+
+def test_the_amount_of_a_zone_scales_its_bloom(tmp_path):
+    zone = a_zone(grade={}, bloom=1)
+    plain = glowing(tmp_path, None)
+    full = glowing(tmp_path, zone)
+    half = glowing(tmp_path, zone, amount=0.5)
+    assert np.abs(full - plain).max() > 20
+    assert half == pytest.approx((plain + full) / 2, abs=2)
+
+
+def test_a_zone_without_bloom_is_saved_and_drawn_as_before(tmp_path):
+    keyed = {"key": {"light": [0.5, 1]}}
+    off = a_zone(bloom=0, **keyed)
+    assert off.model_dump() == a_zone(**keyed).model_dump()
+    assert "bloom" not in off.model_dump()
+    on = a_zone(bloom=0.5, **keyed)
+    masks = [zones.stage(tmp_path, each, None, show_mask=True) for each in (on, off)]
+    assert masks[0] == masks[1]
+    gone = PointedObject(at=(0.5, 0.5))
+    lost = a_zone(object=gone.model_dump(), bloom=0.5)
+    [left] = zones.with_object_gone([lost], gone)
+    assert not left.bloom
+
+
+def test_a_zone_with_only_bloom_may_be_the_whole_picture(tmp_path, monkeypatch):
+    folder = open_folder(make_trip(tmp_path, 192))
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    build_two_shots(folder, monkeypatch)
+    pmag("edit", "zones", 1, json.dumps([{"bloom": 0.3}]))
+    assert pmag("build")["clips"][0]["zones"] == [{"bloom": 0.3}]
+    said = fails("edit", "zones", 1, json.dumps([{"bloom": 0.3, "invert": True}]))
+    assert "Fix:" in said
+
+
 def test_a_recipe_names_every_zone_as_staying_behind(tmp_path, monkeypatch):
     folder = open_folder(make_trip(tmp_path, 192))
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
@@ -720,6 +1017,12 @@ def test_the_sheet_of_one_clip_has_a_row_for_each_mask_and_says_how_much_it_cove
     assert mask[:, :180].mean() > 240 and mask[:, 220:].mean() < 15
     assert "Fix: add --grade" in fails("contact-sheet", "--clip", 1)
     assert "Choose from: 1 to 1" in fails("contact-sheet", "--grade", "--clip", 2)
+    assert "amounts" not in made["zones"][0]
+    fading = dark | {"amount": amount_keys(0, 1)}
+    pmag("edit", "zones", 1, json.dumps([half | {"amount": 0.5}, fading]))
+    made = pmag("contact-sheet", "--grade", "--clip", 1, "--count", 3)
+    assert made["zones"][0]["amounts"] == [0.5] * 3
+    assert made["zones"][1]["amounts"] == pytest.approx(made["times"], abs=0.05)
 
 
 def test_a_grade_sheet_outlives_its_files_and_zones_say_how_to_go_on_without_them(

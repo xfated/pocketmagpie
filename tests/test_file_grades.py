@@ -19,10 +19,10 @@ from helpers import (
     spatial_clip,
 )
 
-from pocketmagpie import file_grades, tools, zones
+from pocketmagpie import file_grades, sam, tools, zones
 from pocketmagpie.machines import cancel_render
 from pocketmagpie.presets import presets
-from pocketmagpie.scan import scan
+from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import UserError, is_locked, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -397,34 +397,132 @@ def copies_in(root):
     return sorted(path.name for path in (root / "Exports/Graded").rglob("*"))
 
 
+def every(seconds, count, start=0.0):
+    return [start + seconds * number for number in range(count)]
+
+
+PHONE = [0, *np.cumsum([1 / 24, 1 / 30] * 30)]
+DROPPED = [number / 30 for number in range(60) if number % 4 != 1]
+LATE_BY_HALF_A_FRAME = [24741 / 90000, 25741 / 90000, 0.3, 0.5]
+FILM_HELD = [*every(1 / 24, 24), *every(1 / 24, 5, start=5)]
+HELD = [*every(1 / 30, 30), *every(1 / 30, 5, start=5)]
+BURST = [*every(1 / 120, 12), *every(1 / 30, 30, start=0.1)]
+ONE_LATE = [*every(1 / 60, 30), *every(1 / 60, 30, start=29 / 60 + 0.025)]
+
+
 @pytest.mark.parametrize(
-    ("average", "nominal", "copied_at"),
+    ("average", "nominal", "times", "copied_at"),
     [
-        (24, 30, 30),
-        (29.8, 30, 29.8),
-        (30, 30, 30),
-        (100, 240, 240),
-        (29, 1000, 29),
-        (30, 15, 30),
+        (29.8, 30, None, 29.8),
+        (30, 15, None, 30),
+        (29, 1000, None, 29),
+        (26.7, 120, PHONE, 60),
+        (22.5, 30, DROPPED, 30),
+        (6, 120, HELD, 30),
+        (5, 120, FILM_HELD, 24),
+        (37, 120, BURST, 120),
+        (58, 120, ONE_LATE, 60),
+        (30, 120, LATE_BY_HALF_A_FRAME, 120),
+        (26.7, 120, [], 120),
+    ],
+    ids=[
+        "steady",
+        "nominal below",
+        "only a time base",
+        "24 and 30",
+        "dropped",
+        "holds",
+        "film with a hold",
+        "burst",
+        "one late",
+        "two pictures in one frame, but for float rounding",
+        "no times",
     ],
 )
-def test_a_copy_has_the_nominal_rate_when_the_average_is_well_below_it(
-    average, nominal, copied_at
+def test_the_copy_rate_is_the_lowest_that_keeps_every_picture(
+    monkeypatch, average, nominal, times, copied_at
 ):
+    def probe(original):
+        assert times is not None, "a file at its average rate is not probed"
+        return times
+
+    monkeypatch.setattr(file_grades, "picture_times", probe)
     video = a_video_file().video
     assert video
-    variable = video.model_copy(update={"fps": average, "nominal_fps": nominal})
-    assert file_grades.copy_fps(variable) == copied_at
+    update = {"fps": average, "nominal_fps": nominal, "duration": 6}
+    variable = video.model_copy(update=update)
+    assert file_grades.copy_timing(variable, Path("v.mp4")).fps == copied_at
+
+
+def test_a_copy_has_a_frame_for_a_last_picture_stated_too_short(monkeypatch):
+    times = [*every(1 / 60, 30), 0.508]
+    monkeypatch.setattr(file_grades, "picture_times", lambda _: times)
+    video = a_video_file().video
+    assert video
+    update = {"fps": 59, "nominal_fps": 120, "duration": 0.509}
+    ends_early = video.model_copy(update=update)
+    assert file_grades.copy_timing(ends_early, Path("v.mp4")) == (60, 31)
+
+
+@pytest.mark.parametrize(
+    ("nominal", "stated_in_h264"), [(2, 2), (240, 30)], ids=["time lapse", "burst"]
+)
+def test_a_last_picture_stated_too_short_is_kept(tmp_path, nominal, stated_in_h264):
+    greys = f"color=s=64x36:r={nominal}:d={10 / nominal},format=gray,geq=lum='20+20*N'"
+    short_last = f"setts=duration=1,h264_metadata=tick_rate={2 * stated_in_h264}"
+    ffmpeg(
+        *("-f", "lavfi", "-i", greys, "-fps_mode", "vfr"),
+        *("-vf", "select='not(eq(n,3)+eq(n,6))',settb=1/960"),
+        *("-enc_time_base", "1/960", "-pix_fmt", "yuv420p", "-bf", "0"),
+        *("-bsf:v", short_last, tmp_path / "short.mp4"),
+    )
+    assert read_video(tmp_path / "short.mp4").nominal_fps == nominal
+    clip = scanned(tmp_path)["short.mp4"]
+    graded({clip: {}})
+    copy = pmag("grades", "export")["made"][clip]
+    before, last = frames_of(copy, 64, 36)[-2:].mean((1, 2, 3))
+    assert last > before + 10
 
 
 def test_the_size_estimate_counts_the_frames_of_the_copy(tmp_path):
     found = presets(open_folder(tmp_path))
-    steady = a_video_file()
-    assert steady.video
-    slower = steady.video.model_copy(update={"fps": 15})
-    variable = steady.model_copy(update={"video": slower})
-    assert file_grades._estimated_bytes(found, variable) == pytest.approx(
-        file_grades._estimated_bytes(found, steady)
+    file = a_video_file()
+    sound = found.audio.bitrate_kbps * 1000 * 100 / 8
+    at_30 = file_grades._estimated_bytes(found, file, 30) - sound
+    assert file_grades._estimated_bytes(found, file, 60) - sound == pytest.approx(
+        2 * at_30
+    )
+
+
+def test_a_phone_clip_is_copied_at_60_with_every_picture_on_time(tmp_path):
+    greys = "color=s=64x36:r=30:d=1,format=gray,geq=lum='20+7*N'"
+    gaps_of_24_and_30 = "settb=1/120,setpts='4*N+floor((N+1)/2)'"
+    ffmpeg(
+        *("-f", "lavfi", "-i", greys, "-f", "lavfi", "-i", "sine=d=1.125"),
+        *("-vf", gaps_of_24_and_30, "-fps_mode", "vfr", "-enc_time_base", "1/120"),
+        *("-pix_fmt", "yuv420p", "-c:a", "aac"),
+        tmp_path / "v.mp4",
+    )
+    assert read_video(tmp_path / "v.mp4").nominal_fps == 120
+    clip = scanned(tmp_path)["v.mp4"]
+    graded({clip: {}})
+
+    copy = pmag("grades", "export")["made"][clip]
+
+    streams = {each["codec_type"]: each for each in probed(copy)["streams"]}
+    assert streams["video"]["avg_frame_rate"] == "60/1"
+    filmed = np.array([(4 * n + (n + 1) // 2) / 120 for n in range(30)])
+    shown = frames_of(copy, 64, 36).mean((1, 2, 3))
+    original_greys = frames_of(tmp_path / "v.mp4", 64, 36).mean((1, 2, 3))
+    greys_filmed = np.unique(original_greys.round(2))
+    assert len(greys_filmed) == 30
+    pictures = np.abs(shown[:, None] - greys_filmed).argmin(axis=1)
+    numbers, first_frames = np.unique(pictures, return_index=True)
+    assert list(numbers) == list(range(30))
+    assert (np.diff(pictures) >= 0).all()
+    assert np.abs(first_frames / 60 - filmed).max() <= 0.5 / 60 + 0.0002
+    assert float(streams["audio"]["duration"]) == pytest.approx(
+        float(streams["video"]["duration"]), abs=0.03
     )
 
 
@@ -628,12 +726,40 @@ def test_the_project_can_be_edited_during_an_export(folder, clip, monkeypatch):
     assert held == [False, True]
 
 
-def test_an_object_zone_on_a_photo_is_refused_when_it_is_set(folder, clip):
-    zones_of_photo = {
-        clip(JPEG): {"zones": [{"object": {"at": [0.5, 0.5]}, "grade": GREYED}]}
-    }
-    said = fails("grades", "set", json.dumps(zones_of_photo))
-    assert "needs a video" in said and "Fix:" in said
+def test_an_object_zone_draws_on_a_photo_at_its_full_size(tmp_path, monkeypatch):
+    wide, high, radius = 2400, 1600, 400
+    down, across = np.mgrid[:high, :wide]
+    away = np.hypot(across - wide / 2, down - high / 2)
+    photo = np.where(away[..., None] < radius, (20, 60, 255), (90, 40, 20))
+    cv2.imwrite(str(tmp_path / "disc.png"), photo.astype(np.uint8))
+    clip = scanned(tmp_path)["disc.png"]
+    fake_the_cut_out_model(monkeypatch)
+
+    found = pmag("cutouts", clip, "--of", "things", "--at", "0.5,0.5")
+
+    assert (found["frames"], found["start"], found["end"]) == (1, 0, 1)
+    assert cv2.imread(found["sheet"]) is not None
+    thing = {"object": {"at": [0.5, 0.5], "soft": 0}, "grade": GREYED}
+    graded({clip: {"zones": [thing]}})
+    assert pmag("grades", "sheet", clip)["warnings"]
+    pmag("check-cutout", found["id"], "good", "--subject", "disc", "--seen", "all")
+    assert not pmag("grades", "sheet", clip)["warnings"]
+    assert not pmag("grades", "sheet", "--compare", "--clip", clip)["warnings"]
+    copy = cv2.imread(str(tmp_path / pmag("grades", "export")["made"][clip])).astype(
+        int
+    )
+    assert copy.shape == (high, wide, 3)
+    colour_left = np.ptp(copy, axis=-1)
+    assert colour_left[away < radius - 5].max() < 25
+    assert colour_left[away > radius + 5].min() > 40
+
+
+def fake_the_cut_out_model(monkeypatch):
+    def cut_out(frames, count, *_, **__):
+        return [np.packbits(each[..., 0] > 200) for each in np.load(frames)[:count]]
+
+    monkeypatch.setattr(sam, "check_ready", lambda model: None)
+    monkeypatch.setattr(sam, "cut_out", cut_out)
 
 
 def test_a_name_too_long_for_the_disk_does_not_stop_the_list(tmp_path):
@@ -642,6 +768,92 @@ def test_a_name_too_long_for_the_disk_does_not_stop_the_list(tmp_path):
     assert len(clips) == 3
     graded({clips["ok.jpg"]: {}})
     assert {each["copy"] for each in pmag("grades", "list")["files"]} == {"none"}
+
+
+def test_a_photo_copy_gets_the_bloom_of_its_zone(tmp_path):
+    lamp = np.zeros((64, 96, 3), np.uint8)
+    lamp[24:40, 40:56] = 255
+    cv2.imwrite(str(tmp_path / "lamp.png"), lamp)
+    clips = scanned(tmp_path)
+    graded({clips["lamp.png"]: {"zones": [{"bloom": 1}]}})
+    made = pmag("grades", "export")["made"][clips["lamp.png"]]
+    copy = cv2.imread(str(tmp_path / made)).astype(int)
+    assert copy[32, 59].min() > 10
+    assert copy[0, 0].max() <= 2 and copy[32, 48].min() >= 253
+
+
+def test_moving_shows_a_grade_that_goes_away_during_the_video(folder, clip):
+    going = [{"at": 0, "value": 1}, {"at": 0.4, "value": 0}]
+    graded({clip(VIDEO): {"zones": [{"grade": GREYED, "amount": going}]}})
+    made = pmag("grades", "moving", clip(VIDEO), "--end", "0.6", "--count", "3")
+    [sheet] = made["files"]
+    first, _, last = np.array_split(cv2.imread(sheet)[24:].astype(int), 3, axis=1)
+    assert np.ptp(first, axis=-1).mean() < np.ptp(last, axis=-1).mean() / 2
+
+
+def test_moving_draws_a_tall_video_in_many_small_cells(tmp_path):
+    flat = ("-f", "lavfi", "-i", "color=c=gray:s=90x160:r=30:d=1")
+    ffmpeg(*flat, "-pix_fmt", "yuv420p", tmp_path / "tall.mp4")
+    clips = scanned(tmp_path)
+    graded({clips["tall.mp4"]: {"zones": [{"grade": GREYED, "clarity": 0.2}]}})
+    made = pmag("grades", "moving", clips["tall.mp4"], "--count", "24")
+    assert len(made["files"]) == 1
+
+
+@pytest.mark.parametrize(("rate", "frames"), [(30, 18), (240, 241)])
+def test_a_time_after_the_last_frame_shows_the_last_frame(tmp_path, rate, frames):
+    brighter = f"color=s=64x36:r={rate},format=gray,geq=lum='20+200*N/{frames}'"
+    made = ("-frames:v", str(frames), "-pix_fmt", "yuv420p", tmp_path / "up.mp4")
+    ffmpeg("-f", "lavfi", "-i", brighter, *made)
+    video = scanned(tmp_path)["up.mp4"]
+    graded({video: {}})
+    end = frames / rate
+    moving = ("moving", video, "--start", f"{end - 0.05:.4f}", "--count", "24")
+    compare = ("sheet", "--clip", video, "--compare", "--at", f"{end - 0.001:.4f}")
+    for command in (moving, compare):
+        [sheet] = pmag("grades", *command)["files"]
+        picture = cv2.imread(sheet)
+        for cell in (picture[40:-10, 20:40], picture[-40:-20, -40:-20]):
+            assert cell.mean() > 120, sheet
+
+
+def test_moving_refuses_a_photo_and_a_time_outside_the_video(folder, clip):
+    assert "photo" in fails("grades", "moving", clip(JPEG))
+    assert "Fix:" in fails("grades", "moving", clip(VIDEO), "--start", "99")
+
+
+def test_pictures_of_two_moments_are_two_files(folder, clip):
+    video = clip(VIDEO)
+    graded({video: {"grade": GREYED}})
+    compare = ("grades", "sheet", "--clip", video, "--compare", "--at")
+    moving = ("grades", "moving", video, "--count", "2", "--start")
+    for command in (compare, moving):
+        first, second = (pmag(*command, at)["files"] for at in ("0", "0.3"))
+        assert first != second
+
+
+def test_compare_shows_a_video_at_the_second_asked_for(folder, clip):
+    going = [{"at": 0, "value": 1}, {"at": 0.4, "value": 0}]
+    video = clip(VIDEO)
+    graded({video: {"zones": [{"grade": GREYED, "amount": going}]}})
+
+    def after(at):
+        [sheet] = pmag("grades", "sheet", "--clip", video, "--compare", "--at", at)[
+            "files"
+        ]
+        picture = cv2.imread(sheet)[30:-10].astype(int)
+        return np.ptp(picture[:, picture.shape[1] // 2 + 10 : -10], axis=-1).mean()
+
+    assert after("0") < after("0.5") / 2
+    assert "ends at" in fails(
+        "grades", "sheet", "--clip", video, "--compare", "--at", "9"
+    )
+    assert "--compare" in fails("grades", "sheet", "--clip", video, "--at", "0")
+
+
+def test_one_frame_of_a_clip_fills_the_sheet(folder, clip):
+    sheet = cv2.imread(pmag("frames", clip(VIDEO), "--count", "1")["file"])
+    assert sheet[40:].any(axis=2).mean() > 0.95
 
 
 def test_compare_shows_one_file_before_and_after_side_by_side(folder, clip):

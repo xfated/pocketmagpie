@@ -119,10 +119,11 @@ from pocketmagpie.proxies import (
     reads_original,
     ready_proxy,
 )
-from pocketmagpie.scan import File, clip_video, original
+from pocketmagpie.scan import File, clip_video, moving_video, original
 from pocketmagpie.shot_object import (
     Shot,
     clip_of_cell,
+    clip_of_inset,
     object_in_shot,
     refuse_past_shot,
     refuse_unfollowed,
@@ -243,7 +244,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **({"signoff": str(signoff.VERSION)} if found.signoff.end_card else {}),
         **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
         **({"blend": str(DIFFERENCE_VERSION)} if "difference" in blends else {}),
-        **_zone_inputs(folder, cut.clips),
+        **_zone_inputs(folder, used),
         **_effect_object_inputs(folder, drawn, cut.collages),
         **_then_object_inputs(folder, cut.clips),
         **_making_of_inputs(cut.clips),
@@ -265,7 +266,7 @@ def _making_of_inputs(shown: list[Clip]) -> dict[str, str]:
     return {"making_of": str(making_of.VERSION)} if used else {}
 
 
-def _zone_inputs(folder: Folder, shown: list[Clip]) -> dict[str, str]:
+def _zone_inputs(folder: Folder, shown: list[Clip | Inset]) -> dict[str, str]:
     used = [zone for clip in shown for zone in clip.zones]
     found = {}
     if used:
@@ -1960,11 +1961,6 @@ def _inset_matte_versions(over: Sequence[compose.Placed]) -> dict[str, str]:
     return mattes.used_versions(insets.matte_names(on.layer.inset for on in over))
 
 
-class Graded(NamedTuple):
-    grading: str
-    zoned: zones.Zoned | None
-
-
 def places_of_shot(
     clip: Clip,
     file: File,
@@ -1993,6 +1989,10 @@ def _held_within(frames: list[float], joined: list[float]) -> list[float]:
     return [min(max(each, low), high) for each in frames]
 
 
+def _frames_read_before(span: tuple[int, int], stabilising: Stabilising | None) -> int:
+    return span[0] - stabilising.reading.first if stabilising else 0
+
+
 def clip_grading(
     folder: Folder,
     clip: Clip,
@@ -2003,17 +2003,24 @@ def clip_grading(
     label: str = "",
     show_mask: bool = False,
     amounts: list[list[float]] | None = None,
-) -> Graded:
+    read_before: int = 0,
+) -> compose.Graded:
     cache = folder.state / "cache/grades"
     if amounts and any(amount < 1 for stage in amounts for amount in stage):
-        return _partly_graded(folder, clip, file, cut, fps, frames, label, amounts)
+        return _partly_graded(
+            folder, clip, file, cut, fps, frames, label, amounts, read_before
+        )
     if not clip.zones:
-        return Graded(colour.grade_filter(cache, clip.grade, cut.settings.grade), None)
+        return compose.Graded(
+            colour.grade_filter(cache, clip.grade, cut.settings.grade), None
+        )
     filmed = zones.Filmed.of(folder, file, clip)
-    stages = zones.stages(filmed, clip.zones, frames(filmed), fps, show_mask)
+    stages = zones.stages(
+        filmed, clip.zones, frames(filmed), fps, show_mask, read_before=read_before
+    )
     reel = cut.settings.grade
     after = "" if show_mask else colour.grade_filter(cache, colour.Grade(), reel)
-    return Graded(
+    return compose.Graded(
         colour.grade_filter(cache, clip.grade, colour.Grade()),
         zones.Zoned(stages, after, label),
     )
@@ -2028,31 +2035,33 @@ def _partly_graded(
     frames: Callable[[zones.Filmed], list[float]],
     label: str,
     amounts: list[list[float]],
-) -> Graded:
+    read_before: int,
+) -> compose.Graded:
     cache = folder.state / "cache/grades"
-    staged: list[zones.Stage | None] = []
+    whole = colour.grade_filter(cache, clip.grade, colour.Grade()).removesuffix(",")
+    whole_amounts, *zone_amounts = amounts
+    kept: list[zones.Stage] = []
+    if whole:
+        graded = zones.Stage("", whole, None)
+        if shown := zones.with_amounts(folder, graded, whole_amounts, fps):
+            kept.append(shown)
     if clip.zones:
         filmed = zones.Filmed.of(folder, file, clip)
-        staged = [*zones.stages(filmed, clip.zones, frames(filmed), fps)]
-    whole = colour.grade_filter(cache, clip.grade, colour.Grade()).removesuffix(",")
-    graded = zones.Stage("", whole, None) if whole else None
-    kept = []
-    for stage, amount in zip([graded, *staged], amounts, strict=True):
-        if stage is None or not any(amount):
-            continue
-        if min(amount) < 1:
-            video = zones.amount_video(
-                folder.state / "cache/effects/zones", amount, fps
-            )
-            stage = stage._replace(amount=video)
-        kept.append(stage)
+        kept += zones.stages(
+            filmed,
+            clip.zones,
+            frames(filmed),
+            fps,
+            shown_by=zone_amounts,
+            read_before=read_before,
+        )
     reel = colour.grade_filter(cache, colour.Grade(), cut.settings.grade)
     if not kept:
-        return Graded(reel, None)
-    return Graded("", zones.Zoned(tuple(kept), reel, label))
+        return compose.Graded(reel, None)
+    return compose.Graded("", zones.Zoned(tuple(kept), reel, label))
 
 
-def _zone_versions(*shown: Clip) -> dict[str, int | str]:
+def _zone_versions(*shown: Clip | Inset) -> dict[str, int | str]:
     used = any(clip.zones for clip in shown)
     return {"zones": zones.ZONES_VERSION} if used else {}
 
@@ -2307,6 +2316,30 @@ class Shoot:
             self._painted,
             self._measured,
             self.layers,
+            self._zoned_inset,
+        )
+
+    def _zoned_inset(self, on: compose.Placed, label: str) -> compose.Graded:
+        layer = on.layer
+        clip, fps = clip_of_inset(layer.inset), self.style.fps
+        span = (on.first - layer.first, on.stop - on.first)
+        return clip_grading(
+            self.folder,
+            clip,
+            layer.file,
+            self.cut,
+            fps,
+            partial(
+                places_of_shot,
+                clip,
+                layer.file,
+                fps,
+                layer.playback,
+                span,
+                layer.stabilising,
+            ),
+            label,
+            read_before=_frames_read_before(span, layer.stabilising),
         )
 
     def _measured(self, on: compose.Placed) -> None:
@@ -2777,6 +2810,7 @@ class Shoot:
         *,
         of_the_footage_shown: bool = False,
     ) -> str:
+        moving_video(file)
         fps = self.style.fps
         filmed = zones.Filmed.of(self.folder, file, clip)
         frames_of = partial(
@@ -2843,6 +2877,7 @@ class Shoot:
         empty: effects.Stretch | None,
         shown: range,
     ) -> str:
+        moving_video(file)
         stabilising = self._stabilising_of(number)
         if stabilising and not stabilising.held:
             raise UserError(
@@ -2892,6 +2927,7 @@ class Shoot:
             lambda _: played,
             instance,
             amounts=self._amounts(number, span),
+            read_before=_frames_read_before(span, stabilising),
         )
         surround = self._surround(clip)
         chain, corners = _picture(
@@ -2986,7 +3022,9 @@ class Shoot:
         plate_of = partial(self._plate, number, clip, file, playback, (skip, frames))
         drawn, versions = self._drawn(first, frames, matte_of, plate_of)
         over = compose.placed(self.layers, first, frames)
-        versions |= _inset_matte_versions(over) | _zone_versions(clip)
+        versions |= _inset_matte_versions(over) | _zone_versions(
+            clip, *(on.layer.inset for on in over)
+        )
         graded = clip_grading(
             self.folder,
             clip,
@@ -3003,6 +3041,7 @@ class Shoot:
                 stabilising,
             ),
             amounts=self._amounts(number, (skip, frames)),
+            read_before=_frames_read_before((skip, frames), stabilising),
         )
         options = [
             *_filters(
@@ -3121,6 +3160,7 @@ class Shoot:
                 partial(places_of_shot, each, file, fps, playback, span, stabilising),
                 label,
                 amounts=self._amounts(number + input_number, span),
+                read_before=_frames_read_before(span, stabilising),
             )
             surround = self._surround(each)
             head, inner = compose.prepare(
@@ -3232,7 +3272,9 @@ class Shoot:
             self.folder,
             sources,
             options,
-            versions | used_versions([clip]) | _zone_versions(clip, after),
+            versions
+            | used_versions([clip])
+            | _zone_versions(clip, after, *(on.layer.inset for on in over)),
             self.final,
             60 + 10 * frames,
             make,

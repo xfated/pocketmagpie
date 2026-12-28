@@ -44,6 +44,7 @@ from pocketmagpie.song_cuts import (
 from pocketmagpie.song_join import (
     JOIN_RATE,
     JoinedPart,
+    Piece,
     SourceSong,
     fold_to_same_tempo,
     gain_to,
@@ -65,11 +66,19 @@ from pocketmagpie.song_match import (
     key_between,
     on_one_beat_length,
 )
+from pocketmagpie.song_mix import (
+    TimedWords,
+    mix_checks,
+    mix_filter,
+    plan_mix,
+    read_mix,
+)
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.loudness import LOUDNESS_METER, measured_loudness
 from pocketmagpie.state import (
     AUDIO,
     VIDEO,
+    CheckSettings,
     Folder,
     Seconds,
     State,
@@ -468,6 +477,67 @@ def _loudness(path: Path, length: Seconds) -> float | None:
     return found if found > SILENT_LUFS else None
 
 
+def _read_songs(
+    names: list[str],
+) -> tuple[dict[str, Path], dict[str, KeptSong]]:
+    paths = {name: songs.check(name) for name in names}
+    return paths, {name: read_kept(path) for name, path in paths.items()}
+
+
+def _sources(
+    paths: dict[str, Path], records: dict[str, KeptSong], measured: bool
+) -> dict[str, SourceSong]:
+    return {
+        name: SourceSong(
+            path=paths[name],
+            sound_hash=record.sound_hash,
+            length=record.length,
+            beats=record.beats,
+            loudness=_loudness(paths[name], record.length) if measured else None,
+        )
+        for name, record in records.items()
+    }
+
+
+def _keep_blend(
+    pieces: list[Piece],
+    graph: str,
+    records: dict[str, KeptSong],
+    parts: list[JoinedPart],
+    new_name: str | None,
+    kind: str,
+) -> Kept:
+    names = list(records)
+    fields = joined_rights([records[piece.asked.name] for piece in pieces])
+    with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
+        flac = Path(work).resolve() / "song.flac"
+        inputs = [arg for piece in pieces for arg in ("-i", piece.source.path)]
+        run_tool(
+            "ffmpeg",
+            *inputs,
+            *("-filter_complex", graph),
+            *("-map", "[out]", "-ar", str(JOIN_RATE), "-c:a", "flac"),
+            output=flac,
+            folder=flac.parent,
+            timeout=60 + sum(piece.source.length for piece in pieces),
+        )
+        made = keep_flac(
+            flac,
+            new_name,
+            default=Path(f"{names[0]}_{kind}"),
+            fields=fields | {"joined": parts},
+            propose=False,
+        )
+    if made.name in names:
+        raise UserError(
+            f"Nothing changed: the {kind} gives a song that is already kept."
+        )
+    _retag_reused(made, fields["from_reference"])
+    if not made.new and fields["cleared"] is False:
+        _withdraw_clearance(made.name)
+    return made
+
+
 def join_songs(
     texts: list[str], *, fade_beats: float, match_level: bool, new_name: str | None
 ) -> Kept:
@@ -478,46 +548,54 @@ def join_songs(
     if len(asked) < 2:
         raise UserError("A join takes at least two parts. Fix: give one more")
     names = list(dict.fromkeys(part.name for part in asked))
-    paths = {name: songs.check(name) for name in names}
-    records = {name: read_kept(path) for name, path in paths.items()}
-    measured = match_level and len(names) > 1
-    sources = {
-        name: SourceSong(
-            path=paths[name],
-            sound_hash=record.sound_hash,
-            length=record.length,
-            beats=record.beats,
-            loudness=_loudness(paths[name], record.length) if measured else None,
-        )
-        for name, record in records.items()
-    }
+    paths, records = _read_songs(names)
+    sources = _sources(paths, records, match_level and len(names) > 1)
     plan = plan_join(asked, sources, fade_beats)
-    fields = joined_rights([records[part.name] for part in asked])
-    with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
-        flac = Path(work).resolve() / "song.flac"
-        inputs = [arg for piece in plan.pieces for arg in ("-i", piece.source.path)]
-        run_tool(
-            "ffmpeg",
-            *inputs,
-            *("-filter_complex", join_filter(plan)),
-            *("-map", "[out]", "-ar", str(JOIN_RATE), "-c:a", "flac"),
-            output=flac,
-            folder=flac.parent,
-            timeout=60 + sum(source.length for source in sources.values()),
+    return _keep_blend(
+        plan.pieces, join_filter(plan), records, plan.parts, new_name, "join"
+    )
+
+
+class Mixed(NamedTuple):
+    kept: Kept
+    tempo: float
+    checks: list[dict[str, Any]]
+    warnings: list[str]
+
+
+def _timed_words(lyrics: Lyrics | None) -> TimedWords | None:
+    if lyrics is None or any(not line.words for line in lyrics.lines):
+        return None
+    return [
+        (word.start, end, word.text)
+        for line in lyrics.lines
+        for word, end in zip(
+            line.words,
+            [*(word.start for word in line.words[1:]), line.end],
+            strict=True,
         )
-        made = keep_flac(
-            flac,
-            new_name,
-            default=Path(f"{names[0]}_join"),
-            fields=fields | {"joined": plan.parts},
-            propose=False,
-        )
-    if made.name in names:
-        raise UserError("Nothing changed: the join gives a song that is already kept.")
-    _retag_reused(made, fields["from_reference"])
-    if not made.new and fields["cleared"] is False:
-        _withdraw_clearance(made.name)
-    return made
+    ]
+
+
+def mix_songs(text: str, *, new_name: str | None, limits: CheckSettings) -> Mixed:
+    songs.refuse_linked()
+    if new_name is not None:
+        songs.check_name(new_name)
+    asked = read_mix(text)
+    names = list(dict.fromkeys(layer.song for layer in asked.layers))
+    paths, records = _read_songs(names)
+    mix = plan_mix(asked, _sources(paths, records, len(names) > 1))
+    made = _keep_blend(
+        [layer.piece for layer in mix.layers],
+        mix_filter(mix),
+        records,
+        mix.parts,
+        new_name,
+        "mix",
+    )
+    words = {name: _timed_words(record.lyrics) for name, record in records.items()}
+    checks, warnings = mix_checks(mix, read_kept(made.path).beats, words, limits)
+    return Mixed(made, round(60 / mix.beat, 2), checks, warnings)
 
 
 def match_songs(
@@ -825,6 +903,7 @@ def song_row(name: str, record: KeptSong) -> dict[str, Any]:
         "description": record.description,
         "heard": record.heard,
         "cut_from": record.cut_from,
+        "joined_from": list(dict.fromkeys(part.song for part in record.joined)),
         "from_reference": record.from_reference,
     }
 

@@ -4,7 +4,7 @@ from pocketmagpie.colour import Grade, matching_grade
 from pocketmagpie.edit import inset_numbered
 from pocketmagpie.presets import presets
 from pocketmagpie.scan import clip_video
-from pocketmagpie.sheets import ungraded_reel
+from pocketmagpie.sheets import ungraded, ungraded_reel
 from pocketmagpie.shot_object import Shot, clip_of_inset, shot_numbered, shot_of
 from pocketmagpie.state import Folder, State, UserError, frame_at
 
@@ -51,7 +51,12 @@ def moments_over_shots(
     inset = inset_numbered(cut.insets, number)
     fps = presets(folder).formats[scopes.size_of_whole_pictures(folder).format].fps
     laid = shot_of(
-        folder, number, clip_of_inset(inset), inset.from_, "Inset", clip_video
+        folder,
+        number,
+        ungraded(clip_of_inset(inset)),
+        inset.from_,
+        "Inset",
+        clip_video,
     )
     shots = [
         shot_numbered(folder, cut, each, clip_video)

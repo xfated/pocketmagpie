@@ -223,7 +223,7 @@ Make, or find, a short example video of a built-in effect or transition on pictu
 Make the command reference from the commands: print it, or write the kit's. With --skill, print a skill of the kit.
 
 - `--for-editor` (bool): Write the editor kit's reference.
-- `--skill` (str): Print one of the editor kit's skills, such as grade.
+- `--skill` (str): Print one of the editor kit's skills, such as color-grader, or a page beside it, such as color-grader/masks.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag approve
@@ -376,6 +376,14 @@ List the song's hits (drum hits and other sudden sounds) in reel seconds, the ti
 - `--to` (float range): Reel seconds to stop at.
 - `--json` (bool): Print a short JSON result.
 
+### pmag colours
+
+Measure which colours the clips hold. It changes nothing. Each clip has up to 5 colours from a few small pictures of its small copy, in normal colours and before any grade: hex, and share, the part of the picture from 0 to 1, largest first. Colours that look alike are one, and very small ones are dropped. project merges the colours of the clips asked for, each clip counting the same, up to 10, the strong and frequent ones first and greys last, and names those that hold each. With --json, a long answer has page and pages: read the rest of clips with --page. project is the same on every page.
+
+- `<clips>` (list[str], repeatable): Such as c003 c014. Left out: all that aren't left out.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag scopes
 
 Measure the light and colour of the clips of the reel. It changes nothing. For each clip, the median of 3 frames across the shot, of the whole picture: shot is what the clip's grade receives (normal colours and the match to the other clips) and graded is after its grade, its zones, the reel's grade and the look; graded is null, with a warning, for a clip with an object zone that has no cut-out. light is the mean, black and white the 1st and 99th percentile, all from 0 to 1. crushed and blown are the shares of pixels that are black or clipped, saturation the mean chroma, and red and blue how far the grey parts lean from green (null without enough grey). balance gives the warmth and tint of pmag edit grade --clip that would make a grey neutral, from the near-grey pixels (greys, null if too few) and from an average of all (average); reaches is false when the controls can't go that far. Neither knows what should be grey: with --at, point gives rgb, warmth and tint for one spot of the shot. project gives the light, black, white, grey, red and blue of every analysed clip that isn't left out, in the reel or not, before any match or grade, and their median (typical), so that a shot can be brought to the look of the others; it is null before pmag analyse. With --json, a long answer has page and pages: read the rest of clips with --page. project is the same on every page.
@@ -388,7 +396,7 @@ Measure the light and colour of the clips of the reel. It changes nothing. For e
 
 ### pmag scene-light
 
-Measure the grade that puts an inset in the light of the shot under it. For a cut-out from one scene laid over another. It compares the whole picture the inset was filmed in with the whole picture of every shot under it, at 3 moments of each, and changes nothing. grade replaces the inset's grade in pmag build. It is a full match, so scale it down when it goes too far. filmed and scene are numbers of pmag scopes: filmed without the inset's grade, scene with the grade and zones of the shots, both without the reel's grade and look. over lists those shots. Collages, other insets and effects are not seen. A subject that fills most of its picture counts as its light, so trust the eye there.
+Measure the grade that puts an inset in the light of the shot under it. For a cut-out from one scene laid over another. It compares the whole picture the inset was filmed in with the whole picture of every shot under it, at 3 moments of each, and changes nothing. grade replaces the inset's grade in pmag build. It is a full match, so scale it down when it goes too far. filmed and scene are numbers of pmag scopes: filmed without the inset's grade and zones (its zones are drawn on top of the suggested grade), scene with the grade and zones of the shots, both without the reel's grade and look. over lists those shots. Collages, other insets and effects are not seen. A subject that fills most of its picture counts as its light, so trust the eye there.
 
 - `<inset>` (int, required): The number of the inset, from 1, as in pmag build.
 - `--json` (bool): Print a short JSON result.
@@ -398,6 +406,13 @@ Measure the grade that puts an inset in the light of the shot under it. For a cu
 Measure how soft an inset must be to look as sharp as the shot under it. For a cut-out from one scene laid over another. It draws both as the draft shows them, at 3 moments of each shot under the inset, and changes nothing. inset_spread and scene_spread are how far their clearest edges are spread, as parts of the frame's height: the inset without its own soft, and the shot around the place of the inset, without other insets, collages and effects. verdict: too sharp, then soft is what the inset's box needs in pmag build; too soft, which no setting repairs, so show the inset smaller, use another take or soften the shot under it; or alike.
 
 - `<inset>` (int, required): The number of the inset, from 1, as in pmag build.
+- `--json` (bool): Print a short JSON result.
+
+### pmag place
+
+Work out crops that put a subject, or a horizon, at a wanted place and size. It changes nothing and needs no edit. Parts are from 0 to 1, from the left and the top. Each entry has clip and one of: box, [left, top, width, height] of the subject in the clip's picture; object, a saved cut-out as in pmag cutouts, such as {"at": [0.5, 0.4]}, with time, the second of the clip; or line, two points [[x, y], [x, y]] of a horizon, edge or wall. With box or object give height, the subject's height as a part of the frame, and x and y, its centre in the frame (0.5 if left out). With "inset": true you get, in place of crops and opening, the box of an inset that holds the whole picture. With line give y, where it crosses the middle of the frame, level, its wanted angle in degrees clockwise (0), and across, the part of the clip that stands in the middle, from the left (0.5). For each entry and format of the project: crops to paste into the shot (left out when the picture must be turned), opening (a crop and a frame move that show the same, for a view that opens or pushes later), shown (where it really ends up), pixels of the clip that are seen (few look soft) and warnings. If any entry is wrong, every problem is listed and nothing is given. A head at the same place in a run of shots: pmag place '[{"clip": "c001", "box": [0.42, 0.2, 0.1, 0.16], "height": 0.3, "y": 0.35}, {"clip": "c002", "box": [0.6, 0.3, 0.12, 0.2], "height": 0.3, "y": 0.35}]' --json A level horizon a third from the top: pmag place '[{"clip": "c003", "line": [[0.1, 0.52], [0.9, 0.48]], "y": 0.33}]'
+
+- `<entries>` (str, required): A list of entries, one for each shot, such as [{"clip": "c001", "box": [0.4, 0.2, 0.1, 0.15], "height": 0.3}].
 - `--json` (bool): Print a short JSON result.
 
 ### pmag object-keys
@@ -451,7 +466,7 @@ Tell if lamps or LEDs flicker in a clip, and how to even them out. A camera and 
 
 ### pmag cutouts
 
-Cut a subject out of a clip, frame by frame, for effects that need a matte. Gives the clip, the range (start moves up to the first whole frame), frames, fps (the proxy's own, so frame n is at start + n / fps), empty_share (the part of the frames with no cut-out, after short gaps are filled), filled (how many frames were filled), jump (median and p10 of how much a cut-out overlaps the one before, from 0 to 1, counting only frames that were found, not filled), cover (the median part of the frame the cut-out fills), box (left, top, width and height of every cut-out together, as parts of the frame) and path, the file that keeps the mattes. Judge it by looking at sheet, a picture of up to 8 frames (the first, the last, both sides of the two biggest changes in the cut-out's size and of an edge of its longest empty run, the rest spread evenly), each cropped to the same size around that frame's cut-out: the picture with the matte's outline, and the cut-out on magenta. empty_share (over 0.3) and jump (a median under 0.8 or a p10 under 0.5) are only hints. No effect or command that draws from a cut-out takes it until it is judged with pmag check-cutout under its id; check is that verdict, or null. People are cut out by Apple Vision; off a Mac, by a detector with the SAM 2.1 model, which needs `pmag models fetch subjects`. Below, and in the settings, "Apple Vision" means this detector when off a Mac. Off a Mac, --of people with --at finds the people on the first frame only, takes them together and follows them with the SAM 2.1 model, which is about four times as fast. Someone who comes in later needs --every-frame. Without --at, or with nobody on the first frame, every frame is searched. A cut-out already saved by that search is still used. Off a Mac with strong models (`models` in ~/.pocketmagpie/config.json: auto, light or strong; auto goes by memory), --of things with no --at cuts out what stands out on the first frame, such as a tree or a tower, and SAM 2.1 follows it. This needs `pmag models fetch subjects`; the detector is used if the model is missing or nothing stands out. Things at --at, such as trees and cars, are cut out and followed by the SAM 2.1 model, which needs `pmag models fetch cutouts`. It never refuses a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky between bare branches stays in, a thing that is covered or leaves the picture has empty frames that are never filled, and one that a crowd covers is lost. Without --at, or with cutouts.engine vision, Apple Vision follows the biggest thing, or the one at --at, which is refused when the point is not on a subject on the first frame that has one. A subject lost for more than cutouts.fill frames is picked again. With SAM, --also x,y adds a point of the first frame that belongs to the thing too, and --without x,y one that does not; both repeat. They repair a cut-out that misses a part or takes in something else. Then every pixel is voted on by the frames within cutouts.steady seconds each way, following the picture's motion, so that an edge stops flickering and a part missed on a few frames comes back. Settings (pmag set-folder): cutouts.engine, cutouts.model, cutouts.detail, cutouts.quality (for people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads the saved cut-outs. A new range inside one that was judged good is taken from it at once and shares its verdict, for the same options and settings, when --at is on the subject at the new start too. --of things with no --at is always cut out anew.
+Cut a subject out of a clip, frame by frame, for effects that need a matte. A photo gets one cut-out of the whole picture, whatever --start and --end say. Only the object of a zone takes it: effects and transitions need a video. Gives the clip, the range (start moves up to the first whole frame), frames, fps (the proxy's own, so frame n is at start + n / fps), empty_share (the part of the frames with no cut-out, after short gaps are filled), filled (how many frames were filled), jump (median and p10 of how much a cut-out overlaps the one before, from 0 to 1, counting only frames that were found, not filled), cover (the median part of the frame the cut-out fills), box (left, top, width and height of every cut-out together, as parts of the frame) and path, the file that keeps the mattes. Judge it by looking at sheet, a picture of up to 8 frames (the first, the last, both sides of the two biggest changes in the cut-out's size and of an edge of its longest empty run, the rest spread evenly), each cropped to the same size around that frame's cut-out: the picture with the matte's outline, and the cut-out on magenta. empty_share (over 0.3) and jump (a median under 0.8 or a p10 under 0.5) are only hints. No effect or command that draws from a cut-out takes it until it is judged with pmag check-cutout under its id; check is that verdict, or null. People are cut out by Apple Vision; off a Mac, by a detector with the SAM 2.1 model, which needs `pmag models fetch subjects`. Below, and in the settings, "Apple Vision" means this detector when off a Mac. Off a Mac, --of people with --at finds the people on the first frame only, takes them together and follows them with the SAM 2.1 model, which is about four times as fast. Someone who comes in later needs --every-frame. Without --at, or with nobody on the first frame, every frame is searched. A cut-out already saved by that search is still used. Off a Mac with strong models (`models` in ~/.pocketmagpie/config.json: auto, light or strong; auto goes by memory), --of things with no --at cuts out what stands out on the first frame, such as a tree or a tower, and SAM 2.1 follows it. This needs `pmag models fetch subjects`; the detector is used if the model is missing or nothing stands out. Things at --at, such as trees and cars, are cut out and followed by the SAM 2.1 model, which needs `pmag models fetch cutouts`. It never refuses a point, so look at the result: a point can give only a part of the thing (try --guess largest or another point), sky between bare branches stays in, a thing that is covered or leaves the picture has empty frames that are never filled, and one that a crowd covers is lost. Without --at, or with cutouts.engine vision, Apple Vision follows the biggest thing, or the one at --at, which is refused when the point is not on a subject on the first frame that has one. A subject lost for more than cutouts.fill frames is picked again. With SAM, --also x,y adds a point of the first frame that belongs to the thing too, and --without x,y one that does not; both repeat. They repair a cut-out that misses a part or takes in something else. Then every pixel is voted on by the frames within cutouts.steady seconds each way, following the picture's motion, so that an edge stops flickering and a part missed on a few frames comes back. Settings (pmag set-folder): cutouts.engine, cutouts.model, cutouts.detail, cutouts.quality (for people), cutouts.follow and cutouts.fill (Vision only; placeholders, not measured yet) and cutouts.steady (a placeholder too). A repeat with the same settings reads the saved cut-outs. A new range inside one that was judged good is taken from it at once and shares its verdict, for the same options and settings, when --at is on the subject at the new start too. --of things with no --at is always cut out anew.
 
 - `<clip>` (str, required): Such as c014.
 - `--start` (float range): Seconds into the clip.
@@ -863,6 +878,14 @@ Join parts of kept songs on the beat into a new kept song. The songs used stay a
 - `--fade-beats` (float range, default 1): Length of each crossfade, in beats.
 - `--match-level, --no-match-level` (bool, default True): Bring other songs to the loudness of the first.
 - `--name` (str): Letters, digits and _. <first>_join, if left out.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs mix
+
+Lay parts of kept songs on one beat grid into a new kept song. Parts may overlap and may come in any order. The songs used stay as they are. The plan is one JSON object, at most 40 layers, and an unknown field is refused: {"tempo": 128, "layers": [{"song": "one", "start": 5.5, "end": 20.5, "at_beat": 0}, {"song": "two", "start": 8, "end": 23, "at_beat": 32, "lead_in": 2, "fade_in": 2, "gain_db": -3}]} tempo, in bpm, may be left out: the middle (geometric mean) of the songs' tempos. Half and double tempo count as the same. A part more than 25 % away is refused. song is a kept song. start and end are seconds in that song, and both move to the nearest beat. at_beat is the whole beat of the mix, from 0, on which start lands. lead_in and tail are beats heard before start and after end, as far as the song has them. fade_in and fade_out are lengths in beats, from the first and to the last sound heard; no edge is shorter than 0.01 s, so none clicks. semitones moves the pitch, up to 6 either way. gain_db, -24 to 6, is added after every song is brought to the loudness of the first layer's song. The layers are added up as they are, and a limiter holds the peaks. The mix starts at its earliest sound, and it is silent where no layer plays. --json gives name, joined (each layer, with at: the second of the mix on which its start lands), tempo (of the grid), checks and warnings. checks has one entry per layer: tempo_change (percent), semitones, beats_off (the median seconds between the beats heard in the mix and the grid, in the worst 8 beats of the layer from at_beat on, against half beats where twice as many are heard; 8 beats with fewer than 4 heard don't count, and null when none has 4), beats_off_at (the second of the mix where those 8 beats start; a passage without a clear beat can cause it too), cut_words (words of the saved lyrics that the first or last sound heard falls inside) and sung_over (songs whose words are sung at the same time, with the seconds). The last two are null without lyrics that time each word: run pmag songs lyrics first. warnings never refuse anything. The new song is only as cleared as its parts. It is not put in the project: use `pmag song --kept <name>`.
+
+- `<plan>` (str, required): The whole plan of the mix.
+- `--name` (str): Letters, digits and _. <first>_mix, if left out.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag songs describe
@@ -1359,6 +1382,14 @@ Take clips out of the video.
 - `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
 - `--json` (bool): Print a short JSON result.
 
+### pmag picks clear
+
+Take saved ticks back, as if nobody had said anything about the clips.
+
+- `<names>` (list[str], repeatable, required): Such as c001 c002.
+- `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag picks good
 
 Mark clips as good moments. It doesn't put them in the video.
@@ -1397,7 +1428,7 @@ Show the newest version of every pitch, oldest first, with its state.
 
 ### pmag pitch add
 
-Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. link says what ties the shot to the one before, and can be left out. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. plain_runs lists the shots of each run of more than `checks.plain_joins` joins in a row between different clips where the later shot names no transition but cut, and no path, trace, shape, map, flare or light_leak; an inset or a collage has no tool name, so a run may hold one. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. plan is the id of the plan it carries out, from pmag plan save. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
+Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), palette (at most 6 main colours the video is graded and titled in, as #rrggbb; left out: each shot in its own colours), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. link says what ties the shot to the one before, and can be left out. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. plain_runs lists the shots of each run of more than `checks.plain_joins` joins in a row between different clips where the later shot names no transition but cut, and no path, trace, shape, map, flare or light_leak; an inset or a collage has no tool name, so a run may hold one. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. plan is the id of the plan it carries out, from pmag plan save. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
 
 - `<text>` (str, required): The pitch, as JSON.
 - `--json` (bool): Print a short JSON result.
@@ -1671,7 +1702,7 @@ Grade every photo and video of the folder, outside any cut.
 
 ### pmag grades set
 
-Grade files. An entry replaces the grade of that file. Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit grade and the zones of pmag edit zones; shape.at is a second of the file. {} means looked at and fine as it is, and null forgets the file. If any entry is wrong, nothing changes. Only files with an entry are exported.
+Grade files. An entry replaces the grade of that file. Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit grade and the zones of pmag edit zones; shape.at and the at of an amount key are seconds of the file. {} means looked at and fine as it is, and null forgets the file. If any entry is wrong, nothing changes. Only files with an entry are exported.
 
 - `<grades>` (str, required): JSON, such as {"c001": {"grade": {"exposure": 0.3}}, "c002": {}}.
 - `--json` (bool): Print a short JSON result.
@@ -1691,7 +1722,18 @@ Make pictures of each file before and after its grade, whole, in pages.
 - `--before` (bool): Only the originals, more to a page.
 - `--clip` (str): One file, large: times across, and rows before, one for the mask of each zone (white is graded) and after.
 - `--count` (int range, default 4): With --clip: how many times of a video.
-- `--compare` (bool): With --clip: only before and after, side by side and large, at the middle of a video, without masks.
+- `--compare` (bool): With --clip: only before and after, side by side and large, at the middle of a video or at --at, without masks.
+- `--at` (float range): With --compare: the second of the video to show.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades moving
+
+Make one sheet of a graded video, picture after picture, to see that masks hold and that nothing jumps or flickers.
+
+- `<clip>` (str, required)
+- `--start` (float range): Seconds into the video.
+- `--end` (float): Stop here, not at the end of the video.
+- `--count` (int range, default 24): How many pictures.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag grades scopes
@@ -1705,7 +1747,7 @@ Measure the light and colour of files, as pmag scopes does for clips. A file wit
 
 ### pmag grades export
 
-Write a graded copy of each graded file into Exports/Graded. Videos become H.264 at their own size and frame rate with their sound, photos JPEG at full size. Originals are not changed. Copies carry the capture time and, for photos, the colour profile, and no location. A file at the place of a copy that isn't pmag's own, or was changed since, is left alone. Stop it with pmag render --cancel; the next run goes on.
+Write a graded copy of each graded file into Exports/Graded. Videos become H.264 at their own size with every picture and their sound, photos JPEG at full size. Originals are not changed. Copies carry the capture time and, for photos, the colour profile, and no location. A file at the place of a copy that isn't pmag's own, or was changed since, is left alone. Stop it with pmag render --cancel; the next run goes on.
 
 - `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
 - `--dry-run` (bool): Show what it would do, and change nothing.
@@ -1804,7 +1846,7 @@ Grade the colours of a clip, or of the whole reel. 0 changes nothing, and option
 
 ### pmag edit zones
 
-Grade parts of a clip, at most 8. The list replaces the clip's zones, which are graded in order after its grade and before the reel's grade and the look. A zone is {name, grade, key, shape, object, invert}. grade takes the controls of pmag edit grade and is needed, with at least one of key, shape and object; where several are given, the zone is what all of them pick. invert grades everything else instead. key picks by colour: {light: [low, high], hue: [from, to], saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the footage: {points: [[x, y], ...], at, soft, follow}, the points as parts of the clip's whole picture, at the second of the clip they were drawn on, follow scene (moves as the picture does), inside (as what is inside it does) or none. To take in an edge of the picture fully, put the points beyond it, such as -0.2. object picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft, grow}. soft is the width of an edge, and grow moves it outwards, or inwards below 0. A zoned clip is pinned. Look at the masks with pmag contact-sheet --grade --clip <number>.
+Grade parts of a clip, at most 8. The list replaces the clip's zones, which are graded in order after its grade and before the reel's grade and the look. A zone is {name, grade, clarity, bloom, key, shape, object, invert, amount}. grade takes the controls of pmag edit grade. clarity, -1 to 1, is the contrast of details: above 0 brings out a subject, below 0 softens, such as a reflection. bloom, 0 to 1, is soft light that the bright parts of the zone spill over what is round them, also past its edge. A zone needs grade, clarity or bloom, and at least one of key, shape and object unless it has clarity, bloom or keys in amount; where several are given, the zone is what all of them pick. invert grades everything else instead. key picks by colour: {light: [low, high], hue: [from, to], saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the footage: {points: [[x, y], ...], at, soft, follow}, the points as parts of the clip's whole picture, at the second of the clip they were drawn on, follow scene (moves as the picture does), inside (as what is inside it does) or none. To take in an edge of the picture fully, put the points beyond it, such as -0.2. object picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft, grow}. soft is the width of an edge, and grow moves it outwards, or inwards below 0. amount is how much of the grade is on, 0 to 1, or keys over time [{at, value, ease}], at the second of the clip as shape.at; with keys a zone may be the whole picture, so two zones going 1 to 0 and 0 to 1 give each end of a shot its own grade. A zoned clip is pinned. Look at the masks with pmag contact-sheet --grade --clip <number>.
 
 - `<clip>` (int, required): The number of the clip in the reel.
 - `<zones>` (str, required): A JSON list of zones. [] takes them all away.
@@ -3248,7 +3290,7 @@ Examples:
 
 ### noise
 
-Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge.
+Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge, or streaks along one direction.
 
 - `size`: {"default": 0.2, "description": "The largest blobs, of the height.", "maximum": 1, "minimum": 0.01, "type": "number"}
 - `detail`: {"default": 0.5, "description": "How much finer structure: 0 is smooth blobs, 1 is ragged.", "maximum": 1, "minimum": 0, "type": "number"}
@@ -3258,6 +3300,7 @@ Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge.
 - `x`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With y: it opens outwards from here, from the left edge."}
 - `y`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With x: it opens outwards from here, from the top edge."}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `stretch`: {"default": 1, "description": "How many times longer than wide the blobs are, along angle: above 1 they are streaks. Needs angle.", "maximum": 20, "minimum": 1, "type": "number"}
 - Shared: ease, way, from, to
 
 Examples:
@@ -3265,6 +3308,7 @@ Examples:
 - `{"size": 0.3}`
 - `{"x": 0.3, "y": 0.4, "edge": 0.15}`
 - `{"angle": 0, "spread": 0.1, "detail": 1, "edge": 0}`
+- `{"angle": 0, "spread": 0.45, "edge": 0.35, "stretch": 8}`
 
 ### shape
 

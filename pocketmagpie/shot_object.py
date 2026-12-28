@@ -97,6 +97,8 @@ def clip_of_inset(inset: Inset) -> Clip:
             "steady": inset.steady,
             "moves": inset.moves,
             "gamma": inset.gamma,
+            "grade": inset.grade,
+            "zones": inset.zones,
         }
     )
 
@@ -410,9 +412,10 @@ def _outlined_zone(shot: Shot, number: int) -> Zone:
             "Fix: give the number of one of its zones, see pmag edit zones"
         )
     if not zones[number - 1].windowed:
+        picks = "picks by colour alone" if zones[number - 1].key else "has no part"
         raise UserError(
-            f"Zone {number} of shot {shot.number} picks by colour alone, which has no "
-            "outline. Fix: give it a shape or an object, or trace another zone"
+            f"Zone {number} of shot {shot.number} {picks}, which has no outline. "
+            "Fix: give it a shape or an object, or trace another zone"
         )
     return zones[number - 1]
 

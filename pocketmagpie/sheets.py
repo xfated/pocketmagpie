@@ -58,6 +58,7 @@ from pocketmagpie.effects import Use, magpie
 from pocketmagpie.framing import Box, Subject, can_find_subjects, view
 from pocketmagpie.hard_moves import MAX_STILLS, evenly_drawn, note_drawn, shown_by
 from pocketmagpie.health import ShortOfMemory
+from pocketmagpie.held_pictures import ROUNDING_SECONDS, picture_times
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.machines import cancellable, vetting
@@ -129,7 +130,7 @@ from pocketmagpie.to_fix import Brightness, CheckEntry, optional_notes, to_fix
 from pocketmagpie.tools import ToolError, one_of_the_frames, run_tool
 from pocketmagpie.vet import Place, Vetted, note_shown, vetted
 from pocketmagpie.windows import plan, shot_frames
-from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
+from pocketmagpie.zones import CHANGES_NOTHING, Filmed, lost_share, missing_cut_outs
 
 if TYPE_CHECKING:
     from pocketmagpie.piece_landings import Landings
@@ -1813,7 +1814,7 @@ def _clip_file(folder: Folder, clip: str) -> File:
 
 
 def _grid(count: int, width: int, height: int) -> tuple[int, tuple[int, int]]:
-    columns = max(3, math.ceil(math.sqrt(count * height / width)))
+    columns = max(min(3, count), math.ceil(math.sqrt(count * height / width)))
     cell = SHEET_PIXELS // columns - GAP_PIXELS
     return columns, (cell, round(cell * height / width))
 
@@ -1908,7 +1909,11 @@ def graded_cells(
 
 
 def side_by_side(
-    folder: Folder, cut: Revision, planned: PlannedSize, label: str
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    label: str,
+    time: Seconds | None = None,
 ) -> Picture:
     [clip] = cut.clips
     [file] = [each for each in clips(folder) if each.id == clip.file]
@@ -1919,10 +1924,24 @@ def side_by_side(
         "after": (cut, clip),
     }
     cells = [
-        (f"{label} {name}", clip_frame(folder, shown, planned, of, file, size))
+        (f"{label} {name}", clip_frame(folder, shown, planned, of, file, size, time))
         for name, (shown, of) in versions.items()
     ]
     return _cells(cells, 2, size)
+
+
+def graded_moments(
+    folder: Folder, cut: Revision, planned: PlannedSize, times: Sequence[Seconds]
+) -> Picture:
+    [clip] = cut.clips
+    [file] = [each for each in clips(folder) if each.id == clip.file]
+    columns, box = _grid(len(times), planned.width, planned.height)
+    size = box[0] // 2 * 2, box[1] // 2 * 2
+    cells = [
+        (f"{time:.2f}s", clip_frame(folder, cut, planned, clip, file, size, time))
+        for time in times
+    ]
+    return _cells(cells, columns, size)
 
 
 def ungraded(clip: Clip) -> Clip:
@@ -1934,6 +1953,9 @@ class ZoneSeen(State):
     name: str
     cover: float
     lost: float | None
+    amounts: list[float] = Field(
+        default_factory=list, exclude_if=lambda amounts: not amounts
+    )
 
 
 class ClipGradeSheet(State):
@@ -1982,9 +2004,13 @@ def clip_sheet(
         upto = clip.model_copy(update={"zones": clip.zones[:place]})
         masks = [_mask(folder, plain, planned, upto, file, size, t) for t in times]
         label = zone.name or f"zone {place}"
+        amounts = []
+        if zone.amount != 1:
+            amounts = [round(zone.amount_at(time), 2) for time in times]
+        on = [f" {amount:.0%}" for amount in amounts] or [""] * len(times)
         cells += [
-            (f"{label} {time:.2f}s", mask.framed)
-            for time, mask in zip(times, masks, strict=True)
+            (f"{label} {time:.2f}s{share}", mask.framed)
+            for time, mask, share in zip(times, masks, on, strict=True)
         ]
         cover = sum(mask.cover for mask in masks) / len(masks)
         seen.append(
@@ -1993,6 +2019,7 @@ def clip_sheet(
                 name=zone.name,
                 cover=round(cover, 3),
                 lost=lost_share(filmed, zone),
+                amounts=amounts,
             )
         )
     cells += row("after", cut, clip)
@@ -2018,9 +2045,9 @@ def ungraded_reel(cut: Revision) -> Revision:
     return cut.model_copy(update={"settings": settings})
 
 
-def _with_neutral_zones(clip: Clip) -> Clip:
-    zones = [zone.model_copy(update={"grade": Grade()}) for zone in clip.zones]
-    return clip.model_copy(update={"grade": Grade(), "zones": zones})
+def _with_neutral_zones[Shown: (Clip, Inset)](shown: Shown) -> Shown:
+    zones = [zone.model_copy(update=CHANGES_NOTHING) for zone in shown.zones]
+    return shown.model_copy(update={"grade": Grade(), "zones": zones})
 
 
 def _without_grades_and_effects(cut: Revision, removed: Collection[str]) -> Revision:
@@ -2028,9 +2055,7 @@ def _without_grades_and_effects(cut: Revision, removed: Collection[str]) -> Revi
     return plain.model_copy(
         update={
             "clips": [_with_neutral_zones(clip) for clip in cut.clips],
-            "insets": [
-                inset.model_copy(update={"grade": Grade()}) for inset in cut.insets
-            ],
+            "insets": [_with_neutral_zones(inset) for inset in cut.insets],
             "effects": [use for use in cut.effects if use.effect not in removed],
         }
     )
@@ -2327,6 +2352,7 @@ def first_frame(
     width, height = size
     show = [*options, "-frames:v", "1", "-pix_fmt", pix_fmt, "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", video, *show)
-    if not raw:  # The time is after the last frame of a very short clip.
-        raw = run_tool("ffmpeg", "-i", video, *show)
+    if not raw:
+        last = max(0, picture_times(video)[-1] - ROUNDING_SECONDS)
+        raw = run_tool("ffmpeg", "-ss", f"{last:.6f}", "-i", video, *show)
     return np.frombuffer(raw, np.uint8).reshape(height, width, 3)

@@ -200,17 +200,20 @@ def test_clips_of_one_size_are_looked_at_together_and_keep_their_own_subjects(
     assert (looks_alone, looks_together) == (4, 2)
 
 
-def test_one_read_gives_the_same_frames_as_two(tmp_path):
+@pytest.mark.parametrize("seconds", [130, 120.5])
+def test_one_read_gives_the_same_frames_as_two(tmp_path, seconds):
     # ffmpeg repeats a frame of this rate at a later start, unless it is told not to.
-    fps, seconds = 100 / 9, 130
+    fps = 100 / 9
     proxy = tmp_path / "a.mp4"
     source = ["-f", "lavfi", "-i", f"testsrc2=s=320x180:r=100/9:d={seconds}"]
     subprocess.run([find_tool("ffmpeg"), "-v", "error", *source, proxy], check=True)
     file, pictures = clip(seconds), []
-    read_once = analyse._grey_chunks_with_pictures(proxy, file, 1, tmp_path, pictures)
+    read_once = analyse._grey_chunks_with_pictures(
+        proxy, file, 1, fps, tmp_path, pictures
+    )
     together = list(analyse._seconds(read_once, fps))
     alone = list(analyse._seconds(analyse._grey_chunks(proxy, file, 1, 0), fps))
-    assert len(together) == seconds
+    assert len(together) == int(seconds)
     assert np.array_equal(np.concatenate(together), np.concatenate(alone))
     assert np.array_equal(pictures, list(analyse.pictures_per_second(proxy, file)))
 

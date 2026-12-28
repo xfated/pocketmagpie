@@ -19,6 +19,7 @@ from pocketmagpie.notes import checked_text
 from pocketmagpie.plans import require_plan
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.proxies import clips, left_out_problem
+from pocketmagpie.questions import HexColour
 from pocketmagpie.sheets import check_command, storyboard_sheet
 from pocketmagpie.state import (
     Folder,
@@ -36,6 +37,7 @@ MAX_SHOTS = MAX_STILLS
 LONGEST_TEXT = 600
 LONGEST_LEFT_OUT = 1000
 MAX_MOTIFS = 5
+MAX_PALETTE = 6
 
 
 class StoryShot(State):
@@ -131,6 +133,12 @@ class PitchDraft(State):
     )
     accent: str = Field(
         "", max_length=40, description="The accent colour of flashes and lines."
+    )
+    palette: list[HexColour] = Field(
+        [],
+        max_length=MAX_PALETTE,
+        description="The main colours the video is graded and titled in, as #rrggbb. "
+        "Empty: no palette, each shot in its own colours.",
     )
     needs: list[Need] = Field([])
     mixes: list[int] = Field([], description="The pitches this one mixes.")

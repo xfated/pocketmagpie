@@ -21,6 +21,8 @@ from pocketmagpie.state import HealthSettings, Seconds, State
 type Box = tuple[float, float, float, float]
 Mode = Literal["fill", "fit"]
 
+MOST_ZOOM = 10
+
 
 def _a_place_to_look(value: str) -> str:
     if not re.fullmatch("black|blur|#[0-9a-fA-F]{6}", value):
@@ -59,7 +61,7 @@ OPTIONAL_CHOICES = ("mode", "behind")
 class Crop(State):
     x: float | None = Field(default=None, ge=0, le=1)
     y: float | None = Field(default=None, ge=0, le=1)
-    zoom: float = Field(default=1, ge=1, le=10)
+    zoom: float = Field(default=1, ge=1, le=MOST_ZOOM)
     mode: Mode | None = Field(
         default=None,
         description="fit or fill for this clip in this format. Left out: the format's.",

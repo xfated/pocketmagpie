@@ -45,7 +45,8 @@ next draft.", follow `pmag picks list` and the open comments, render a draft, an
 two sentences what changed. A message is never the yes to a request that waits for approval: the
 user gives that with the page's own Yes button.
 
-When the first ask is only to grade photos or videos, use grade-folder: it needs no brief, song,
+When the first ask is only to grade photos or videos, use color-grader, with its
+`folder.md`: it needs no brief, song,
 model or notes, so ask none of the questions above.
 
 ## Workflows
@@ -69,8 +70,7 @@ A folder can hold several videos from the same clips, one workflow each. Read
 | Let the user pick by looking or listening: fonts, looks, transitions, songs, or any question worth showing (`pmag ask`) | ask |
 | Which song would suit the video, or there is no song yet | suggest-songs |
 | Make the chosen idea | build-edit |
-| Colour, in an edit | grade |
-| Grade every photo and video of a folder, with no video to make | grade-folder |
+| Colour and light: the shots of an edit, one photo or clip, or every photo and video of a folder | color-grader |
 | Check a draft before the user sees it (`pmag draft`) | judge-draft |
 | Act on the user's comments (`pmag comments`) | fix-comments |
 | What this user likes | taste |
@@ -110,6 +110,7 @@ gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
 
 - Tick what you mean to use, with a reason: `pmag picks tick c014 --why "the best wave"
   [--part 1.2-4.5]`. Untick what you take out. The user sees your changes and can undo them.
+  `pmag picks clear c014` takes a saved tick back, when nothing is to be said about the clip.
 - Read the list before every pitch and build. `by` "you" is the user's own choice: use their
   ticked clips and leave out their unticked ones. After `pmag build`, `picks.missing` and
   `picks.taken_out` say where the edit differs: fix it, or say why in one line.

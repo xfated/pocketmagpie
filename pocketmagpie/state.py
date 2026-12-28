@@ -360,6 +360,7 @@ def replace_file(path: Path, content: bytes) -> None:
     if changed and path.parent.name not in (
         "stamps",
         "features",
+        "colours",
         "effects",
         "masks",
         "fits",
@@ -1132,7 +1133,7 @@ def file_sha256(path: Path) -> str:
 
 
 CLEANABLE = ("proxies", "cache", "renders")
-ANALYSIS_CACHES = ("captions", "features", "thumbnails", "watch")
+ANALYSIS_CACHES = ("captions", "colours", "features", "thumbnails", "watch")
 
 
 def cleaned_folders(folder: Folder, place: str) -> list[Path]:
@@ -1651,6 +1652,32 @@ class CheckSettings(State):
         description="The most hard cuts and transitions between two beats of the song "
         "before the draft check gives an optional note on them. In five edits that a "
         "person liked, at most one cut each was more than 0.07 s from a beat.",
+    )
+    mix_tempo_change: float = Field(
+        default=8,
+        ge=0,
+        description="The most percent that pmag songs mix may change a song's tempo "
+        "before it warns. In one listening test on two songs, 7 to 9 % each was liked "
+        "better than 15 % on one.",
+    )
+    mix_key_move: int = Field(
+        default=2,
+        ge=0,
+        description="The most semitones that pmag songs mix may move a part before it "
+        "warns. Not measured yet.",
+    )
+    mix_beats_off: Seconds = Field(
+        default=0.04,
+        ge=0,
+        description="How far the beats heard in a mix may be from its grid, as the median "
+        "of the worst 8 beats of a layer, before pmag songs mix warns. Beats are only "
+        "good to 0.02 s. Not measured on real mixes yet.",
+    )
+    mix_two_voices: Seconds = Field(
+        default=0.5,
+        ge=0,
+        description="The most seconds that two layers of a mix may sing at once before "
+        "pmag songs mix warns. Not measured yet.",
     )
     plain_joins: int = Field(
         default=2,

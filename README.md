@@ -436,6 +436,7 @@ pmag edit swap 3 c004_w02       # show another shot in place of clip 3
 pmag edit look warm_film --strength 0.6
 pmag edit grade --clip 2 --exposure 0.3   # brighten clip 2 (omit --clip for the whole reel)
 pmag scopes --clip 2                      # measure its light and colour, and its white balance
+pmag colours c003 c014                    # which colours those clips hold
 pmag edit zones 2 '[{"grade": {"exposure": -0.5}, "key": {"light": [0.7, 1]}, "invert": true}]'
                                 # darken all but the light parts of clip 2
 pmag edit undo                  # changed your mind
@@ -664,6 +665,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
 | `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
 | `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
+| `pmag songs mix <json>` | Lay parts of kept songs over each other on one beat grid into a new kept song |
 | `pmag effect-choice like\|sometimes\|dislike <name>`, `list`, `forget <name>` | Keep which effects and transitions you love, love only under a `--condition`, or don't want. One that Claude made up is kept with a guide to make it again. `pmag effects-fit` never suggests one you don't want. `--video-type` keeps it for one kind of video |
 | `pmag export [zip]` | Write your settings, taste, effect likes and dislikes, songs, sounds, pictures, LUTs, techniques, parts of reference videos and Claude chats to one zip. `--project` adds the open folder's notes and edits |
 | `pmag maps fetch`, `find`, `positions` | Get the map data once, look up a place, and tell where a map's places are in the frame |
@@ -674,8 +676,10 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag claude-skill` | Let Claude Code, opened in any folder, grade its photos and videos |
 | `pmag set key=value` | Change settings, such as `vibe=calm length=20` |
 | `pmag scopes` | Measure the light and colour of the clips, before and after their grade, and the warmth and tint that would make a grey neutral |
+| `pmag colours` | Measure which colours the clips hold, each one's main colours and those of the project |
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `zones`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
-| `pmag grades` | Grade every photo and video of the folder by itself, with no edit: `set`, `list`, `sheet` (before and after), `scopes`, `export` (graded copies) |
+| `pmag place <json>` | Work out crops that put a subject, a horizon or an inset at a wanted place and size. Changes nothing |
+| `pmag grades` | Grade every photo and video of the folder by itself, with no edit: `set`, `list`, `sheet` (before and after), `moving` (a graded video, moment by moment), `scopes`, `export` (graded copies) |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |

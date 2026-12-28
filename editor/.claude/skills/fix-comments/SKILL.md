@@ -87,7 +87,7 @@ beside `--taste`: a sort without `--keep` takes it out of the kept comments.
    - speed: `pmag edit speed <number> <speed>`;
    - framing: `pmag edit crop <number> --format <format>`;
    - colour: find what makes it, the shot's own grade or zones, the reel's grade, a `colour_map`
-     over the reel or its look, and change that one (grade);
+     over the reel or its look, and change that one (color-grader);
    - transitions, effects and sounds: `pmag build --changes` with only what differs, such as
      `clips/5/then` or `effects/2`, after `pmag build --show` of those parts (build-edit). Never
      write a whole list again to change parts of it: a list replaces the old one, so a list of

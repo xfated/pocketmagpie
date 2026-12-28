@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from itertools import pairwise
 from math import ceil, floor
 from pathlib import Path
@@ -45,9 +45,11 @@ class Track(State):
         )
         return before + (after - before) * (number - floor(number))
 
-    @property
-    def lost_share(self) -> float:
-        return round(sum(self.lost) / max(1, len(self.lost) - 1), 3)
+    def lost_share(self, shown: Callable[[int], bool] = lambda _: True) -> float:
+        lost = [
+            lost for frame, lost in enumerate(self.lost, self.first) if shown(frame)
+        ]
+        return round(min(1, sum(lost) / max(1, len(lost) - 1)), 3)
 
 
 def as_square(affine: Affine) -> Matrix:

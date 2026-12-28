@@ -42,7 +42,8 @@ Without `--at` Vision follows the biggest thing; a crowd or a flash gives "No cl
   things --at` only), `--guess largest`, another `--at`, or the other `--of`. Or take another
   moment of the clip (the inset's `in` or a piece's `lands`; for `object-keys` its `--from`
   and `--to`), then run the command the render or `object-keys` prints. Put the same points
-  in the piece or in `object-keys`. An edge smeared by motion on the sheet: `pmag set-folder
+  in the piece or in `object-keys`. To place a shot by a cut-out, give it as `object` to
+  `pmag place`. An edge smeared by motion on the sheet: `pmag set-folder
   cutouts.steady=0`. When SAM keeps missing parts of clear objects,
   `cutouts.model=large` can find more of them (`pmag models fetch cutouts-large`, a
   download: ask first). `cutouts.steady`, `cutouts.detail` (`careful`) and `cutouts.model` are for the
@@ -92,7 +93,7 @@ Without `--at` Vision follows the biggest thing; a crowd or a flash gives "No cl
   flat, so not where a wall or a step begins behind them, and it needs their feet in the
   cut-out and on the scene's ground: place the box first. It stays with the feet, so leave it
   out while they jump or fly. Look at the feet, zoomed in, on a few frames of a step.
-- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the list's "Effects with something cut out"), `pmag object-keys` reads them to place keys (see **Call-out** (it or the camera moves)), a grade zone's `object` reads them (see the grade skill), and so does `object` of any effect (see **Title behind something** (a subject) and **Appear or vanish** (vanish)), and the `trace` effect draws round them (see **Trace**). Of the transitions only `through` reads them by itself, cut from the join's own footage (see **Fly through something** (into a cut-out thing)); **Rises from behind**, **Something passes and wipes** and **Flying light** use them with insets.
+- The `subject` matte of an inset reads the saved cut-outs (see **Snap-in** and the list's "Effects with something cut out"), `pmag object-keys` reads them to place keys (see **Call-out** (it or the camera moves)), a grade zone's `object` reads them (see the color-grader skill), and so does `object` of any effect (see **Title behind something** (a subject) and **Appear or vanish** (vanish)), and the `trace` effect draws round them (see **Trace**). Of the transitions only `through` reads them by itself, cut from the join's own footage (see **Fly through something** (into a cut-out thing)); **Rises from behind**, **Something passes and wipes** and **Flying light** use them with insets.
 - An inset with the `subject` matte can have a `speed`, also a changing one, and `reverse`, and
   its cut-out follows. `at` is still a point on the first frame of the clip's range, which
   `reverse` shows last.

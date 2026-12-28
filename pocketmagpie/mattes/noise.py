@@ -12,6 +12,11 @@ from pocketmagpie.transitions.base import Window
 
 
 def _one_direction(settings: dict[str, Any]) -> None:
+    if settings["stretch"] > 1 and settings["angle"] is None:
+        raise ValueError(
+            "stretch draws streaks along the angle, and there is none. "
+            "Fix: give an angle, or leave out stretch"
+        )
     point = settings["x"], settings["y"]
     if point.count(None) == 1:
         raise ValueError(
@@ -29,6 +34,7 @@ def _one_direction(settings: dict[str, Any]) -> None:
         {"size": 0.3},
         {"x": 0.3, "y": 0.4, "edge": 0.15},
         {"angle": 0, "spread": 0.1, "detail": 1, "edge": 0},
+        {"angle": 0, "spread": 0.45, "edge": 0.35, "stretch": 8},
     ],
 )
 def noise(
@@ -74,8 +80,17 @@ def noise(
         Field(description="With x: it opens outwards from here, from the top edge."),
     ] = None,
     seed: Seed = 0,
+    stretch: Annotated[
+        float,
+        Field(
+            ge=1,
+            le=20,
+            description="How many times longer than wide the blobs are, along angle: "
+            "above 1 they are streaks. Needs angle.",
+        ),
+    ] = 1,
 ) -> str:
-    """Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge."""
+    """Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge, or streaks along one direction."""
     ramp: Ramp | None = None
     if angle is not None:
         ramp = Toward(angle)
@@ -90,6 +105,7 @@ def noise(
         seed=seed,
         ramp=ramp,
         spread=spread,
+        stretch=stretch,
     )
     plane = (
         f"{colour.movie_filter(table)},format=gray16le,"
