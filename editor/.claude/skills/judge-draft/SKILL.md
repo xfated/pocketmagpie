@@ -179,8 +179,8 @@ run `pmag vet --json` until `left` is 0.
 
 ## A reviewer who didn't make it
 
-When the brief's `director` is `movie`, a `movie-reviewer` does this. When to start or skip one is the same, and the movie skill,
-section 5, says the rest.
+When the brief's `director` is `movie`, start or skip a `movie-reviewer` as below, and for everything else follow the movie skill,
+section 5, in place of this section.
 
 You made this draft, so you see what you meant. Before the user gets it, once your own checks pass and no 6 or more of
 the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus any

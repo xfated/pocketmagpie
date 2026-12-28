@@ -33,9 +33,8 @@ When a stretch doesn't hold, change the shot, its length or its place before you
 
 judge-draft, with these differences:
 
-- A scene that comes back is listed under `optional_notes` (`repeated`, `clip_returns`). Leave each one that the plan gives a reason for. Change one that looks like a
-  mistake or tells nothing new.
-- An even pace, a run of plain cuts and cuts between beats are listed there too. Look at the plan: is it a choice?
+- Under `optional_notes`, hold `repeated`, `clip_returns`, `even_pace`, `plain_run` and `off_beat_cuts` against the plan. Change what it gives
+  no reason for.
 - Never more than three flashes within a second, whatever the plan says: the whole picture jumping to much brighter or
   darker and back. A run of short pictures that are about as bright as each other isn't one.
 - Ask yourself, without the plan: what did I wonder, and when was I answered?
@@ -46,7 +45,7 @@ Start a `movie-reviewer` when judge-draft would start a `reviewer`. Give it only
 
 - the user's own words;
 - the goal, which is the second line of the plan;
-- the time and the name of each main move, without what it means or why it is there;
+- the time and the name of each main move, as the user's comments or taste notes changed it, without what it means or why it is there;
 - the name of the example, if the brief has one, and the workflow's id when you work with `--workflow`.
 
 Then:

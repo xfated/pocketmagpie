@@ -312,7 +312,7 @@ def test_a_scene_that_returns_is_no_fault_for_a_director_who_may_repeat(
     assert [name for name, kinds in lists.items() if "repeated" in kinds] == [listed_in]
 
 
-def test_the_pack_keeps_the_makers_reasons_from_the_reviewer(folder, monkeypatch):
+def test_the_pack_leaves_out_why_each_shot_is_there(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     edit = json.loads(CliRunner().invoke(app, ["build"]).stdout)
     edit["clips"][0]["why"] = "opens the question"

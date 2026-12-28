@@ -4286,7 +4286,7 @@ def _say_review_pack(pack: ReviewPack) -> None:
 
 @app.command("review-pack")
 def review_pack_(page: Page = 1, as_json: Json = False) -> None:
-    """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit, cuts against beats and open comments.
+    """Render the draft and give two sheets of stills (every shot, and the moments that matter), its edit without the why of each shot, cuts against beats and open comments.
 
     moments_sheet shows the first and last frame and the middle of each transition, effect and inset, and for a dip also the frames just before and after it.
 

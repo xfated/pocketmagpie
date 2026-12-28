@@ -53,7 +53,13 @@ Dark bars, grain, teal shadows and slow motion prove nothing by themselves.
 3. Choose the last picture first, then the one that raises the question. Keep the best one until it is earned.
 4. Place the holds and the few big moments on the song, then fill between them. Ask of every shot what the viewer knows,
    feels or expects now that they didn't before.
-5. Choose how shots join last. Name what each join carries over: a place in the frame, a direction, a gesture, a shape, light,
+5. Test the film on the pictures. Compare the frames of the question, the answer and each big moment, only the part
+   that fits the video's shape, and write what a stranger sees in them: who, clothes, colour, light, and what the thing is. If it is plain at once what
+   you call a riddle, if two people or things you call the same don't look it, or if a shot before shows the answer, change the film.
+   Never rest it on something that no clip shows.
+6. The story must hold with plain cuts alone. Then allow one moment that is hard to build, never the one the ending
+   depends on, and name the simpler way to make it.
+7. Choose how shots join last. Name what each join carries over: a place in the frame, a direction, a gesture, a shape, light,
    sound or a thought. If nothing carries over, the break is the point.
 
 **A scene may be used more than once** when you can say why: a glimpse that is later explained, a memory, an echo, a
