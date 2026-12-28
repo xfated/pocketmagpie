@@ -93,6 +93,13 @@ FRAME_AREAS_WORTH_ZOOMING = 2
 SPREAD_BLUR_OF_HEIGHT = 3 / 1280
 SOLID_ABOVE = 250
 SPREAD_WEIGHT_GAIN = 32
+# Chosen on a kangaroo from sunny grass, 640 high as a cut-out and 2400 in the reel: with
+# less reach a yellow and green rim stays, and with less room the fur's rim turns pink.
+RIM_PIXEL_OF_HEIGHT = 4 / 1920
+RIM_REACH_IN_ITS_PIXELS = 3
+RIM_BLUR_IN_ITS_PIXELS = 3.5
+RIM_COLOUR_ROOM = 4
+LEAST_COLOUR_DIFFERENCE = 5
 
 
 class CarryingShot(NamedTuple):
@@ -1787,6 +1794,93 @@ def solid_colour_spread(
     )
 
 
+def without_the_old_place_colour(
+    picture: str,
+    matte: str,
+    size: tuple[int, int],
+    height: float,
+    fps: float,
+    label: str,
+) -> str:
+    counted = f"settb=1/{fps},setpts=N"
+    levels = colour.SAME_LEVELS_IN_RGB
+    small_pixel = max(1.0, RIM_PIXEL_OF_HEIGHT * height)
+    small = ":".join(str(max(2, round(edge / small_pixel))) for edge in size)
+    full = f"scale={size[0]}:{size[1]}:flags=bilinear"
+
+    def at(name: str) -> str:
+        return f"[{label}_{name}]"
+
+    return ";".join(
+        [
+            f"{picture},{counted},split=3{at('kept')}{at('whole')}{at('own')}",
+            (
+                f"{at('own')}scale={small}:flags=area,{levels},format=gbrp16,"
+                f"split{at('object_colour')}{at('place_colour')}"
+            ),
+            (
+                f"{matte},format=gray,{counted},scale={small}:flags=area,format=gray,"
+                f"split{at('covered')}{at('uncovered')}"
+            ),
+            (
+                f"{at('covered')}lut=c0='if(gt(val,{SOLID_ABOVE}),255,0)'"
+                f"{',erosion' * RIM_REACH_IN_ITS_PIXELS},"
+                f"split{at('object_weight')}{at('inside')}"
+            ),
+            (
+                f"{at('uncovered')}lut=c0='if(lt(val,{255 - SOLID_ABOVE}),255,0)',"
+                f"erosion{at('place_weight')}"
+            ),
+            _mean_colour_nearby(f"{label}_object"),
+            _mean_colour_nearby(f"{label}_place"),
+            (
+                f"{at('object_high')}{at('place_high')}"
+                f"blend={_colour_limit('gt', '+', 255)},{full}{at('high')}"
+            ),
+            (
+                f"{at('object_low')}{at('place_low')}"
+                f"blend={_colour_limit('lt', '-', 0)},{full}{at('low')}"
+            ),
+            f"{at('whole')}format=yuv444p{at('light_and_colour')}",
+            f"{at('light_and_colour')}{at('high')}blend=all_mode=darken{at('capped')}",
+            f"{at('capped')}{at('low')}blend=all_mode=lighten,format=gbrp{at('clean')}",
+            f"{at('inside')}negate{at('rim')}",
+            f"{at('object_near')}{at('place_near')}blend=all_mode=darken{at('both')}",
+            (
+                f"{at('both')}{at('rim')}blend=all_mode=darken,{full},"
+                f"mergeplanes=0x000000:gbrp{at('share')}"
+            ),
+            f"{at('kept')}{at('clean')}{at('share')}maskedmerge",
+        ]
+    )
+
+
+def _mean_colour_nearby(name: str) -> str:
+    blur = f"gblur=sigma={RIM_BLUR_IN_ITS_PIXELS}"
+    gain = f"lut=c0='clip(val*{SPREAD_WEIGHT_GAIN},0,65535)'"
+    levels = colour.SAME_LEVELS_IN_RGB
+    return ";".join(
+        [
+            f"[{name}_weight]format=gray16,split[{name}_times][{name}_alpha]",
+            f"[{name}_colour][{name}_times]premultiply,{blur}[{name}_sum]",
+            f"[{name}_alpha]{blur},split[{name}_divisor][{name}_reach]",
+            (
+                f"[{name}_sum][{name}_divisor]unpremultiply,{levels},format=gbrp,"
+                f"format=yuv444p,split[{name}_high][{name}_low]"
+            ),
+            f"[{name}_reach]{gain},format=gray[{name}_near]",
+        ]
+    )
+
+
+# In blend, A is the object's colour and B that of its old place. A colour that leans the
+# other way, such as a red shoe on grass, meets no limit.
+def _colour_limit(leans: str, room: str, no_limit: int) -> str:
+    differs = f"{leans}(B,A)*gt(abs(B-A),{LEAST_COLOUR_DIFFERENCE})"
+    limit = f"if({differs},clip(A{room}{RIM_COLOUR_ROOM},0,255),{no_limit})"
+    return f"c0_expr={no_limit}:c1_expr='{limit}':c2_expr='{limit}'"
+
+
 def _printed(
     picture: str, inset: Inset, scene: Scene, size: tuple[int, int], label: str
 ) -> str:
@@ -1878,12 +1972,17 @@ def _chain(
             tap = f"inset{number}_solid"
             matte += (
                 f",split[{tap}_alpha][{tap}_uncut];"
-                f"[{tap}_uncut]null{cut_to_box}[{tap}_matte];[{tap}_alpha]null"
+                f"[{tap}_uncut]null{cut_to_box},"
+                f"split[{tap}_matte][{tap}_place];[{tap}_alpha]null"
+            )
+            height = _whole_picture_height(file, framing)
+            picture = without_the_old_place_colour(
+                picture, f"[{tap}_place]null", size, height, scene.fps, f"{tap}_rim"
             )
             picture = solid_colour_spread(
-                picture,
+                f"{picture}[{tap}_clean];[{tap}_clean]null",
                 f"[{tap}_matte]null",
-                _whole_picture_height(file, framing),
+                height,
                 scene.fps,
                 tap,
             )
