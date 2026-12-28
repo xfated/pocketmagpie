@@ -1545,8 +1545,8 @@ Keep a good part of a reference as an example for every folder: 12 stills of tha
 - `<name>` (str, required): 1 to 40 lowercase letters, digits and _, not used yet.
 - `--start` (float, required): Seconds into the reference.
 - `--end` (float, required): Seconds into the reference, at most 8 after --start.
-- `--about` (str, required): What happens step by step, what in the shot starts it and why it works, in at most 400 characters. Never text or places read from the video.
-- `--steps` (str): JSON list of at most 20 steps that make the part, each with effect (a name as in the effects list, left out for a rest or a plain cut), on (what in the shot it acts on, 1 to 80 characters), from and to (seconds into the reference, inside --start to --end) and job (announce, hit, rest or hand_over). One step at least is the hit, and times are kept from the first of these. Steps that overlap are stacked, the others follow each other. Needs --lost-without. Never text or places read from the video.
+- `--about` (str, required): What happens, what in the shot starts it and why it works, in at most 400 characters. Never text or places read from the video.
+- `--steps` (str): JSON list of at most 20 steps that make the part, each with effect (a name from the effects skill, such as Whip, left out for a rest or a plain cut), on (what in the shot it acts on, 1 to 80 characters), from and to (seconds into the reference, inside --start to --end) and job (announce, hit, rest or hand_over). One step at least is the hit, and times are kept from the first of these. Steps that overlap are stacked, the others follow each other. Needs --lost-without. Never text or places read from the video.
 - `--shares` (str): What the two shots of the part share: a thing, a place in the frame, an angle, a movement or a meaning, in 1 to 160 characters. Leave it out inside one shot. Never text or places read from the video.
 - `--lost-without` (str): What the viewer loses without this part, in 1 to 200 characters. Never text or places read from the video.
 - `--json` (bool): Print a short JSON result.

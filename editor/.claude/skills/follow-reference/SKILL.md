@@ -73,8 +73,8 @@ that none is kept twice. Then, for each part, ask first:
 
 Leave out `--shares` inside one shot. `pmag reference keep --help` says what a step holds.
 
-In `--about`, say what happens step by step, what in the shot starts it, and why it works. Never
-put in text or places read from the video. A part is an example to look at, not a rule.
+In `--about`, say what happens, what in the shot starts it, and why it works: what the viewer wonders
+and what answers it. Never put in text or places read from the video. A part is an example to look at, not a rule.
 Run `pmag reference forget <name>` only when the user asks.
 
 ## Learn their taste from it

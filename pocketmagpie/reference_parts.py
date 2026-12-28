@@ -104,6 +104,8 @@ def checked_words(text: str, limit: int, noun: str, fix: str) -> str:
     try:
         return checked_text(text, limit, noun, 1)
     except UserError as error:
+        if "Fix:" in str(error):
+            raise
         raise UserError(f"{error} Fix: {fix}") from None
 
 

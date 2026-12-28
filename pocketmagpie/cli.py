@@ -6049,7 +6049,7 @@ def keep_reference_part(
     about: Annotated[
         str,
         typer.Option(
-            help="What happens step by step, what in the shot starts it and why it "
+            help="What happens, what in the shot starts it and why it "
             f"works, in at most {reference_parts.ABOUT_LENGTH} characters. Never text or places read from the video."
         ),
     ],
@@ -6057,7 +6057,7 @@ def keep_reference_part(
         str | None,
         typer.Option(
             help=f"JSON list of at most {effect_steps.MOST_STEPS} steps that make the "
-            "part, each with effect (a name as in the effects list, left out for a "
+            "part, each with effect (a name from the effects skill, such as Whip, left out for a "
             f"rest or a plain cut), on (what in the shot it acts on, 1 to {effect_steps.ON_LENGTH} "
             "characters), from and to (seconds into the reference, inside --start "
             "to --end) and job (announce, hit, rest or hand_over). One step at "

@@ -2,15 +2,14 @@ import difflib
 from typing import Annotated
 
 from pydantic import Field, TypeAdapter, ValidationError
+from pydantic_core import ErrorDetails
 
 from pocketmagpie import effects_fit
-from pocketmagpie.edit import wrong_fields
 from pocketmagpie.reference_parts import Step, checked_words
 from pocketmagpie.state import Seconds, UserError
 
 MOST_STEPS = 20
 ON_LENGTH = 80
-ROUNDING_ERROR: Seconds = 1e-6
 STEPS = TypeAdapter(Annotated[list[Step], Field(max_length=MOST_STEPS)])
 EXAMPLE = (
     '[{"effect": "Whip", "on": "the whole picture", "from": 2.4, "to": 2.8, '
@@ -18,20 +17,34 @@ EXAMPLE = (
 )
 
 
-def effect_name(given: str) -> str | None:
-    return {name.casefold(): name for name in effects_fit.index()}.get(given.casefold())
+def _to_the_millisecond(time: Seconds) -> Seconds:
+    return round(time, 3)
 
 
-def _known_effect(given: str) -> str:
-    if name := effect_name(given):
-        return name
+def _known_effect(given: str, place: str) -> str:
     names = {name.casefold(): name for name in effects_fit.index()}
+    if name := names.get(given.casefold()):
+        return name
     close = difflib.get_close_matches(given.casefold(), names)
     nearest = f" Closest: {', '.join(names[each] for each in close)}." if close else ""
     raise UserError(
-        f"There is no effect called {given}.{nearest} Fix: use a name from the "
-        "effects skill, or leave effect out for a rest or a plain cut"
+        f"{place}: the effects skill has no effect of that name.{nearest} Fix: use a "
+        "name from that skill, or leave effect out for a rest or a plain cut"
     )
+
+
+def _problem(error: ErrorDetails) -> str:
+    match error["loc"]:
+        case ():
+            place = "steps"
+        case (number,):
+            place = f"steps: {int(number) + 1}"
+        case (number, field, *_):
+            # The activity log keeps this message, so an unknown field isn't echoed.
+            unknown = error["type"] == "extra_forbidden"
+            shown = "a field that steps don't have" if unknown else field
+            place = f"steps: {int(number) + 1}: {shown}"
+    return f"{place}: {error['msg']}"
 
 
 def _read(given: str) -> list[Step]:
@@ -39,25 +52,32 @@ def _read(given: str) -> list[Step]:
         return STEPS.validate_json(given)
     except ValidationError as error:
         raise UserError(
-            f"{'; '.join(wrong_fields(error, ['steps']))}. Fix: give a list such as "
-            f"{EXAMPLE}. job is announce, hit, rest or hand_over"
+            f"{'; '.join(_problem(each) for each in error.errors())}. Fix: give a list "
+            f"such as {EXAMPLE}. job is announce, hit, rest or hand_over"
         ) from None
 
 
 def _checked(step: Step, place: str, start: Seconds, end: Seconds) -> Step:
-    if not step.to > step.from_:
+    first, last = _to_the_millisecond(step.from_), _to_the_millisecond(step.to)
+    if not last > first:
         raise UserError(f"{place}: to must be after from. Fix: give a later to")
-    if step.from_ < start - ROUNDING_ERROR or step.to > end + ROUNDING_ERROR:
+    if first < _to_the_millisecond(start) or last > _to_the_millisecond(end):
         raise UserError(
-            f"{place}: {step.from_:g} to {step.to:g} s is outside --start to --end. "
-            "Fix: give from and to as seconds into the reference, inside that stretch"
+            f"{place}: {first:g} to {last:g} s is outside --start to --end, "
+            f"{start:g} to {end:g} s. Fix: change from and to, which are seconds into "
+            "the reference, or change --start and --end"
         )
-    return step.model_copy(
-        update={
-            "effect": None if step.effect is None else _known_effect(step.effect),
+    return Step.model_validate(
+        {
+            "effect": None
+            if step.effect is None
+            else _known_effect(step.effect, place),
             "on": checked_words(
                 step.on, ON_LENGTH, f"{place}: on", "say what it acts on"
             ),
+            "from": first,
+            "to": last,
+            "job": step.job,
         }
     )
 
@@ -79,7 +99,10 @@ def checked_steps(given: str, start: Seconds, end: Seconds) -> list[Step]:
     hit = _main_hit(steps)
     return [
         step.model_copy(
-            update={"from_": round(step.from_ - hit, 3), "to": round(step.to - hit, 3)}
+            update={
+                "from_": _to_the_millisecond(step.from_ - hit),
+                "to": _to_the_millisecond(step.to - hit),
+            }
         )
         for step in steps
     ]

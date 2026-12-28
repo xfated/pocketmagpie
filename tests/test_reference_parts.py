@@ -187,7 +187,10 @@ def test_steps_are_kept_from_the_main_hit_with_why_they_work():
         ("[{", "Invalid JSON"),
         ([step("rest")], "job hit"),
         ([step(effect="Motion blurr")], "Closest: Motion blur"),
-        ([step(start=3, end=3)], "after"),
+        ([step(start=3, end=3)], "steps: 1: to must be after"),
+        ([step(start=3, end=3.0002)], "steps: 1: to must be after"),
+        ([step(), step(on=5)], "steps: 2: on"),
+        ([step(), "hit"], "steps: 2: Input"),
         ([step(start=1.5)], "outside"),
         ([step(end=4.5)], "outside"),
         ([step()] * 21, "20"),
@@ -216,6 +219,33 @@ def test_why_a_part_works_is_checked(more, why):
     assert refused.exit_code != 0 and why in refused.output
     assert "Fix:" in refused.output
     assert listed() == []
+
+
+@pytest.mark.parametrize(
+    "steps", [[step(effect="private")], [step(private=1)], [step(on="private" * 20)]]
+)
+def test_refused_words_are_not_said_again(steps):
+    assert "private" not in keep_steps(steps).output
+
+
+@pytest.mark.parametrize("option", ["--shares", "--on"])
+def test_a_location_is_refused_with_one_fix(option):
+    location = "at 48.8584, 2.2945"
+    refused = (
+        keep_steps([step(on=location)])
+        if option == "--on"
+        else keep(more=(option, location))
+    )
+    assert refused.exit_code != 0
+    assert refused.output.count("Fix:") == 1
+
+
+def test_steps_may_reach_both_ends_of_the_part():
+    given = json.dumps([step(start=2.0004, end=3.9996)])
+    kept = keep(
+        start=2.0004, end=3.9996, more=("--steps", given, "--lost-without", "it")
+    )
+    assert kept.exit_code == 0
 
 
 def test_a_part_without_steps_is_saved_as_before():
