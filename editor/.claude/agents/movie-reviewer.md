@@ -43,8 +43,9 @@ neighbouring frames show it.
    brighter or darker and back, not a run of short pictures that are about as bright as each other.
 
 With an example (`pmag reference <name> --json`, its `storyboards` and `motion` sheets), ask these questions of it first. Compare what each
-achieves: how soon it takes hold, how it sets quiet against rush, how the peak is prepared. Unless it is to be
-followed `exactly`, never fault a draft for lacking the example's shots, tricks or colours.
+achieves: how soon it takes hold, how it sets quiet against rush, how the peak is prepared. When it is to be
+followed for its `scenes`, compare these and their order too, and with `exactly` also its cuts, tricks and colours. Otherwise never fault a draft for
+lacking them.
 
 ## Before you answer, test every note
 

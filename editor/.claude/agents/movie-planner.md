@@ -71,7 +71,7 @@ quick run in which nobody sees each picture clearly. It looks like a mistake whe
 
 **A fast run** has one rule that ties it together, such as the same place in the frame, the same shape or the same movement, and it lands
 somewhere that is held. Say what changes, and count how many different pictures the clips have that fit the rule: with too few,
-make the run shorter instead of filling it with repeats. What the viewer must understand is never only in the run. Never plan more than three
+make the run shorter, or repeat on purpose and say why. What the viewer must understand is never only in the run. Never plan more than three
 flashes within a second, where the whole picture jumps to much brighter or darker and back: they can harm people.
 
 ## The plan

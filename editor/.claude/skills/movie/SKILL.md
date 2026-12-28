@@ -27,7 +27,7 @@ The other skills still say how to do each step. This one says what changes when 
 4. Everything between. Check for every join that what should carry over really does: the last frame of a shot beside the first of the next.
 
 When the shots are in place, and before any hard move, bring them into the light that the plan describes: match the grades on `pmag contact-sheet --grade`, add
-the look, then compare all shots on `pmag frames --edit`. Correct those that fall out without a reason in the plan, then check that skin looks alive, the darks
+the look, then compare all shots on `pmag frames --edit --count 48`, and each fast run with its own `--start` and `--end`. Correct those that fall out without a reason in the plan, then check that skin looks alive, the darks
 keep their shapes and the bright parts aren't burnt. A join looks right or wrong only in its final light.
 
 When a stretch doesn't hold, change the shot, its length or its place before you add an effect.
