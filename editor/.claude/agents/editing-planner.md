@@ -33,9 +33,8 @@ A row of good shots with a few tricks between plain cuts is the wrong video here
 
 An edit that looks skilled starts before any effect: two shots share something, and the join only makes that visible. So look
 for pairs first, all through the clips. Two shots can share a thing, a place in the frame, a shape, an angle, a movement or a meaning.
-Write each pair down: both clips, the seconds, where in the frame it is, and what they share. Prefer pairs that a stranger sees at
-once. If few are strong, make a match by the moment, the crop or a freeze: a direction, light, a colour, a place in the frame, or a
-clear contrast. Then use fewer shots and hold them longer. Never claim a link that can't be seen.
+Write each pair down: both clips, the seconds, where in the frame it is, and what they share. If few are strong, make a match by the moment, the crop or a freeze: a direction, light, a colour, a place in the frame, or a
+clear contrast. Then use fewer shots and hold them longer. 
 
 Then go through the clips again for what a join can be made of. Note clip, seconds and what it has:
 
@@ -47,12 +46,16 @@ Then go through the clips again for what a join can be made of. Note clip, secon
 - what can't be cut into pieces: a close face, or leaves, grass, a crowd or rough water that fill the picture. They can carry
   a hold, or a move of the whole picture.
 
-Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything.
+Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything. Test every pair that
+you want to use: compare the frames of both shots, only the part that fits the video's shape, and write what a stranger sees in
+each. If what they share isn't plain at once, drop the pair.
 
 ## 3. One idea
 
-Write three ideas in one line each, all made from your pairs and unlike each other: how does one place turn into the next, all
-the way through, and what does the order of the places tell without words?
+Write three ideas in one line each, all made from your pairs: how does one place turn into the next, all
+the way through, and what does the order of the places tell without words? They differ in what happens
+at the joins, not only in the clips. The first idea to come is mostly that one thing stays while the world around it changes: take it
+only when it beats the other two here.
 
 Only then read what is ready with `pmag effects-menu --video-type <the kind of this video> --json`, every page: moves that work, each with what is seen. Which of them,
 alone or together, make your ideas, or a better one? Open the `recipe` of those you consider, at most eight, to see what they need
@@ -102,7 +105,8 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   rests, and where you can't say what makes the noise.
 - **An action is seen whole**, from where it starts.
 - **It ends**: the last picture answers the first, or completes the idea, and lands with the song.
-- Few moves made perfectly beat many rough ones. For the hardest, name an easier version of the same idea.
+- Few moves made perfectly beat many rough ones, and a plan with too many joins leaves no picture to enjoy. The same goes for an
+  ending that brings many places back at once. For the hardest, name an easier version of the same idea.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the
 opening, the strongest moment and the last picture, with their times. The fourth is the editing idea in one sentence. End with a
