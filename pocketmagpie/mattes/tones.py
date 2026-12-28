@@ -2,6 +2,7 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
+from pocketmagpie.effects.base import moved_edge
 from pocketmagpie.insets import Inset
 from pocketmagpie.mattes.base import matte, refuse_pacing
 from pocketmagpie.tones import (
@@ -33,8 +34,8 @@ Specks = Annotated[
         ge=0,
         le=0.05,
         exclude_if=lambda thinness: thinness == 0,
-        description="Parts of the pick thinner than this go, a part of the picture's "
-        "height. A part that is thick enough somewhere stays whole, with its thin ends.",
+        description="Parts of the pick thinner than this, or picked less than half, "
+        "go, a part of the picture's height. A part that is thick enough somewhere stays whole, with its thin ends.",
     ),
 ]
 Holes = Annotated[
@@ -61,7 +62,7 @@ Growth = Annotated[
 
 
 def _pixels(part: float, height: int) -> int:
-    return max(1, round(abs(part) * height)) if part else 0
+    return max(1, round(abs(part) * height))
 
 
 # hysteresis puts out its second stream's values, only where they are above the threshold
@@ -75,12 +76,6 @@ def _without_thin_parts(label: str, reach: int) -> str:
     )
 
 
-def _moved_edge(pixels: int, grows: bool) -> str:
-    way = "dilation" if grows else "erosion"
-    around_then_beside = (way, f"{way}=coordinates=90")
-    return "".join(f",{around_then_beside[n % 2]}" for n in range(pixels))
-
-
 def _cleaned(label: str, height: int, specks: float, holes: float, grow: float) -> str:
     chain = ""
     if holes:
@@ -88,7 +83,10 @@ def _cleaned(label: str, height: int, specks: float, holes: float, grow: float) 
         chain += f",negate{filled},negate"
     if specks:
         chain += _without_thin_parts(f"{label}_specks", _pixels(specks / 2, height))
-    return chain + _moved_edge(_pixels(grow, height), grow > 0)
+    if grow:
+        way = "dilation" if grow > 0 else "erosion"
+        chain += f",{moved_edge(way, _pixels(grow, height))}"
+    return chain
 
 
 @matte(

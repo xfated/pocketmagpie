@@ -229,6 +229,10 @@ def test_the_bars_around_a_fitted_picture_are_not_part_of_it(folder, behind, mor
         ({"matte": BRIGHT | {"cells": {"columns": 4, "rows": 4}}}, "cells"),
         ({"matte": BRIGHT, "shadow": {"ground": {}}}, "leave out ground"),
         (
+            {"matte": {"matte": "wipe"}, "within": BRIGHT, "shadow": {"ground": {}}},
+            "leave out ground or within",
+        ),
+        (
             {
                 "matte": {
                     "matte": "tones",

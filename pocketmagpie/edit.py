@@ -1361,6 +1361,11 @@ def _ground_problem(each: Laid, shadow: insets.Shadow) -> str | None:
             f"a shadow on the ground is not allowed with the {each.matte.matte} matte, "
             "which has no feet to start at. Fix: leave out ground, or use a subject matte"
         )
+    if each.within and mattes.made_from_the_picture(each.within.matte):
+        return (
+            f"a shadow on the ground is not allowed within the {each.within.matte} "
+            "matte. Fix: leave out ground or within"
+        )
     if shadow.model_fields_set & {"x", "y"}:
         return (
             "a shadow on the ground starts at the feet, so its own x and y have no "

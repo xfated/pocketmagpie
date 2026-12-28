@@ -23,6 +23,7 @@ from pocketmagpie.effects.base import (
     held_cell_frames,
     looped_still,
     matte_frames,
+    moved_edge,
 )
 from pocketmagpie.effects.blur import sends_and_blur
 from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
@@ -1282,23 +1283,19 @@ def _matted(
     inset, label = on.layer.inset, f"inset{number}_matte"
     assert inset.matte
     drawn_at = scene.frame if inset.matte_over == "frame" else size
+
+    def made(mask: Mask, name: str) -> str:
+        if mattes.made_from_the_picture(mask.matte):
+            return _matte_of_the_picture(on, scene, size, framing, mask, number, name)
+        return _made_matte(on, scene, drawn_at, mask, name)
+
     if mattes.cut_from_the_inset(inset.matte.matte):
         matte = _cut_out_matte(on, scene, size, framing, file, inset.matte)
-    elif mattes.made_from_the_picture(inset.matte.matte):
-        matte = _matte_of_the_picture(
-            on, scene, size, framing, inset.matte, number, label
-        )
     else:
-        matte = _made_matte(on, scene, drawn_at, inset.matte, label)
+        matte = made(inset.matte, label)
     if not inset.within:
         return matte
-    within = f"{label}_within"
-    if mattes.made_from_the_picture(inset.within.matte):
-        limit = _matte_of_the_picture(
-            on, scene, size, framing, inset.within, number, within
-        )
-    else:
-        limit = _made_matte(on, scene, drawn_at, inset.within, within)
+    limit = made(inset.within, f"{label}_within")
     return _darker_of(matte, limit, scene.fps, label)
 
 
@@ -1571,14 +1568,6 @@ def _smooth_edge(sigma: float, sharper: int) -> str:
     return f"gblur=sigma={sigma:.4f},{_hardened(sharper)}"
 
 
-def _spread(morphology: str, pixels: int) -> str:
-    cross, square = 90, 255
-    return ",".join(
-        f"{morphology}=coordinates={square if step % 2 else cross}"
-        for step in range(pixels)
-    )
-
-
 # Picked by eye on a kangaroo and two people in kayaks, cut out at 1080x1920: the edge
 # read as torn paper round fur and fingers.
 TORN_BEND_OF_HEIGHT = 0.045
@@ -1618,7 +1607,7 @@ def _torn_edge(
         f"{colour.movie_filter(noise)},format=gray,scale={width}:{height},"
         f"lut=c0='128+(val-128)*{levels:.4f}',settb=1/{still.fps},setpts=0"
         f"[{label}_noise];"
-        f"[{label}_to_bend]{_spread('dilation', grown)},"
+        f"[{label}_to_bend]{moved_edge('dilation', grown)},"
         f"gblur=sigma={sigma:.4f}[{label}_grown];"
         f"[{label}_grown][{label}_noise]blend=all_mode=grainmerge,"
         f"{_hardened(max(2, round(2.5 * sigma)))}[{label}_bent];"
@@ -1644,10 +1633,10 @@ def _outlined(
     if outline.torn:
         outer = _torn_edge(f"[{label}_to_grow]", outline, frame_height, still, label)
     else:
-        outer = f"[{label}_to_grow]{_spread('dilation', pixels)}{smoothed}"
+        outer = f"[{label}_to_grow]{moved_edge('dilation', pixels)}{smoothed}"
     grown = (
         f"{matte},split[{label}_to_grow][{label}_to_shrink];"
-        f"[{label}_to_shrink]{_spread('erosion', pixels)}{smoothed}{cut_to_box}[{label}_core];"
+        f"[{label}_to_shrink]{moved_edge('erosion', pixels)}{smoothed}{cut_to_box}[{label}_core];"
         f"{outer}{cut_to_box}"
     )
     painted = (

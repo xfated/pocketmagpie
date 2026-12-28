@@ -2240,7 +2240,7 @@ def build(
     whole once the matte covers `share` of it (0 to 1, default 0.15), and stays `hold`
     seconds after it was last covered (0 to 2, default 0.3). `within` is a second matte,
     with the same settings: the inset shows only where both are white. It needs `matte`,
-    and a matte made from the inset's own clip, subject or tones, can only be `matte`.
+    `subject` can only be `matte`, and `tones` can be `within` when `matte` is not tones too.
     `matte_over` is box (default) or frame. frame draws `matte` and `within` at the
     frame's size, their places and sizes (also `soft`, `cells` and a box's height in a
     matte's settings) as parts of the frame, and the inset shows the part under its
