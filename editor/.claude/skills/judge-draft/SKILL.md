@@ -174,6 +174,9 @@ run `pmag vet --json` until `left` is 0.
   flicker. If not, judge it bad (`pmag check-cutout`) and repair it (effects, `cut-outs.md`).
   Look at `pmag frames --draft` where each piece lands: it does not land on a face of the
   shot before or slice across a person. If it does, move the landing or choose another piece.
+- A person, animal or thing in a scene that it wasn't filmed in has that scene's light, stands whole
+  with a shadow on its ground, and keeps its ears, hands and feet in every frame. If not, repair it
+  (effects, `cut-outs.md`, which says when light, sharpness or shadow is left out).
 - No frame is clipped to white or crushed to black, unless it is meant to be.
 
 ## A reviewer who didn't make it
