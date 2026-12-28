@@ -1,5 +1,6 @@
+import math
 from collections.abc import Sequence
-from itertools import combinations
+from itertools import combinations, pairwise
 from statistics import geometric_mean, median
 from typing import Any, NamedTuple
 
@@ -14,6 +15,7 @@ from pocketmagpie.song_join import (
     MOST_TEMPO_CHANGE,
     SHORTEST_FADE_SECONDS,
     AskedPart,
+    BeatLine,
     JoinedPart,
     Piece,
     SourceSong,
@@ -33,6 +35,7 @@ MOST_LAYERS = 40
 LEAST_GAIN_DB = -24
 MOST_GAIN_DB = 6
 MOST_GRID_BEATS = 100_000
+COUNTED_BEATS_AT_A_TIME = 8
 CHECKED_BEATS = 8
 FEWEST_CHECKED_BEATS = 4
 
@@ -103,6 +106,27 @@ def read_mix(text: str) -> MixPlan:
         ) from None
 
 
+def _count_beats(
+    name: str,
+    source: SourceSong,
+    part: Piece,
+    entering: BeatLine,
+    start: Seconds,
+    end: Seconds,
+) -> int:
+    count, time, period = 0, start, entering.period
+    while end - time > 1.5 * COUNTED_BEATS_AT_A_TIME * period:
+        step = COUNTED_BEATS_AT_A_TIME * period
+        line = line_near(name, source.beats, part.start, part.end, time + step)
+        ahead = line.nearest(time + step, source.length)
+        if ahead <= time:
+            ahead = time + step
+        count += round((ahead - time) / period)
+        octave_folded = fold_to_same_tempo(np.asarray(line.period / entering.period))
+        time, period = ahead, float(octave_folded) * entering.period
+    return count + round((end - time) / period)
+
+
 def _snap(layer: MixLayer, source: SourceSong) -> SnappedLayer:
     name = layer.song
     part = piece_of(AskedPart(name, layer.start, layer.end, layer.semitones), source)
@@ -110,7 +134,7 @@ def _snap(layer: MixLayer, source: SourceSong) -> SnappedLayer:
     leaving = line_near(name, source.beats, part.start, part.end, part.end)
     start = entering.nearest(part.start, source.length)
     end = leaving.nearest(part.end, source.length)
-    count = round((end - start) / ((entering.period + leaving.period) / 2))
+    count = _count_beats(name, source, part, entering, start, end)
     if count < 1:
         raise UserError(
             f"The part {part.start:g}-{part.end:g} s of {name} is under one beat. "
@@ -120,10 +144,11 @@ def _snap(layer: MixLayer, source: SourceSong) -> SnappedLayer:
 
 
 def _middle_beat(layers: list[SnappedLayer]) -> Seconds:
+    reference = layers[0].beat
     by_song: dict[str, list[float]] = {}
     for layer in layers:
-        folded = fold_to_same_tempo(np.asarray(layer.beat / layers[0].beat))
-        by_song.setdefault(layer.asked.song, []).append(float(folded) * layers[0].beat)
+        folded = stretch_to(reference, layer.beat) * reference
+        by_song.setdefault(layer.asked.song, []).append(folded)
     return geometric_mean(geometric_mean(beats) for beats in by_song.values())
 
 
@@ -202,7 +227,7 @@ def plan_mix(plan: MixPlan, sources: dict[str, SourceSong]) -> Mix:
 
 def _fade_samples(beats: float, beat: Seconds, samples: int) -> int:
     seconds = max(beats * beat, SHORTEST_FADE_SECONDS)
-    return min(round(seconds * JOIN_RATE), samples)
+    return round(min(seconds * JOIN_RATE, samples))
 
 
 def _layer_filters(layer: PlacedLayer, beat: Seconds) -> list[str]:
@@ -227,27 +252,39 @@ def mix_filter(mix: Mix) -> str:
     return ";".join(lines)
 
 
+def _off_in_window(heard: list[Seconds], beat: Seconds) -> Seconds:
+    gap = median(later - earlier for earlier, later in pairwise(heard))
+    unit = beat / 2 ** max(round(math.log2(beat / gap)), 0) if gap > 0 else beat
+    return median(abs(time - round(time / unit) * unit) for time in heard)
+
+
 def _beats_off(
     layer: PlacedLayer, mix: Mix, heard: Sequence[Seconds]
 ) -> Seconds | None:
-    until = layer.at + CHECKED_BEATS * mix.beat
+    window = CHECKED_BEATS * mix.beat
+    first = layer.at - mix.beat / 4
+    windows: dict[int, list[Seconds]] = {}
+    for time in sorted(heard):
+        if first <= time < layer.ends:
+            number = int((time - first) // window)
+            windows.setdefault(number, []).append(time - mix.origin)
     off = [
-        abs(time - mix.origin - round((time - mix.origin) / mix.beat) * mix.beat)
-        for time in heard
-        if layer.at - mix.beat / 4 <= time < until - mix.beat / 4
+        _off_in_window(times, mix.beat)
+        for times in windows.values()
+        if len(times) >= FEWEST_CHECKED_BEATS
     ]
-    return round(median(off), 3) if len(off) >= FEWEST_CHECKED_BEATS else None
+    return round(max(off), 3) if off else None
 
 
-def _heard_in_song(layer: PlacedLayer, beat: Seconds) -> Span:
-    piece, asked = layer.piece, layer.asked
-    lead = asked.lead_in * beat * piece.stretch
-    tail = asked.tail * beat * piece.stretch
-    return max(piece.start - lead, 0), min(piece.end + tail, piece.source.length)
+def _heard_in_song(layer: PlacedLayer) -> Span:
+    piece = layer.piece
+    first = piece.start - piece.run_before * piece.stretch
+    last = piece.end + piece.run_after * piece.stretch
+    return max(first, 0), min(last, piece.source.length)
 
 
-def _cut_words(layer: PlacedLayer, beat: Seconds, words: TimedWords) -> list[str]:
-    edges = _heard_in_song(layer, beat)
+def _cut_words(layer: PlacedLayer, words: TimedWords) -> list[str]:
+    edges = _heard_in_song(layer)
     return [
         text
         for start, end, text in words
@@ -258,8 +295,8 @@ def _cut_words(layer: PlacedLayer, beat: Seconds, words: TimedWords) -> list[str
     ]
 
 
-def _sung_in_mix(layer: PlacedLayer, beat: Seconds, words: TimedWords) -> list[Span]:
-    first, last = _heard_in_song(layer, beat)
+def _sung_in_mix(layer: PlacedLayer, words: TimedWords) -> list[Span]:
+    first, last = _heard_in_song(layer)
 
     def in_mix(time: Seconds) -> Seconds:
         return layer.at + (time - layer.piece.start) / layer.piece.stretch
@@ -370,7 +407,7 @@ def mix_checks(
     sung = []
     for layer in mix.layers:
         timed = words[layer.asked.song]
-        sung.append(None if timed is None else _sung_in_mix(layer, mix.beat, timed))
+        sung.append(None if timed is None else _sung_in_mix(layer, timed))
     checks, warnings = [], []
     for number, layer in enumerate(mix.layers):
         timed = words[layer.asked.song]
@@ -379,7 +416,7 @@ def mix_checks(
             "tempo_change": mix.parts[number].tempo_change,
             "semitones": layer.asked.semitones,
             "beats_off": _beats_off(layer, mix, heard_beats),
-            "cut_words": None if timed is None else _cut_words(layer, mix.beat, timed),
+            "cut_words": None if timed is None else _cut_words(layer, timed),
             "sung_over": _sung_over(number, mix, sung),
         }
         checks.append(check)

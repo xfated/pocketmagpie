@@ -1,4 +1,6 @@
 import json
+import shutil
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -6,6 +8,9 @@ from typer.testing import CliRunner
 
 from pocketmagpie import song, songs
 from pocketmagpie.cli import app
+from pocketmagpie.song_join import SourceSong
+from pocketmagpie.song_mix import MixPlan, mix_checks, mix_filter, plan_mix
+from pocketmagpie.state import CheckSettings
 from tests.test_song_join import (
     FIRST_BEAT,
     SECTION_A,
@@ -280,3 +285,54 @@ def test_voices_and_cut_words_follow_the_sound_that_is_heard(tmp_path):
         layer("one", *bars(120, 4, 8), 0), layer("one", *bars(120, 4, 8), 0), tempo=120
     )
     assert over["checks"][0]["sung_over"]["one"] == pytest.approx(1.3, abs=0.05)
+
+
+def wandering_beats():
+    periods = 0.5 * (1 + 0.02 * np.sin(np.pi * np.arange(148) / 128))
+    return (0.3 + np.cumsum(periods)).round(2).tolist()
+
+
+def planned(found, first, count, tempo=None, **said):
+    source = SourceSong(Path("x"), "h", found[-1] + 1, found, None)
+    part = layer("x", found[first], found[first + count], 0, **said)
+    return plan_mix(MixPlan(layers=[part], tempo=tempo), {"x": source})
+
+
+def checked_against_its_own_beats(made):
+    placed = made.layers[0]
+    heard_at = [
+        placed.at + (time - placed.piece.start) / placed.piece.stretch
+        for time in placed.piece.source.beats
+    ]
+    checks, warnings = mix_checks(made, heard_at, {"x": None}, CheckSettings())
+    return checks[0]["beats_off"], " ".join(warnings)
+
+
+def test_a_wandering_part_is_counted_beat_by_beat_and_reported_off_the_grid():
+    made = planned(wandering_beats(), 8, 128)
+    piece = made.layers[0].piece
+    assert round((piece.end - piece.start) / (piece.stretch * made.beat)) == 128
+    off, warnings = checked_against_its_own_beats(made)
+    assert off > 0.04
+    assert "off the grid" in warnings
+
+
+def test_a_grid_at_half_the_heard_tempo_is_not_off():
+    found = (0.3 + np.arange(48) * 60 / 130).round(2).tolist()
+    off, warnings = checked_against_its_own_beats(planned(found, 4, 32, tempo=65))
+    assert off < 0.02
+    assert "off the grid" not in warnings
+
+
+def test_a_huge_fade_is_as_long_as_the_sound():
+    found = (0.3 + np.arange(20) * 0.5).tolist()
+    made = planned(found, 0, 8, fade_in=1e306, fade_out=1e306)
+    assert f"ns={made.layers[0].piece.samples}:" in mix_filter(made)
+
+
+def test_a_missing_project_folder_does_not_block_a_mix(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    add(tmp_path, "one", track(SECTION_A))
+    assert CliRunner().invoke(app, ["open", str(tmp_path / "Trip")]).exit_code == 0
+    shutil.rmtree(tmp_path / "Trip")
+    assert mix(layer("one", 0, 4, 0))["name"] == "one_mix"

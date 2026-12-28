@@ -6617,8 +6617,9 @@ def mix_songs(
     --json gives name, joined (each layer, with at: the second of the mix on which its
     start lands), tempo (of the grid), checks and warnings. checks has one entry per
     layer: tempo_change (percent), semitones, beats_off (the median seconds between the
-    beats heard in the mix and the grid, over 8 beats from at_beat; null when fewer
-    than 4 are heard), cut_words (words of the saved lyrics that the first or last
+    beats heard in the mix and the grid, in the worst 8 beats of the layer from
+    at_beat on, against half beats where twice as many are heard; 8 beats with fewer
+    than 4 heard don't count, and null when none has 4), cut_words (words of the saved lyrics that the first or last
     sound heard falls inside) and sung_over (songs whose words are sung at the same
     time, with the seconds). The last two are null without lyrics that time each word:
     run pmag songs lyrics first. warnings never refuse anything.
@@ -6642,7 +6643,11 @@ def mix_songs(
 def _check_settings() -> CheckSettings:
     if not config().active_folder:
         return CheckSettings()
-    return folder_settings(chosen_folder()).checks
+    try:
+        folder = chosen_folder()
+    except UserError:
+        return CheckSettings()
+    return folder_settings(folder).checks
 
 
 def _blend_facts(made: song_library.Kept) -> dict[str, Any]:

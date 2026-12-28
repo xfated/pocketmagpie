@@ -563,7 +563,7 @@ class Mixed(NamedTuple):
     warnings: list[str]
 
 
-def timed_words(lyrics: Lyrics | None) -> TimedWords | None:
+def _timed_words(lyrics: Lyrics | None) -> TimedWords | None:
     if lyrics is None or any(not line.words for line in lyrics.lines):
         return None
     return [
@@ -593,7 +593,7 @@ def mix_songs(text: str, *, new_name: str | None, limits: CheckSettings) -> Mixe
         new_name,
         "mix",
     )
-    words = {name: timed_words(record.lyrics) for name, record in records.items()}
+    words = {name: _timed_words(record.lyrics) for name, record in records.items()}
     checks, warnings = mix_checks(mix, read_kept(made.path).beats, words, limits)
     return Mixed(made, round(60 / mix.beat, 2), checks, warnings)
 

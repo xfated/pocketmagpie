@@ -1669,9 +1669,9 @@ class CheckSettings(State):
     mix_beats_off: Seconds = Field(
         default=0.04,
         ge=0,
-        description="How far the beats heard in a mix may be from its grid, as a median, "
-        "before pmag songs mix warns. Beats are only good to 0.02 s. Not measured on "
-        "real mixes yet.",
+        description="How far the beats heard in a mix may be from its grid, as the median "
+        "of the worst 8 beats of a layer, before pmag songs mix warns. Beats are only "
+        "good to 0.02 s. Not measured on real mixes yet.",
     )
     mix_two_voices: Seconds = Field(
         default=0.5,
