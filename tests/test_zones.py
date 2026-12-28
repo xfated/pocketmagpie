@@ -714,6 +714,10 @@ def test_a_zone_that_changes_over_time_may_be_the_whole_picture(tmp_path, monkey
     )
     late = zones.late_problem([Zone.model_validate(fading)], 0, photo=True)
     assert "a photo" in late and "Fix:" in late
+    held = Zone.model_validate(warm | {"amount": amount_keys(1, 0, ends=(0, 5))})
+    assert zones.late_problem([held], 5, photo=False) is None
+    plain = a_zone(key={"light": [0.5, 1]})
+    assert "zone 2" in zones.late_problem([plain, held], 4, photo=False)
 
 
 @pytest.mark.parametrize("reverse", [False, True], ids=["forwards", "reversed"])
@@ -745,6 +749,8 @@ def test_amounts_multiply_and_a_zone_that_is_off_is_not_drawn(project):
     assert zones.stages(filmed, [off_at_first], [60.0], 30, shown_by=[[0.0, 0.0]]) == ()
     [shown] = zones.stages(filmed, [off_at_first], [60.0], 30, mask_of_last=True)
     assert shown.amount is None
+    on = a_zone(key={"light": [0.5, 1]})
+    assert len(zones.stages(filmed, [off_at_first, on], [0.0], 30)) == 1
 
 
 DETAIL_SIDE = 64
@@ -790,7 +796,8 @@ def test_clarity_looks_the_same_at_twice_the_size(tmp_path):
 
 
 @pytest.mark.parametrize("invert", [False, True])
-def test_clarity_and_the_grade_stay_inside_the_mask(tmp_path, invert):
+@pytest.mark.parametrize("key", [None, {"light": [0.2, 1], "soft": 0.02}])
+def test_clarity_and_the_grade_stay_inside_the_mask(tmp_path, invert, key):
     left_third = np.zeros((DETAIL_SIDE, DETAIL_SIDE), np.uint8)
     left_third[:, : DETAIL_SIDE * 3 // 4] = 255
     mask = tmp_path / "mask.mkv"
@@ -800,7 +807,7 @@ def test_clarity_and_the_grade_stay_inside_the_mask(tmp_path, invert):
         grade={"exposure": 1},
         clarity=1,
         shape={"points": [(0, 0), (1, 0), (1, 1)], "at": 0},
-        key={"light": [0.2, 1], "soft": 0.02},
+        key=key,
         invert=invert,
     )
     found = detailed(tmp_path, zone, mask=mask)
