@@ -30,7 +30,13 @@ them large. For each picture, write one line before you touch it:
 
 - **What should the eye go to?** One thing: a face, an animal, a tower, a fall.
 - **Where does the light come from?** The brighter side of the sky, a lit edge, where shadows fall.
-- **What is wrong?** A cast, flat light, a glare, a subject lost in the dark, something bright that pulls the eye away.
+- **What is wrong?** A cast, flat light, a glare, a subject lost in the dark.
+- **What competes?** The up to three brightest or most colourful things that are not the subject.
+- **What can the picture carry?** Black without detail stays black, and a lens flare or a face that the phone smoothed takes only small moves.
+
+Then say the light in one sentence: where it comes from, what it touches and what may go dark, such as "warm sun from the left on
+her face, the bank behind her in shade". Every mask serves that sentence. A picture that gives you none gets a clean correction, and you stop
+there.
 
 With nothing wrong and the light already on the right thing, the verdict is "leave it". The same
 numbers on every picture mean that nobody looked.
@@ -70,7 +76,8 @@ with `highlights`. Pure white stays white whatever you do.
 2. **Exposure and contrast.** To shape light with masks, take the whole picture down first, so that light
    has room to show. `exposure` holds back in the bright parts, so darken a sky with more of it than
    seems right, or with `highlights`. Up to about -0.8 suits a dull day; a sunny, happy picture stays bright.
-3. **Colour.** Greens are often too strong from a phone. Quieten what nobody looks at, and let the picture
+3. **Colour.** Decide on a warm part, a cool part and at most one accent. Less `saturation` alone only makes a picture tired: give it
+   some warmth back. Greens are often too strong from a phone. Quieten what nobody looks at, and let the picture
    keep the one colour that it is about.
 
 What was recorded as pure white, or nearly, holds nothing to bring back: glaring sand or sky taken down far turns to flat paint in
@@ -79,10 +86,12 @@ little room; a raw photo has more.
 
 ## 3. Then the light, one mask for each thing it does
 
-This is what lifts a corrected picture to a graded one. Read `masks.md`. Most pictures that gain from it use three to
+This is what lifts a corrected picture to a graded one: not the subject a little up and the rest a little down, but one light that
+a stranger could name. Dim what competes first; often the subject then needs only contrast and detail. Let part of the frame go
+nearly dark, or clean and bright. Read `masks.md`. Most pictures that gain from it use three to
 five of these, each following the light that is really there:
 
-- **the subject**: brighter, shadows opened, a little `clarity`;
+- **the subject**: brighter, shadows opened, a little `clarity`, and `contrast` in the same zone, or a lifted face turns milky;
 - **the side the light comes from**: a wide soft edge, brighter and a little warmer;
 - **a lamp, a window or a beam in the picture**: a little `bloom`;
 - **the foreground, and the sides away from the light**: darker, so that they frame the subject;
@@ -101,10 +110,10 @@ draft with the look on. Each of these is a yes, or you change something:
 1. The first thing seen is what you chose in section 1.
 2. Skin is healthy, white things are white in their light, the sky has its detail. `crushed` and `blown`
    hardly grew.
-3. Nobody can see a mask: no halo, no painted patch, no band in a plain sky, no edge across an even wall.
+3. Nobody can see a mask, large and at its edges: no bright rim on fur or hair, no pale patch beside a head, no painted patch, no band in a plain sky, no edge across an even wall.
 4. The light comes from one side, and it is a side it could come from.
-5. It is plainly better than before at the size of a phone. If you have to search for the difference, go further: on the first try most
-   grades stop too early. If you notice the grade before the picture, take it back by a third.
+5. At the size of a phone a stranger could say what changed within two seconds, and that it is better. If not, go further, or go back to
+   the clean correction: on the first try most grades stop too early. If you notice the grade before the picture, take it back by a third.
 6. Pictures next to each other look taken on the same day, unless the plan wants a change.
 7. Video: it also holds at the start, the middle, the end and wherever light or movement is strongest
    (`video.md`). Nothing flickers, pumps, slides or shakes.

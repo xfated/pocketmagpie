@@ -27,6 +27,7 @@ From shade into sun, out of a cave, a cloud, a phone that brightens or changes i
 with `pmag frames <clip> --count 8` and ask at each end: is one grade right for both?
 
 - **Often it is.** Walking out into the light is the story: keep it, and choose the grade for the part that matters most. Try this first.
+- **Think of what the change should feel like.** Coming out of the dark should open up: never let the way out end darker than it was filmed.
 - **When one end fails**, such as a face lost at the start or a sky that burns at the end, give a zone keys in `amount`.
   `at` is the second of the clip's own footage, as in `pmag frames`, so it stays right when the shot is trimmed or slowed. Without `key`, `shape` and `object`, a zone
   with keys is the whole picture. What both ends share goes in the clip's own grade, and each zone holds only

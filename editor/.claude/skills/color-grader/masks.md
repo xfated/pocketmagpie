@@ -30,7 +30,7 @@ A zone has a `name`, a `grade` with the controls of `pmag edit grade`, and:
   In a photo a close trace just inside its edge, with `soft` about 0.008, is often the cleanest: look close up for a light rim. In a video a loose trace lights the ground
   around a subject like a halo: add a `key` on what sets it apart, and drop the key again if its mask is speckled, as on fur.
 - **What is around it** takes the same trace again with `"invert": true`. Subject up, surroundings down does most of the work, and a big step between
-  the two is what makes a rim: close the gap a little when you see one.
+  the two shows every mistake of the edge. For a bright rim, draw the trace a little further in, so that the edge goes down with the surroundings.
 - **Every key needs `soft`**, about 0.2. A hard or speckled mask needs more of it or a wider range. On nearly grey parts a `hue` is
   noise: raise the low end of `saturation` to about 0.2, or add a shape. Where the key finds the edge, draw the shape loosely.
 - **Skin in shade** needs a very wide key, such as `saturation` from 0.02 and `soft` 0.35, or the eye sockets stay dark. Hold it with a shape.
