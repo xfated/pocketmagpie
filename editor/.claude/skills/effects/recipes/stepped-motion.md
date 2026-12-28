@@ -1,0 +1,5 @@
+**Stepped motion**, the picture moves in a few steps a second, sharp, blurred or as smooth streaks.
+**Choose for this video:** pictures a second, sharp, blurred or smooth streaks.
+**Sharp steps**, 8 pictures a second, counted on the reel so shots step together: `{"effects": [{"effect": "step", "from": 4.0, "to": 8.0, "settings": {"rate": 8}}]}`
+**Blurred steps**, 6 pictures a second, each the blur of all its frames; it needs movement to show (not on reversed shots; restarts at a cut or transition): `{"effects": [{"effect": "step", "from": 4.0, "to": 8.0, "settings": {"rate": 6, "smear": 1}}]}`
+**Smooth streaks**, about 12 pictures a second, each one smooth streak, as a lift in energy or into a cut, for about a second (renders slowly, so keep it short). Use it where the camera itself moves, such as a pan, a turn or a ride, not on a still camera, over a face that matters or over the whole video. When a shot was already filmed blurry, prefer it (see `rough` in `pmag highlights`). Before you keep it, look at stills of a draft (`pmag frames --draft`): `{"effects": [{"effect": "step", "from": 4.0, "to": 5.0, "settings": {"rate": 12, "smear": 1, "smooth": true}}]}`

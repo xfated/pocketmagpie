@@ -1,1 +1,0 @@
-**Torn edge**, the shot before torn away whole like a sheet of paper, with a ragged white rim and a shadow on the next shot (`angle` is the way the sheet leaves; `rim` and `shadow` change its edge): `{"then": {"transition": "tear", "length": 0.6, "settings": {"pieces": 1, "angle": 0}}, "sounds": [{"sound": "swish", "at": "16b", "align": "peak", "volume": -12}]}`

@@ -59,7 +59,7 @@ that cover the frame all land one flash earlier, so the last flash ends on the c
 ## Inside one shot
 
 `pmag edit pop <shot>` uses the same pieces on one shot: parts of it come, go and come back while the rest is dull,
-grey or a colour. See **Colour pop, object by object**.
+grey or a colour. See **Color pop** (parts in turns).
 
 ## When it fails
 

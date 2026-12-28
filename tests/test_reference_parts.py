@@ -25,11 +25,20 @@ def folder(tmp_path, monkeypatch):
     return found
 
 
-def keep(name="tile_flip", start=2.0, end=4.0, about="Tiles flip on the beat"):
+def keep(name="tile_flip", start=2.0, end=4.0, about="Tiles flip on the beat", more=()):
     return run(
         *("keep", "two_scenes", name, "--start", str(start), "--end", str(end)),
-        *("--about", about, "--json"),
+        *("--about", about, "--json", *more),
     )
+
+
+def step(job="hit", start=2.5, end=3.0, **more):
+    return {"on": "the tiles", "from": start, "to": end, "job": job} | more
+
+
+def keep_steps(steps, *more, lost="the beat has no answer"):
+    given = steps if isinstance(steps, str) else json.dumps(steps)
+    return keep(more=("--steps", given, "--lost-without", lost, *more))
 
 
 def listed():
@@ -106,6 +115,8 @@ def test_what_is_said_about_a_part_stays_out_of_the_activity_log():
     from pocketmagpie.cli import logged
 
     args = ["reference", "keep", "reel", "flip", "--about", "a private view"]
+    args += ["--steps", '[{"on": "private"}]', "--shares", "a private shape"]
+    args += ["--lost-without", "a private joke"]
     assert "private" not in logged(args)
 
 
@@ -141,3 +152,106 @@ def test_forgetting_a_part_removes_the_editors_copy_of_only_its_sheet():
 def test_a_mistyped_reference_command_names_the_right_help():
     refused = run("keep", "two_scenes", "flip", "--start", "1")
     assert "pmag reference --help" in refused.output
+
+
+def test_steps_are_kept_from_the_main_hit_with_why_they_work():
+    steps = [
+        step("announce", 2.0, 2.5, effect="motion BLUR"),
+        step("hit", 2.5, 3.1, effect="Whip"),
+        step("rest", 3.1, 4.0),
+    ]
+    assert keep_steps(steps, "--shares", "a round shape").exit_code == 0
+    [part] = listed()
+    assert [(each["from"], each["to"]) for each in part["steps"]] == [
+        (-0.5, 0),
+        (0, 0.6),
+        (0.6, 1.5),
+    ]
+    assert [each["effect"] for each in part["steps"]] == [
+        "Speed streaks",
+        "Whip",
+        None,
+    ]
+    assert part["shares"] == "a round shape"
+    assert part["lost_without"] == "the beat has no answer"
+    said = run("parts").output
+    assert "announce -0.5 to 0 s: Speed streaks on the tiles" in said
+    assert "rest 0.6 to 1.5 s: the tiles" in said
+    assert "Shares: a round shape" in said
+    assert "Lost without it: the beat has no answer" in said
+
+
+@pytest.mark.parametrize(
+    ("steps", "why"),
+    [
+        ("[{", "steps: Invalid JSON"),
+        ([step("rest")], "job hit"),
+        ([step(effect="Motion blurr")], "Closest: Speed streaks"),
+        ([step(effect="Qqq")], "steps: 1: the effects skill"),
+        ([step(start=3, end=3)], "steps: 1: to must be after"),
+        ([step(start=3, end=3.0002)], "steps: 1: to must be after"),
+        ([step(), step(on=5)], "steps: 2: on"),
+        ([step(), "hit"], "steps: 2: Input"),
+        ([step(start=1.5)], "outside"),
+        ([step(end=4.5)], "outside"),
+        ([step()] * 21, "20"),
+        ([step(on=" ")], "steps: 1: on has"),
+        ([step(on="a" * 81)], "Fix: say what it acts on"),
+        ([step(job="boom")], "announce"),
+    ],
+)
+def test_steps_that_cannot_be_kept_are_refused(steps, why):
+    refused = keep_steps(steps)
+    assert refused.exit_code != 0 and why in refused.output
+    assert "Fix:" in refused.output
+    assert listed() == []
+
+
+@pytest.mark.parametrize(
+    ("more", "why"),
+    [
+        (("--steps", json.dumps([step()])), "--lost-without"),
+        (("--lost-without", "a" * 201), "--lost-without has"),
+        (("--shares", " "), "--shares has"),
+    ],
+)
+def test_why_a_part_works_is_checked(more, why):
+    refused = keep(more=more)
+    assert refused.exit_code != 0 and why in refused.output
+    assert "Fix:" in refused.output
+    assert listed() == []
+
+
+@pytest.mark.parametrize(
+    "steps", [[step(effect="private")], [step(private=1)], [step(on="private" * 20)]]
+)
+def test_refused_words_are_not_said_again(steps):
+    assert "private" not in keep_steps(steps).output
+
+
+@pytest.mark.parametrize(
+    "keep_with",
+    [
+        lambda place: keep(more=("--shares", place)),
+        lambda place: keep_steps([step(on=place)]),
+    ],
+    ids=["shares", "step_on"],
+)
+def test_a_location_is_refused_with_one_fix(keep_with):
+    refused = keep_with("at 48.8584, 2.2945")
+    assert refused.exit_code != 0
+    assert refused.output.count("Fix:") == 1
+
+
+def test_steps_may_reach_both_ends_of_the_part():
+    given = json.dumps([step(start=2.0004, end=3.9996)])
+    kept = keep(
+        start=2.0004, end=3.9996, more=("--steps", given, "--lost-without", "it")
+    )
+    assert kept.exit_code == 0
+
+
+def test_a_part_without_steps_is_saved_as_before():
+    keep()
+    saved = json.loads((reference_parts.folder() / "tile_flip.json").read_text())
+    assert sorted(saved) == ["about", "at", "by", "length", "name"]
