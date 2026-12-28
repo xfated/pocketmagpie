@@ -66,10 +66,11 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
   isn't in the menu is fine when you can say what it is put together from. A plain cut is the calm that lets the next built join stand out, or part of a very fast burst. Say which. Several in a
   row outside a burst mean that a join is missing.
-- **One accent holds the video together:** one small sign, such as the same blink, that comes back on the whole picture, on a
-  part of it or on a single thing. Its size and place change, its style doesn't. The whole picture
+- **One accent holds the video together:** one small sign that suits the idea, such as a blink, a thin line or a
+  colour. It comes back at some of the joins, on the whole picture, on a part of it or on a single thing. Its size and place
+  change, its style doesn't, and it never replaces the join's own move. The whole picture
   flashes at most three times in any second.
-- **Little happens at once.** Three layers at most, such as pieces, lines and a blink. Let the rest follow one after another.
+- **Little happens at once.** Three layers at most, such as the pieces, their edges and the accent. Let the rest follow one after another.
 - **Movement goes on across the join:** what pushes in, turns or crosses in one shot carries on the same way in the next.
 - **A shot may come back** where it serves the moment, such as in a quick flash or a fast run that nobody reads picture by picture. Give
   your reason.
@@ -78,9 +79,9 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   another place stands in a shot for about a second at most, and then its own place takes over around it. Never leave it there or
   build one scene out of several places, unless the user asks for that. The exception is a person or thing that stays exactly where it
   was in the frame while whole places change behind it.
-- **The song plays it.** Each run announces, hits and rests. Give each piece its own time, taken from the `hits` or a steady run between
-  them. The last piece lands on a strong hit and leads into the next shot: it has the place, shape or tilt of something there.
-  Then let the finished picture rest long enough to be enjoyed. Busy and calm take turns.
+- **The song plays it.** A short run of small steps announces, the hit lands, and a calm clearly longer than the run follows. Give each piece its own time, taken from the `hits` or a steady run between
+  them. The last piece lands on a strong hit. Where the run leads into another shot, that piece prepares it, for example by
+  its place, shape, tilt or movement. Busy and calm take turns.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
   Take it from what is seen and tie it to that moment: a small, dry tick as each piece lands, a rush that is loudest where the
   move is fastest and fades as it stops, the thing's own noise, such as water or a flame. Say its kind and length, and never
