@@ -106,6 +106,8 @@ def test_one_song_can_leave_and_come_back(tmp_path):
         layer("a", *bars(120, 8, 8), 16),
     )
     assert [part["song"] for part in made["joined"]] == ["a", "b", "a"]
+    listed = {row["name"]: row["joined_from"] for row in pmag("list")["songs"]}
+    assert listed == {"a": [], "b": [], "a_mix": ["a", "b"]}
     ats = [part["at"] for part in made["joined"]]
     assert np.subtract(ats, ats[0]).tolist() == pytest.approx([0, 4, 8], abs=0.02)
     assert made["length"] == pytest.approx(ats[0] + 12, abs=0.03)

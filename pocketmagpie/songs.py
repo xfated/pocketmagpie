@@ -903,6 +903,7 @@ def song_row(name: str, record: KeptSong) -> dict[str, Any]:
         "description": record.description,
         "heard": record.heard,
         "cut_from": record.cut_from,
+        "joined_from": list(dict.fromkeys(part.song for part in record.joined)),
         "from_reference": record.from_reference,
     }
 
