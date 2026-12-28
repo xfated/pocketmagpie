@@ -78,9 +78,6 @@ HIGHEST_NOMINAL_RATE = 240
 # second fit into 40 without a loss, but shown for one frame and two in turn.
 SCREEN_FPS = 60
 MOST_SECONDS_OFF = 0.25 / SCREEN_FPS
-# Files can state a length for the last picture that ends before its frame in the copy.
-# ffmpeg's fps filter then drops it.
-LAST_PICTURE_HELD = "tpad=stop_duration=0.1:stop_mode=clone,"
 MOST_AAC_CHANNELS = 8
 
 CopyState = Literal["none", "current", "old", "not_ours"]
@@ -651,11 +648,11 @@ def _video_bits_per_second(found: Presets, file: File, fps: float) -> float:
 def copy_timing(video: Video, original: Path) -> CopyTiming:
     nominal = video.nominal_fps
     if not video.fps * NOMINAL_RATE_MARGIN < nominal <= HIGHEST_NOMINAL_RATE:
-        return CopyTiming(video.fps, max(1, frame_at(video.duration, video.fps)))
+        return _timing_over(video.duration, video.fps)
     since_start = (time - video.start for time in picture_times(original))
     times = [time for time in since_start if 0 <= round(time, 6) < video.duration]
     if not times:
-        return CopyTiming(nominal, max(1, frame_at(video.duration, nominal)))
+        return _timing_over(video.duration, nominal)
     divisors = range(math.ceil(nominal / video.fps), 1, -1)
     slowest_first = (nominal / divisor for divisor in divisors)
     fps = next((rate for rate in slowest_first if _fits(times, rate)), nominal)
@@ -663,6 +660,10 @@ def copy_timing(video: Video, original: Path) -> CopyTiming:
     return CopyTiming(
         fps, max(frames_to_the_last_picture, frame_at(video.duration, fps))
     )
+
+
+def _timing_over(duration: Seconds, fps: float) -> CopyTiming:
+    return CopyTiming(fps, max(1, frame_at(duration, fps)))
 
 
 def _fits(times: list[Seconds], rate: float) -> bool:
@@ -831,8 +832,13 @@ def _video_copy(
         grading=f"settb=1/{fps},setpts=N,{graded.grading}",
         zoned=graded.zoned,
     )
-    filters = f"{LAST_PICTURE_HELD}{filters}"
-    filters += f"{OUT},setparams={BT709_LIMITED},tpad=stop=-1:stop_mode=clone"
+    # Files can state a length for the last picture that ends before its frame in the
+    # copy. ffmpeg's fps filter then drops it.
+    last_picture_held = f"tpad=stop_duration={2 / fps:.6f}:stop_mode=clone,"
+    filters = (
+        f"{last_picture_held}{filters}{OUT},setparams={BT709_LIMITED},"
+        "tpad=stop=-1:stop_mode=clone"
+    )
     bitrate = _video_bits_per_second(found, file, fps) / 1e6
     taken = []
     if file.taken:
