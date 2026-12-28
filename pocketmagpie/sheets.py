@@ -2045,7 +2045,7 @@ def ungraded_reel(cut: Revision) -> Revision:
     return cut.model_copy(update={"settings": settings})
 
 
-def _with_neutral_zones[Graded: (Clip, Inset)](shown: Graded) -> Graded:
+def _with_neutral_zones[Shown: (Clip, Inset)](shown: Shown) -> Shown:
     zones = [zone.model_copy(update=CHANGES_NOTHING) for zone in shown.zones]
     return shown.model_copy(update={"grade": Grade(), "zones": zones})
 

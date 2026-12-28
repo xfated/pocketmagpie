@@ -38,6 +38,6 @@ most with `pmag frames --draft --start <s> --end <s> --count 6`: bright and dark
 - One look never suits every shot. Lift one that was dark before, hold back one that turned grey, muddy or beige.
 - The opening, the ending and the shots that stay longest get a light of their own.
 - If skin, snow or a white shirt looks wrong, change that shot, not the whole reel.
-- An inset takes a `grade` and `zones` of its own, and a collage cell neither. A snap-in copies no zones: give its insets the shot's list,
+- An inset takes a `grade` and `zones` of its own. A collage cell takes neither. A snap-in copies no zones: give its insets the shot's list,
   or the colour jumps at the cut. Leave out of a shot that a cell turns into what the cell can't take.
 - Each look you try costs a draft and a sheet, so ask the user before trying many.

@@ -22,9 +22,18 @@ class Toward:
     degrees: float
 
     def over(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        across = math.cos(math.radians(self.degrees))
+        return _zero_to_one(self._turned(x, y)[0])
+
+    def squeezed(
+        self, x: np.ndarray, y: np.ndarray, stretch: float
+    ) -> tuple[np.ndarray, np.ndarray]:
+        along, across = self._turned(x, y)
+        return along / stretch, across
+
+    def _turned(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        right = math.cos(math.radians(self.degrees))
         down = math.sin(math.radians(self.degrees))
-        return _zero_to_one(x * across + y * down)
+        return x * right + y * down, y * right - x * down
 
 
 @dataclass(frozen=True)
@@ -71,16 +80,18 @@ def noise_table(
     ramp: Ramp | None = None,
     spread: float = 1,
     stretch: float = 1,
-    along: float = 0,
 ) -> Path:
     columns = plane_width(width, height, rows)
     wanted = [NOISE_VERSION, columns, rows, size, detail, seed, repr(ramp), spread]
     if stretch != 1:
-        wanted += [stretch, along]
+        wanted += [stretch]
 
     def made() -> np.ndarray:
         y, x = np.mgrid[0:rows, 0:columns].astype(float) + 0.5
-        u, v = (x, y) if stretch == 1 else _squeezed(x, y, along, stretch)
+        u, v = x, y
+        if stretch != 1:
+            assert isinstance(ramp, Toward)
+            u, v = ramp.squeezed(x, y, stretch)
         noise = _equalised(_fractal(u, v, size * rows, detail, seed))
         if ramp is None:
             return noise
@@ -106,14 +117,6 @@ def _equalised(values: np.ndarray) -> np.ndarray:
     middles = np.cumsum(counts) - (counts + 1) / 2
     ranked: np.ndarray = (middles / max(1, values.size - 1))[where]
     return ranked.reshape(values.shape)
-
-
-def _squeezed(
-    x: np.ndarray, y: np.ndarray, degrees: float, stretch: float
-) -> tuple[np.ndarray, np.ndarray]:
-    across = math.cos(math.radians(degrees))
-    down = math.sin(math.radians(degrees))
-    return (x * across + y * down) / stretch, y * across - x * down
 
 
 def _fractal(

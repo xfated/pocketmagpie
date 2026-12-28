@@ -106,7 +106,6 @@ def noise(
         ramp=ramp,
         spread=spread,
         stretch=stretch,
-        along=angle or 0,
     )
     plane = (
         f"{colour.movie_filter(table)},format=gray16le,"

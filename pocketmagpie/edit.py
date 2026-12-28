@@ -1483,9 +1483,7 @@ def _zones_problem(each: Laid, duration: float, photo: bool) -> str | None:
             "fill shows a flat colour, so zones would grade nothing that is seen. "
             "Fix: leave out zones or fill"
         )
-    if late := late_problem(each.zones, duration, photo):
-        return late
-    return None
+    return late_problem(each.zones, duration, photo)
 
 
 def _inset(
