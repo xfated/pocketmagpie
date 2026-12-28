@@ -4710,7 +4710,7 @@ def export_graded_copies(
 ) -> None:
     """Write a graded copy of each graded file into Exports/Graded.
 
-    Videos become H.264 at their own size and frame rate with their sound, photos
+    Videos become H.264 at their own size with every picture and their sound, photos
     JPEG at full size. Originals are not changed. Copies carry the capture time and,
     for photos, the colour profile, and no location. A file at the place of a copy
     that isn't pmag's own, or was changed since, is left alone. Stop it with
