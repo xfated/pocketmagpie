@@ -28,6 +28,7 @@ from pocketmagpie import (
     edit,
     edit_parts,
     effect_choices,
+    effect_steps,
     effects,
     effects_fit,
     eyes,
@@ -424,6 +425,9 @@ _TAKES_TEXT = {
     "--replaces",
     "--video-type",
     "--about",
+    "--steps",
+    "--shares",
+    "--lost-without",
     "--condition",
     "--guide",
     "--why",
@@ -652,7 +656,8 @@ def _usage(group: str) -> str:
     if group == "reference":
         return (
             "That isn't a reference command. Fix: pmag reference --help, or pmag "
-            "reference keep --help, and quote the text of --about"
+            "reference keep --help, and quote the text of --about, --shares and "
+            "--lost-without, and the JSON of --steps"
         )
     if group == "pitch":
         return "That isn't a pitch command. Fix: pmag pitch --help, and quote the JSON"
@@ -6052,20 +6057,78 @@ def keep_reference_part(
     about: Annotated[
         str,
         typer.Option(
-            help="What happens step by step, what in the shot starts it and why it "
+            help="What happens, what in the shot starts it and why it "
             f"works, in at most {reference_parts.ABOUT_LENGTH} characters. Never text or places read from the video."
         ),
     ],
+    steps: Annotated[
+        str | None,
+        typer.Option(
+            help=f"JSON list of at most {effect_steps.MOST_STEPS} steps that make the "
+            "part, each with effect (a name from the effects skill, such as Whip, left out for a "
+            f"rest or a plain cut), on (what in the shot it acts on, 1 to {effect_steps.ON_LENGTH} "
+            "characters), from and to (seconds into the reference, inside --start "
+            "to --end) and job (announce, hit, rest or hand_over). One step at "
+            "least is the hit, and times are kept from the first of these. Steps "
+            "that overlap are stacked, the others follow each other. Needs "
+            "--lost-without. Never text or places read from the video."
+        ),
+    ] = None,
+    shares: Annotated[
+        str | None,
+        typer.Option(
+            help="What the two shots of the part share: a thing, a place in the "
+            "frame, an angle, a movement or a meaning, in 1 to "
+            f"{reference_parts.SHARES_LENGTH} characters. Leave it out inside one "
+            "shot. Never text or places read from the video."
+        ),
+    ] = None,
+    lost_without: Annotated[
+        str | None,
+        typer.Option(
+            help="What the viewer loses without this part, in 1 to "
+            f"{reference_parts.LOST_LENGTH} characters. Never text or places read "
+            "from the video."
+        ),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Keep a good part of a reference as an example for every folder: 12 stills of that stretch on a sheet, and what you say about it. No video, file or name of the reference is kept."""
-    made = reference_parts.keep(announced_folder(), reference, name, start, end, about)
+    made = reference_parts.keep(
+        announced_folder(),
+        reference,
+        name,
+        start,
+        end,
+        about,
+        [] if steps is None else effect_steps.checked_steps(steps, start, end),
+        shares,
+        lost_without,
+    )
     sheet = _shared_part_sheet(name, reference_parts.sheet_path(name))
     if as_json:
         _print_json(made.model_dump(mode="json") | {"sheet": sheet})
         return
     say(f"Kept part {name}: {made.length:g} s.")
     say(f"Sheet: {sheet}")
+
+
+def _step_line(step: dict[str, Any]) -> str:
+    effect = f"{step['effect']} on " if step["effect"] else ""
+    times = f"{step['from']:g} to {step['to']:g} s"
+    return f"  {step['job']} {times}: {effect}{step['on']}"
+
+
+def _why_and_how(part: dict[str, Any]) -> list[str]:
+    lines = []
+    if "steps" in part:
+        lines.append("Steps, in seconds from the main hit:")
+        lines += [_step_line(step) for step in part["steps"]]
+    if "shares" in part:
+        lines.append(f"Shares: {part['shares']}")
+    if "lost_without" in part:
+        lines.append(f"Lost without it: {part['lost_without']}")
+    return lines
 
 
 @references.command("parts")
@@ -6081,6 +6144,8 @@ def list_reference_parts(page: Page = 1, as_json: Json = False) -> None:
         return
     for row in rows:
         say(f"{row['name']}: {row['length']:g} s. {row['about']}")
+        for line in _why_and_how(row):
+            say(line)
         if row["sheet"]:
             say(f"Sheet: {row['sheet']}")
     if not rows:
