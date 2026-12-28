@@ -707,6 +707,30 @@ def test_moving_refuses_a_photo_and_a_time_outside_the_video(folder, clip):
     assert "Fix:" in fails("grades", "moving", clip(VIDEO), "--start", "99")
 
 
+def test_compare_shows_a_video_at_the_second_asked_for(folder, clip):
+    going = [{"at": 0, "value": 1}, {"at": 0.4, "value": 0}]
+    video = clip(VIDEO)
+    graded({video: {"zones": [{"grade": GREYED, "amount": going}]}})
+
+    def after(at):
+        [sheet] = pmag("grades", "sheet", "--clip", video, "--compare", "--at", at)[
+            "files"
+        ]
+        picture = cv2.imread(sheet)[30:-10].astype(int)
+        return np.ptp(picture[:, picture.shape[1] // 2 + 10 : -10], axis=-1).mean()
+
+    assert after("0") < after("0.5") / 2
+    assert "ends at" in fails(
+        "grades", "sheet", "--clip", video, "--compare", "--at", "9"
+    )
+    assert "--compare" in fails("grades", "sheet", "--clip", video, "--at", "0")
+
+
+def test_one_frame_of_a_clip_fills_the_sheet(folder, clip):
+    sheet = cv2.imread(pmag("frames", clip(VIDEO), "--count", "1")["file"])
+    assert sheet[40:].any(axis=2).mean() > 0.95
+
+
 def test_compare_shows_one_file_before_and_after_side_by_side(folder, clip):
     graded({clip(VIDEO): {"grade": GREYED}})
     assert "--clip" in fails("grades", "sheet", "--compare")

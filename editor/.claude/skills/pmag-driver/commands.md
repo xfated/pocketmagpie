@@ -1691,7 +1691,8 @@ Make pictures of each file before and after its grade, whole, in pages.
 - `--before` (bool): Only the originals, more to a page.
 - `--clip` (str): One file, large: times across, and rows before, one for the mask of each zone (white is graded) and after.
 - `--count` (int range, default 4): With --clip: how many times of a video.
-- `--compare` (bool): With --clip: only before and after, side by side and large, at the middle of a video, without masks.
+- `--compare` (bool): With --clip: only before and after, side by side and large, at the middle of a video or at --at, without masks.
+- `--at` (float range): With --compare: the second of the video to show.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag grades moving

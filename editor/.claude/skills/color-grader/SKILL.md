@@ -49,10 +49,23 @@ other clips, and `typical` their median. Trust the picture over the numbers.
 `pmag edit grade --clip <n> --exposure <-2 to 2> --contrast --highlights --shadows --warmth --tint
 --saturation <-1 to 1>`. 0 changes nothing, what you leave out stays, and `--reset` starts from 0.
 
+**What a number does.** The controls are gentle, so a timid number is seen by nobody:
+
+| | dark 0.20 | middle 0.50 | bright 0.80 | near white 0.90 |
+| -- | -- | -- | -- | -- |
+| `exposure` 1 / 2 | 0.27 / 0.36 | 0.63 / 0.75 | 0.88 / 0.94 | 0.95 / 0.97 |
+| `exposure` -1 / -2 | 0.15 / 0.11 | 0.38 / 0.29 | 0.69 / 0.56 | 0.83 / 0.72 |
+| `shadows` 1 | 0.30 | 0.56 | 0.81 | 0.90 |
+| `highlights` -1 | 0.19 | 0.44 | 0.70 | 0.83 |
+
+So a shaded subject needs `exposure` 1 to 2 together with `shadows`, and sunlit ground that should fall back -1 to -2 together
+with `highlights`. Pure white stays white whatever you do.
+
 1. **Balance.** Is something white or grey in life: snow in the sun, a road, a shirt? Measure it with
    `pmag scopes --clip <n> --at <x,y> --time <s> --json` and use about two thirds of the `warmth` and
    `tint` of `point`. Otherwise `balance` gives two estimates, `greys` and `average`; `average` is wrong
-   when one colour fills the picture, such as a forest or the sea. Never measure in the shade, which is
+   when one colour fills the picture, such as a forest or the sea, and grass and leaves push both towards magenta. `reaches`
+   false means that the controls can't get that far, so nothing grey was found: go by eye. Never measure in the shade, which is
    bluer than sun. Leave a cast that is the point: a sunset, blue hour, neon, candles.
 2. **Exposure and contrast.** To shape light with masks, take the whole picture down first, so that light
    has room to show. `exposure` holds back in the bright parts, so darken a sky with more of it than
@@ -60,8 +73,8 @@ other clips, and `typical` their median. Trust the picture over the numbers.
 3. **Colour.** Greens are often too strong from a phone. Quieten what nobody looks at, and let the picture
    keep the one colour that it is about.
 
-What was recorded as pure white holds nothing to bring back: taken down far, it turns grey, orange or
-green. Keep it the brightest thing in the picture, or swap the shot. Photos kept as JPG and phone video have
+What was recorded as pure white, or nearly, holds nothing to bring back: glaring sand or sky taken down far turns to flat paint in
+one colour. Keep it the brightest thing in the picture and stay above about -0.8 there, or swap the shot. Photos kept as JPG and phone video have
 little room; a raw photo has more.
 
 ## 3. Then the light, one mask for each thing it does
@@ -90,7 +103,8 @@ draft with the look on. Each of these is a yes, or you change something:
    hardly grew.
 3. Nobody can see a mask: no halo, no painted patch, no band in a plain sky, no edge across an even wall.
 4. The light comes from one side, and it is a side it could come from.
-5. It is plainly better than before at the size of a phone. If you notice the grade before the picture, take it back by a third.
+5. It is plainly better than before at the size of a phone. If you have to search for the difference, go further: on the first try most
+   grades stop too early. If you notice the grade before the picture, take it back by a third.
 6. Pictures next to each other look taken on the same day, unless the plan wants a change.
 7. Video: it also holds at the start, the middle, the end and wherever light or movement is strongest
    (`video.md`). Nothing flickers, pumps, slides or shakes.

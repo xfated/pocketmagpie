@@ -13,7 +13,7 @@ Only the commands differ:
 | `pmag contact-sheet --grade --clip <n>` | `pmag grades sheet --clip c005 --json` |
 | `pmag scopes --clip <n>` | `pmag grades scopes c005 --json` |
 | `pmag edit grade` and `pmag edit zones` | `pmag grades set '<json>'` |
-| a draft and `pmag frames --draft` | `pmag grades sheet --clip c005 --compare --json`, before and after, large. For a video, `pmag grades moving c005 --json`: the graded video, picture after picture, with `--start`, `--end` and `--count` up to 48 |
+| a draft and `pmag frames --draft` | `pmag grades sheet --clip c005 --compare --json`, before and after, large, and for a video at the second in `--at`. For a video also `pmag grades moving c005 --json`: the graded video, picture after picture, with `--start`, `--end` and `--count` up to 48 |
 
 There is no reel here, so nothing about a crop, a pitch, a neighbour on screen or time on screen
 applies, and there is no reel grade, no look from `pmag luts` and no `colour_match`: you match the
@@ -35,10 +35,10 @@ give their clip names to every command.
 - `pmag grades scopes --json` measures them. For a big folder, name the clips of one group at a time.
 - Sort the files into groups that belong together: the same place and light, as in one walk or
   one room. File names and times help, but trust the pictures. A
-  file that belongs to no group is graded for itself.
+  file that belongs to no group is graded for itself, and needn't match the others.
 - The pages are for sorting. Before you grade a file, see it large:
   `pmag frames c005 --count 1 --json`, with a higher count for a video. Draw a mask's points on
-  that picture.
+  that picture; the strip with the time above it doesn't count.
 - Tell the user in a few lines what you see and plan, group by group: "the lake shots are flat
   and grey, so I'll relight them; the two indoor photos are too orange". Then go on
   without waiting for an answer.

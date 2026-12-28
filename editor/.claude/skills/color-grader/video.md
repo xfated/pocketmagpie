@@ -18,6 +18,9 @@ the light.
   or use a key or an object.
 - Small bright masks, such as eyes, only where they hold on every frame. A lit spot that slides off an eye is worse than none.
 
+- **A fast pan** is blur in the middle, and no mask is seen there. Grade the calm stretch at each end for what the eye should go to, and let `amount` take
+  one over from the other during the pan.
+
 ## Light that changes during the shot
 
 From shade into sun, out of a cave, a cloud, a phone that brightens or changes its white balance by itself. Look at the shot

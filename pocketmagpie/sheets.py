@@ -1813,7 +1813,7 @@ def _clip_file(folder: Folder, clip: str) -> File:
 
 
 def _grid(count: int, width: int, height: int) -> tuple[int, tuple[int, int]]:
-    columns = max(3, math.ceil(math.sqrt(count * height / width)))
+    columns = max(min(3, count), math.ceil(math.sqrt(count * height / width)))
     cell = SHEET_PIXELS // columns - GAP_PIXELS
     return columns, (cell, round(cell * height / width))
 
@@ -1908,7 +1908,11 @@ def graded_cells(
 
 
 def side_by_side(
-    folder: Folder, cut: Revision, planned: PlannedSize, label: str
+    folder: Folder,
+    cut: Revision,
+    planned: PlannedSize,
+    label: str,
+    time: Seconds | None = None,
 ) -> Picture:
     [clip] = cut.clips
     [file] = [each for each in clips(folder) if each.id == clip.file]
@@ -1919,7 +1923,7 @@ def side_by_side(
         "after": (cut, clip),
     }
     cells = [
-        (f"{label} {name}", clip_frame(folder, shown, planned, of, file, size))
+        (f"{label} {name}", clip_frame(folder, shown, planned, of, file, size, time))
         for name, (shown, of) in versions.items()
     ]
     return _cells(cells, 2, size)

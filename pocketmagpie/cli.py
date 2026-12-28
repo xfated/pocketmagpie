@@ -4656,20 +4656,26 @@ def sheet_of_files(
         typer.Option(
             "--compare",
             help="With --clip: only before and after, side by side and large, at the "
-            "middle of a video, without masks.",
+            "middle of a video or at --at, without masks.",
         ),
     ] = False,
+    at: Annotated[
+        float | None,
+        typer.Option(min=0, help="With --compare: the second of the video to show."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Make pictures of each file before and after its grade, whole, in pages."""
     if compare and not clip:
         raise UserError("--compare shows one file. Fix: add --clip <name>")
+    if at is not None and not compare:
+        raise UserError("--at is for --compare. Fix: add --compare")
     if clip and (clips or before):
         raise UserError("--clip is for one file alone. Fix: leave out the others")
     folder = announced_folder()
     made: file_grades.Sheets
     if compare and clip:
-        made = file_grades.compare_sheet(folder, clip)
+        made = file_grades.compare_sheet(folder, clip, at)
     elif clip:
         made = file_grades.clip_sheet(folder, clip, count)
     else:

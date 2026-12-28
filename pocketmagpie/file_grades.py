@@ -404,9 +404,16 @@ def _shaped_like_itself(folder: Folder, name: str) -> DrawableFile:
     return DrawableFile(drawable, shaped, warnings)
 
 
-def compare_sheet(folder: Folder, name: str) -> Sheets:
+def compare_sheet(folder: Folder, name: str, time: float | None = None) -> Sheets:
     cut, planned, warnings = _shaped_like_itself(folder, name)
-    picture = sheets.side_by_side(folder, cut, planned, name)
+    [clip] = cut.clips
+    if time is not None and _files(folder)[name].kind == "photo":
+        raise UserError(f"{name} is a photo, so it has one moment. Fix: leave out --at")
+    if time is not None and time >= clip.out:
+        raise UserError(
+            f"{name} ends at {clip.out:.2f} s. Fix: give an --at before that"
+        )
+    picture = sheets.side_by_side(folder, cut, planned, name, time)
     made = sheets.write_sheet(folder, f"file-{name}-compare.jpg", picture)
     return Sheets(files=[made], warnings=warnings)
 
