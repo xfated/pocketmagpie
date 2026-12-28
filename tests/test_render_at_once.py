@@ -21,6 +21,7 @@ from pocketmagpie import (
     timing,
     tools,
 )
+from pocketmagpie.assemble import load_revision
 from pocketmagpie.layers import cached_layer, one_opencv_thread
 from pocketmagpie.machine_budget import (
     MachineBudget,
@@ -213,6 +214,24 @@ def test_a_final_draws_shots_at_once(folder, monkeypatch):  # noqa: F811
     build_two_shots(folder, monkeypatch)
     render.render(folder, final=True)
     assert len(drawn) == 2
+
+
+def test_shots_looked_at_are_prepared_at_once(folder, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("os.cpu_count", lambda: 8)
+    both = threading.Barrier(2, timeout=SOON_SECONDS)
+    stills_of_piece = render._stills_of_piece
+
+    def together(*given):
+        both.wait()
+        return stills_of_piece(*given)
+
+    monkeypatch.setattr(render, "_stills_of_piece", together)
+    build_two_shots(folder, monkeypatch)
+    one_of_each_shot = [5, 25]
+    stills = render.reel_frames(
+        folder, load_revision(folder), "reels_vertical", one_of_each_shot
+    )
+    assert sorted(stills) == one_of_each_shot
 
 
 def test_the_memory_of_linux_is_what_the_machine_has():

@@ -938,7 +938,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
 def _segments_of_the_reel(
     reel_plan: _ReelPlan, make: SegmentMaker | None
 ) -> list[Path]:
-    parts: list[_Part] = []
+    parts: list[_Part[Path]] = []
     for number in range(len(reel_plan.shoot.cut.clips)):
         parts += [
             _Part(partial(reel_plan.shoot.shot, number, *each, make), each.frames)
@@ -947,24 +947,16 @@ def _segments_of_the_reel(
         if number in reel_plan.windows:
             window = partial(reel_plan.window_segment, number, make)
             parts.append(_Part(window, len(reel_plan.window_frames(number))))
-    segments = []
-    with (
-        _naming_every_missing_cut_out() as going_on_past_cut_outs,
-        _prepared_at_once(parts) as prepared,
-    ):
-        for path_of in prepared:
-            with going_on_past_cut_outs():
-                segments.append(path_of())
-    return segments
+    return _all_prepared(parts)
 
 
-class _Part(NamedTuple):
-    prepare: Callable[[], Path]
+class _Part[Made](NamedTuple):
+    prepare: Callable[[], Made]
     frames: int
 
 
-class _Prepared(NamedTuple):
-    segment: Path
+class _Prepared[Made](NamedTuple):
+    made: Made
     unjudged: dict[str, Unjudged]
 
 
@@ -977,9 +969,9 @@ class _Places(NamedTuple):
 # little from one made by itself. So where such a longer one has to be made again, the parts
 # make their cut-outs in the order of the reel.
 @contextmanager
-def _turn_at_cut_outs(
+def _turn_at_cut_outs[Made](
     number: int,
-    preparing: Mapping[int, Future[_Prepared]],
+    preparing: Mapping[int, Future[_Prepared[Made]]],
     places: _Places,
     budget: MachineBudget,
     folder: Folder,
@@ -995,13 +987,13 @@ def _turn_at_cut_outs(
         places.preparing.acquire()
 
 
-def _prepared(
-    prepare: Callable[[], Path],
+def _prepared[Made](
+    prepare: Callable[[], Made],
     number: int,
-    preparing: Mapping[int, Future[_Prepared]],
+    preparing: Mapping[int, Future[_Prepared[Made]]],
     places: _Places,
     budget: MachineBudget,
-) -> _Prepared:
+) -> _Prepared[Made]:
     turn = partial(_turn_at_cut_outs, number, preparing, places, budget)
     with places.preparing, made_in_turn(turn) as unjudged:
         budget.refuse_if_ending()
@@ -1014,22 +1006,24 @@ def _prepared(
             raise
 
 
-def _failure_that_ended(preparing: Sequence[Future[_Prepared]]) -> BaseException | None:
+def _failure_that_ended[Made](
+    preparing: Sequence[Future[_Prepared[Made]]],
+) -> BaseException | None:
     errors = [each.exception() for each in preparing]
     after_effects = (NotStarted, CutoutNotReady)
     return next((e for e in errors if e and not isinstance(e, after_effects)), None)
 
 
-def _segment_noting_unjudged(preparing: Future[_Prepared]) -> Path:
+def _made_noting_unjudged[Made](preparing: Future[_Prepared[Made]]) -> Made:
     prepared = preparing.result()
     note_unjudged(prepared.unjudged)
-    return prepared.segment
+    return prepared.made
 
 
 @contextmanager
-def _prepared_at_once(
-    parts: Sequence[_Part],
-) -> Iterator[list[Callable[[], Path]]]:
+def _prepared_at_once[Made](
+    parts: Sequence[_Part[Made]],
+) -> Iterator[list[Callable[[], Made]]]:
     budget = budget_in_use.get()
     if not budget:
         yield [each.prepare for each in parts]
@@ -1042,7 +1036,7 @@ def _prepared_at_once(
         Semaphore(cut_outs_at_once + one_is_read_while_the_others_are_cut_out),
     )
     with ThreadPoolExecutor(max(1, len(parts))) as threads:
-        preparing: dict[int, Future[_Prepared]] = {}
+        preparing: dict[int, Future[_Prepared[Made]]] = {}
         longest_first = sorted(
             range(len(parts)), key=lambda number: -parts[number].frames
         )
@@ -1059,7 +1053,7 @@ def _prepared_at_once(
                 )
             places.preparing.release(processors)
             yield [
-                partial(_segment_noting_unjudged, preparing[number])
+                partial(_made_noting_unjudged, preparing[number])
                 for number in range(len(parts))
             ]
         except BaseException as error:
@@ -1095,6 +1089,18 @@ def _naming_every_missing_cut_out() -> Iterator[
         raise CutoutNotReady("\n".join([*not_ready, by_itself]))
 
 
+def _all_prepared[Made](parts: Sequence[_Part[Made]]) -> list[Made]:
+    made = []
+    with (
+        _naming_every_missing_cut_out() as going_on_past_cut_outs,
+        _prepared_at_once(parts) as prepared,
+    ):
+        for made_of in prepared:
+            with going_on_past_cut_outs():
+                made.append(made_of())
+    return made
+
+
 class Still(NamedTuple):
     video: Path
     frame: int
@@ -1111,25 +1117,25 @@ def reel_frames(
     _require_render_tools(cut)
     reel_plan = _reel_plan(folder, cut, name, final=False)
     wanted = sorted(set(frames))
+    parts: list[_Part[dict[int, Still]]] = []
     found: dict[int, Still] = {}
-    with (
-        _naming_every_missing_cut_out() as going_on_past_cut_outs,
-        _segments_in_parallel(folder) as make,
-    ):
+    with _segments_in_parallel(folder) as make:
         for number in range(len(cut.clips)):
             for piece in reel_plan.pieces_of_shot(number):
                 span = range(piece.first, piece.first + piece.frames)
                 if here := [frame for frame in wanted if frame in span]:
-                    with going_on_past_cut_outs():
-                        found |= _stills_of_piece(
-                            reel_plan, number, piece, here, make, shared_with_drafts
-                        )
+                    stills = partial(
+                        _stills_of_piece,
+                        *(reel_plan, number, piece, here, make, shared_with_drafts),
+                    )
+                    parts.append(_Part(stills, piece.frames))
             if number in reel_plan.windows:
                 span = reel_plan.window_frames(number)
                 if here := [frame for frame in wanted if frame in span]:
-                    with going_on_past_cut_outs():
-                        video = reel_plan.window_segment(number, make)
-                        found |= {f: Still(video, f - span.start) for f in here}
+                    stills = partial(_stills_of_window, reel_plan, number, here, make)
+                    parts.append(_Part(stills, len(span)))
+        for stills_of_part in _all_prepared(parts):
+            found |= stills_of_part
     return found
 
 
@@ -1172,6 +1178,14 @@ def _whole_piece(
         return None
     note_unjudged(unjudged)
     return segment
+
+
+def _stills_of_window(
+    reel_plan: _ReelPlan, number: int, wanted: list[int], make: SegmentMaker
+) -> dict[int, Still]:
+    video = reel_plan.window_segment(number, make)
+    first = reel_plan.window_frames(number).start
+    return {frame: Still(video, frame - first) for frame in wanted}
 
 
 def _stills_of_piece(
