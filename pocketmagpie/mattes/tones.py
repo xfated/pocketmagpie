@@ -50,8 +50,8 @@ Holes = Annotated[
 Growth = Annotated[
     float,
     Field(
-        ge=-0.01,
-        le=0.01,
+        ge=-0.003,
+        le=0.003,
         exclude_if=lambda grown: grown == 0,
         description="Moves the pick's edge out, or in when below 0, a part of the "
         "picture's height. Growing hides a rim of the old background and eats thin "

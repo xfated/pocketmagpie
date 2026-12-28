@@ -3377,6 +3377,9 @@ The parts of the inset's own picture that are in every range given, by light, hu
 - `hue`: {"anyOf": [{"maxItems": 2, "minItems": 2, "prefixItems": [{"maximum": 360, "minimum": 0, "type": "number"}, {"maximum": 360, "minimum": 0, "type": "number"}], "type": "array"}, {"type": "null"}], "default": null, "description": "[from, to] in degrees: 0 red, 120 green, 240 blue. It may wrap, such as [330, 30]."}
 - `saturation`: {"anyOf": [{"maxItems": 2, "minItems": 2, "prefixItems": [{"maximum": 1, "minimum": 0, "type": "number"}, {"maximum": 1, "minimum": 0, "type": "number"}], "type": "array"}, {"type": "null"}], "default": null, "description": "[low, high], 0 grey to 1 pure colour."}
 - `soft`: {"default": 0.1, "description": "How gradual the edges of a range are.", "maximum": 1, "minimum": 0.02, "type": "number"}
+- `specks`: {"default": 0, "description": "Parts of the pick thinner than this go, a part of the picture's height. A part that is thick enough somewhere stays whole, with its thin ends.", "maximum": 0.05, "minimum": 0, "type": "number"}
+- `holes`: {"default": 0, "description": "Gaps in the pick thinner than this are filled, a part of the picture's height.", "maximum": 0.05, "minimum": 0, "type": "number"}
+- `grow`: {"default": 0, "description": "Moves the pick's edge out, or in when below 0, a part of the picture's height. Growing hides a rim of the old background and eats thin gaps such as between leaves.", "maximum": 0.003, "minimum": -0.003, "type": "number"}
 - Shared: ease, way, from, to
 
 Examples:

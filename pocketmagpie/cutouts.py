@@ -69,7 +69,9 @@ ALONG_VERSION = 3
 ALONG_EDGE = 1280
 ALONG_REACHES = (1 / 128, 1 / 160, 1 / 256)
 ALONG_LEAST_FIT = 0.4
-ALONG_FLAT_AREAS = 1e-5
+# Lower follows noise in the colours, so the edge trembles: ten cut-outs from real clips changed
+# a tenth more from frame to frame at 1e-5.
+ALONG_FLAT_AREAS = 4e-4
 LEFT_OUT_HEIGHTS = 1 / 160
 
 Point = tuple[float, float]

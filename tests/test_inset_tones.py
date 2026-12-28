@@ -130,7 +130,7 @@ def test_holes_are_filled_and_specks_stay(tmp_path):
     assert found[80:].max() == 0
 
 
-@pytest.mark.parametrize(("grow", "rows"), [(0.01, 41), (-0.01, 39), (0, 40)])
+@pytest.mark.parametrize(("grow", "rows"), [(0.003, 41), (-0.003, 39), (0, 40)])
 def test_grow_moves_the_edge(tmp_path, grow, rows):
     white = np.zeros((HIGH, WIDE), np.uint8)
     white[SKY] = 255
