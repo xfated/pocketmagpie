@@ -1,8 +1,5 @@
-import itertools
 import json
-import math
 import re
-import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from http.client import HTTPException
@@ -57,13 +54,7 @@ FETCH_COMMAND = "pmag models fetch whisper"
 SECONDS_PER_CENTISECOND = 1e-2
 TIMEOUT_BASE_SECONDS = 60
 TIMEOUT_SECONDS_PER_SECOND = 10
-# Whisper hears 30 s at a time as 1500 steps, and fills a shorter sound up with silence.
 WINDOW_SECONDS = 30
-WINDOW_STEPS = 1500
-WHOLE_WINDOW = 0
-SPARE_SECONDS = 5
-# On 60 clips, this caught every sentence that was said again but one of 4 words.
-REPEATING_TOKENS = 5
 # On 460 noisy recordings in five languages and real clips, no wrong answer was surer
 # than 0.796.
 SURE_LANGUAGE = 0.85
@@ -159,33 +150,22 @@ class WhisperCli:
         )
         if language in (None, AUTO_LANGUAGE) and length <= WINDOW_SECONDS:
             language = self._sure_language(wav, timeout)
-        steps = steps_to_hear(length)
-        raw = self._whisper_output(wav, language, steps, timeout)
-        if steps != WHOLE_WINDOW and repeats_itself(raw):
-            language = _whisper_json(raw)["result"]["language"]
-            raw = self._whisper_output(wav, language, WHOLE_WINDOW, timeout)
-        return lines_of_words(raw, length)
-
-    def _whisper_output(
-        self, wav: Path, language: str | None, steps: int, timeout: Seconds
-    ) -> bytes:
-        output_stem = wav.with_name("words")
+        words = scratch / "words"
         # -nfa: the word times need flash attention off. -mc 0: with earlier text as
         # context it skipped spoken intros and merged lines on a real song.
         self.run(
             *("whisper-cli", "-m", self.model, "-f", wav),
-            *("-l", language or AUTO_LANGUAGE, "-ojf", "-of", str(output_stem)),
+            *("-l", language or AUTO_LANGUAGE, "-ojf", "-of", str(words)),
             *("-nfa", "-dtw", dtw_preset(self.model), "-mc", "0", "-np"),
-            *("-ac", str(steps)),
             timeout=timeout,
         )
-        found = output_stem.with_suffix(".json")
+        found = words.with_suffix(".json")
         if not found.exists():
             raise UserError(
                 "whisper-cli wrote no speech text. Fix: update it with: "
                 "brew upgrade whisper.cpp"
             )
-        return found.read_bytes()
+        return lines_of_words(found.read_bytes(), length)
 
     # With no language, whisper-cli reads the first 30 s twice with the large model: once to
     # find the language, and again for the words.
@@ -213,40 +193,6 @@ class WhisperCli:
                 f"{DEFAULT_MODEL.name} there, or run: {FETCH_COMMAND}"
             )
         dtw_preset(self.model)
-
-
-# On 10 iPhone clips, a Mac was only 10% faster with a shorter window, and it lost words in 2
-# of the 7 clips with speech.
-def hears_the_whole_window() -> bool:
-    return sys.platform == "darwin"
-
-
-def steps_to_hear(length: Seconds) -> int:
-    if hears_the_whole_window():
-        return WHOLE_WINDOW
-    steps = math.ceil((length + SPARE_SECONDS) * WINDOW_STEPS / WINDOW_SECONDS)
-    return steps if steps < WINDOW_STEPS else WHOLE_WINDOW
-
-
-# With less than the whole 30 s to hear, whisper can say a sentence again after the speech
-# has ended. Those words get no times of their own.
-def repeats_itself(raw: bytes) -> bool:
-    times = [
-        token["t_dtw"]
-        for each in _whisper_json(raw)["transcription"]
-        for token in each["tokens"]
-        if not token["text"].startswith("[_")
-    ]
-    return any(
-        len(list(same)) >= REPEATING_TOKENS for _, same in itertools.groupby(times)
-    )
-
-
-def _whisper_json(raw: bytes) -> dict[str, Any]:
-    done: dict[str, Any] = json.loads(
-        raw.decode("utf-8", errors="surrogateescape"), strict=False
-    )
-    return done
 
 
 def dtw_preset(model: Path) -> str:
@@ -314,7 +260,7 @@ def _split_at_gaps(heard: list[HeardWord]) -> list[list[HeardWord]]:
 
 
 def lines_of_words(raw: bytes, length: Seconds) -> list[Segment]:
-    done = _whisper_json(raw)
+    done = json.loads(raw.decode("utf-8", errors="surrogateescape"), strict=False)
     spaceless = done["result"]["language"] in SPACELESS_LANGUAGES
     lines = [
         line
@@ -393,8 +339,7 @@ def chosen_language(option: str | None) -> str:
 
 
 def hearing_key(transcriber: Transcriber) -> list[str]:
-    window = ["whole window"] if hears_the_whole_window() else []
-    return [transcriber.name, str(transcriber.model), *window]
+    return [transcriber.name, str(transcriber.model), "whole window"]
 
 
 def _source(transcriber: Transcriber) -> str:
