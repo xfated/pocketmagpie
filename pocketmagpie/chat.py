@@ -104,6 +104,16 @@ def refuse_unknown_skill(name: str) -> None:
         raise UserError(f"That isn't a kit skill. Fix: one of {', '.join(known)}")
 
 
+def kit_page(name: str) -> Path:
+    skill, _, page = name.partition("/")
+    refuse_unknown_skill(skill)
+    beside = {each.stem: each for each in (KIT / ".claude/skills" / skill).glob("*.md")}
+    if page and page not in beside:
+        pages = ", ".join(sorted(beside.keys() - {"SKILL"}))
+        raise UserError(f"{skill} has no page {page}. Fix: one of {pages or 'none'}")
+    return beside[page or "SKILL"]
+
+
 def installed_kit() -> Path:
     return Path.home() / ".pocketmagpie/editor"
 

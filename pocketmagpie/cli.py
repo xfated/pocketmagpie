@@ -2829,8 +2829,7 @@ def command_reference() -> str:
 
 
 def _print_skill(name: str, as_json: bool) -> None:
-    chat.refuse_unknown_skill(name)
-    text = (KIT / ".claude/skills" / name / "SKILL.md").read_text()
+    text = chat.kit_page(name).read_text()
     _print_every_row({"skill": name, "text": text}) if as_json else say(text)
 
 
@@ -2841,7 +2840,10 @@ def docs(
     ] = False,
     skill: Annotated[
         str | None,
-        typer.Option(help="Print one of the editor kit's skills, such as grade."),
+        typer.Option(
+            help="Print one of the editor kit's skills, such as color-grader, or a "
+            "page beside it, such as color-grader/masks."
+        ),
     ] = None,
     as_json: Json = False,
 ) -> None:
@@ -3081,9 +3083,12 @@ def edit_zones(
 ) -> None:
     """Grade parts of a clip, at most 8. The list replaces the clip's zones, which are
     graded in order after its grade and before the reel's grade and the look. A zone
-    is {name, grade, key, shape, object, invert}. grade takes the controls of pmag
-    edit grade and is needed, with at least one of key, shape and object; where
-    several are given, the zone is what all of them pick. invert grades everything
+    is {name, grade, clarity, bloom, key, shape, object, invert, amount}. grade takes the
+    controls of pmag edit grade. clarity, -1 to 1, is the contrast of details: above 0
+    brings out a subject, below 0 softens, such as a reflection. bloom, 0 to 1, is soft
+    light that the bright parts of the zone spill over what is round them, also past its
+    edge. A zone needs grade, clarity or bloom, and at least one of key, shape and object
+    unless it has clarity, bloom or keys in amount; where several are given, the zone is what all of them pick. invert grades everything
     else instead. key picks by colour: {light: [low, high], hue: [from, to],
     saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees
     and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the
@@ -3092,7 +3097,10 @@ def edit_zones(
     (moves as the picture does), inside (as what is inside it does) or none. To take in
     an edge of the picture fully, put the points beyond it, such as -0.2. object
     picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft,
-    grow}. soft is the width of an edge, and grow moves it outwards. A zoned clip is pinned. Look at the masks with pmag
+    grow}. soft is the width of an edge, and grow moves it outwards. amount is how much of
+    the grade is on, 0 to 1, or keys over time [{at, value, ease}], at the second of
+    the clip as shape.at; with keys a zone may be the whole picture, so two zones going
+    1 to 0 and 0 to 1 give each end of a shot its own grade. A zoned clip is pinned. Look at the masks with pmag
     contact-sheet --grade --clip <number>."""
     did = f"Set the zones of clip {clip}."
     _edited(as_json, edit.zones, clip, zones, did=did)
@@ -4203,7 +4211,9 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
     say(made.file)
     for each in made.zones:
         lost = "" if each.lost is None else f", lost its place in {each.lost:.0%}"
-        say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}")
+        on = ", ".join(f"{amount:.0%}" for amount in each.amounts)
+        on = f", on by {on}" if on else ""
+        say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}{on}")
 
 
 @app.command("sound-levels")
@@ -4595,7 +4605,8 @@ def set_file_grades(
     """Grade files. An entry replaces the grade of that file.
 
     Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit
-    grade and the zones of pmag edit zones; shape.at is a second of the file. {}
+    grade and the zones of pmag edit zones; shape.at and the at of an amount key are
+    seconds of the file. {}
     means looked at and fine as it is, and null forgets the file. If any entry is
     wrong, nothing changes. Only files with an entry are exported.
     """
@@ -4649,24 +4660,49 @@ def sheet_of_files(
         typer.Option(
             "--compare",
             help="With --clip: only before and after, side by side and large, at the "
-            "middle of a video, without masks.",
+            "middle of a video or at --at, without masks.",
         ),
     ] = False,
+    at: Annotated[
+        float | None,
+        typer.Option(min=0, help="With --compare: the second of the video to show."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Make pictures of each file before and after its grade, whole, in pages."""
     if compare and not clip:
         raise UserError("--compare shows one file. Fix: add --clip <name>")
+    if at is not None and not compare:
+        raise UserError("--at is for --compare. Fix: add --compare")
     if clip and (clips or before):
         raise UserError("--clip is for one file alone. Fix: leave out the others")
     folder = announced_folder()
     made: file_grades.Sheets
     if compare and clip:
-        made = file_grades.compare_sheet(folder, clip)
+        made = file_grades.compare_sheet(folder, clip, at)
     elif clip:
         made = file_grades.clip_sheet(folder, clip, count)
     else:
         made = file_grades.sheet(folder, clips or [], before_only=before)
+    if as_json:
+        _print_json(made.model_dump(mode="json"))
+        return
+    for line in [*made.warnings, *made.files]:
+        say(line)
+
+
+@graded.command("moving")
+def moving_file(
+    clip: str,
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the video.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(help="Stop here, not at the end of the video.")
+    ] = None,
+    count: Annotated[int, typer.Option(min=2, max=48, help="How many pictures.")] = 24,
+    as_json: Json = False,
+) -> None:
+    """Make one sheet of a graded video, picture after picture, to see that masks hold and that nothing jumps or flickers."""
+    made = file_grades.moving_sheet(announced_folder(), clip, start, end, count)
     if as_json:
         _print_json(made.model_dump(mode="json"))
         return
@@ -5378,6 +5414,9 @@ def cutouts_(
     as_json: Json = False,
 ) -> None:
     """Cut a subject out of a clip, frame by frame, for effects that need a matte.
+
+    A photo gets one cut-out of the whole picture, whatever --start and --end say. Only
+    the object of a zone takes it: effects and transitions need a video.
 
     Gives the clip, the range (start moves up to the first whole frame), frames, fps
     (the proxy's own, so frame n is at start + n / fps), empty_share (the part of the

@@ -385,7 +385,7 @@ def _look(folder: Folder, file: File, scratch: Path) -> LookedAt:
     step, fps = _sampling(folder, file)
     seconds, steps = [], []
     pictures: list[Frames] = []
-    chunks = _grey_chunks_with_pictures(proxy, file, step, scratch, pictures)
+    chunks = _grey_chunks_with_pictures(proxy, file, step, fps, scratch, pictures)
     with _naming_a_damaged_proxy(file, proxy):
         for second, frames in enumerate(_seconds(chunks, fps)):
             tracks = track(frames)
@@ -506,9 +506,13 @@ def _readable_features(path: Path) -> Features | None:
         return None
 
 
+def _whole_seconds(frames: Frames, fps: float) -> int:
+    return int(len(frames) / fps + 0.01)  # The last one can miss a hair.
+
+
 def _seconds(chunks: Iterable[Frames], fps: float) -> Iterator[Frames]:
     for number, frames in enumerate(chunks):
-        whole = int(len(frames) / fps + 0.01)  # The last one can miss a hair.
+        whole = _whole_seconds(frames, fps)
         if number == 0 and whole == 0:
             yield frames
         for second in range(whole):
@@ -526,13 +530,20 @@ def _grey_chunks(proxy: Path, file: File, step: int, first: int) -> Iterator[Fra
 
 
 def _grey_chunks_with_pictures(
-    proxy: Path, file: File, step: int, scratch: Path, pictures: list[Frames]
+    proxy: Path,
+    file: File,
+    step: int,
+    fps: float,
+    scratch: Path,
+    pictures: list[Frames],
 ) -> Iterator[Frames]:
     grey, coloured = _size_within(file, LONG_EDGE), _picture_size(file)
     filters = (
         f"split[a][b];[a]{_grey_filters(grey, step)}[grey];"
-        f"[b]{_picture_filters(coloured)}[pictures]"
+        f"[b]{_picture_filters(coloured, eof_action='pass')}[pictures]"
     )
+    # ffmpeg 8 fails when one of two outputs gets no picture, as in a last part of under
+    # a second. So it passes the picture of that second too, and it is left out here.
     for start in count(0, CHUNK_SECONDS):
         pictures_file = scratch / f"{file.id}-{start}.rgb"
         data = run_tool(
@@ -544,15 +555,18 @@ def _grey_chunks_with_pictures(
             *("-map", "[grey]", "-fps_mode", "passthrough", *RAW_GREY),
             also_writes=pictures_file,
         )
-        pictures.extend(_kept_on_disk(pictures_file, coloured))
-        yield np.frombuffer(data, np.uint8).reshape(-1, *grey[::-1])
+        frames = np.frombuffer(data, np.uint8).reshape(-1, *grey[::-1])
+        whole = _whole_seconds(frames, fps)
+        pictures.extend(_kept_on_disk(pictures_file, coloured)[:whole])
+        yield frames
 
 
-def _kept_on_disk(pictures: Path, size: tuple[int, int]) -> Iterable[Frames]:
+def _kept_on_disk(pictures: Path, size: tuple[int, int]) -> Frames:
+    shape = (-1, *size[::-1], 3)
     # An empty file can't be mapped.
     if not pictures.stat().st_size:
-        return []
-    return np.memmap(pictures, np.uint8, "r").reshape(-1, *size[::-1], 3)
+        return np.empty(0, np.uint8).reshape(0, *shape[1:])
+    return np.memmap(pictures, np.uint8, "r").reshape(shape)
 
 
 def pictures_per_second(proxy: Path, file: File) -> Iterator[Frames]:
@@ -575,8 +589,10 @@ def _grey_filters(size: tuple[int, int], step: int) -> str:
     return f"framestep={step},scale={size[0]}:{size[1]}:flags=area"
 
 
-def _picture_filters(size: tuple[int, int]) -> str:
-    return f"fps=1:round=down,scale={size[0]}:{size[1]}:flags=area"
+def _picture_filters(size: tuple[int, int], eof_action: str = "round") -> str:
+    return (
+        f"fps=1:round=down:eof_action={eof_action},scale={size[0]}:{size[1]}:flags=area"
+    )
 
 
 def _chunk_of(proxy: Path, start: int) -> list[str | Path]:

@@ -678,7 +678,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag colours` | Measure which colours the clips hold, each one's main colours and those of the project |
 | `pmag edit <change>` | Change the cut: `swap`, `move`, `trim`, `pace`, `hero`, `look`, `grade`, `speed`, `crop`, `zones`, `pin`, `unpin`, `fork`, `pick`, `undo`, `redo`, `restore` |
 | `pmag place <json>` | Work out crops that put a subject, a horizon or an inset at a wanted place and size. Changes nothing |
-| `pmag grades` | Grade every photo and video of the folder by itself, with no edit: `set`, `list`, `sheet` (before and after), `scopes`, `export` (graded copies) |
+| `pmag grades` | Grade every photo and video of the folder by itself, with no edit: `set`, `list`, `sheet` (before and after), `moving` (a graded video, moment by moment), `scopes`, `export` (graded copies) |
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |

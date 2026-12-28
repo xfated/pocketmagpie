@@ -120,7 +120,8 @@ The values here are made up. Only the keys are fixed.
   held together the same. It lines up what is far away. Things close to the camera still shift
   when it was carried along.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
-  everything around it. Use the grade skill for both, and for the look of the whole reel: grade
+  everything around it. A `color-grader` subagent sets both and the look of the whole reel
+  (the color-grader skill): give it the user's words, the plan's id and the workflow, and judge what it made. Grade
   before the first draft render, because a draft without its look can't be judged.
 - `then` is how the shot goes into the next one: `{"transition": "<name>", "length": <seconds>,
   "settings": {...}}`, with a name from `pmag transitions`. Take the one the plan describes. Left out,
@@ -276,14 +277,14 @@ or any title, name or date, with the `text` effect: `pmag effects text` lists it
    defaults come from a few clips, so look at a contact sheet of the draft
    (`pmag contact-sheet --draft`) to see that the subject stays in view, then change them.
    `--mode fit|fill` shows the whole picture or fills the format. `--behind
-   black|blur|#1a1a1a` is what shows around a fitted shot (add `--mode fit` to a shot that
-   fills); `framing.behind` and `framing.behind_blur` set it for all. Insets and collage
-   cells take the same through `crops`. A fitted shot takes no `x`, `y` or `zoom`.
-   `framing.fit_scale` makes fitted shots smaller, so that what is behind shows all round,
-   `framing.fit_round` rounds their corners and `framing.fit_soft` softens their edge (see
-   the effects skill, **Rounded frame**). To put a subject or a horizon at a set place and
-   size, `pmag place` works out the crop.
-2. Grade every shot and give the reel its look (grade), if that isn't done.
+   black|blur|#1a1a1a` is what shows around a fitted shot (add `--mode fit` to a shot
+   that fills); `framing.behind` and `framing.behind_blur` set it for all. Insets and
+   collage cells take the same through `crops`. A fitted shot takes no `x`, `y` or
+   `zoom`. `framing.fit_scale` makes fitted shots smaller, so that what is behind shows all
+   round, `framing.fit_round` rounds their corners and `framing.fit_soft` softens their
+   edge (see the effects skill, **Rounded frame**). To put a subject or a horizon at a
+   set place and size, `pmag place` works out the crop.
+2. Grade every shot and give the reel its look (color-grader), if that isn't done.
 3. **Get the hard moves right before the first draft.** A hard move is any join that isn't a plain cut, mix or
    dip (a cut with short effects at it isn't plain), any cut-out that lands or leaves, the opening
    and the ending. Make and check their cut-outs first (effects, `cut-outs.md`). Skip this step for the rough drafts of explore: render those

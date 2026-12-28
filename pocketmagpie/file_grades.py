@@ -237,10 +237,6 @@ def _parsed(text: str, files: dict[str, File]) -> dict[str, FileGrade | None]:
         photo = files[name].kind == "photo"
         if late := late_problem(entry.zones, video.duration, photo):
             problems.append(f"{name}: {late}")
-        if photo and any(zone.object for zone in entry.zones):
-            problems.append(
-                f"{name}: an object zone needs a video. Fix: use a shape or a key"
-            )
         found[name] = entry
     if problems:
         said = "\n".join(problems)
@@ -398,7 +394,14 @@ def clip_sheet(folder: Folder, name: str, count: int) -> ClipSheet:
     return ClipSheet(files=[made.file], warnings=[], times=made.times, zones=made.zones)
 
 
-def compare_sheet(folder: Folder, name: str) -> Sheets:
+class DrawableFile(NamedTuple):
+    file: File
+    cut: Revision
+    planned: PlannedSize
+    warnings: list[str]
+
+
+def _shaped_like_itself(folder: Folder, name: str) -> DrawableFile:
     files = _files(folder)
     cut = _cut_of(files, _chosen(files, [name]), load_grades(folder))
     drawable, warnings = sheets.without_missing_cut_outs(
@@ -406,11 +409,46 @@ def compare_sheet(folder: Folder, name: str) -> Sheets:
     )
     video = files[name].video
     assert video
-    height = round(sheets.SHEET_PIXELS * video.height / video.width / 2) * 2
-    shaped_like_the_file = _planned(folder).model_copy(update={"height": height})
-    picture = sheets.side_by_side(folder, drawable, shaped_like_the_file, name)
-    made = sheets.write_sheet(folder, f"file-{name}-compare.jpg", picture)
+    width = _planned(folder).width
+    height = round(width * video.height / video.width / 2) * 2
+    shaped = _planned(folder).model_copy(update={"height": height})
+    return DrawableFile(files[name], drawable, shaped, warnings)
+
+
+def compare_sheet(folder: Folder, name: str, time: float | None = None) -> Sheets:
+    file, cut, planned, warnings = _shaped_like_itself(folder, name)
+    [clip] = cut.clips
+    if time is not None and file.kind == "photo":
+        raise UserError(f"{name} is a photo, so it has one moment. Fix: leave out --at")
+    if time is not None and time >= clip.out:
+        raise UserError(
+            f"{name} ends at {clip.out:.2f} s. Fix: give an --at before that"
+        )
+    label = name if time is None else f"{name} {time:.2f}s"
+    picture = sheets.side_by_side(folder, cut, planned, label, time)
+    file_name = f"file-{label.replace(' ', '-')}-compare.jpg"
+    made = sheets.write_sheet(folder, file_name, picture)
     return Sheets(files=[made], warnings=warnings)
+
+
+def moving_sheet(
+    folder: Folder, name: str, start: float, end: float | None, count: int
+) -> Sheets:
+    file, cut, planned, warnings = _shaped_like_itself(folder, name)
+    [clip] = cut.clips
+    if file.kind == "photo":
+        raise UserError(f"{name} is a photo, so nothing moves. Fix: pmag grades sheet")
+    last = clip.out if end is None else min(end, clip.out)
+    if start >= last:
+        raise UserError(
+            f"There is nothing from {start:g} to {last:g} s. Fix: give --start "
+            f"before --end, within the {clip.out:.2f} s of the video"
+        )
+    times = np.linspace(start, last, count, endpoint=False).round(3).tolist()
+    picture = sheets.graded_moments(folder, cut, planned, times)
+    file_name = f"file-{name}-moving-{start:.2f}-{last:.2f}-{count}.jpg"
+    path = sheets.write_sheet(folder, file_name, picture)
+    return Sheets(files=[path], warnings=warnings)
 
 
 def file_scopes(
