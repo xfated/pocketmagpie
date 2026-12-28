@@ -24,24 +24,24 @@ type Mattes = NDArray[np.uint8]
 
 
 def room_warnings(
-    number: int, shown: Collage, mattes: Mattes, frames: Sequence[int], fps: float
+    label: str, shown: Collage, mattes: Mattes, frames: Sequence[int], fps: float
 ) -> list[str]:
     solid = mattes > 127
-    return [*_too_big(number, solid), *_behind_it(number, shown, solid, frames, fps)]
+    return [*_too_big(label, solid), *_behind_it(label, shown, solid, frames, fps)]
 
 
-def _too_big(number: int, solid: NDArray[np.bool_]) -> Iterator[str]:
+def _too_big(label: str, solid: NDArray[np.bool_]) -> Iterator[str]:
     covers = float(np.median(solid.mean(axis=(1, 2))))
     if covers > LARGEST_SUBJECT:
         yield (
-            f"Collage {number}: the object it is behind covers {covers:.0%} of the "
+            f"{label}: the object it is behind covers {covers:.0%} of the "
             "picture, which leaves little room for the cells. Fix: a shot where it is "
             f"smaller, {LARGEST_SUBJECT:.0%} at most"
         )
 
 
 def _behind_it(
-    number: int,
+    label: str,
     shown: Collage,
     solid: NDArray[np.bool_],
     frames: Sequence[int],
@@ -60,7 +60,7 @@ def _behind_it(
             else f"the boxes of cells {and_joined(hidden)} run"
         )
         yield (
-            f"Collage {number}: {run} behind the object. Fix: move it away, make "
+            f"{label}: {run} behind the object. Fix: move it away, make "
             "it smaller, or end the cell earlier"
         )
 

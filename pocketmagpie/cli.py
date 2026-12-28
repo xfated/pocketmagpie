@@ -2301,8 +2301,8 @@ def build(
     `object` {at, of, grow, ...} shows only that thing of its clip, with `grow` (0.03, a
     part of the cell's height) of its background round it. `round`, `soft` and `object`
     don't go with a border, `picked` or `opens`. A collage's `behind` is an object of the
-    shot under it that stays in front of the cells. Both need `pmag cutouts` first, and
-    the render warns about cells that run behind that object.
+    shot under it that stays in front of the cells. `object` and `behind`
+    need `pmag cutouts` first, and the render warns about cells that run behind that object.
     Without `collages` the ones there are stay, and `[]` removes them. The answer gives
     `cells`: each cell's column and row (null with a box), `lands`, `until` where given,
     and `boxes`, its box in each format at scale 1, which a `flat` or `tone` with the

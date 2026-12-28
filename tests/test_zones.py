@@ -1111,4 +1111,6 @@ def test_a_render_warns_of_a_cell_behind_the_object(project, monkeypatch, box, w
     pmag("build", json.dumps({"collages": [collage]}))
     marker_cut_out(project)
     said = " ".join(pmag("render")["warnings"])
-    assert ("Collage 1: the box of cell 1 runs behind the object" in said) == warned
+    assert (
+        "Collage 1 in reels_vertical: the box of cell 1 runs behind the object" in said
+    ) == warned

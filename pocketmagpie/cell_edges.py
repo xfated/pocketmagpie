@@ -15,7 +15,7 @@ from pocketmagpie.effects.base import (
     on_reel_time,
     shown_frames,
 )
-from pocketmagpie.effects.gate import Window, gate_mask
+from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
 from pocketmagpie.framing import Box
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.state import frame_at
@@ -68,7 +68,7 @@ def _hard_box(size: Size, cell: Cell, fade: float) -> Mask:
 def _soft_edge(on: Canvas, cell: Cell, size: Size, fade: float) -> str:
     made = cached_layer(
         "cell-soft",
-        [VERSION, size, cell.round, fade, on.fps],
+        [VERSION, MASK_VERSION, size, cell.round, fade, on.fps],
         [_faded(_hard_box(size, cell, fade), fade).tobytes()],
         size,
         on.fps,
@@ -87,6 +87,7 @@ def _object_edge(
         "cell-object",
         [
             VERSION,
+            MASK_VERSION,
             size,
             cell.round,
             fade,
@@ -120,14 +121,15 @@ def _object_frames(
     box: Mask, region: Box, fade: float, grow: float, mattes: Iterator[Mask | None]
 ) -> Iterator[bytes]:
     height, width = box.shape
+    made = height + height % 2, width + width % 2
     x, y, wide, high = region
-    left, right = (min(max(round(edge), 0), width) for edge in (x, x + wide))
-    top, bottom = (min(max(round(edge), 0), height) for edge in (y, y + high))
+    left, right = (min(max(round(edge), 0), made[1]) for edge in (x, x + wide))
+    top, bottom = (min(max(round(edge), 0), made[0]) for edge in (y, y + high))
     for matte in mattes:
         if matte is None:
             yield bytes(width * height)
             continue
-        placed = np.zeros_like(box)
+        placed = np.zeros(made, np.uint8)
         placed[top:bottom, left:right] = resized(matte, (right - left, bottom - top))
-        whole = grown_matte(placed, grow)
+        whole = grown_matte(placed, grow)[:height, :width]
         yield _faded(np.minimum(smooth_edged(whole), box), fade).tobytes()

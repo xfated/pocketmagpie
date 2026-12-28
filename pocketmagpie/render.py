@@ -2500,7 +2500,8 @@ class Shoot:
                 frames = effects.frames_between(each.from_, each.to, fps)
                 mattes = self._small_mattes(each.behind, frames)
                 looked_at = frames[::FRAMES_PER_LOOK]
-                warnings += room_warnings(number, each, mattes, looked_at, fps)
+                label = f"Collage {number} in {self.name}"
+                warnings += room_warnings(label, each, mattes, looked_at, fps)
         return warnings
 
     def _small_mattes(self, thing: SoftObject, frames: range) -> NDArray[np.uint8]:
@@ -2565,9 +2566,10 @@ class Shoot:
             shot = shot_of(self.folder, place + 1, clip, cell.lands, "Cell")._replace(
                 holds_its_pictures=True
             )
-            part = self._cell_part(cell, size)
+            made = size[0] + size[0] % 2, size[1] + size[1] % 2
+            part = self._cell_part(cell, made)
             seen = object_in_shot(
-                self.folder, shot, cell.object, part, size, compose.PLAIN, on.fps
+                self.folder, shot, cell.object, part, made, compose.PLAIN, on.fps
             )
         return cell_edge(on, cell, size, grown, seen)
 

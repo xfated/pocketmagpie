@@ -28,7 +28,7 @@ def object_across(width, frames=10):
 
 
 def warned(shown, mattes):
-    return room_warnings(1, shown, mattes, range(len(mattes)), FPS)
+    return room_warnings("Collage 1", shown, mattes, range(len(mattes)), FPS)
 
 
 @pytest.mark.parametrize(("width", "says"), [(40, False), (60, True)])
