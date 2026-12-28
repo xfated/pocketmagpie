@@ -644,6 +644,20 @@ def test_a_name_too_long_for_the_disk_does_not_stop_the_list(tmp_path):
     assert {each["copy"] for each in pmag("grades", "list")["files"]} == {"none"}
 
 
+def test_moving_shows_a_grade_that_goes_away_during_the_video(folder, clip):
+    going = [{"at": 0, "value": 1}, {"at": 0.4, "value": 0}]
+    graded({clip(VIDEO): {"zones": [{"grade": GREYED, "amount": going}]}})
+    made = pmag("grades", "moving", clip(VIDEO), "--end", "0.6", "--count", "3")
+    [sheet] = made["files"]
+    first, _, last = np.array_split(cv2.imread(sheet)[24:].astype(int), 3, axis=1)
+    assert np.ptp(first, axis=-1).mean() < np.ptp(last, axis=-1).mean() / 2
+
+
+def test_moving_refuses_a_photo_and_a_time_outside_the_video(folder, clip):
+    assert "photo" in fails("grades", "moving", clip(JPEG))
+    assert "Fix:" in fails("grades", "moving", clip(VIDEO), "--start", "99")
+
+
 def test_compare_shows_one_file_before_and_after_side_by_side(folder, clip):
     graded({clip(VIDEO): {"grade": GREYED}})
     assert "--clip" in fails("grades", "sheet", "--compare")

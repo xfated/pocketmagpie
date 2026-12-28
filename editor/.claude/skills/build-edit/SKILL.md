@@ -120,7 +120,8 @@ The values here are made up. Only the keys are fixed.
   held together the same. It lines up what is far away. Things close to the camera still shift
   when it was carried along.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
-  everything around it. Use the grade skill for both, and for the look of the whole reel: grade
+  everything around it. A `color-grader` subagent sets both and the look of the whole reel
+  (the color-grader skill): give it the user's words, the plan's id and the workflow, and judge what it made. Grade
   before the first draft render, because a draft without its look can't be judged.
 - `then` is how the shot goes into the next one: `{"transition": "<name>", "length": <seconds>,
   "settings": {...}}`, with a name from `pmag transitions`. Take the one the plan describes. Left out,

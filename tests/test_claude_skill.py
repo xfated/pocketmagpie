@@ -26,20 +26,31 @@ def answer(result):
 
 
 def test_docs_prints_a_kit_skill_whole(pmag):
-    whole = (cli.KIT / ".claude/skills/grade/SKILL.md").read_text()
-    assert pmag("docs", "--skill", "grade").stdout.rstrip() == whole.rstrip()
-    assert answer(pmag("docs", "--skill", "grade", "--json"))["text"] == whole
+    skill = cli.KIT / ".claude/skills/color-grader"
+    whole = (skill / "SKILL.md").read_text()
+    assert pmag("docs", "--skill", "color-grader").stdout.rstrip() == whole.rstrip()
+    page = answer(pmag("docs", "--skill", "color-grader/masks", "--json"))["text"]
+    assert page == (skill / "masks.md").read_text()
 
 
-@pytest.mark.parametrize("args", [["nope"], ["../skills/grade"]])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["nope"],
+        ["../skills/color-grader"],
+        ["color-grader/nope"],
+        ["color-grader/../taste/SKILL"],
+    ],
+)
 def test_docs_refuses_a_skill_the_kit_does_not_have(pmag, args):
     refused = pmag("docs", "--skill", *args)
     assert refused.exit_code == 1
-    assert "Fix:" in refused.stderr and "grade-folder" in refused.stderr
+    assert "Fix:" in refused.stderr
+    assert "color-grader" in refused.stderr
 
 
 def test_docs_does_not_take_a_skill_with_for_editor(pmag):
-    assert "Fix:" in pmag("docs", "--skill", "grade", "--for-editor").stderr
+    assert "Fix:" in pmag("docs", "--skill", "color-grader", "--for-editor").stderr
 
 
 def test_add_twice_then_remove(pmag):
@@ -175,5 +186,5 @@ def test_the_added_skill_has_frontmatter_claude_code_reads(pmag):
 def test_every_command_the_skill_names_exists():
     known = set(re.findall(r"^### pmag (.+)$", cli.command_reference(), re.MULTILINE))
     text = cli.claude_skill.TEXT.read_text()
-    assert "pmag docs --skill grade-folder" in text
+    assert "color-grader/folder" in text
     assert not unknown(text, known)

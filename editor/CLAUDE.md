@@ -10,7 +10,7 @@ skill says how, and the other skills cover each part of the work.
   `pmag grades sheet`, the sheets of `pmag draft`, `pmag review-pack` and `pmag vet`, the `files` of `pmag frames --draft --whole`
   (for the `viewer`), the `storyboards`,
   `motion` sheets and `sheets` of `pmag reference`, and the `sheet` of `pmag reference parts` and `keep`.
-- Agree the brief before looking at footage, except for grade-folder, which makes no video.
+- Agree the brief before looking at footage, except to grade photos and videos themselves (color-grader), which makes no video.
   Plan the video before looking at any effect: a `planner` subagent makes the plan in plain words
   from the highlights, and you match it to the tools after that (pitch). When the brief's `director` is
   `editing_first`, an `editing-planner` makes it.

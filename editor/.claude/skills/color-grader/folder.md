@@ -1,24 +1,19 @@
----
-name: grade-folder
-description: Colour grade the photos and videos of a folder themselves and give back a graded copy of each, with no edit or reel. Use when the user asks to colour grade, colour correct, fix the colours of, relight with masks, or improve the look of all or some of their photos, pictures, clips or files, such as "color grade everything in this folder" or "make my trip photos look better". Not for shots of an edit, a cut or a reel; that is grade.
----
-
 # Grade a folder
 
 The user gets a graded copy of each photo and video, at its own size and length. No brief,
 song, pitch, notes or cut. You are the colourist: look at every file and decide its grade and
 masks yourself. The user shouldn't need to know a setting.
 
-The craft is in the **grade** skill: read it first, and follow its sections 1 to 4 and 6 for
-what to look for, white balance, exposure, matching, masks and judging. Only the commands differ:
+`SKILL.md`, `masks.md` and, for videos, `video.md` have the craft: what to look for, balance, masks and the checks.
+Only the commands differ:
 
-| In grade | Here |
+| In those pages | Here |
 | -- | -- |
 | `pmag contact-sheet --grade` | `pmag grades sheet --json` (all pages; or name clips) |
 | `pmag contact-sheet --grade --clip <n>` | `pmag grades sheet --clip c005 --json` |
 | `pmag scopes --clip <n>` | `pmag grades scopes c005 --json` |
 | `pmag edit grade` and `pmag edit zones` | `pmag grades set '<json>'` |
-| a draft and `pmag frames --draft` | `pmag grades sheet --clip c005 --compare --json`, before and after, large |
+| a draft and `pmag frames --draft` | `pmag grades sheet --clip c005 --compare --json`, before and after, large. For a video, `pmag grades moving c005 --json`: the graded video, picture after picture, with `--start`, `--end` and `--count` up to 48 |
 
 There is no reel here, so nothing about a crop, a pitch, a neighbour on screen or time on screen
 applies, and there is no reel grade, no look from `pmag luts` and no `colour_match`: you match the
@@ -60,10 +55,10 @@ give their clip names to every command.
 4. Look at the group with `pmag grades sheet c001 c002 c003 --json`. For each file with zones,
    check its masks on the `--clip` sheet too.
 
-- One grade covers a whole video. When its light changes on the way, as from outside to inside,
-  choose what suits every column of the `--clip` sheet, and tell the user that it is a compromise.
-- When a video cuts from one scene to another, one grade can't suit both. Grade the main scene, use
-  masks with a `key` that finds nothing in the other, and say so.
+- When the light changes on the way through a video, as from outside to inside, give zones keys in `amount`
+  (`video.md`), so that both ends look right.
+- When a video cuts from one scene to another, one grade can't suit both. Give each scene its zone, with two keys a frame
+  apart at the cut.
 - An `object` zone works on videos only; on a photo use `shape` or `key`. Set the zone first: the
   sheet's `warnings` print the `pmag cutouts` command to run.
 - Not every file needs masks. Use them where they earn it: a flat landscape, a glaring wall, a

@@ -1917,6 +1917,20 @@ def side_by_side(
     return _cells(cells, 2, size)
 
 
+def graded_moments(
+    folder: Folder, cut: Revision, planned: PlannedSize, times: Sequence[Seconds]
+) -> Picture:
+    [clip] = cut.clips
+    [file] = [each for each in clips(folder) if each.id == clip.file]
+    columns, box = _grid(len(times), planned.width, planned.height)
+    size = box[0], round(box[1] / 2) * 2
+    cells = [
+        (f"{time:.2f}s", clip_frame(folder, cut, planned, clip, file, size, time))
+        for time in times
+    ]
+    return _cells(cells, columns, size)
+
+
 def ungraded(clip: Clip) -> Clip:
     return clip.model_copy(update={"grade": Grade(), "zones": []})
 

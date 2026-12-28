@@ -2824,8 +2824,7 @@ def command_reference() -> str:
 
 
 def _print_skill(name: str, as_json: bool) -> None:
-    chat.refuse_unknown_skill(name)
-    text = (KIT / ".claude/skills" / name / "SKILL.md").read_text()
+    text = chat.kit_page(name).read_text()
     _print_every_row({"skill": name, "text": text}) if as_json else say(text)
 
 
@@ -2836,7 +2835,10 @@ def docs(
     ] = False,
     skill: Annotated[
         str | None,
-        typer.Option(help="Print one of the editor kit's skills, such as grade."),
+        typer.Option(
+            help="Print one of the editor kit's skills, such as color-grader, or a "
+            "page beside it, such as color-grader/masks."
+        ),
     ] = None,
     as_json: Json = False,
 ) -> None:
@@ -4670,6 +4672,25 @@ def sheet_of_files(
         made = file_grades.clip_sheet(folder, clip, count)
     else:
         made = file_grades.sheet(folder, clips or [], before_only=before)
+    if as_json:
+        _print_json(made.model_dump(mode="json"))
+        return
+    for line in [*made.warnings, *made.files]:
+        say(line)
+
+
+@graded.command("moving")
+def moving_file(
+    clip: str,
+    start: Annotated[float, typer.Option(min=0, help="Seconds into the video.")] = 0,
+    end: Annotated[
+        float | None, typer.Option(help="Stop here, not at the end of the video.")
+    ] = None,
+    count: Annotated[int, typer.Option(min=2, max=48, help="How many pictures.")] = 24,
+    as_json: Json = False,
+) -> None:
+    """Make one sheet of a graded video, picture after picture, to see that masks hold and that nothing jumps or flickers."""
+    made = file_grades.moving_sheet(announced_folder(), clip, start, end, count)
     if as_json:
         _print_json(made.model_dump(mode="json"))
         return

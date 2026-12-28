@@ -223,7 +223,7 @@ Make, or find, a short example video of a built-in effect or transition on pictu
 Make the command reference from the commands: print it, or write the kit's. With --skill, print a skill of the kit.
 
 - `--for-editor` (bool): Write the editor kit's reference.
-- `--skill` (str): Print one of the editor kit's skills, such as grade.
+- `--skill` (str): Print one of the editor kit's skills, such as color-grader, or a page beside it, such as color-grader/masks.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag approve
@@ -1671,7 +1671,7 @@ Grade every photo and video of the folder, outside any cut.
 
 ### pmag grades set
 
-Grade files. An entry replaces the grade of that file. Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit grade and the zones of pmag edit zones; shape.at is a second of the file. {} means looked at and fine as it is, and null forgets the file. If any entry is wrong, nothing changes. Only files with an entry are exported.
+Grade files. An entry replaces the grade of that file. Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit grade and the zones of pmag edit zones; shape.at and the at of an amount key are seconds of the file. {} means looked at and fine as it is, and null forgets the file. If any entry is wrong, nothing changes. Only files with an entry are exported.
 
 - `<grades>` (str, required): JSON, such as {"c001": {"grade": {"exposure": 0.3}}, "c002": {}}.
 - `--json` (bool): Print a short JSON result.
@@ -1692,6 +1692,16 @@ Make pictures of each file before and after its grade, whole, in pages.
 - `--clip` (str): One file, large: times across, and rows before, one for the mask of each zone (white is graded) and after.
 - `--count` (int range, default 4): With --clip: how many times of a video.
 - `--compare` (bool): With --clip: only before and after, side by side and large, at the middle of a video, without masks.
+- `--json` (bool): Print a short JSON result.
+
+### pmag grades moving
+
+Make one sheet of a graded video, picture after picture, to see that masks hold and that nothing jumps or flickers.
+
+- `<clip>` (str, required)
+- `--start` (float range): Seconds into the video.
+- `--end` (float): Stop here, not at the end of the video.
+- `--count` (int range, default 24): How many pictures.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag grades scopes
@@ -1804,7 +1814,7 @@ Grade the colours of a clip, or of the whole reel. 0 changes nothing, and option
 
 ### pmag edit zones
 
-Grade parts of a clip, at most 8. The list replaces the clip's zones, which are graded in order after its grade and before the reel's grade and the look. A zone is {name, grade, key, shape, object, invert}. grade takes the controls of pmag edit grade and is needed, with at least one of key, shape and object; where several are given, the zone is what all of them pick. invert grades everything else instead. key picks by colour: {light: [low, high], hue: [from, to], saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the footage: {points: [[x, y], ...], at, soft, follow}, the points as parts of the clip's whole picture, at the second of the clip they were drawn on, follow scene (moves as the picture does), inside (as what is inside it does) or none. To take in an edge of the picture fully, put the points beyond it, such as -0.2. object picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft, grow}. soft is the width of an edge, and grow moves it outwards. A zoned clip is pinned. Look at the masks with pmag contact-sheet --grade --clip <number>.
+Grade parts of a clip, at most 8. The list replaces the clip's zones, which are graded in order after its grade and before the reel's grade and the look. A zone is {name, grade, clarity, key, shape, object, invert, amount}. grade takes the controls of pmag edit grade. clarity, -1 to 1, is the contrast of details: above 0 brings out a subject, below 0 softens, such as a reflection. A zone needs grade or clarity, and at least one of key, shape and object unless it has clarity or keys in amount; where several are given, the zone is what all of them pick. invert grades everything else instead. key picks by colour: {light: [low, high], hue: [from, to], saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the footage: {points: [[x, y], ...], at, soft, follow}, the points as parts of the clip's whole picture, at the second of the clip they were drawn on, follow scene (moves as the picture does), inside (as what is inside it does) or none. To take in an edge of the picture fully, put the points beyond it, such as -0.2. object picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft, grow}. soft is the width of an edge, and grow moves it outwards. amount is how much of the grade is on, 0 to 1, or keys over time [{at, value, ease}], at the second of the clip as shape.at; with keys a zone may be the whole picture, so two zones going 1 to 0 and 0 to 1 give each end of a shot its own grade. A zoned clip is pinned. Look at the masks with pmag contact-sheet --grade --clip <number>.
 
 - `<clip>` (int, required): The number of the clip in the reel.
 - `<zones>` (str, required): A JSON list of zones. [] takes them all away.

@@ -164,7 +164,7 @@ run `pmag vet --json` until `left` is 0.
   under it.
 - The look the pitch chose is there in every shot on the sheet of shots, as strong as it was
   meant, and no shot is too dark or falls out of it. When the pitch changes the colours and
-  the draft doesn't show it, grade again (grade, "The look").
+  the draft doesn't show it, grade again (color-grader, `reel-look.md`).
 - The user can post it as it is. Name what looks unfinished or broken, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check
   that a caption which stays can be read over its busiest shot.

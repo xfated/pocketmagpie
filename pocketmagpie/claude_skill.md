@@ -19,10 +19,10 @@ The folder to grade is the working folder, unless the user names another.
 1. `pmag active --json` names the folder that PocketMagpie works on now. Note it. An error that no
    folder is open is fine.
 2. `pmag open <folder> --json` makes PocketMagpie work on your folder.
-3. `pmag docs --skill grade` and `pmag docs --skill grade-folder` print two guides. Read both
-   whole, then follow grade-folder. It takes the craft from grade: use the commands in
-   grade-folder's table, not the ones in grade. Only for an `object` mask, also read
-   `pmag docs --skill effects | sed -n '/^## Cut-outs/,$p'`.
+3. Read these guides whole, with `pmag docs --skill <name>`: `color-grader`, `color-grader/masks`,
+   `color-grader/folder`, and `color-grader/video` when there are videos. Follow color-grader/folder, and use the
+   commands in its table, not the ones of an edit. Only for an `object` mask, also read
+   `pmag docs --skill effects/cut-outs`.
 4. If step 1 named a different folder, run `pmag open` on it again when you finish or give up, and
    say so in one line.
 

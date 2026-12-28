@@ -388,7 +388,13 @@ def clip_sheet(folder: Folder, name: str, count: int) -> ClipSheet:
     return ClipSheet(files=[made.file], warnings=[], times=made.times, zones=made.zones)
 
 
-def compare_sheet(folder: Folder, name: str) -> Sheets:
+class DrawableFile(NamedTuple):
+    cut: Revision
+    planned: PlannedSize
+    warnings: list[str]
+
+
+def _shaped_like_itself(folder: Folder, name: str) -> DrawableFile:
     files = _files(folder)
     cut = _cut_of(files, _chosen(files, [name]), load_grades(folder))
     drawable, warnings = sheets.without_missing_cut_outs(
@@ -396,11 +402,37 @@ def compare_sheet(folder: Folder, name: str) -> Sheets:
     )
     video = files[name].video
     assert video
-    height = round(sheets.SHEET_PIXELS * video.height / video.width / 2) * 2
-    shaped_like_the_file = _planned(folder).model_copy(update={"height": height})
-    picture = sheets.side_by_side(folder, drawable, shaped_like_the_file, name)
+    width = _planned(folder).width
+    height = round(width * video.height / video.width / 2) * 2
+    shaped = _planned(folder).model_copy(update={"height": height})
+    return DrawableFile(drawable, shaped, warnings)
+
+
+def compare_sheet(folder: Folder, name: str) -> Sheets:
+    cut, planned, warnings = _shaped_like_itself(folder, name)
+    picture = sheets.side_by_side(folder, cut, planned, name)
     made = sheets.write_sheet(folder, f"file-{name}-compare.jpg", picture)
     return Sheets(files=[made], warnings=warnings)
+
+
+def moving_sheet(
+    folder: Folder, name: str, start: float, end: float | None, count: int
+) -> Sheets:
+    cut, planned, warnings = _shaped_like_itself(folder, name)
+    [clip] = cut.clips
+    file = _files(folder)[name]
+    if file.kind == "photo":
+        raise UserError(f"{name} is a photo, so nothing moves. Fix: pmag grades sheet")
+    last = min(clip.out, clip.out if end is None else end)
+    if start >= last:
+        raise UserError(
+            f"There is nothing from {start:g} to {last:g} s. Fix: give --start "
+            f"before --end, within the {clip.out:.2f} s of the video"
+        )
+    times = np.linspace(start, last, count, endpoint=False).round(3).tolist()
+    picture = sheets.graded_moments(folder, cut, planned, times)
+    path = sheets.write_sheet(folder, f"file-{name}-moving.jpg", picture)
+    return Sheets(files=[path], warnings=warnings)
 
 
 def file_scopes(
