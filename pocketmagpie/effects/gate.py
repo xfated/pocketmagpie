@@ -1,8 +1,10 @@
+from pathlib import Path
 from typing import Annotated, NamedTuple
 
 import numpy as np
 from pydantic import Field
 
+from pocketmagpie import colour
 from pocketmagpie.effects.base import (
     KEYED_COLOUR_HELP,
     Canvas,
@@ -14,6 +16,7 @@ from pocketmagpie.effects.base import (
     covered_frames,
     effect,
     layer_over_shot,
+    looped_still,
     shown_frames,
 )
 from pocketmagpie.keys import UNIT, Keyed, on_frames
@@ -148,6 +151,20 @@ def _window_mask(window: Window, size: tuple[int, int]) -> np.ndarray:
     round_parts = np.hypot.outer(down[rows], across[columns]) - window.corner
     mask[np.ix_(rows, columns)] = covered(round_parts)
     return mask
+
+
+def window_matte(
+    name: str, opening: Opening, size: tuple[int, int], fps: float, cache: Path
+) -> str:
+    made = cached_layer(
+        name,
+        [opening, size, fps, MASK_VERSION],
+        [(255 - gate_mask(opening, size)).tobytes()],
+        size,
+        fps,
+        cache,
+    )
+    return f"{colour.movie_filter(made)},{looped_still(fps)},format=gray"
 
 
 @effect(

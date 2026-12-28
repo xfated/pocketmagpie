@@ -5,6 +5,7 @@ from typing import NamedTuple
 
 from pocketmagpie import effects, mattes, timing, transitions
 from pocketmagpie.assemble import Clip, reel_starts
+from pocketmagpie.collage import Collage
 from pocketmagpie.compose import CarryingShot
 from pocketmagpie.insets import Inset
 from pocketmagpie.state import Seconds, frame_at
@@ -131,15 +132,43 @@ def object_problems(
         if not use.settings.get("object"):
             continue
         covered = effects.frames_between(use.from_, use.to, fps)
-        nearest = max(spans, key=partial(_shared_frames, covered))
-        if _shared_frames(covered, nearest) < len(covered):
+        if span := _where_to_keep_it(covered, spans, fps):
             problems.append(
                 f"effect {number}: {use.effect}: object needs the effect to stay inside "
-                "one shot, outside its transitions. Fix: keep it from "
-                f"{nearest.start / fps:.3f} to {nearest.stop / fps:.3f} s (shot "
-                f"{spans.index(nearest) + 1}), or leave object out"
+                f"one shot, outside its transitions. Fix: keep it {span}, or leave "
+                "object out"
             )
     return problems
+
+
+def behind_problems(
+    collages: Sequence[Collage],
+    counts: Sequence[int],
+    windows: Mapping[int, Joined],
+    fps: float,
+) -> list[str]:
+    spans = spans_without_windows(counts, windows)
+    problems = []
+    for number, shown in enumerate(collages, 1):
+        if not shown.behind:
+            continue
+        covered = effects.frames_between(shown.from_, shown.to, fps)
+        if span := _where_to_keep_it(covered, spans, fps):
+            problems.append(
+                f"collage {number}: behind needs the collage to stay inside one shot, "
+                f"outside its transitions. Fix: keep it {span}, or leave behind out"
+            )
+    return problems
+
+
+def _where_to_keep_it(covered: range, spans: Sequence[range], fps: float) -> str | None:
+    nearest = max(spans, key=partial(_shared_frames, covered))
+    if _shared_frames(covered, nearest) >= len(covered):
+        return None
+    return (
+        f"from {nearest.start / fps:.3f} to {nearest.stop / fps:.3f} s (shot "
+        f"{spans.index(nearest) + 1})"
+    )
 
 
 def last_shot_problem(clip: Clip) -> str | None:

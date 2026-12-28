@@ -243,8 +243,10 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   the shot there until they land. A collage is silent and shows at most 48 cells at once.
   A cell with a `box` instead of a column and row goes anywhere, over others and past the
   frame's edge. With `until` a cell ends early, so another clip can take its place. Cells
-  also take a `border` and a `flash`, and a keyed `scale` grows the whole collage slowly
-  from the middle (see the effects skill, **Clip windows**).
+  also take a `border`, a `flash`, `round` corners, a `soft` edge, or an `object` to show
+  only that thing of their clip. `grows` makes each cell larger from when it lands, away from
+  the point `around`; a keyed `scale` does it to the whole collage. With `behind` a cut-out
+  person or thing stands in front of it all. See the effects skill, **Clip windows**.
   `pmag build --json` answers with `cells[].boxes`, each cell's box per format, so a `flat`
   flash or a `tone` can cover one cell or, with the area's box, the whole grid.
   Send only `collages` to keep the rest, and `"collages": []` to remove them.

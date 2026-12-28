@@ -116,6 +116,7 @@ from pocketmagpie.steady import HELD, SMOOTHED, Held, Steadying
 from pocketmagpie.windows import (
     SHORTEST_WINDOW_FRAMES,
     Joined,
+    behind_problems,
     in_shot_problems,
     last_shot_problem,
     object_problems,
@@ -638,6 +639,9 @@ def _printed_collage(
             "highlight": shown.highlight and shown.highlight.model_dump(),
             "opens": shown.opens and shown.opens.model_dump(by_alias=True),
             "scale": shown.scale,
+            "grows": shown.grows,
+            "around": shown.around,
+            "behind": shown.behind,
             "cells": [
                 {
                     "clip": names[cell.file] or cell.shot,
@@ -655,6 +659,9 @@ def _printed_collage(
                     "freeze": cell.freeze,
                     "crops": cell.crops,
                     "picked": cell.picked,
+                    "round": cell.round,
+                    "soft": cell.soft,
+                    "object": cell.object,
                 }
                 for cell in shown.cells
             ],
@@ -787,11 +794,10 @@ def _checked(
         kept_insets = laid if laid is not None else old.insets if old else []
         problems += _outside_their_shots(folder, settings, clips, kept_insets)
     if not problems:
-        astray = _astray(folder, settings, clips, cuts, kept_effects)
-        if added is None:
-            warnings += astray
-        else:
-            problems += astray
+        by_effects = _astray(folder, settings, clips, cuts, kept_effects)
+        by_collages = _behind_astray(folder, settings, clips, cuts, kept)
+        (warnings if added is None else problems).extend(by_effects)
+        (warnings if gathered is None else problems).extend(by_collages)
     if problems:
         raise UserError("; ".join(problems))
     if length < 1:
@@ -1803,6 +1809,19 @@ def _astray(
         return []
     joins = _joins(folder, settings, clips, cuts)
     return object_problems(uses, joins.counts, joins.windows, joins.fps)
+
+
+def _behind_astray(
+    folder: Folder,
+    settings: ProjectSettings,
+    clips: list[Clip],
+    cuts: list[float],
+    collages: list[collage.Collage],
+) -> list[str]:
+    if not any(each.behind for each in collages):
+        return []
+    joins = _joins(folder, settings, clips, cuts)
+    return behind_problems(collages, joins.counts, joins.windows, joins.fps)
 
 
 def _unjoinable(

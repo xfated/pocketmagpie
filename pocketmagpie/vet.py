@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, Field, ValidationError
 from pocketmagpie import collage, effects, mattes, moves, shape_follow, zones
 from pocketmagpie.assemble import Clip, Revision, load_revision
 from pocketmagpie.beat_cuts import CutOnBeat, cuts_of
-from pocketmagpie.collage import Cell, Collage
+from pocketmagpie.collage import Cell, Collage, reads_cut_outs
 from pocketmagpie.cutout_checks import TEXT_LENGTH
 from pocketmagpie.cutouts import cutout_inputs
 from pocketmagpie.effects import Use, magpie
@@ -382,8 +382,10 @@ def fingerprint_of(reel: Reel, place: Place) -> str:
         removed = measured(getattr(cut, kind)[number])
     with_settings = [*(use.settings for use in uses)]
     with_settings += [clip.then.settings for _, clip in joins]
-    cut_out = any(zone.object for zone in zoned) or any(
-        each.get("object") for each in with_settings
+    cut_out = (
+        any(zone.object for zone in zoned)
+        or any(each.get("object") for each in with_settings)
+        or any(reads_cut_outs(each) for each in collages)
     )
     slid = None
     if place.off_by is not None:
