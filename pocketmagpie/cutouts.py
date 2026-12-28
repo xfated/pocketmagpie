@@ -62,14 +62,16 @@ HALF = 127
 TIME_EPSILON = 1e-6
 TIME_DIGITS = 6
 PLACE_DIGITS = 6
-ALONG_VERSION = 2
+ALONG_VERSION = 3
 # The model draws its cut-outs about 5 pixels coarse at 640 on the long edge, which rounds
 # the corners of a roof. Guided filters with these numbers brought them back to the edge
 # seen in the picture, on the sails of the Sydney Opera House.
 ALONG_EDGE = 1280
 ALONG_REACHES = (1 / 128, 1 / 160, 1 / 256)
 ALONG_LEAST_FIT = 0.4
-ALONG_FLAT_AREAS = 1e-5
+# Lower follows noise in the colours, so the edge trembles: ten cut-outs from real clips changed
+# a tenth more from frame to frame at 1e-5.
+ALONG_FLAT_AREAS = 4e-4
 LEFT_OUT_HEIGHTS = 1 / 160
 
 Point = tuple[float, float]
@@ -734,9 +736,9 @@ def load_along_the_picture(path: Path, proxy: Path, video: Video) -> SavedCutout
     if not along_path.exists():
         size = fit(video.width, video.height, ALONG_EDGE)
         first, total = round(rough.start * rough.fps), len(rough.present)
-        pictures = pictures_of(proxy, size, first, total, rough.fps, "gray")
+        pictures = pictures_of(proxy, size, first, total, rough.fps)
         mattes = (
-            along_the_picture(rough.matte(number), picture[..., 0])
+            along_the_picture(rough.matte(number), picture)
             for number, picture in enumerate(pictures)
         )
         found = [np.packbits(each) if each.any() else None for each in mattes]
@@ -748,31 +750,94 @@ def load_along_the_picture(path: Path, proxy: Path, video: Video) -> SavedCutout
 def along_the_picture(
     matte: NDArray[np.uint8], picture: NDArray[np.uint8]
 ) -> NDArray[np.bool_]:
-    light = np.asarray(picture / np.float32(255), np.float32)
-    enlarged = cv2.resize(matte, light.shape[::-1], interpolation=cv2.INTER_LINEAR)
+    height, width, _ = picture.shape
+    enlarged = cv2.resize(matte, (width, height), interpolation=cv2.INTER_LINEAR)
     inside = np.asarray(enlarged / np.float32(255), np.float32)
-    for reach in ALONG_REACHES:
-        pixels = max(1, round(reach * max(light.shape)))
-        inside = np.asarray(_guided(inside, light, pixels) > 0.5, np.float32)
-    return np.asarray(inside > 0)
+    reaches = [max(1, round(reach * max(height, width))) for reach in ALONG_REACHES]
+    found = np.asarray(inside > 0.5)
+    box = _box_round_the_edge(inside, 2 * (sum(reaches) + max(reaches)))
+    if box is None:
+        return found
+    colours = np.asarray(picture[box] / np.float32(255), np.float32)
+    near = inside[box]
+    products = colours[..., _FIRST] * colours[..., _SECOND]
+    for reach in reaches:
+        near = np.asarray(_guided(near, colours, products, reach) > 0.5, np.float32)
+    found[box] = near > 0
+    return found
+
+
+_FIRST, _SECOND = np.triu_indices(3)
+
+
+def _summed(channels: NDArray[np.float32]) -> NDArray[np.float32]:
+    ones = np.ones((1, 3), np.float32)
+    return np.asarray(cv2.transform(channels, ones), np.float32)
+
+
+def _varies(values: NDArray[np.float32], side: int) -> NDArray[np.bool_]:
+    window = np.ones((side, side), np.uint8)
+    return np.asarray(cv2.dilate(values, window) != cv2.erode(values, window))
+
+
+def _box_round_the_edge(
+    inside: NDArray[np.float32], margin: int
+) -> tuple[slice, slice] | None:
+    edge = _varies(inside, 3)
+    if not edge.any():
+        return None
+    left, top, wide, high = cv2.boundingRect(edge.astype(np.uint8))
+    return (
+        slice(max(0, top - margin), top + high + margin),
+        slice(max(0, left - margin), left + wide + margin),
+    )
 
 
 def _guided(
-    inside: NDArray[np.float32], light: NDArray[np.float32], reach: int
+    inside: NDArray[np.float32],
+    colours: NDArray[np.float32],
+    products: NDArray[np.float32],
+    reach: int,
 ) -> NDArray[np.float32]:
+    side = 2 * reach + 1
+
     def around(values: NDArray[np.float32]) -> NDArray[np.float32]:
-        side = 2 * reach + 1
         return np.asarray(cv2.boxFilter(values, -1, (side, side)), np.float32)
 
-    mean_light, mean_inside = around(light), around(inside)
-    together = around(light * inside) - mean_light * mean_inside
-    light_varies = around(light * light) - mean_light**2 + ALONG_FLAT_AREAS
+    mean_colour, mean_inside = around(colours), around(inside)
+    together = (
+        around(colours * inside[..., None]) - mean_colour * mean_inside[..., None]
+    )
+    mixed = _varies(inside, side)
+    means = mean_colour[mixed]
+    covariances = around(products)[mixed] - means[:, _FIRST] * means[:, _SECOND]
+    covariances[:, _FIRST == _SECOND] += ALONG_FLAT_AREAS
+    follows_colour = np.zeros_like(colours)
+    follows_colour[mixed] = _solved(covariances, together[mixed])
+    otherwise = mean_inside - _summed(follows_colour * mean_colour)
+    guided = _summed(around(follows_colour) * colours) + around(otherwise)
     inside_varies = around(inside * inside) - mean_inside**2 + ALONG_FLAT_AREAS
-    follows_light = together / light_varies
-    otherwise = mean_inside - follows_light * mean_light
-    guided = around(follows_light) * light + around(otherwise)
-    fit_here = around(together * follows_light) / around(inside_varies)
+    fit_here = around(_summed(together * follows_colour)) / around(inside_varies)
     return np.asarray(np.where(fit_here > ALONG_LEAST_FIT, guided, inside), np.float32)
+
+
+def _solved(
+    upper_triangles: NDArray[np.float32], values: NDArray[np.float32]
+) -> NDArray[np.float32]:
+    a, b, c, d, e, f = upper_triangles.T.astype(np.float64)
+    x, y, z = values.T.astype(np.float64)
+    first, second, third = d * f - e * e, c * e - b * f, b * e - c * d
+    fourth, fifth, sixth = a * f - c * c, b * c - a * e, a * d - b * b
+    determinant = np.maximum(a * first + b * second + c * third, 1e-20)
+    solved = np.stack(
+        [
+            first * x + second * y + third * z,
+            second * x + fourth * y + fifth * z,
+            third * x + fifth * y + sixth * z,
+        ],
+        axis=-1,
+    )
+    return np.asarray(solved / determinant[:, None], np.float32)
 
 
 def resized(matte: NDArray[np.uint8], size: tuple[int, int]) -> NDArray[np.uint8]:

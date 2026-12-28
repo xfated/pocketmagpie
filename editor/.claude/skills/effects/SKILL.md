@@ -96,6 +96,10 @@ names is explained in the list, `pmag effects` or `pmag transitions`.
   corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an
   inset only: string (a line that something pulls), subject (a real object) and tones (the bright,
   dark or one-coloured parts of its picture, such as all but the sky).
+- **What stands before a sky:** for a mountain, building or trees before an even, clear sky, try tones by
+  colour first, with `invert`. With clouds, or a thing coloured like its background, use a subject
+  cut-out. For one tree, use both: subject as `matte`, tones with `invert` as `within`, so that the sky
+  between its leaves goes too.
 - **Drawn over the shot:** flare, flat (a colour), gate, grid, light_leak, magpie, map, overlay (a
   picture), paper, path (any line), rain, screen, shape, text, trace (the outline of a real thing).
 - **Change the picture:** blur, colour_map, echo, erase, fade, flicker, glitch, glow, grain, halftone, lens,
