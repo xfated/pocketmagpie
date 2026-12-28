@@ -1,7 +1,6 @@
 import hashlib
 import json
 import shutil
-import sys
 from pathlib import Path
 
 import pytest
@@ -253,11 +252,11 @@ def test_another_model_path_or_transcriber_hears_the_clips_again(folder):
     assert len(named.calls) == 2
 
 
-def test_a_mac_hears_again_what_was_heard_with_the_shorter_window(folder, monkeypatch):
+def test_words_heard_with_a_shorter_window_are_heard_again(folder, monkeypatch):
     fake = Fake(HEARD)
-    monkeypatch.setattr(sys, "platform", "linux")
-    run(folder, fake)
-    monkeypatch.setattr(sys, "platform", "darwin")
+    with monkeypatch.context() as patch:
+        patch.setattr(captions, "hearing_key", lambda by: [by.name, str(by.model)])
+        run(folder, fake)
     assert not run(folder, fake).reused
     assert len(fake.calls) == 4
 
@@ -415,6 +414,7 @@ def test_it_cuts_the_sound_and_runs_whisper_cli_for_word_times(tmp_path):
     assert call[call.index("-of") + 1] == str(scratch.resolve() / "words")
     assert {"-ojf", "-nfa", "-np"} <= set(call)
     assert call[call.index("-mc") + 1] == "0"
+    assert "-ac" not in call
     assert call_more["timeout"] > 9
     assert [(s.start, s.end, s.text) for s in found] == [
         (0.5, 1.2 + 1.7, "London, calling"),
@@ -425,55 +425,6 @@ def test_it_cuts_the_sound_and_runs_whisper_cli_for_word_times(tmp_path):
         (0.5, "London,"),
         (1.2, "calling"),
     ]
-
-
-@pytest.mark.parametrize(
-    ("platform", "length", "steps"),
-    [
-        *(("linux", 1, 300), ("linux", 11, 800), ("linux", 24.9, 1495)),
-        *(("linux", 25, 0), ("linux", 60, 0), ("darwin", 1, 0)),
-    ],
-)
-def test_only_linux_hears_a_short_sound_with_a_shorter_window(
-    tmp_path, monkeypatch, platform, length, steps
-):
-    monkeypatch.setattr(sys, "platform", platform)
-    runner = Calls(SUNG)
-    whisper_cli(tmp_path, runner).transcribe(
-        tmp_path / "a.mov", 3, 3 + length, "en", scratch_of(tmp_path)
-    )
-    args = runner.calls[-1][1]
-    assert args[args.index("-ac") + 1] == str(steps)
-
-
-def said_again(times):
-    return words_file(
-        segment(word(" oh", 1.0), *(word(" no", 2.0) for _ in range(times))),
-        language="id",
-    )
-
-
-@pytest.mark.parametrize(
-    ("times", "length", "heard_with"),
-    [
-        (5, 9, [("auto", "700"), ("id", "0")]),
-        (4, 9, [("auto", "700")]),
-        (5, 40, [("auto", "0")]),
-    ],
-)
-def test_a_short_sound_whose_words_repeat_is_heard_again_with_the_whole_window(
-    tmp_path, monkeypatch, times, length, heard_with
-):
-    monkeypatch.setattr(sys, "platform", "linux")
-    runner = Calls(said_again(times), SUNG)
-    found = whisper_cli(tmp_path, runner).transcribe(
-        tmp_path / "a.mov", 0, length, None, scratch_of(tmp_path)
-    )
-    asked = [args for name, args, _ in runner.calls if name == "whisper-cli"]
-    assert [
-        (args[args.index("-l") + 1], args[args.index("-ac") + 1]) for args in asked
-    ] == heard_with
-    assert ("calling" in found[0].text) is (len(heard_with) == 2)
 
 
 @pytest.fixture
