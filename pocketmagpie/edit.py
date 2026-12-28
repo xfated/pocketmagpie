@@ -57,7 +57,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.colour import Grade, look_path
 from pocketmagpie.effects import magpie
-from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, Mask
+from pocketmagpie.effects.base import UNION_TAGS, Blend, Colour, MadeBy, Mask
 from pocketmagpie.effects.blur import AMOUNT as BLUR_AMOUNT
 from pocketmagpie.effects.halftone import Print
 from pocketmagpie.flicker import RemoveFlicker
@@ -319,7 +319,7 @@ class Laid(State):
         default=None,
         description="{colour, seconds}: the inset starts as a flat colour (white) for "
         "this long (0.04 s, at most 1) and then shows as itself; {} takes both "
-        "defaults. With a subject matte each piece flashes from when it lands, "
+        "defaults. With a subject or boxes matte each piece flashes from when it lands, "
         "and with cells the whole inset does at each landing. Drawn over fill. "
         "Refused with an inverted subject matte, unless it has cells.",
     )
@@ -379,6 +379,13 @@ class Laid(State):
         "that shot is seen, transitions included. Left out: it stays where it is, over "
         "the transition.",
     )
+    made_by: MadeBy | None = Field(
+        default=None,
+        description="join or pop: pmag edit join and edit pop write it on the insets "
+        "they add, and with --replace take out only insets that carry it. Keep it on "
+        "an inset that you change. It does not change the picture. Left out: made by "
+        "hand.",
+    )
     out: float | None = Field(
         default=None,
         ge=0,
@@ -403,6 +410,12 @@ class Added(State):
     from_: Time | None = Field(default=None, alias="from")
     to: Time | None = None
     settings: dict[str, Any] = Field(default_factory=dict)
+    made_by: MadeBy | None = Field(
+        default=None,
+        description="join or pop: pmag edit join and edit pop write it on the grid "
+        "lines they add, and with --replace take out only lines that carry it. Keep it "
+        "on an effect that you change.",
+    )
 
     @field_validator("effect")
     @classmethod
@@ -536,6 +549,7 @@ def printed_effect(use: effects.Use, to: float, beats: Beats | None) -> dict[str
         facts["from"] = use.from_
     facts["to"] = to
     facts["settings"] = defaults.model_dump(mode="json", exclude_defaults=True)
+    facts["made_by"] = use.made_by
     return Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
 
 
@@ -680,6 +694,7 @@ def _printed_inset(
         "grade": inset.grade,
         "print": inset.print,
         "in_shot": inset.in_shot,
+        "made_by": inset.made_by,
         "crops": inset.crops,
         "moves": [_shown(use, inset.from_, fps) for use in inset.moves],
         "out": round(out, 6),
@@ -1010,7 +1025,14 @@ def _effects(
             except (ValueError, UserError) as error:
                 problems.append(f"{label}: {each.effect}: {error}")
                 continue
-            found.append(effects.Use(effect=each.effect, settings=settings, **times))
+            found.append(
+                effects.Use(
+                    effect=each.effect,
+                    settings=settings,
+                    made_by=each.made_by,
+                    **times,
+                )
+            )
     return found
 
 
@@ -1240,9 +1262,11 @@ def _refused(each: Laid, label: str) -> str | None:
 
 def _unseen_flash(each: Laid) -> str | None:
     matte = each.matte
-    if not (each.flash and matte and matte.invert) or matte.cells:
+    if not (each.flash and matte and matte.invert):
         return None
-    if not mattes.cut_from_the_inset(matte.matte):
+    if matte.cells and mattes.cut_from_the_inset(matte.matte):
+        return None
+    if not mattes.landing_finder(matte.matte):
         return None
     return (
         f"the flash would never show, because invert hides what the {matte.matte} "
@@ -1550,6 +1574,7 @@ def _inset(
             "grade": each.grade,
             "print": each.print,
             "in_shot": each.in_shot,
+            "made_by": each.made_by,
             "crops": each.crops,
         }
     )

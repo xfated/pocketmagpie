@@ -134,10 +134,32 @@ def tiles(
         return _scattered(on, turns, count, spread, strips, strip_share)
     if _beyond_expression(turns) or strips > 1:
         return _from_table(on, turns, columns, rows, spread, strips, strip_share)
-    column = f"floor(X/{on.width / columns:.9f})"
-    row = f"floor(Y/{on.height / rows:.9f})"
-    start = start_expression(turns, column, row, columns, rows)
-    return grey_frames(on, f"255*{_opened(on, start, spread)}")
+    start = start_expression(turns, "X", "Y", columns, rows)
+    one_pixel_a_tile = on._replace(width=columns, height=rows)
+    drawn = grey_frames(one_pixel_a_tile, f"255*{_opened(on, start, spread)}")
+    return _blown_up(on, drawn, columns, rows)
+
+
+def _blown_up(on: Window, drawn: str, columns: int, rows: int) -> str:
+    # swscale's neighbor scaling puts tile edges pixels off (ffmpeg 6.1), so maps say
+    # which tile each pixel shows.
+    across = np.floor(np.arange(on.width) / float(f"{on.width / columns:.9f}"))
+    down = np.floor(np.arange(on.height) / float(f"{on.height / rows:.9f}"))
+    maps = {
+        "across": np.tile(across, (on.height, 1)),
+        "down": np.tile(down[:, None], (1, on.width)),
+    }
+    named = f"{on.label}_{hashlib.sha256(drawn.encode()).hexdigest()[:8]}"
+    sources = [
+        f"{colour.movie_filter(_table_file(on.cache, levels.astype(np.uint16)))},"
+        f"format=gray16le,loop=loop={on.frames - 1}:size=1,settb=expr=1/{on.fps:.6f},"
+        f"setpts=N[{named}_{name}]"
+        for name, levels in maps.items()
+    ]
+    joined = f"[{named}_tiles][{named}_across][{named}_down]remap"
+    # remap states no frame rate, without which a later tpad puts its frames wrong.
+    joined += f",setpts=N/({on.fps:.6f}*TB),fps={on.fps:.6f},trim=end_frame={on.frames}"
+    return ";".join([f"{drawn}[{named}_tiles]", *sources, joined])
 
 
 def _beyond_expression(turns: Turns) -> bool:
@@ -226,7 +248,7 @@ def _from_table(
 def _scattered(
     on: Window, turns: Turns, count: int, spread: float, strips: int, share: float
 ) -> str:
-    blocks = _blocks(count, turns.seed, on.width / on.height)
+    blocks = random_blocks(count, turns.seed, on.width / on.height)
     centres = [((b.left + b.right) / 2, (b.top + b.bottom) / 2) for b in blocks]
     groups = list(batched(ranked_points(turns, centres), turns.together))
     last = max(len(groups) - 1, 1)
@@ -247,7 +269,7 @@ def _pixels(start: float, end: float, size: int) -> slice:
     return slice(round(start * size), round(end * size))
 
 
-def _blocks(count: int, seed: int, aspect: float) -> list[Block]:
+def random_blocks(count: int, seed: int, aspect: float) -> list[Block]:
     chance = random.Random(seed)
     blocks = [Block(0.0, 0.0, 1.0, 1.0)]
     while len(blocks) < count:

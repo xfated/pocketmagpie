@@ -17,6 +17,9 @@ from pocketmagpie.keys import UNIT, Key, Keyed, expression
 MINIMUM_HALF_LINE = 0.5
 LINE = Keyed(0, 0.2)
 NO_LINE = "1e9"
+# Chosen against the thin half seen lines of skilled grid edits.
+THIN_LINE = 0.001
+HALF_SEEN = 0.5
 # A line drawn up to exactly a pixel lost or gained that row with the last digit of the time.
 EDGE_SLACK_PIXELS = 0.01
 DrawFrom = Literal["start", "end", "middle"]

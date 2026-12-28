@@ -1,5 +1,4 @@
 import hashlib
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -7,8 +6,9 @@ from pydantic import ValidationError
 
 from contracts.checks import EDGE, WINDOW_FRAMES, decode, window_of
 from pocketmagpie import mattes
-from pocketmagpie.mattes.tiles import _table_file
-from pocketmagpie.order import Position, Turns, landing_groups
+from pocketmagpie.mattes.base import grey_frames
+from pocketmagpie.mattes.tiles import _opened, _table_file
+from pocketmagpie.order import Position, Turns, landing_groups, start_expression
 
 
 def opened(cache, **settings):
@@ -86,14 +86,27 @@ OLD_SETTINGS = [
 STORED_FIELDS = {"columns", "rows", "order", "seed", "stagger", "x", "y"}
 
 
+def drawn_a_pixel_at_a_time(on, given):
+    width, height = on.width / given.columns, on.height / given.rows
+    start = start_expression(
+        Turns(given.order, given.seed, given.x, given.y),
+        f"floor(X/{width:.9f})",
+        f"floor(Y/{height:.9f})",
+        given.columns,
+        given.rows,
+    )
+    return grey_frames(on, f"255*{_opened(on, start, min(given.stagger, 0.999))}")
+
+
 @pytest.mark.parametrize(("settings", "digest"), OLD_SETTINGS)
 def test_settings_from_before_the_new_orders_draw_and_save_as_they_did(
-    settings, digest
+    settings, digest, library
 ):
-    tool = mattes.MATTES["tiles"]
-    on = window_of(Path("/cache"))
-    graph = tool.make(on, **dict(tool.settings.model_validate(settings)))
-    assert hashlib.sha256(graph.encode()).hexdigest()[:16] == digest
+    given = mattes.MATTES["tiles"].settings.model_validate(settings)
+    before = drawn_a_pixel_at_a_time(window_of(library), given)
+    assert hashlib.sha256(before.encode()).hexdigest()[:16] == digest
+    pictures = decode(["-filter_complex", before])[..., 0]
+    assert np.array_equal(opened(library, **settings), pictures)
     assert set(mattes.check("tiles", settings)) == STORED_FIELDS
 
 
@@ -117,7 +130,14 @@ def first_white(levels):
 
 @pytest.mark.parametrize(
     "settings",
-    [{"order": "random", "seed": 7}, {"order": "spiral"}, {"order": "from", "x": 0.1}],
+    [
+        {"order": "random", "seed": 7},
+        {"order": "spiral"},
+        {"order": "from", "x": 0.1},
+        {"order": "snake"},
+        {"order": "diagonal"},
+        {"order": "rings", "x": 0.1, "y": 0.9},
+    ],
 )
 def test_the_tiles_open_in_the_order_that_a_collage_lands_in(library, settings):
     frames = opened(library, columns=4, rows=3, stagger=0.95, **settings)

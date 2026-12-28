@@ -1,4 +1,4 @@
-**Clip windows**, one long shot of a person that fills up with small clips of the trip: they land round them faster and faster, change on their own, and end up covering nearly the whole frame. For an opening or a recap of a place, a day or a year. A `collages` entry of cells with a `box`, `background` null, and a slow `scale`:
+**Clip windows**, one long shot of a person or a thing that fills up with small clips: they land round it faster and faster, change on their own, and end up covering nearly the whole frame. For an opening or a recap of a place, a day or a year. A `collages` entry of cells with a `box`, `background` null, and a slow `scale`:
 **Needs:** one calm shot that runs for the whole time (5 to 12 s) with a person or thing in the middle, and about 45 different moments for 10 s. No moment twice; one long clip can give two that look different. With fewer moments make it shorter: 20 fill 5 s.
 **Not** when the clips should hang behind the person (**Wall of clips behind someone**), when the shot itself is busy, when the video already has a grid or many insets, or when each clip needs time to be understood.
 **Fill it up:**

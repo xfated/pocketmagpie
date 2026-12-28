@@ -12,7 +12,7 @@ from pocketmagpie.mattes.base import grey_frames, progress
 from pocketmagpie.transitions.base import Window
 
 NAMES = list(mattes.MATTES)
-NOT_OPENING = {"gate", "text", "subject", "string", "tones"}
+NOT_OPENING = {"gate", "text", "subject", "string", "tones", "boxes"}
 EXAMPLES = [
     (name, n)
     for name in NAMES

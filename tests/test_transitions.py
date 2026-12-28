@@ -22,7 +22,7 @@ from pocketmagpie.sheets import first_frame, whole_frames, whole_grid
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
 from pocketmagpie.transitions import Then, Window, graph
-from pocketmagpie.transitions.reveal import MatteUse
+from pocketmagpie.transitions.reveal import MINIMUM_HALF_LINE, MatteUse, _line_pixels
 
 FPS = 30
 SIZE = 320 * 180
@@ -688,14 +688,14 @@ TWO_TILES = {
 }
 
 
-def flashed(frames, seconds=2 / FPS):
+def flashed(cache, frames, seconds=2 / FPS):
     flash = {"colour": "#00ff00", "seconds": seconds}
     then = Then(
         transition="reveal",
         length=frames / FPS,
         settings={"matte": TWO_TILES, "flash": flash},
     )
-    drawn = graph(then, Window(64, 64, FPS, frames, Path(".")))
+    drawn = graph(then, Window(64, 64, FPS, frames, cache))
     shots = [
         f"color=c={colour}:s=64x64:r={FPS},format=gbrp,trim=end_frame={frames}[{name}]"
         for name, colour in (("a", "red"), ("b", "blue"))
@@ -708,16 +708,16 @@ def flashed(frames, seconds=2 / FPS):
     ]
 
 
-def test_a_flashing_tile_shows_the_colour_before_the_next_shot():
-    shown = flashed(12)
+def test_a_flashing_tile_shows_the_colour_before_the_next_shot(tmp_path):
+    shown = flashed(tmp_path, 12)
     assert shown[0] == ["a", "a"]
     assert ["b", "flash"] in shown
     assert shown[-1] == ["b", "b"]
 
 
 @pytest.mark.parametrize("frames", [2, 3])
-def test_a_reveal_as_short_as_its_flash_still_ends_on_the_next_shot(frames):
-    shown = flashed(frames, seconds=1)
+def test_a_reveal_as_short_as_its_flash_still_ends_on_the_next_shot(frames, tmp_path):
+    shown = flashed(tmp_path, frames, seconds=1)
     assert len(shown) == frames
     assert "flash" in shown[0] + shown[1]
     assert shown[-1] == ["b", "b"]
@@ -730,3 +730,55 @@ def test_a_reveal_without_flash_saves_and_draws_what_it_did():
     drawn = graph(then, Window(32, 32, FPS, 12, Path(".")))
     assert drawn.endswith(",format=gbrp[m];[a][b][m]maskedmerge")
     assert "tpad" not in drawn and "split" not in drawn
+
+
+def test_a_grid_line_on_half_a_pixel_is_still_a_pixel_wide():
+    widths = {
+        stop - first
+        for length, cells in ((270, 8), (270, 12), (900, 8))
+        for first, stop in _line_pixels(length, cells, MINIMUM_HALF_LINE)
+    }
+    assert min(widths) == 1
+
+
+@pytest.mark.parametrize(
+    ("lines", "levels"), [({}, [0, 1, 1, 0]), ({"lines": False}, [0, 0, 0, 0])]
+)
+def test_a_reveal_of_cells_draws_their_grid_lines_between_its_ends(
+    lines, levels, tmp_path
+):
+    then = Then(
+        transition="reveal",
+        length=4 / FPS,
+        settings={
+            "matte": {"matte": "wipe"},
+            "cells": {"columns": 2, "rows": 1} | lines,
+        },
+    )
+    drawn = graph(then, Window(64, 64, FPS, 4, tmp_path))
+    shots = [
+        f"color=c=red:s=64x64:r={FPS},format=gbrp,trim=end_frame=4[{name}]"
+        for name in ("a", "b")
+    ]
+    pictures = rgb_frames(["-filter_complex", f"{';'.join(shots)};{drawn}"], 64, 64)
+    assert [int(row[32, 1] > 60) for row in pictures[:, 32]] == levels
+    assert pictures[:, 32, 16, 1].max() < 60
+
+
+def test_the_lines_of_a_reveal_take_their_colour(tmp_path):
+    then = Then(
+        transition="reveal",
+        length=4 / FPS,
+        settings={
+            "matte": {"matte": "wipe"},
+            "cells": {"columns": 2, "rows": 1, "line_colour": "#00ff00"},
+        },
+    )
+    drawn = graph(then, Window(64, 64, FPS, 4, tmp_path))
+    shots = [
+        f"color=c=black:s=64x64:r={FPS},format=gbrp,trim=end_frame=4[{name}]"
+        for name in ("a", "b")
+    ]
+    pictures = rgb_frames(["-filter_complex", f"{';'.join(shots)};{drawn}"], 64, 64)
+    red, green, blue = pictures[1, 32, 32].astype(int)
+    assert green > 90 > max(red, blue)

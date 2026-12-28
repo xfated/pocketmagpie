@@ -32,8 +32,10 @@ from pocketmagpie import (
     effects_fit,
     eyes,
     file_grades,
+    grid_lines,
     health,
     inbox,
+    joins,
     localmodel,
     machine,
     maps,
@@ -41,6 +43,7 @@ from pocketmagpie import (
     moves,
     pipeline,
     places,
+    pops,
     recipe_apply,
     recommend,
     reference_parts,
@@ -204,7 +207,9 @@ from pocketmagpie.sheets import (
     draft_sheet,
     edit_sheet,
     frame_sheet,
+    look_pairs,
     moments_to_check,
+    newest_landings,
     places_left,
     reference_frames,
     scene_sheet,
@@ -237,6 +242,8 @@ from pocketmagpie.sound.sight import ClipSounds, every_clip, seen_timeline
 from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     CLEANABLE,
+    LEAST_LOOK_SIDE,
+    MOST_LOOK_SIDE,
     MOST_PATHS,
     Brief,
     Config,
@@ -2157,7 +2164,9 @@ def build(
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
     speed, freeze, sound, clean, low_cut, steady, remove_flicker, crops, moves, matte,
     within, matte_over, window, fill, flash, shadow, paint, outline, blend, grade,
-    print, in_shot}. `from` and `to` are reel times, `in` is a number or "follow" (where
+    print, in_shot, made_by}. `made_by` is written by pmag edit join and edit pop on their insets and grid lines, whose
+    --replace takes out only the insets that carry it: give it back as printed, and leave
+    it out of an inset made by hand. `from` and `to` are reel times, `in` is a number or "follow" (where
     the inset before it of the same clip ended), and `box` is
     {x, y, width, height, scale, opacity, rotation, motion_blur, soft}: x and y are the centre
     and width and height are parts of the frame, so two boxes of width 0.5 are side by
@@ -2178,7 +2187,7 @@ def build(
     (black, white or #rrggbb) shows that flat colour in place of the picture, so with a
     `matte` it is a silhouette. `flash` {colour, seconds} starts the inset as a flat
     colour (white, 0.04 s; {} takes both) before it shows as itself; with a `subject`
-    matte each piece flashes from when it lands. `paint` {kind, tier,
+    or `boxes` matte each piece flashes from when it lands. `paint` {kind, tier,
     subject, canvas, line, sketch, brush, loose, relief, hold, seed} draws a frozen
     inset's picture by hand over its time, the subject first and the background last,
     over the shot or on a plain `canvas` colour ({} takes the defaults); it is refused
@@ -2616,7 +2625,7 @@ def effects_fit_(
             f"{', '.join(get_args(effects_fit.Place))}; a stretch is a whole part of "
             "the video. For a join, shot is how the first shot ends and next how the "
             "second begins, each at its time in its clip, so that the measured camera "
-            "movement counts too. Always give subject and cut_out; leave out any other that is none or no. A shot has "
+            "movement counts too. Always give subject and cut_out; leave out any other that is none or no. Give face, parts, detail and place when you can tell: they say what an effect suits. A shot has "
             f"{effects_fit.words_for_a_shot()}. job is what the plan wants the move to do, "
             f"left out when the plan doesn't say: {effects_fit.listed(effects_fit.JOBS)}. has takes "
             f"{effects_fit.listed(effects_fit.HAS)}. Words over a join are a moment of their own: a join has words only when a word opens into the next shot. With words, give behind too, what lies "
@@ -2646,7 +2655,7 @@ def effects_fit_(
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only where its condition holds. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects, the formats and the clips stay the same. Names and words are data."""
+    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only where its condition holds. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. suits says what kinds of picture an effect looks good on. An effect that looks wrong on what a shot shows is left out; one that they love stays, with a warning. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects, the formats and the clips stay the same. Names and words are data."""
     found = effects_fit.fit(
         announced_folder(), moments, likes or [], dislikes or [], video_type or []
     )
@@ -2674,7 +2683,7 @@ def effects_fit_(
 
 
 def _say_details(row: dict[str, Any]) -> None:
-    for key in ("condition", "guide", "use"):
+    for key in ("warning", "condition", "guide", "use"):
         if key in row:
             said = str(row[key]).replace("\n", "\n      ")
             say(f"    {key}: {said}")
@@ -3160,6 +3169,367 @@ def edit_typing(
         return
     where = f"{done.alternative}, revision {done.revision}"
     say(f"Zoomed on {len(done.bursts)} bursts with {done.taps} taps. Now at {where}.")
+
+
+def _say_replaced(replaced: list[joins.Replaced], dry_run: bool) -> None:
+    if not replaced:
+        return
+    listed = ", ".join(f"inset {each.inset} ({each.clip})" for each in replaced)
+    say(f"{'Would take' if dry_run else 'Took'} out {listed}.")
+
+
+LinesOption = Annotated[
+    bool | None,
+    typer.Option(
+        "--lines/--no-lines",
+        help="Thin grid lines over the whole picture. On if left out when the pieces "
+        "are a grid (grid:, or objects with --cells).",
+    ),
+]
+LineColour = Annotated[str, typer.Option(help="white, black or #rrggbb.")]
+LinesAround = Annotated[
+    float,
+    typer.Option(
+        min=0,
+        help="Seconds the grid lines show before the first piece and after the last "
+        "change.",
+    ),
+]
+Loose = Annotated[
+    float,
+    typer.Option(
+        min=0,
+        max=1,
+        help="With --cells: how much of the thing's surroundings shows round it, a "
+        "part of a cell.",
+    ),
+]
+
+
+def _say_grid_lines(lines: list[dict[str, Any]]) -> None:
+    for each in lines:
+        say(f"Grid lines from {each['from']:g} to {each['to']:g} s.")
+
+
+@edits.command("join")
+def edit_join(
+    number: Annotated[
+        int, typer.Argument(help="The number of the shot before the cut.")
+    ],
+    pieces: Annotated[
+        str,
+        typer.Option(
+            help=f"What lands: {joins.PIECES_HELP}. {joins.SQUARE_CELLS_HELP}"
+        ),
+    ],
+    box: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="With boxes: x,y,width,height, centre and parts of the frame."
+        ),
+    ] = None,
+    at: Annotated[
+        list[str] | None,
+        typer.Option(help="With objects: x,y of a point on a thing of the next shot."),
+    ] = None,
+    of: Annotated[
+        joins.ObjectKind, typer.Option(help="With objects: what the points are on.")
+    ] = "things",
+    cells: Annotated[
+        str | None,
+        typer.Option(
+            help="With objects: round them to a grid, such as 9x16, or 8 for square "
+            "cells."
+        ),
+    ] = None,
+    order: Annotated[
+        joins.JoinOrder | None,
+        typer.Option(
+            help="Which land first. left starts at the left. given: as listed. Left "
+            "out: left for strips, top for rows, snake for grid, random for blocks, "
+            "given for boxes and objects."
+        ),
+    ] = None,
+    from_: Annotated[
+        str, typer.Option("--from", help="With rings: the point x,y they start at.")
+    ] = "0.5,0.5",
+    seed: Annotated[
+        int, typer.Option(min=0, help="Another seed, other blocks and random order.")
+    ] = 0,
+    reverse: Annotated[bool, typer.Option(help="Turn the order around.")] = False,
+    together: Annotated[int, typer.Option(min=1, help="How many land at once.")] = 1,
+    every: Annotated[
+        str,
+        typer.Option(
+            help="When they land: hits (the last song hits before the cut), seconds "
+            "apart such as 0.08, or reel times and beats such as 3.5,12b, one for each "
+            "landing."
+        ),
+    ] = joins.HITS,
+    flash: Annotated[
+        str | None,
+        typer.Option(help="A colour each piece flashes as it lands. Left out: none."),
+    ] = None,
+    flash_seconds: Annotated[
+        float | None, typer.Option(help="How long it flashes, 0.04 if left out.")
+    ] = None,
+    show: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="clip@seconds: a piece shows this other clip in place of the next "
+            "shot. Given more than once, the landings take them in turn."
+        ),
+    ] = None,
+    stays: Annotated[
+        str | None,
+        typer.Option(
+            help="x,y of a person or thing of the shot before the cut, which stays in "
+            "front of the pieces until the cut."
+        ),
+    ] = None,
+    stays_of: Annotated[
+        joins.ObjectKind, typer.Option(help="What the point of --stays is on.")
+    ] = "things",
+    still: Annotated[
+        bool,
+        typer.Option(
+            help="Freeze the pieces: on the next shot's first frame, or with --show "
+            "each other clip at its time."
+        ),
+    ] = False,
+    replace: Annotated[
+        bool,
+        typer.Option(help="Take out the insets that an earlier join put on this cut."),
+    ] = False,
+    lines: LinesOption = None,
+    line_colour: LineColour = "white",
+    lines_around: LinesAround = grid_lines.AROUND_SECONDS,
+    gap: Annotated[
+        float | None,
+        typer.Option(
+            min=0,
+            max=0.1,
+            help="Makes each piece a little smaller, so that thin lines show between "
+            "pieces until the whole shot arrives: a part of the frame's "
+            f"height. {joins.BRICK_GAP} for bricks and 0 for others, if left out.",
+        ),
+    ] = None,
+    gap_colour: Annotated[
+        str,
+        typer.Option(
+            help="With a gap: white, black or #rrggbb. auto: the flash's colour, so "
+            "lines and flash are one; without a flash white on a dark next shot and "
+            "black on a bright one. none: the old shot shows through, which looks "
+            "ragged where it is busy. --show leaves the old shot there."
+        ),
+    ] = joins.CONTRASTING,
+    loose: Loose = joins.LOOSE_CELL_PART,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print the insets and change nothing.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Join two shots piece by piece: pieces of the next shot land before the cut.
+
+    Mix the blocks: what lands (--pieces), in which order, when (--every), with a flash
+    or not, and what stays in front. A grid gets thin grid lines unless --no-lines. The
+    times and places are worked out, and written as insets of a new revision. The join
+    itself becomes a cut. Covering pieces end with the last one on the cut; boxes,
+    objects and --show end with the whole next shot on the cut. When covering pieces are
+    frozen and flash, those still flashing at the cut stay until their flash ends, and
+    the others go at the cut. With a gap and --every in seconds, covering pieces that
+    flash all land that much earlier, so that the last flash ends on the cut. Cut-outs
+    for objects and --stays are made by pmag draft, or by the pmag cutouts commands a
+    render prints.
+
+    pmag edit join 3 --pieces strips:6 --flash white
+
+    pmag edit join 3 --pieces grid:8 --order rings --every 0.034 --flash white --flash-seconds 0.1
+
+    pmag edit join 3 --pieces bricks:4x9 --order rings --every 0.08 --flash white
+
+    pmag edit join 3 --pieces grid:3x5 --order rings --from 0.5,0.3 --every 0.08
+
+    pmag edit join 3 --pieces objects --at 0.3,0.6 --at 0.7,0.5 --stays 0.5,0.7 --stays-of people
+    """
+    wanted = joins.Wanted(
+        pieces,
+        box or [],
+        at or [],
+        of,
+        cells,
+        order,
+        from_,
+        seed,
+        reverse,
+        together,
+        every,
+        flash,
+        flash_seconds,
+        show or [],
+        stays,
+        stays_of,
+        still,
+        replace,
+        lines,
+        line_colour,
+        lines_around,
+        gap,
+        gap_colour,
+        loose,
+    )
+    done = joins.join(announced_folder(), number, wanted, dry_run)
+    if as_json:
+        _print_json(done.model_dump(mode="json", exclude_none=True))
+        return
+    for warning in done.warnings:
+        say(f"Warning: {warning}")
+    _say_replaced(done.replaced, dry_run)
+    listed = ", ".join(map(str, done.insets))
+    if dry_run:
+        say(f"Would add {len(done.insets)} insets:")
+        for each in [*(done.added or []), *done.lines]:
+            say(json.dumps(each))
+        return
+    where = f"{done.alternative}, revision {done.revision}"
+    _say_grid_lines(done.lines)
+    say(f"Joined at {done.cut:g} s with insets {listed}. Now at {where}.")
+
+
+@edits.command("pop")
+def edit_pop(
+    number: Annotated[
+        int, typer.Argument(help="The number of the shot in the reel, from 1.")
+    ],
+    pieces: Annotated[
+        str, typer.Option(help=f"What gets its picture back: {joins.PIECES_HELP}.")
+    ],
+    box: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="With boxes: x,y,width,height, centre and parts of the frame."
+        ),
+    ] = None,
+    at: Annotated[
+        list[str] | None,
+        typer.Option(help="With objects: x,y of a point on a thing of the shot."),
+    ] = None,
+    of: Annotated[
+        joins.ObjectKind, typer.Option(help="With objects: what the points are on.")
+    ] = "things",
+    cells: Annotated[
+        str | None,
+        typer.Option(
+            help="With objects: round them to a grid, such as 9x16. The cells of a "
+            "piece that goes off go with it at once."
+        ),
+    ] = None,
+    seed: Annotated[int, typer.Option(min=0, help="Another seed, other blocks.")] = 0,
+    steps: Annotated[
+        str | None,
+        typer.Option(
+            help="Which pieces are on in each step: / between steps, + within one, - "
+            "for none, all for all, such as '1 / - / 1+3 / all'. Pieces are numbered "
+            "as given, a grid in reading order. Left out: each alone in turn, once."
+        ),
+    ] = None,
+    start: Annotated[
+        str | None,
+        typer.Option(
+            help="When the shot goes dull: reel seconds or a beat such as 8b. Left "
+            "out: the shot's start."
+        ),
+    ] = None,
+    every: Annotated[
+        str,
+        typer.Option(
+            help="When the steps begin: hits (the song hits from the start on), "
+            "seconds apart such as 0.2, or reel times and beats such as 3.5,12b, one "
+            "for each step and one more, when the whole shot comes back."
+        ),
+    ] = joins.HITS,
+    rest: Annotated[
+        str,
+        typer.Option(
+            help="What the shot is where no piece is on: dull, grey, dark, or a "
+            "colour such as black or #c8102e."
+        ),
+    ] = pops.DULL,
+    flash: Annotated[
+        str | None,
+        typer.Option(
+            help="A colour each piece flashes as it comes on. Left out: none."
+        ),
+    ] = None,
+    flash_seconds: Annotated[
+        float | None, typer.Option(help="How long it flashes, 0.04 if left out.")
+    ] = None,
+    replace: Annotated[
+        bool,
+        typer.Option(
+            help="Take out what an earlier pop put on this shot: its insets, dulling "
+            "and grid lines."
+        ),
+    ] = False,
+    lines: LinesOption = None,
+    line_colour: LineColour = "white",
+    lines_around: LinesAround = grid_lines.AROUND_SECONDS,
+    loose: Loose = joins.LOOSE_CELL_PART,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Print what would be added only.")
+    ] = False,
+    as_json: Json = False,
+) -> None:
+    """Pop parts of one shot: it goes dull, and pieces of it get their picture back.
+
+    The pieces go on, off and on again in steps, then the whole shot is back. Pieces are
+    any objects, boxes or blocks of the shot itself. Written as one effect under the
+    insets that dulls the shot and one inset of the same shot over it, in a new revision.
+    On a grid it also writes grid lines, unless --no-lines.
+    Cut-outs for objects are made by pmag draft, or by the pmag cutouts commands a render
+    prints.
+
+    pmag edit pop 2 --pieces objects --at 0.3,0.6 --at 0.7,0.5 --every 0.2
+
+    pmag edit pop 2 --pieces grid:3x3 --steps '1+9 / 5 / - / 3+7 / all' --rest black
+    """
+    wanted = pops.Wanted(
+        pieces,
+        box or [],
+        at or [],
+        of,
+        cells,
+        seed,
+        steps,
+        start,
+        every,
+        rest,
+        flash,
+        flash_seconds,
+        replace,
+        lines,
+        line_colour,
+        lines_around,
+        loose,
+    )
+    done = pops.pop(announced_folder(), number, wanted, dry_run)
+    if as_json:
+        _print_json(done.model_dump(mode="json", exclude_none=True))
+        return
+    for warning in done.warnings:
+        say(f"Warning: {warning}")
+    _say_replaced(done.replaced, dry_run)
+    if dry_run:
+        say("Would add:")
+        for each in [*(done.added or []), *done.lines]:
+            say(json.dumps(each))
+        return
+    where = f"{done.alternative}, revision {done.revision}"
+    _say_grid_lines(done.lines)
+    say(
+        f"Popped {len(done.steps)} steps, with the whole shot back at {done.back:g} s. "
+        f"Now at {where}."
+    )
 
 
 @edits.command("pin")
@@ -3931,9 +4301,9 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
-    to_fix lists what still fails a check. Each entry is a fault: something to fix or to have a reason for, never an error, and a brief or a pitch may still want it. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. The cut_short entries come last. what is one of: warning (a render warning, a move that shows past the edge of the picture, or light that could not be measured, listed once); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); darker (the light of the draft, measured in the middle of each shot, is on average lower than without its grades, zones, look and grading effects, which are tone, colour_map, vignette, glow and grain, by more than `checks.darker` of it; when it can't be measured, warnings says why); cut_short (see above; not when people is false); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number).
+    to_fix lists what still fails a check. Each entry is a fault: something to fix or to have a reason for, never an error, and a brief or a pitch may still want it. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. The cut_short entries come last. what is one of: warning (a render warning, a move that shows past the edge of the picture, or light that could not be measured, listed once, or landings that could not be measured); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); darker (the light of the draft, measured in the middle of each shot, is on average lower than without its grades, zones, look and grading effects, which are tone, colour_map, vignette, glow and grain, by more than `checks.darker` of it; when it can't be measured, warnings says why); cut_short (see above; not when people is false); piece_jumps (a whole shot arrives and the picture in the pieces that an inset had landed moves by more than `checks.piece_jump` of the frame's height, or is another picture; see pmag landings); piece_unseen (nothing is seen to change where pieces of an inset land); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number).
 
-    optional_notes lists counts that may be what the video wants; nothing has to be answered. Each entry has the same fields as one of to_fix. They come in this order, and what is one of: no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; there is no look, or it is at strength 0 or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); plain_run (more than `checks.plain_joins` joins in a row are plain cuts between clips, with no inset, collage, path, trace, shape, map, flare or light_leak on screen at them; a transition that fell back to a cut is one; at is the first of them; not checked while a reference is compared); off_beat_cuts (more than `checks.off_beat_cuts` hard cuts or transitions are more than 0.07 s from every beat of the song, where they feel early, in one entry; a cut in a stretch without beats, in the silence before the song or inside footage that runs on doesn't count; at is the first of them and shots are the shots that start at them; not checked while a reference is compared); hits_alone (more than `checks.hits_alone` song hits, see pmag hits, in a row with no cut and no transition, effect, inset, collage or cell starting or ending; moves inside a shot are not counted; detail names apart the hits between two beats, which fit an accent and not a cut; at is the first of the hits); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); overused_transition (one kind used more than `checks.transition_uses` times, cuts, mixes and dips not counted, a reveal counted by its matte; not checked while a reference is compared; at is the first use past the limit, and detail names the times); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles). In either list, more than 20 entries end with more, which counts the rest.
+    optional_notes lists counts that may be what the video wants; nothing has to be answered. Each entry has the same fields as one of to_fix. They come in this order, and what is one of: no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; there is no look, or it is at strength 0 or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); plain_run (more than `checks.plain_joins` joins in a row are plain cuts between clips, with no inset, collage, path, trace, shape, map, flare or light_leak on screen at them; a transition that fell back to a cut is one; at is the first of them; not checked while a reference is compared); off_beat_cuts (more than `checks.off_beat_cuts` hard cuts or transitions are more than 0.07 s from every beat of the song, where they feel early, in one entry; a cut in a stretch without beats, in the silence before the song or inside footage that runs on doesn't count; at is the first of them and shots are the shots that start at them; not checked while a reference is compared); hits_alone (more than `checks.hits_alone` song hits, see pmag hits, in a row with no cut and no transition, effect, inset, collage or cell starting or ending; moves inside a shot are not counted; detail names apart the hits between two beats, which fit an accent and not a cut; at is the first of the hits); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); piece_off_hit (a piece landing or a whole shot's arrival that ends a run is more than 0.07 s from the nearest song hit; see pmag landings); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); overused_transition (one kind used more than `checks.transition_uses` times, cuts, mixes and dips not counted, a reveal counted by its matte; not checked while a reference is compared; at is the first use past the limit, and detail names the times); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles). In either list, more than 20 entries end with more, which counts the rest.
     """
     folder = announced_folder()
     pack = make_review_pack(folder, watching.event_actions(folder))
@@ -3941,6 +4311,35 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
         _print_review_pack(pack, page)
         return
     _say_review_pack(pack)
+
+
+@app.command("landings")
+def landings_(page: Page = 1, as_json: Json = False) -> None:
+    """Measure in the newest draft whether the pieces of a join land on song hits, can be seen, and stay in place when their whole shot arrives.
+
+    It renders the draft first when it is not up to date. It counts insets with a boxes or subject matte, and window insets without a matte. An edit without any gives empty lists and renders nothing. Times are seconds of the reel.
+
+    landings has one entry for each inset and frame where pieces of it land: at, inset (its number, from 1, as in pmag build), pieces (how many land then), hit (the nearest song hit, see pmag hits), off_by (at minus hit, so minus means that it lands before the hit; both null without a song or hits), judged and seen. Landings and arrivals less than 0.15 s apart are one run, and only the last of a run is judged: a fast run matches the song as a run, not note by note. seen is true when the picture where the pieces are changes at that frame by checks.piece_seen levels of 255 more than it does in the frames just before, and null when that can't be told: the first frame, no saved cut-out, or the pieces on the first frame of a full-frame window that shows the shot it lies in, which look like that shot on purpose.
+
+    arrivals has one entry where a shot of the same file as an inset begins, and the inset ends within 2 frames of that cut or runs across it: at, shot, inset, hit, off_by and judged as above, then how well the pieces hand over to the whole shot. jump is how far in pixels of the draft the picture in the landed region moves between the last frame with the inset and the first without it (for an inset that stays on past the cut, at its end), beside its ordinary motion; dx and dy give it right and down, and share is jump as a part of the frame's height. It searches up to 5% of the height. The region leaves out pieces that still flash on the frame before the hand-over, what later insets cover, and the blended edge of a subject cut-out. same_picture false means that no shift matches, neither on its own nor about as well as the same picture does from frame to frame there: another picture, zoom or grade, or a move beyond the search, and jump is null. unmeasured says why nothing could be measured, such as a flat sky. rest is the seconds after the arrival until the next cut or landing.
+
+    In 4 skilled edits that were studied, pieces came 0.07 to 0.11 s apart, the last 10 to 70 ms before the hit, then 0.4 to 2 s of rest, and the whole shot arrived with no jump. pmag review-pack names a jump over checks.piece_jump of the height and a piece that is not seen in to_fix, and a judged landing more than 0.07 s from its hit in optional_notes.
+    """
+    found = newest_landings(announced_folder()).model_dump()
+    if as_json:
+        _print_page(found, page, "landings", "arrivals")
+        return
+    for each in found["landings"]:
+        say(
+            f"{each['at']:g} s  inset {each['inset']}  {each['pieces']} pieces  "
+            f"off_by {each['off_by']}  judged {each['judged']}  seen {each['seen']}"
+        )
+    for each in found["arrivals"]:
+        say(
+            f"{each['at']:g} s  shot {each['shot']} arrives over inset {each['inset']}  "
+            f"off_by {each['off_by']}  jump {each['jump']} px  "
+            f"same_picture {each['same_picture']}  rest {each['rest']:g} s"
+        )
 
 
 @app.command("request-tool")
@@ -5151,6 +5550,35 @@ def _say_unchecked_cutouts(cutouts: list[UncheckedCutout]) -> None:
     for each in cutouts:
         say(f"Cut-out of {each.clip}  {each.start:g}-{each.end:g} s: {each.sheet}")
         say(f"  Not checked yet: {check_command(each.id)}")
+
+
+@app.command("look-pairs")
+def look_pairs_(
+    side: Annotated[
+        int | None,
+        typer.Option(
+            min=LEAST_LOOK_SIDE,
+            max=MOST_LOOK_SIDE,
+            help="The longest side of each picture, in pixels. Left out: the setting "
+            "checks.look_side.",
+        ),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Show the middle frame of each shot without and with its look, as two pictures.
+
+    with is the frame of the draft of the current edit, in the first format. without is
+    the same frame drawn with no grades, zones, look, inset grades, nor effects that
+    only change how the picture looks. Words, zooms, cut-outs and insets are in both.
+    start and end are the seconds of the shot in the reel, at those of the frame.
+    """
+    found = look_pairs(announced_folder(), side)
+    if as_json:
+        _print_page(found.model_dump(), page, "shots")
+        return
+    for each in found.shots:
+        say(f"Shot {each.shot} at {each.at:g} s: {each.without}  {each.drawn_with}")
 
 
 @app.command()

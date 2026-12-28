@@ -1,6 +1,7 @@
 import random
 from collections import Counter
 from collections.abc import Callable, Sequence
+from types import NoneType
 from typing import Annotated, Any, Literal, NamedTuple, Self, get_args
 
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
@@ -58,6 +59,27 @@ Movement = Literal[
     "freezes",
     "stays_still",
     "only_sound",
+]
+Suit = Literal[
+    "faces",
+    "people",
+    "groups",
+    "animals",
+    "landscapes",
+    "city",
+    "buildings",
+    "water",
+    "sky",
+    "objects",
+    "food",
+    "vehicles",
+    "distinct_colours",
+    "lights",
+    "strong_lines",
+    "separate_parts",
+    "calm",
+    "messy_detail",
+    "anything",
 ]
 Has = Literal[
     "words",
@@ -135,6 +157,39 @@ MOVES: dict[Movement, str] = {
     "stays_still": "something simply stands there",
     "only_sound": "only something to hear",
 }
+ANYTHING: Suit = "anything"
+SUITS: dict[Suit, str] = {
+    "faces": "someone's face large in the picture",
+    "people": "people small, far or from behind",
+    "groups": "two or more people",
+    "animals": "an animal is the subject",
+    "landscapes": "land, sea or sky out in nature",
+    "city": "streets and skylines of a town",
+    "buildings": "a building, bridge or monument",
+    "water": "sea, river, pool or wet ground",
+    "sky": "mostly sky",
+    "objects": "a single thing",
+    "food": "food or drinks",
+    "vehicles": "a vehicle or its inside",
+    "distinct_colours": "a few strong, clearly different colours",
+    "lights": "lamps, neon or glints",
+    "strong_lines": "long clear lines",
+    "separate_parts": "parts that stand clearly apart, such as windows",
+    "calm": "few details",
+    "messy_detail": "leaves, crowds or clutter",
+    "anything": "any picture will do",
+}
+SUBJECT_SUITS: dict[str, Suit] = {
+    "people": "groups",
+    "animal": "animals",
+    "vehicle": "vehicles",
+    "food": "food",
+    "object": "objects",
+    "building": "buildings",
+    "water": "water",
+    "sky": "sky",
+}
+SCENERY_SUBJECTS = ("view", "building", "water", "sky")
 BEHIND: dict[Behind, str] = {
     "dark": "calm and dark or dim",
     "bright": "calm and bright",
@@ -149,6 +204,7 @@ HELPER = 1
 POINTS_FOR_A_NEED = 0.5
 POINTS_FOR_A_LIKED_LOOK = 2
 POINTS_FOR_THE_JOB = 2
+POINTS_FOR_A_SUITED_TAG = 0.5
 POINTS_LOST_FOR_A_REPEATED_LOOK = 0.5
 SECONDS_FROM_THE_CUT = 0.25
 ONE_INSTANT = 0.001
@@ -235,6 +291,22 @@ class Shown(State):
         default="no",
         description="someone or a vehicle close by passes across most of the picture",
     )
+    face: Literal["close", "small", "away", "none"] | None = Field(
+        default=None,
+        description="of the people shown. close: a face large in the picture. small: "
+        "small or far off. away: seen from behind. none: no face",
+    )
+    parts: YesNo = Field(
+        default="no",
+        description="parts that stand clearly apart, such as roofs, windows or stalls",
+    )
+    detail: Literal["calm", "messy"] | None = Field(
+        default=None,
+        description="calm: few details. messy: leaves, crowds or clutter",
+    )
+    place: Literal["nature", "city", "inside"] | None = Field(
+        default=None, description="where the picture was taken"
+    )
 
 
 class Shot(Shown):
@@ -273,12 +345,25 @@ class Entry(State):
     moves: list[Movement] = Field(min_length=1, max_length=3)
     bold: int = Field(ge=HELPER, le=3)
     plain: str = Field(min_length=1)
+    suits: list[Suit] = Field(default_factory=lambda: [ANYTHING], min_length=1)
+    wrong_on: list[Suit] = Field(default_factory=list)
+    not_because: str = ""
+    on: Side | None = None
+
+    @model_validator(mode="after")
+    def _keeps_anything_alone(self) -> Self:
+        if "anything" in self.wrong_on or (
+            "anything" in self.suits and len(self.suits) > 1
+        ):
+            raise ValueError("anything stands alone, and only in suits")
+        return self
 
 
 class Match(NamedTuple):
     score: float
     moment: Moment
     why: list[str]
+    warning: str = ""
 
 
 Matches = dict[str, Match]
@@ -294,11 +379,50 @@ EXAMPLE = (
 )
 
 
+def _values_of(annotation: Any) -> tuple[str, ...]:
+    if NoneType in get_args(annotation):
+        annotation, _ = get_args(annotation)
+    return get_args(annotation)
+
+
 def words_for_a_shot() -> str:
     return "; ".join(
-        f"{name} ({', '.join(get_args(field.annotation))}): {field.description}"
+        f"{name} ({', '.join(_values_of(field.annotation))}): {field.description}"
         for name, field in Shown.model_fields.items()
     )
+
+
+def tags_of(shot: Shown) -> set[Suit]:
+    shown: dict[Suit, bool] = {
+        "faces": shot.face == "close",
+        "people": shot.face in ("small", "away")
+        or (shot.face == "none" and _is_a_person(shot)),
+        "landscapes": shot.place == "nature" and shot.subject in SCENERY_SUBJECTS,
+        "city": shot.place == "city" and shot.subject in SCENERY_SUBJECTS,
+        "water": shot.water != "none",
+        "distinct_colours": shot.colours == "many",
+        "lights": shot.light in ("lamps", "neon", "glints"),
+        "strong_lines": shot.lines == "yes",
+        "separate_parts": shot.parts == "yes",
+        "calm": shot.detail == "calm",
+        "messy_detail": shot.detail == "messy",
+    }
+    subject = SUBJECT_SUITS.get(shot.subject)
+    return {tag for tag, is_shown in shown.items() if is_shown} | (
+        {subject} if subject else set()
+    )
+
+
+def _is_a_person(shot: Shown) -> bool:
+    return shot.subject in ("person", "people")
+
+
+def _is_a_person_seen_somehow(shot: Shown) -> bool:
+    return _is_a_person(shot) and shot.face is None
+
+
+def _wrong_however_the_face_is_seen(entry: Entry) -> bool:
+    return {"faces", "people"} <= set(entry.wrong_on)
 
 
 def listed(meanings: dict[Any, str]) -> str:
@@ -392,6 +516,23 @@ def _seen(folder: Folder, moment: Moment) -> Seen:
     return seen
 
 
+def _shots_it_plays_on(entry: Entry, moment: Moment) -> list[Shot]:
+    shots: dict[Side, Shot] = {"shot": moment.shot}
+    if moment.next:
+        shots["next"] = moment.next
+    return [shots[entry.on]] if entry.on in shots else list(shots.values())
+
+
+def _warning(entry: Entry, shots: list[Shot]) -> str:
+    tags = set().union(*map(tags_of, shots))
+    wrong = [tag for tag in entry.wrong_on if tag in tags]
+    if not wrong and _wrong_however_the_face_is_seen(entry):
+        wrong = ["people"] if any(map(_is_a_person_seen_somehow, shots)) else []
+    if not wrong:
+        return ""
+    return entry.not_because or f"Not for {', '.join(wrong)}"
+
+
 def _match(
     entry: Entry, moment: Moment, seen: Seen, liked_looks: set[str]
 ) -> Match | None:
@@ -421,28 +562,35 @@ def _match(
     liked = [f"they like {look}" for look in entry.looks if look in liked_looks]
     has = [f"has {each}" for each in entry.has]
     job = [f"job: {moment.job}"] if moment.job in entry.jobs else []
+    shots = _shots_it_plays_on(entry, moment)
+    tags = set().union(*map(tags_of, shots))
+    suited = [tag for tag in entry.suits if tag in tags]
+    suits = [f"suits {tag}" for tag in suited]
     score = (
         POINTS_FOR_A_NEED * (len(needed) + len(has))
+        + POINTS_FOR_A_SUITED_TAG * len(suited)
         + len(asked)
         + (POINTS_FOR_A_LIKED_LOOK if liked else 0)
         + (POINTS_FOR_THE_JOB if job else 0)
     )
-    why = list(dict.fromkeys([*job, *liked, *needed, *asked, *has, *unknown]))
-    return Match(score, moment, why)
+    why = list(dict.fromkeys([*job, *liked, *needed, *asked, *suits, *has, *unknown]))
+    return Match(score, moment, why, _warning(entry, shots))
 
 
 def _row(
     name: str, entry: Entry, match: Match, has_both_shapes: bool
 ) -> dict[str, Any]:
     only_for = [f"only for the {entry.shape} format"] if entry.shape else []
+    warning = {"warning": match.warning} if match.warning else {}
     return {
         "at": match.moment.at,
         "name": name,
         "plain": entry.plain,
         "why": match.why + (only_for if has_both_shapes else []),
         "bold": entry.bold,
+        "suits": entry.suits,
         "recipe": effect_recipes.recipe_row(name, entry.plain)["recipe"],
-    }
+    } | warning
 
 
 def _picked_in_turn(
@@ -627,11 +775,12 @@ def fit(
             for name in offered
             if not is_too_small_alone(name, moment)
             and (match := _match(entries[name], moment, what, liked_looks))
+            and (name in loved_names or not match.warning)
         }
         for moment, what in zip(moments, seen, strict=True)
     ]
     loved = {
-        name: max(at_moments, key=lambda match: match.score)
+        name: max(at_moments, key=lambda match: (not match.warning, match.score))
         for name in offered
         if name in loved_names
         and (at_moments := [matches[name] for matches in fitting if name in matches])
@@ -654,7 +803,9 @@ def fit(
             if (moment.place == "join") == joins
         ]
         loved_here = sum(
-            (match.moment.place == "join") == joins and is_a(kind, name)
+            (match.moment.place == "join") == joins
+            and is_a(kind, name)
+            and not match.warning
             for name, match in loved.items()
         )
         wanted = max(at_least - loved_here, LEAST_OTHERS, of_a_moment * len(others))
@@ -688,7 +839,9 @@ def fit(
         return [
             moment
             for moment, matches in zip(moments, fitting, strict=True)
-            if name in matches and matches[name].score >= weakest_score_at(moment)
+            if name in matches
+            and not matches[name].warning
+            and matches[name].score >= weakest_score_at(moment)
         ]
 
     def rows(matches: Matches) -> list[dict[str, Any]]:
@@ -712,7 +865,10 @@ def fit(
         )
 
     def has_an_effect(moment: Moment, matches: Matches) -> bool:
-        return any(name in loved and is_a("effect", name) for name in matches) or any(
+        return any(
+            name in loved and is_a("effect", name) and not match.warning
+            for name, match in matches.items()
+        ) or any(
             match.moment is moment
             or any(served is moment for served in moments_served_as_well(name))
             for kind in ("transitions", "effects")

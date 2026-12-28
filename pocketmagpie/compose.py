@@ -10,7 +10,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from pocketmagpie import colour, inset_canvas, mattes, moves, shadows, steady, timing
-from pocketmagpie.cutouts import HALF, cut_out_size, load_saved
+from pocketmagpie.cutouts import HALF, cut_out_size
 from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
     Blend,
@@ -44,8 +44,9 @@ from pocketmagpie.mattes.subject import (
     Piece,
     cut_out_places,
     dilated,
-    landings,
+    load_each_once,
     saved_paths,
+    shown_on,
 )
 from pocketmagpie.project import BEHIND_BLUR, Framing, Look
 from pocketmagpie.proxies import proxy_size, reads_original
@@ -1306,11 +1307,16 @@ def _matte_of_the_picture(
 
 
 def _made_matte(
-    on: Placed, scene: Scene, size: tuple[int, int], mask: Mask, label: str
+    on: Placed,
+    scene: Scene,
+    size: tuple[int, int],
+    mask: Mask,
+    label: str,
+    flash: int | None = None,
 ) -> str:
     skipped = on.first - on.layer.first
     cache = scene.folder.state / "cache/effects"
-    source = _source(on, scene, skipped=0)
+    source = _source(on, scene, skipped=0, flash=flash)
     drawn = matte_frames(mask, size, scene.fps, source.frames, cache, label, source)
     return (
         f"{drawn},trim=start_frame={skipped}:end_frame={skipped + on.stop - on.first},"
@@ -1379,7 +1385,7 @@ def _source(on: Placed, scene: Scene, skipped: int, flash: int | None = None) ->
         own_frames,
         skipped,
         flash,
-        partial(_cut_out_on_frame, scene),
+        partial(cut_out_on_frame, scene),
         inset.playback._replace(
             making_run_up=on.layer.playback.making_run_up,
             between_starts_at=on.layer.playback.between_starts_at,
@@ -1427,21 +1433,28 @@ class BoxOnFrame(NamedTuple):
     grown: tuple[float, float]
 
 
-def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> BoxOnFrame:
-    largest = box_pixels(inset, scene.frame, inset.box.drawn_scale())
-    shown = list(largest)
+def box_rectangle(
+    inset: Inset, frame_size: tuple[int, int], fps: float, frame: int
+) -> tuple[int, int, int, int]:
+    shown = list(box_pixels(inset, frame_size, inset.box.drawn_scale()))
     if isinstance(inset.box.scale, list):
-        scale = on_frames(inset.box.scale, scene.fps, SCALE)(frame)
+        scale = on_frames(inset.box.scale, fps, SCALE)(frame)
         shown = [
             _scaled_edge_on_frame(edge, scale)
-            for edge in box_pixels(inset, scene.frame, 1)
+            for edge in box_pixels(inset, frame_size, 1)
         ]
     left, top = (
-        math.trunc(edge * on_frames(keys, scene.fps, POSITION)(frame) - box / 2)
+        math.trunc(edge * on_frames(keys, fps, POSITION)(frame) - box / 2)
         for edge, keys, box in zip(
-            scene.frame, (inset.box.x, inset.box.y), shown, strict=True
+            frame_size, (inset.box.x, inset.box.y), shown, strict=True
         )
     )
+    return left, top, shown[0], shown[1]
+
+
+def _box_on_frame(inset: Inset, scene: Scene, frame: int) -> BoxOnFrame:
+    largest = box_pixels(inset, scene.frame, inset.box.drawn_scale())
+    left, top, *shown = box_rectangle(inset, scene.frame, scene.fps, frame)
     wide, high = (now / full for now, full in zip(shown, largest, strict=True))
     return BoxOnFrame((left, top), (wide, high))
 
@@ -1487,7 +1500,7 @@ def _on_the_frame(
     return np.asarray((warped > HALF) & seen, bool)
 
 
-def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
+def cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
     layer = next((each for each in scene.inset_layers if each.number == number), None)
     if layer is None:
         return lambda frame: None
@@ -1499,7 +1512,7 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
     )
     settings = inset.matte.settings
     pieces = [Piece.model_validate(each) for each in settings["pieces"]]
-    cuts = [load_saved(path) for path in saved_paths(on, source, pieces)]
+    cuts = load_each_once(saved_paths(on, source, pieces))
     numbers = [cut_out_places(on, source, cut) for cut in cuts]
     size = box_pixels(inset, scene.frame, inset.box.drawn_scale())
     framing = _framing(inset, file, scene, inset.crops.get(scene.format), size)
@@ -1511,7 +1524,7 @@ def _cut_out_on_frame(scene: Scene, number: int) -> CutOutOnFrame:
         landed = [
             cut.matte(shown[frame - layer.first])
             for piece, cut, shown in zip(pieces, cuts, numbers, strict=True)
-            if frame >= max(frame_at(piece.lands, scene.fps), layer.first)
+            if shown_on(piece, frame, layer.first, scene.fps)
         ]
         if not landed:
             return None
@@ -1630,6 +1643,13 @@ def _outlined(
     return painted, grown
 
 
+def _without_hold(mask: Mask) -> Mask:
+    if not mask.cells:
+        return mask
+    cells = mask.cells.model_copy(update={"hold": 0})
+    return mask.model_copy(update={"cells": cells})
+
+
 def _flashed(
     picture: str,
     on: Placed,
@@ -1644,12 +1664,12 @@ def _flashed(
     frames = inset.flash.frames(scene.fps)
     skipped = on.first - on.layer.first
     paint = flat_colour(inset.flash.colour)
-    cut_out = (
-        inset.matte
-        if inset.matte and mattes.cut_from_the_inset(inset.matte.matte)
-        else None
+    mask = inset.matte
+    finder = mattes.landing_finder(mask.matte) if mask else None
+    pieced = mask if finder else None
+    landed = (
+        finder(pieced.settings, inset.from_, scene.fps) if finder and pieced else [0]
     )
-    landed = landings(cut_out.settings, inset.from_, scene.fps) if cut_out else [0]
     flashes = [
         range(max(landing - skipped, 0), landing + frames - skipped)
         for landing in landed
@@ -1657,11 +1677,17 @@ def _flashed(
     ]
     if not flashes:
         return picture
-    if not cut_out or cut_out.cells:
+    cut_out = pieced is not None and mattes.cut_from_the_inset(pieced.matte)
+    if not pieced or (cut_out and pieced.cells):
         painted = [f"{paint}:{enabled_on(each, scene.fps)}" for each in flashes]
         return ",".join([picture, *painted])
-    matte = _cut_out_matte(on, scene, size, framing, file, cut_out, frames)
     label = f"inset{number}"
+    if cut_out:
+        matte = _cut_out_matte(on, scene, size, framing, file, pieced, frames)
+    else:
+        matte = _made_matte(
+            on, scene, size, _without_hold(pieced), f"{label}_flashed", frames
+        )
     return (
         f"{picture},split[{label}_plain][{label}_paint];"
         f"[{label}_paint]{paint}[{label}_flat];"

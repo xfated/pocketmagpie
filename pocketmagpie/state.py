@@ -1540,7 +1540,18 @@ class HighlightsSettings(State):
     )
 
 
+LEAST_LOOK_SIDE = 160
+MOST_LOOK_SIDE = 1920
+
+
 class CheckSettings(State):
+    look_side: int = Field(
+        default=720,
+        ge=LEAST_LOOK_SIDE,
+        le=MOST_LOOK_SIDE,
+        description="The longest side of the pictures of pmag look-pairs, in pixels. "
+        "A smaller draft is not enlarged.",
+    )
     # Actions in c015 of the first user report lasted 1 to 3 s.
     gap: Seconds = Field(
         default=0.5,
@@ -1593,6 +1604,23 @@ class CheckSettings(State):
         description="The draft check names a draft whose average light is lower than "
         "without its grading by more than this part of it. Of three test reels of one "
         "sunny trip, blind judges called the one at 0.1 too dark for spring.",
+    )
+    piece_jump: float = Field(
+        default=0.004,
+        ge=0,
+        le=0.05,
+        description="The most that the picture in a landed piece may move when its "
+        "whole shot arrives, beside its ordinary motion, as a part of the frame's "
+        "height, before the draft check names it. See pmag landings. Not measured on "
+        "real edits yet.",
+    )
+    piece_seen: float = Field(
+        default=6,
+        ge=0,
+        le=255,
+        description="By how many levels of 255 the picture where a piece lands must "
+        "change more than it does in ordinary motion for pmag landings to count it as "
+        "seen. Not measured on real edits yet.",
     )
     transition_kinds: int = Field(
         default=7,
