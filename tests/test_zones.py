@@ -1387,6 +1387,29 @@ def test_a_cell_can_show_only_an_object_of_its_clip_and_follows_it(
         assert left_over < 0.1 * np.count_nonzero(inside), number
 
 
+@pytest.mark.parametrize("odd", [91, 133])
+def test_a_thing_that_fills_a_cell_of_an_odd_size_reaches_its_edges(
+    project, monkeypatch, odd
+):
+    pan_cut(project, monkeypatch)
+    high, wide = rendered_frames(project, "landscape_1080").shape[1:3]
+    file = file_of(project, "pan.mp4")
+    cell = {"clip": file.clip, "in": 0, "lands": 0}
+    cell["box"] = {"width": odd / wide, "height": odd / high}
+    collage = {"from": 0, "to": 1, "background": "white", "cells": [cell]}
+    pmag("build", json.dumps({"collages": [collage]}))
+    whole = rendered_frames(project, "landscape_1080")
+    cell["object"] = {"at": [0.5, 0.5], "grow": -0.02}
+    pmag("build", json.dumps({"collages": [collage]}))
+    size = cut_out_size(file.video)[::-1]
+    filled = np.ones(size, bool)
+    save_fake_cutouts(
+        project, file.clip, 0, 1, Of.things, (0.5, 0.5), size, lambda _: filled
+    )
+    shaped = rendered_frames(project, "landscape_1080")
+    assert np.abs(shaped[5] - whole[5]).max() < 25
+
+
 def test_the_outline_in_a_slow_cell_waits_with_its_pictures(project, monkeypatch):
     pan_cut(project, monkeypatch, speed=0.2)
     clip = load_revision(project).clips[0]

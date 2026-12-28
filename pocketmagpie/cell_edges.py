@@ -6,6 +6,7 @@ from numpy.typing import NDArray
 
 from pocketmagpie import colour
 from pocketmagpie.collage import Cell, trimmed_to_shown
+from pocketmagpie.compose import even_up
 from pocketmagpie.cutouts import grown_matte, resized, smooth_edged
 from pocketmagpie.effects.base import (
     Canvas,
@@ -121,15 +122,15 @@ def _object_frames(
     box: Mask, region: Box, fade: float, grow: float, mattes: Iterator[Mask | None]
 ) -> Iterator[bytes]:
     height, width = box.shape
-    made = height + height % 2, width + width % 2
+    encoded = even_up(height), even_up(width)
     x, y, wide, high = region
-    left, right = (min(max(round(edge), 0), made[1]) for edge in (x, x + wide))
-    top, bottom = (min(max(round(edge), 0), made[0]) for edge in (y, y + high))
+    left, right = (min(max(round(edge), 0), encoded[1]) for edge in (x, x + wide))
+    top, bottom = (min(max(round(edge), 0), encoded[0]) for edge in (y, y + high))
     for matte in mattes:
         if matte is None:
             yield bytes(width * height)
             continue
-        placed = np.zeros(made, np.uint8)
+        placed = np.zeros(encoded, np.uint8)
         placed[top:bottom, left:right] = resized(matte, (right - left, bottom - top))
         whole = grown_matte(placed, grow)[:height, :width]
         yield _faded(np.minimum(smooth_edged(whole), box), fade).tobytes()

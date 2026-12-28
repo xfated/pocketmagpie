@@ -2599,10 +2599,10 @@ class Shoot:
             shot = shot_of(self.folder, place + 1, clip, cell.lands, "Cell")._replace(
                 holds_its_pictures=True
             )
-            made = size[0] + size[0] % 2, size[1] + size[1] % 2
-            part = self._cell_part(cell, made)
+            encoded = compose.even_up(size[0]), compose.even_up(size[1])
+            part = self._cell_part(cell, encoded)
             seen = object_in_shot(
-                self.folder, shot, cell.object, part, made, compose.PLAIN, on.fps
+                self.folder, shot, cell.object, part, encoded, compose.PLAIN, on.fps
             )
         return cell_edge(on, cell, size, grown, seen)
 
