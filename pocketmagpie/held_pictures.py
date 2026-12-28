@@ -48,8 +48,9 @@ def can_hold_pictures(name: str, video: Video) -> bool:
 def held_start(original: Path, start: Seconds) -> HeldStart | None:
     if not original.exists():  # ffmpeg says which file is missing.
         return None
-    file = original.stat()
-    times = _picture_times(original, file.st_mtime_ns, file.st_size)
+    if not _can_hold(original, *_stamp(original)):
+        return None
+    times = picture_times(original)
     next_one = bisect_right(times, start)
     if not 0 < next_one < len(times):
         return None
@@ -73,18 +74,26 @@ def _usual_gap(times: list[Seconds]) -> Seconds:
     return min([*gaps[len(gaps) // 4 :][:1], LONGEST_USUAL_GAP_SECONDS])
 
 
+def picture_times(original: Path) -> list[Seconds]:
+    return _probed_times(original, *_stamp(original))
+
+
+def _stamp(original: Path) -> tuple[int, int]:
+    file = original.stat()
+    return file.st_mtime_ns, file.st_size
+
+
 @cache
-def _picture_times(original: Path, _changed: int, _size: int) -> list[Seconds]:
+def _can_hold(original: Path, _changed: int, _size: int) -> bool:
     video = read_video(original)
-    if video is None or not can_hold_pictures(original.name, video):
-        return []
-    return picture_times(original)
+    return video is not None and can_hold_pictures(original.name, video)
 
 
-def picture_times(video: Path) -> list[Seconds]:
+@cache
+def _probed_times(original: Path, _changed: int, _size: int) -> list[Seconds]:
     show = ["-select_streams", "V:0", "-show_entries"]
     show += ["packet=pts_time:format=start_time", "-of", "json"]
-    probed = json.loads(run_tool("ffprobe", *show, video, timeout=600))
+    probed = json.loads(run_tool("ffprobe", *show, original, timeout=600))
     file_start = float(probed["format"].get("start_time", 0))
     stated = {float(p["pts_time"]) for p in probed["packets"] if "pts_time" in p}
     return sorted(time - file_start for time in stated)

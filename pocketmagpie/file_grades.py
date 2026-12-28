@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import shutil
 import tempfile
@@ -6,6 +7,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC
+from fractions import Fraction
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, NamedTuple
 
@@ -19,6 +21,7 @@ from pocketmagpie.colour import Grade
 from pocketmagpie.compose import OUT, prepare
 from pocketmagpie.cutouts import cutout_inputs
 from pocketmagpie.edit import wrong_fields
+from pocketmagpie.held_pictures import picture_times
 from pocketmagpie.machines import cancellable, job
 from pocketmagpie.presets import Presets, decoder, h264, presets
 from pocketmagpie.project import Look, ProjectSettings
@@ -33,6 +36,7 @@ from pocketmagpie.scan import File, Video, library, original
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     Folder,
+    Seconds,
     State,
     Step,
     UserError,
@@ -47,8 +51,9 @@ from pocketmagpie.state import (
     refuse_unknown_clip,
     short_fingerprint,
 )
-from pocketmagpie.timing import Playback
+from pocketmagpie.timing import PAST_HALFWAY_SECONDS, Playback
 from pocketmagpie.tools import (
+    frame_rate,
     main_picture,
     required_tools,
     run_tool,
@@ -68,6 +73,11 @@ ESTIMATED_JPEG_BYTES_PER_PIXEL = 0.5
 # at the average would drop. Far above 240, the stated rate is only a time base.
 NOMINAL_RATE_MARGIN = 1.01
 HIGHEST_NOMINAL_RATE = 240
+# Most screens show 60 pictures a second. From that rate on, a copy plays there like one
+# at the nominal rate. Below it, pictures off their filmed time stutter: 24 pictures a
+# second fit into 40 without a loss, but shown for one frame and two in turn.
+SCREEN_FPS = 60
+MOST_SECONDS_OFF = 0.25 / SCREEN_FPS
 MOST_AAC_CHANNELS = 8
 
 CopyState = Literal["none", "current", "old", "not_ours"]
@@ -599,9 +609,21 @@ def _destination(folder: Folder, relative: str) -> Path:
     return path
 
 
+class CopyTiming(NamedTuple):
+    fps: float
+    frames: int
+
+
+class _ToMake(NamedTuple):
+    relative: str
+    entry: FileGrade
+    made_from: str
+    timing: CopyTiming
+
+
 class _Work(NamedTuple):
     files: dict[str, File]
-    todo: dict[str, tuple[str, FileGrade, str]]
+    todo: dict[str, _ToMake]
     left: LeftOut
 
 
@@ -620,6 +642,9 @@ def _work(folder: Folder, names: Sequence[str]) -> _Work:
             made_from = _made_from(folder, found, files[name], entry)
             _destination(folder, paths[name])
             state = _copy_state(folder, written, paths[name], made_from)
+            if state in ("none", "old"):
+                timing = _timing_of_copy(folder, files[name])
+                work.todo[name] = _ToMake(paths[name], entry, made_from, timing)
         except Exception as error:  # noqa: BLE001
             work.left.failed[name] = _reason(error)
             continue
@@ -627,34 +652,75 @@ def _work(folder: Folder, names: Sequence[str]) -> _Work:
             work.left.current.append(name)
         elif state == "not_ours":
             work.left.not_ours[name] = _not_ours(paths[name])
-        else:
-            work.todo[name] = paths[name], entry, made_from
     return work
+
+
+def _timing_of_copy(folder: Folder, file: File) -> CopyTiming:
+    assert file.video
+    if file.kind == "photo":
+        return CopyTiming(file.video.fps, 1)
+    return copy_timing(file.video, original(folder, file))
 
 
 def _reason(error: Exception) -> str:
     return str(error) if isinstance(error, UserError) else in_words(error)
 
 
-def _estimated_bytes(found: Presets, file: File) -> float:
+def _estimated_bytes(found: Presets, file: File, fps: float) -> float:
     assert file.video
     pixels = file.video.width * file.video.height
     if file.kind == "photo":
         return pixels * ESTIMATED_JPEG_BYTES_PER_PIXEL
-    per_second = _video_bits_per_second(found, file) + found.audio.bitrate_kbps * 1000
+    per_second = (
+        _video_bits_per_second(found, file, fps) + found.audio.bitrate_kbps * 1000
+    )
     return per_second * file.video.duration / 8
 
 
-def _video_bits_per_second(found: Presets, file: File) -> float:
+def _video_bits_per_second(found: Presets, file: File, fps: float) -> float:
     assert file.video
     pixels = file.video.width * file.video.height
-    return found.graded_copy.bits_per_pixel * pixels * copy_fps(file.video)
+    return found.graded_copy.bits_per_pixel * pixels * fps
 
 
-def copy_fps(video: Video) -> float:
+def copy_timing(video: Video, original: Path) -> CopyTiming:
     nominal = video.nominal_fps
-    faster = nominal > video.fps * NOMINAL_RATE_MARGIN
-    return nominal if faster and nominal <= HIGHEST_NOMINAL_RATE else video.fps
+    if not video.fps * NOMINAL_RATE_MARGIN < nominal <= HIGHEST_NOMINAL_RATE:
+        return _timing_over(video.duration, video.fps)
+    since_start = (time - video.start for time in picture_times(original))
+    times = [time for time in since_start if 0 <= round(time, 6) < video.duration]
+    if not times:
+        return _timing_over(video.duration, nominal)
+    divisors = range(math.ceil(nominal / video.fps), 1, -1)
+    slowest_first = (nominal / divisor for divisor in divisors)
+    fps = next((rate for rate in slowest_first if _fits(times, rate)), nominal)
+    frames_to_the_last_picture = _frame_of_picture(times[-1], fps) + 1
+    return CopyTiming(
+        fps, max(frames_to_the_last_picture, frame_at(video.duration, fps))
+    )
+
+
+def _timing_over(duration: Seconds, fps: float) -> CopyTiming:
+    return CopyTiming(fps, max(1, frame_at(duration, fps)))
+
+
+def _fits(times: list[Seconds], rate: float) -> bool:
+    frames = [_frame_of_picture(time, rate) for time in times]
+    if len(set(frames)) < len(frames):
+        return False
+    # 59.94 counts as 60.
+    return round(rate) >= SCREEN_FPS or all(
+        abs(frame / rate - time) <= MOST_SECONDS_OFF
+        for frame, time in zip(frames, times, strict=True)
+    )
+
+
+def _frame_of_picture(time: Seconds, rate: float) -> int:
+    # As on_reel_frames does it: ffmpeg counts in whole microseconds, and its fps filter
+    # takes halves away from zero.
+    microseconds = round((time + PAST_HALFWAY_SECONDS) * 1_000_000)
+    seconds = Fraction(microseconds, 1_000_000)
+    return math.floor(seconds * frame_rate(rate) + Fraction(1, 2))
 
 
 def _totals(folder: Folder, work: _Work) -> tuple[float, float]:
@@ -663,7 +729,11 @@ def _totals(folder: Folder, work: _Work) -> tuple[float, float]:
     seconds = sum(
         file.video.duration for file in chosen if file.video and file.kind == "video"
     )
-    return seconds, sum(_estimated_bytes(found, file) for file in chosen)
+    size = sum(
+        _estimated_bytes(found, work.files[name], each.timing.fps)
+        for name, each in work.todo.items()
+    )
+    return seconds, size
 
 
 def plan_export(folder: Folder, names: Sequence[str]) -> ExportPlan:
@@ -694,11 +764,11 @@ def export(folder: Folder, names: Sequence[str]) -> Exported:
             work = _work(folder, names)
             _refuse_full_disk(folder, work)
             made = {}
-            for name, (relative, entry, made_from) in work.todo.items():
+            for name, each in work.todo.items():
                 health.require_room(settings)
                 try:
-                    _copy(folder, work.files[name], entry, relative, made_from)
-                    made[name] = str(folder.root / relative)
+                    _copy(folder, work.files[name], each)
+                    made[name] = str(folder.root / each.relative)
                 except health.ShortOfMemory:
                     raise
                 except Exception as error:  # noqa: BLE001
@@ -717,9 +787,8 @@ def _refuse_full_disk(folder: Folder, work: _Work) -> None:
         )
 
 
-def _copy(
-    folder: Folder, file: File, entry: FileGrade, relative: str, made_from: str
-) -> None:
+def _copy(folder: Folder, file: File, wanted: _ToMake) -> None:
+    relative, entry, made_from, timing = wanted
     target = _destination(folder, relative)
     target.parent.mkdir(parents=True, exist_ok=True)
     cache = folder.state / "cache"
@@ -730,7 +799,7 @@ def _copy(
         if file.kind == "photo":
             _photo_copy(folder, file, entry, new)
         else:
-            _video_copy(folder, file, entry, new)
+            _video_copy(folder, file, entry, timing, new)
         _move_into_place(folder, file, new, relative, made_from)
 
 
@@ -765,14 +834,15 @@ def _save_record_before_the_move(
     written.save(_copies_path(folder))
 
 
-def _video_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None:
+def _video_copy(
+    folder: Folder, file: File, entry: FileGrade, timing: CopyTiming, new: Path
+) -> None:
     video = file.video
     assert video
     colour.check_lut(folder, file)
     source = original(folder, file)
     found = presets(folder)
-    fps = copy_fps(video)
-    frames = max(1, frame_at(video.duration, fps))
+    fps, frames = timing
     cut, clip = _alone(file, entry)
     graded = clip_grading(
         folder,
@@ -800,8 +870,16 @@ def _video_copy(folder: Folder, file: File, entry: FileGrade, new: Path) -> None
         grading=f"settb=1/{fps},setpts=N,{graded.grading}",
         zoned=graded.zoned,
     )
-    filters += f"{OUT},setparams={BT709_LIMITED},tpad=stop=-1:stop_mode=clone"
-    bitrate = _video_bits_per_second(found, file) / 1e6
+    # Files can state a length for the last picture that ends before its frame in the
+    # copy. ffmpeg's fps filter then drops it. The hold is counted in frames: H.264 can
+    # state a lower rate than the file's, at which a stop_duration rounds to 0.
+    filmed_frames_in_one_of_the_copy = math.ceil(video.nominal_fps / fps)
+    last_picture_held = f"tpad=stop={filmed_frames_in_one_of_the_copy}:stop_mode=clone,"
+    filters = (
+        f"{last_picture_held}{filters}{OUT},setparams={BT709_LIMITED},"
+        "tpad=stop=-1:stop_mode=clone"
+    )
+    bitrate = _video_bits_per_second(found, file, fps) / 1e6
     taken = []
     if file.taken:
         when = file.taken.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
