@@ -78,7 +78,8 @@ A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
 - Pacing: for each change of the song in the reel, its time and what the picture does there
   (`shape`, up to 600 characters).
 - The look: the colours as filmed, or the colour of the light and of the
-  shadows, how dark, and what is lit. Then the transitions and effects, by their names in the tools.
+  shadows, how dark, and what is lit. A few colours that belong together can carry the whole video: when the
+  clips hold some, read `palettes.md` of the grade skill and give them as `palette`. Then the transitions and effects, by their names in the tools.
 - How titles, labels and pictures move, when the plan leaves that open: one motion style
   (motion-styles), named in `look`.
 - Motifs, only where the plan brings a technique back: each with its sound, if one belongs, and
@@ -113,6 +114,7 @@ are made up. Only the keys are fixed.
   "unsure": "The last shot is a bit shaky",
   "motifs": [{"name": "a flame lights up", "tools": ["glow"], "sound": "hit", "returns": "each chorus", "budget": 3}],
   "accent": "#ffb347",
+  "palette": ["#ffb347", "#8a4b22", "#2a1a12"],
   "needs": [{"what": "Text that appears word by word", "shots": [2]}],
   "mixes": [],
   "storyboard": [

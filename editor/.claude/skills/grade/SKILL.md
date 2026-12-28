@@ -168,7 +168,8 @@ An example, for sun through mist from the top right over a dark wood and a river
 Correcting is half of the job. The other half is the look the pitch chose, on the
 whole reel, over shots that each had their verdict (section 1) and already match. One look over
 ungraded shots makes the odd ones stand out more. Skip this section when the pitch keeps the
-colours as filmed. Before the first draft:
+colours as filmed. When the pitch has a `palette`, or the user asks for other colours, read `palettes.md`
+first. Before the first draft:
 
 1. **Light.** `pmag edit grade` without `--clip` sets how dark and how contrasty the reel is, with
    `exposure`, `contrast`, `highlights` and `shadows`: down and stronger for a low sun or a night
