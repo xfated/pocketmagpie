@@ -6619,7 +6619,9 @@ def mix_songs(
     layer: tempo_change (percent), semitones, beats_off (the median seconds between the
     beats heard in the mix and the grid, in the worst 8 beats of the layer from
     at_beat on, against half beats where twice as many are heard; 8 beats with fewer
-    than 4 heard don't count, and null when none has 4), cut_words (words of the saved lyrics that the first or last
+    than 4 heard don't count, and null when none has 4), beats_off_at
+    (the second of the mix where those 8 beats start; a passage without a clear beat can
+    cause it too), cut_words (words of the saved lyrics that the first or last
     sound heard falls inside) and sung_over (songs whose words are sung at the same
     time, with the seconds). The last two are null without lyrics that time each word:
     run pmag songs lyrics first. warnings never refuse anything.

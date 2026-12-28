@@ -19,7 +19,6 @@ from pocketmagpie.song_join import (
     JoinedPart,
     Piece,
     SourceSong,
-    fold_to_same_tempo,
     gain_to,
     line_near,
     percent_change,
@@ -36,6 +35,8 @@ LEAST_GAIN_DB = -24
 MOST_GAIN_DB = 6
 MOST_GRID_BEATS = 100_000
 COUNTED_BEATS_AT_A_TIME = 8
+MOST_STRAY_BEATS = 0.25
+MOST_TEMPO_STEP = 0.1
 CHECKED_BEATS = 8
 FEWEST_CHECKED_BEATS = 4
 
@@ -116,14 +117,16 @@ def _count_beats(
 ) -> int:
     count, time, period = 0, start, entering.period
     while end - time > 1.5 * COUNTED_BEATS_AT_A_TIME * period:
-        step = COUNTED_BEATS_AT_A_TIME * period
-        line = line_near(name, source.beats, part.start, part.end, time + step)
-        ahead = line.nearest(time + step, source.length)
-        if ahead <= time:
-            ahead = time + step
-        count += round((ahead - time) / period)
-        octave_folded = fold_to_same_tempo(np.asarray(line.period / entering.period))
-        time, period = ahead, float(octave_folded) * entering.period
+        expected = time + COUNTED_BEATS_AT_A_TIME * period
+        line = line_near(name, source.beats, part.start, part.end, expected)
+        ahead = line.nearest(expected, source.length)
+        near_period = stretch_to(period, line.period) * period
+        is_same_beat = (
+            abs(ahead - expected) <= MOST_STRAY_BEATS * period
+            and abs(near_period / period - 1) <= MOST_TEMPO_STEP
+        )
+        time, period = (ahead, near_period) if is_same_beat else (expected, period)
+        count += COUNTED_BEATS_AT_A_TIME
     return count + round((end - time) / period)
 
 
@@ -260,7 +263,7 @@ def _off_in_window(heard: list[Seconds], beat: Seconds) -> Seconds:
 
 def _beats_off(
     layer: PlacedLayer, mix: Mix, heard: Sequence[Seconds]
-) -> Seconds | None:
+) -> tuple[Seconds, Seconds] | None:
     window = CHECKED_BEATS * mix.beat
     first = layer.at - mix.beat / 4
     windows: dict[int, list[Seconds]] = {}
@@ -269,11 +272,14 @@ def _beats_off(
             number = int((time - first) // window)
             windows.setdefault(number, []).append(time - mix.origin)
     off = [
-        _off_in_window(times, mix.beat)
+        (_off_in_window(times, mix.beat), times[0] + mix.origin)
         for times in windows.values()
         if len(times) >= FEWEST_CHECKED_BEATS
     ]
-    return round(max(off), 3) if off else None
+    if not off:
+        return None
+    worst, at = max(off)
+    return round(worst, 3), round(at, 2)
 
 
 def _heard_in_song(layer: PlacedLayer) -> Span:
@@ -369,8 +375,9 @@ def _layer_warnings(
         )
     if (check["beats_off"] or 0) > limits.mix_beats_off:
         found.append(
-            f"{name} is {check['beats_off']:g} s off the grid. "
-            "Fix: take a part with a steadier beat, or other edges"
+            f"{name} is {check['beats_off']:g} s off the grid from "
+            f"{check['beats_off_at']:g} s of the mix, or has no clear beat there. Fix: if the "
+            "beat is clear there, take a part with a steadier beat, or other edges"
         )
     if check["cut_words"]:
         found.append(
@@ -411,11 +418,13 @@ def mix_checks(
     checks, warnings = [], []
     for number, layer in enumerate(mix.layers):
         timed = words[layer.asked.song]
+        off = _beats_off(layer, mix, heard_beats)
         check = {
             "song": layer.asked.song,
             "tempo_change": mix.parts[number].tempo_change,
             "semitones": layer.asked.semitones,
-            "beats_off": _beats_off(layer, mix, heard_beats),
+            "beats_off": off and off[0],
+            "beats_off_at": off and off[1],
             "cut_words": None if timed is None else _cut_words(layer, timed),
             "sung_over": _sung_over(number, mix, sung),
         }

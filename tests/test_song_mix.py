@@ -317,6 +317,16 @@ def test_a_wandering_part_is_counted_beat_by_beat_and_reported_off_the_grid():
     assert "off the grid" in warnings
 
 
+def test_a_passage_heard_on_the_off_beat_does_not_change_the_count():
+    found = 0.3 + np.arange(150) * 60 / 124
+    found[50:82] += 30 / 124
+    made = planned(found.round(2).tolist(), 8, 128)
+    assert 60 / made.beat == pytest.approx(124, abs=0.05)
+    off, warnings = checked_against_its_own_beats(made)
+    assert off > 0.04
+    assert "or has no clear beat there" in warnings
+
+
 def test_a_grid_at_half_the_heard_tempo_is_not_off():
     found = (0.3 + np.arange(48) * 60 / 130).round(2).tolist()
     off, warnings = checked_against_its_own_beats(planned(found, 4, 32, tempo=65))
