@@ -1285,12 +1285,20 @@ def _matted(
     if mattes.cut_from_the_inset(inset.matte.matte):
         matte = _cut_out_matte(on, scene, size, framing, file, inset.matte)
     elif mattes.made_from_the_picture(inset.matte.matte):
-        matte = _matte_of_the_picture(on, scene, size, framing, inset.matte, number)
+        matte = _matte_of_the_picture(
+            on, scene, size, framing, inset.matte, number, label
+        )
     else:
         matte = _made_matte(on, scene, drawn_at, inset.matte, label)
     if not inset.within:
         return matte
-    limit = _made_matte(on, scene, drawn_at, inset.within, f"{label}_within")
+    within = f"{label}_within"
+    if mattes.made_from_the_picture(inset.within.matte):
+        limit = _matte_of_the_picture(
+            on, scene, size, framing, inset.within, number, within
+        )
+    else:
+        limit = _made_matte(on, scene, drawn_at, inset.within, within)
     return _darker_of(matte, limit, scene.fps, label)
 
 
@@ -1301,11 +1309,13 @@ def _matte_of_the_picture(
     framing: Through,
     mask: Mask,
     number: int,
+    label: str,
 ) -> str:
     ungraded, inner = _prepared(on, scene, framing, Look(preset=None), "", None)
     cache = scene.folder.state / "cache/effects"
     wide, high = inner
-    drawn = drawn_matte(mask, (wide, high), scene.fps, on.stop - on.first, cache)
+    frames = on.stop - on.first
+    drawn = drawn_matte(mask, (wide, high), scene.fps, frames, cache, label=label)
     if framing.blank:
         drawn += ",lutyuv=y=0"
     placed = _placed_like_the_picture(framing, scene.frame, size)
