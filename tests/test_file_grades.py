@@ -397,34 +397,102 @@ def copies_in(root):
     return sorted(path.name for path in (root / "Exports/Graded").rglob("*"))
 
 
+def every(seconds, count, start=0.0):
+    return [start + seconds * number for number in range(count)]
+
+
+PHONE = [0, *np.cumsum([1 / 24, 1 / 30] * 30)]
+DROPPED = [time for number, time in enumerate(every(1 / 30, 60)) if number % 4 != 1]
+FILM_HELD = [*every(1 / 24, 24), *every(1 / 24, 5, start=5)]
+HELD = [*every(1 / 30, 30), *every(1 / 30, 5, start=5)]
+BURST = [*every(1 / 120, 12), *every(1 / 30, 30, start=0.1)]
+ONE_LATE = [*every(1 / 60, 30), *every(1 / 60, 30, start=29 / 60 + 0.025)]
+
+
 @pytest.mark.parametrize(
-    ("average", "nominal", "copied_at"),
+    ("average", "nominal", "times", "copied_at"),
     [
-        (24, 30, 30),
-        (29.8, 30, 29.8),
-        (30, 30, 30),
-        (100, 240, 240),
-        (29, 1000, 29),
-        (30, 15, 30),
+        (29.8, 30, None, 29.8),
+        (30, 15, None, 30),
+        (29, 1000, None, 29),
+        (26.7, 120, PHONE, 60),
+        (22.5, 30, DROPPED, 30),
+        (6, 120, HELD, 30),
+        (5, 120, FILM_HELD, 24),
+        (37, 120, BURST, 120),
+        (58, 120, ONE_LATE, 60),
+        (26.7, 120, [], 120),
+    ],
+    ids=[
+        "steady",
+        "nominal below",
+        "only a time base",
+        "24 and 30",
+        "dropped",
+        "holds",
+        "film with a hold",
+        "burst",
+        "one late",
+        "no times",
     ],
 )
-def test_a_copy_has_the_nominal_rate_when_the_average_is_well_below_it(
-    average, nominal, copied_at
+def test_the_copy_rate_is_the_lowest_that_keeps_every_picture(
+    monkeypatch, average, nominal, times, copied_at
 ):
+    def probe(original):
+        assert times is not None, "a file at its average rate is not probed"
+        return times
+
+    monkeypatch.setattr(file_grades, "picture_times", probe)
     video = a_video_file().video
     assert video
-    variable = video.model_copy(update={"fps": average, "nominal_fps": nominal})
-    assert file_grades.copy_fps(variable) == copied_at
+    update = {"fps": average, "nominal_fps": nominal, "duration": 6}
+    variable = video.model_copy(update=update)
+    assert file_grades.copy_fps(variable, Path("v.mp4")) == copied_at
 
 
 def test_the_size_estimate_counts_the_frames_of_the_copy(tmp_path):
     found = presets(open_folder(tmp_path))
-    steady = a_video_file()
-    assert steady.video
-    slower = steady.video.model_copy(update={"fps": 15})
-    variable = steady.model_copy(update={"video": slower})
-    assert file_grades._estimated_bytes(found, variable) == pytest.approx(
-        file_grades._estimated_bytes(found, steady)
+    file = a_video_file()
+    sound = found.audio.bitrate_kbps * 1000 * 100 / 8
+    at_30 = file_grades._estimated_bytes(found, file, 30) - sound
+    assert file_grades._estimated_bytes(found, file, 60) - sound == pytest.approx(
+        2 * at_30
+    )
+
+
+def test_a_phone_clip_is_copied_at_60_with_every_picture_on_time(tmp_path):
+    greys = "color=s=64x36:r=30:d=1,format=gray,geq=lum='20+7*N'"
+    gaps_of_24_and_30 = "settb=1/120,setpts='4*N+floor((N+1)/2)'"
+    ffmpeg(
+        *("-f", "lavfi", "-i", greys, "-f", "lavfi", "-i", "sine=d=1.125"),
+        *("-vf", gaps_of_24_and_30, "-fps_mode", "vfr", "-enc_time_base", "1/120"),
+        *("-pix_fmt", "yuv420p", "-c:a", "aac"),
+        # ffmpeg states 1/120 s for the last picture, and fps then ends before it.
+        *("-bf", "0", "-bsf:v", "setts=duration=4", tmp_path / "v.mp4"),
+    )
+    rate = ["-select_streams", "v", "-show_entries", "stream=r_frame_rate"]
+    said = run_tool("ffprobe", *rate, "-of", "csv=p=0", tmp_path / "v.mp4")
+    assert said.strip() == b"120/1"
+    clip = scanned(tmp_path)["v.mp4"]
+    graded({clip: {}})
+
+    copy = pmag("grades", "export")["made"][clip]
+
+    streams = {each["codec_type"]: each for each in probed(copy)["streams"]}
+    assert streams["video"]["avg_frame_rate"] == "60/1"
+    filmed = np.array([(4 * n + (n + 1) // 2) / 120 for n in range(30)])
+    shown = frames_of(copy, 64, 36).mean((1, 2, 3))
+    greys_filmed = frames_of(tmp_path / "v.mp4", 64, 36).mean((1, 2, 3))
+    greys_filmed = np.unique(greys_filmed.round(2))
+    assert len(greys_filmed) == 30
+    pictures = np.abs(shown[:, None] - greys_filmed).argmin(axis=1)
+    numbers, first_frames = np.unique(pictures, return_index=True)
+    assert list(numbers) == list(range(30))
+    assert (np.diff(pictures) >= 0).all()
+    assert np.abs(first_frames / 60 - filmed).max() <= 0.5 / 60 + 0.0002
+    assert float(streams["audio"]["duration"]) == pytest.approx(
+        float(streams["video"]["duration"]), abs=0.03
     )
 
 
