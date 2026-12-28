@@ -687,6 +687,66 @@ def test_zones_that_can_do_nothing_are_refused_with_a_fix(tmp_path, monkeypatch)
     assert load_revision(folder).clips[0].zones == []
 
 
+def amount_keys(*values, ends=(0, 1)):
+    return [{"at": at, "value": value} for at, value in zip(ends, values, strict=True)]
+
+
+def test_a_zone_that_changes_over_time_may_be_the_whole_picture(tmp_path, monkeypatch):
+    folder = open_folder(make_trip(tmp_path, 192))
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    build_two_shots(folder, monkeypatch)
+    warm = {"grade": {"warmth": 0.2}}
+
+    def refused(zone):
+        said = fails("edit", "zones", 1, json.dumps([zone]))
+        assert "Fix:" in said
+        return said
+
+    fading = warm | {"amount": amount_keys(1, 0)}
+    pmag("edit", "zones", 1, json.dumps([fading]))
+    assert pmag("build")["clips"][0]["zones"] == [fading]
+    assert "pmag edit grade --clip" in refused(warm | {"amount": 0.5})
+    assert "pmag edit grade --clip" in refused(fading | {"invert": True})
+    assert "never on" in refused(warm | {"amount": amount_keys(0, 0)})
+    assert "out of order" in refused(warm | {"amount": amount_keys(1, 0, ends=(1, 0))})
+    assert "after the end" in refused(
+        warm | {"amount": amount_keys(1, 0, ends=(0, 99))}
+    )
+    late = zones.late_problem([Zone.model_validate(fading)], 0, photo=True)
+    assert "a photo" in late and "Fix:" in late
+
+
+@pytest.mark.parametrize("reverse", [False, True], ids=["forwards", "reversed"])
+def test_two_zones_give_a_shot_a_different_grade_at_each_end(
+    project, monkeypatch, reverse
+):
+    pan_cut(project, monkeypatch, formats="landscape_1080", reverse=reverse)
+    plain = rendered_frames(project, "landscape_1080")
+    leaving = {"grade": {"exposure": -2}, "amount": amount_keys(1, 0)}
+    coming = {"grade": {"exposure": 1}, "amount": amount_keys(0, 1)}
+    pmag("edit", "zones", 1, json.dumps([leaving, coming]))
+    change = rendered_frames(project, "landscape_1080").mean((1, 2, 3))
+    change -= plain.mean((1, 2, 3))
+    start, end = (change[-1], change[0]) if reverse else (change[0], change[-1])
+    assert start < -25 and end > 12
+
+
+def test_amounts_multiply_and_a_zone_that_is_off_is_not_drawn(project):
+    file = file_of(project, "pan.mp4")
+    filmed = zones.Filmed(project, file, 0, 2, False)
+    off_at_first = a_zone(
+        key={"light": [0.5, 1]}, amount=amount_keys(0, 1, ends=(1, 2))
+    )
+    assert zones.stages(filmed, [off_at_first], [0.0, 15.0], 30) == ()
+    [half] = zones.stages(filmed, [off_at_first], [45.0], 30)
+    assert half.amount
+    [always] = zones.stages(filmed, [off_at_first], [60.0], 30)
+    assert always.amount is None
+    assert zones.stages(filmed, [off_at_first], [60.0], 30, shown_by=[[0.0, 0.0]]) == ()
+    [shown] = zones.stages(filmed, [off_at_first], [60.0], 30, mask_of_last=True)
+    assert shown.amount is None
+
+
 def test_a_recipe_names_every_zone_as_staying_behind(tmp_path, monkeypatch):
     folder = open_folder(make_trip(tmp_path, 192))
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
@@ -720,6 +780,12 @@ def test_the_sheet_of_one_clip_has_a_row_for_each_mask_and_says_how_much_it_cove
     assert mask[:, :180].mean() > 240 and mask[:, 220:].mean() < 15
     assert "Fix: add --grade" in fails("contact-sheet", "--clip", 1)
     assert "Choose from: 1 to 1" in fails("contact-sheet", "--grade", "--clip", 2)
+    assert "amounts" not in made["zones"][0]
+    fading = dark | {"amount": amount_keys(0, 1)}
+    pmag("edit", "zones", 1, json.dumps([half | {"amount": 0.5}, fading]))
+    made = pmag("contact-sheet", "--grade", "--clip", 1, "--count", 3)
+    assert made["zones"][0]["amounts"] == [0.5] * 3
+    assert made["zones"][1]["amounts"] == pytest.approx(made["times"], abs=0.05)
 
 
 def test_a_grade_sheet_outlives_its_files_and_zones_say_how_to_go_on_without_them(

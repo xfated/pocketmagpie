@@ -2009,22 +2009,19 @@ def _partly_graded(
     amounts: list[list[float]],
 ) -> Graded:
     cache = folder.state / "cache/grades"
-    staged: list[zones.Stage | None] = []
-    if clip.zones:
-        filmed = zones.Filmed.of(folder, file, clip)
-        staged = [*zones.stages(filmed, clip.zones, frames(filmed), fps)]
     whole = colour.grade_filter(cache, clip.grade, colour.Grade()).removesuffix(",")
-    graded = zones.Stage("", whole, None) if whole else None
-    kept = []
-    for stage, amount in zip([graded, *staged], amounts, strict=True):
-        if stage is None or not any(amount):
-            continue
-        if min(amount) < 1:
-            video = zones.amount_video(
-                folder.state / "cache/effects/zones", amount, fps
+    whole_amounts, *zone_amounts = amounts
+    kept: list[zones.Stage] = []
+    if whole or clip.zones:
+        filmed = zones.Filmed.of(folder, file, clip)
+        if whole:
+            graded = zones.Stage("", whole, None)
+            if shown := zones.with_amounts(filmed, graded, whole_amounts, fps):
+                kept.append(shown)
+        if clip.zones:
+            kept += zones.stages(
+                filmed, clip.zones, frames(filmed), fps, shown_by=zone_amounts
             )
-            stage = stage._replace(amount=video)
-        kept.append(stage)
     reel = colour.grade_filter(cache, colour.Grade(), cut.settings.grade)
     if not kept:
         return Graded(reel, None)

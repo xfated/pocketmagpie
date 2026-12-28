@@ -3071,9 +3071,9 @@ def edit_zones(
 ) -> None:
     """Grade parts of a clip, at most 8. The list replaces the clip's zones, which are
     graded in order after its grade and before the reel's grade and the look. A zone
-    is {name, grade, key, shape, object, invert}. grade takes the controls of pmag
-    edit grade and is needed, with at least one of key, shape and object; where
-    several are given, the zone is what all of them pick. invert grades everything
+    is {name, grade, key, shape, object, invert, amount}. grade takes the controls of
+    pmag edit grade and is needed, with at least one of key, shape and object unless
+    amount has keys; where several are given, the zone is what all of them pick. invert grades everything
     else instead. key picks by colour: {light: [low, high], hue: [from, to],
     saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees
     and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the
@@ -3082,7 +3082,10 @@ def edit_zones(
     (moves as the picture does), inside (as what is inside it does) or none. To take in
     an edge of the picture fully, put the points beyond it, such as -0.2. object
     picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft,
-    grow}. soft is the width of an edge, and grow moves it outwards. A zoned clip is pinned. Look at the masks with pmag
+    grow}. soft is the width of an edge, and grow moves it outwards. amount is how much of
+    the grade is on, 0 to 1, or keys over time [{at, value, ease}], at the second of
+    the clip as shape.at; with keys a zone may be the whole picture, so two zones going
+    1 to 0 and 0 to 1 give each end of a shot its own grade. A zoned clip is pinned. Look at the masks with pmag
     contact-sheet --grade --clip <number>."""
     did = f"Set the zones of clip {clip}."
     _edited(as_json, edit.zones, clip, zones, did=did)
@@ -4193,7 +4196,9 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
     say(made.file)
     for each in made.zones:
         lost = "" if each.lost is None else f", lost its place in {each.lost:.0%}"
-        say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}")
+        on = ", ".join(f"{amount:.0%}" for amount in each.amounts)
+        on = f", on by {on}" if on else ""
+        say(f"  zone {each.zone} {each.name}: covers {each.cover:.0%}{lost}{on}")
 
 
 @app.command("sound-levels")
@@ -4585,7 +4590,8 @@ def set_file_grades(
     """Grade files. An entry replaces the grade of that file.
 
     Each entry is {"grade": {...}, "zones": [...]}, with the controls of pmag edit
-    grade and the zones of pmag edit zones; shape.at is a second of the file. {}
+    grade and the zones of pmag edit zones; shape.at and the at of an amount key are
+    seconds of the file. {}
     means looked at and fine as it is, and null forgets the file. If any entry is
     wrong, nothing changes. Only files with an entry are exported.
     """

@@ -29,6 +29,7 @@ from pocketmagpie.cutouts import (
     smooth_edged,
     span_of_picture,
 )
+from pocketmagpie.keys import EaseThatStays, Key, check_key_order, value_at
 from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.proxies import proxy_fps, ready_proxy
 from pocketmagpie.scan import File
@@ -85,6 +86,15 @@ class Shape(State):
     )
 
 
+class AmountKey(State):
+    at: float = Field(ge=0, description="The second of the clip, as shape.at.")
+    value: Fraction
+    ease: EaseThatStays = "linear"
+
+
+AmountKeys = Annotated[list[AmountKey], Field(min_length=2)]
+
+
 class Zone(State):
     name: str = Field(default="", max_length=40, description="For the sheet.")
     grade: Grade = Field(description="As in pmag edit grade, for this zone only.")
@@ -94,6 +104,11 @@ class Zone(State):
         default=None, description="Picks a thing that pmag cutouts cut out."
     )
     invert: bool = Field(default=False, description="Grades everything else instead.")
+    amount: Fraction | AmountKeys = Field(
+        default=1,
+        exclude_if=lambda amount: amount == 1,
+        description="How much of the grade is on: a number, or keys over the clip.",
+    )
 
     @field_validator("grade")
     @classmethod
@@ -105,9 +120,27 @@ class Zone(State):
             )
         return grade
 
+    @field_validator("amount")
+    @classmethod
+    def _is_on_sometime(
+        cls, amount: float | list[AmountKey]
+    ) -> float | list[AmountKey]:
+        if isinstance(amount, list):
+            check_key_order(amount)
+            values = [key.value for key in amount]
+        else:
+            values = [amount]
+        if not any(values):
+            raise ValueError(
+                "the zone is never on. Fix: give an amount above 0, or leave the "
+                "zone out"
+            )
+        return amount
+
     @model_validator(mode="after")
     def _is_a_part(self) -> Self:
-        if not (self.key or self.shape or self.object):
+        changes_over_time = isinstance(self.amount, list) and not self.invert
+        if not (self.key or self.shape or self.object or changes_over_time):
             raise ValueError(
                 "a zone without key, shape or object is the whole picture. Fix: give "
                 "one, or use the clip's grade (pmag edit grade --clip)"
@@ -118,6 +151,11 @@ class Zone(State):
     def windowed(self) -> bool:
         return bool(self.shape or self.object)
 
+    def amount_at(self, second: Seconds) -> float:
+        if not isinstance(self.amount, list):
+            return self.amount
+        return value_at([Key(**dict(key)) for key in self.amount], second)
+
 
 Zones = Annotated[list[Zone], Field(max_length=MOST_ZONES)]
 ZONES = TypeAdapter(Zones)
@@ -126,6 +164,17 @@ ZONES = TypeAdapter(Zones)
 def late_problem(zones: Sequence[Zone], duration: Seconds, photo: bool) -> str | None:
     last = 0 if photo else duration
     for number, zone in enumerate(zones, 1):
+        if isinstance(zone.amount, list) and (photo or zone.amount[-1].at > last):
+            if photo:
+                return (
+                    f"zone {number}: amount has keys, but the clip is a photo. "
+                    "Fix: give a number"
+                )
+            return (
+                f"zone {number}: an amount key at {zone.amount[-1].at:g} is after the "
+                f"end of the clip, which is {duration:.2f} s long. Fix: give seconds "
+                "of the clip"
+            )
         if zone.shape and zone.shape.at > last:
             what = "a photo" if photo else f"{duration:.2f} s long"
             return (
@@ -493,22 +542,44 @@ def _without_its_object(zone: Zone) -> Zone:
     return zone.model_copy(update=everywhere | ungraded)
 
 
+def with_amounts(
+    filmed: Filmed, stage: Stage, amounts: Sequence[float], fps: float
+) -> Stage | None:
+    if not any(amounts):
+        return None
+    if min(amounts) >= 1:
+        return stage
+    cache = filmed.folder.state / "cache/effects/zones"
+    return stage._replace(amount=amount_video(cache, amounts, fps))
+
+
 def stages(
     filmed: Filmed,
     zones: Sequence[Zone],
     frames: list[float],
     fps: float,
     mask_of_last: bool = False,
+    shown_by: Sequence[Sequence[float]] | None = None,
 ) -> tuple[Stage, ...]:
     cache = filmed.folder.state / "cache/grades"
     found = []
     for number, zone in enumerate(zones, 1):
+        show_mask = mask_of_last and number == len(zones)
+        amounts = [1.0]
+        if not show_mask:
+            amounts = [zone.amount_at(frame / filmed.rate) for frame in frames]
+        if shown_by:
+            amounts = np.multiply(amounts, shown_by[number - 1]).tolist()
+        if not any(amounts):
+            continue
         mask = (
             window_video(filmed, zone.shape, zone.object, frames, fps)
             if zone.windowed
             else None
         )
-        found.append(stage(cache, zone, mask, mask_of_last and number == len(zones)))
+        drawn = stage(cache, zone, mask, show_mask)
+        if shown := with_amounts(filmed, drawn, amounts, fps):
+            found.append(shown)
     return tuple(found)
 
 

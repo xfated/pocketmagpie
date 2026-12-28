@@ -1926,6 +1926,9 @@ class ZoneSeen(State):
     name: str
     cover: float
     lost: float | None
+    amounts: list[float] = Field(
+        default_factory=list, exclude_if=lambda amounts: not amounts
+    )
 
 
 class ClipGradeSheet(State):
@@ -1974,9 +1977,13 @@ def clip_sheet(
         upto = clip.model_copy(update={"zones": clip.zones[:place]})
         masks = [_mask(folder, plain, planned, upto, file, size, t) for t in times]
         label = zone.name or f"zone {place}"
+        amounts = []
+        if zone.amount != 1:
+            amounts = [round(zone.amount_at(time), 2) for time in times]
+        on = [f" {amount:.0%}" for amount in amounts] or [""] * len(times)
         cells += [
-            (f"{label} {time:.2f}s", mask.framed)
-            for time, mask in zip(times, masks, strict=True)
+            (f"{label} {time:.2f}s{share}", mask.framed)
+            for time, mask, share in zip(times, masks, on, strict=True)
         ]
         cover = sum(mask.cover for mask in masks) / len(masks)
         seen.append(
@@ -1985,6 +1992,7 @@ def clip_sheet(
                 name=zone.name,
                 cover=round(cover, 3),
                 lost=lost_share(filmed, zone),
+                amounts=amounts,
             )
         )
     cells += row("after", cut, clip)
