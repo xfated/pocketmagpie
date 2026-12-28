@@ -1,7 +1,7 @@
 ---
 name: track-issue
 description: Start or finish a Linear issue, so that Linear and GitHub show its true state. Use before any other work on an issue, and again when its reviews are clean.
-argument-hint: "start | start XFA-123 | finish XFA-123, with the review results and their commit"
+argument-hint: "start | start XFA-123 | start: the new work | finish XFA-123, with the review results and their commit"
 context: fork
 background: false
 model: sonnet
@@ -17,7 +17,8 @@ Do the part that the task asks for, and nothing else. Change no files.
 
 ## Start
 
-1. Without an issue number, find a free one. **Free** means all of these:
+1. For work that is described without an issue, look for one in Linear, and create it if there is none. If the task names
+   nothing, find a free one. **Free** means all of these:
    - it is in Backlog or Todo
    - no comment or link on it names a branch, and no branch or pull request on GitHub is for it
    - it isn't parked, doesn't need the user's Mac, and doesn't wait on another open issue
