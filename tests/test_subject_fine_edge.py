@@ -178,34 +178,14 @@ def over(ground, colour, alpha):
 
 
 def spread(folder, pictures, alphas):
-    return cleaned(
-        folder,
-        pictures,
-        alphas,
-        compose.solid_colour_spread(
-            "[0:v]format=gbrp", "[1:v]null", TALL, 30000 / 1001, "edge"
-        ),
-    )
-
-
-def without_grass(folder, pictures, alphas):
-    return cleaned(
-        folder,
-        pictures,
-        alphas,
-        compose.without_the_old_place_colour(
-            *("[0:v]format=gbrp", "[1:v]null"),
-            *((SIDE, SIDE), TALL, 30000 / 1001, "rim"),
-        ),
-    )
-
-
-def cleaned(folder, pictures, alphas, graph):
     given = []
     for name, kind, frames in (("p", "rgb24", pictures), ("a", "gray", alphas)):
         (folder / name).write_bytes(np.stack(frames).astype(np.uint8).tobytes())
         given += ["-f", "rawvideo", "-pix_fmt", kind, "-s", f"{SIDE}x{SIDE}"]
         given += ["-r", "30000/1001", "-i", folder / name]
+    graph = compose.solid_colour_spread(
+        "[0:v]format=gbrp", "[1:v]null", TALL, 30000 / 1001, "edge"
+    )
     out = folder / "out.rgb"
     ffmpeg(
         *("-y", *given, "-filter_complex", f"{graph}[v]", "-map", "[v]"),
@@ -217,15 +197,15 @@ def cleaned(folder, pictures, alphas, graph):
 def test_soft_edge_pixels_lose_the_old_background_and_inner_pixels_stay(tmp_path):
     alpha = disc(SIDE // 2)
     picture = over(BRIGHT_GREEN, RED_DISC, alpha)
-    [shown] = spread(tmp_path, [picture], [np.round(alpha * 255)])
+    [cleaned] = spread(tmp_path, [picture], [np.round(alpha * 255)])
     edge = (alpha > 0.2) & (alpha < 0.8)
     green = [
-        over(BLUE_GROUND, each, alpha)[edge][:, 1].mean() for each in (picture, shown)
+        over(BLUE_GROUND, each, alpha)[edge][:, 1].mean() for each in (picture, cleaned)
     ]
     assert green[1] < 0.3 * green[0]
     inner = disc(SIDE // 2) == 1
     inner &= np.hypot(COLUMNS - SIDE // 2, ROWS - SIDE // 2) < RADIUS - 2 * SOFT_PIXELS
-    assert np.array_equal(shown[inner], picture[inner])
+    assert np.array_equal(cleaned[inner], picture[inner])
 
 
 @pytest.mark.parametrize("width", [2, 3])
@@ -235,49 +215,8 @@ def test_a_thin_part_keeps_its_own_colour(tmp_path, width):
     thin = (slice(20, SIDE - 20), slice(SIDE - 30, SIDE - 30 + width))
     picture[thin] = PURPLE
     alpha[thin] = 1
-    [shown] = spread(tmp_path, [picture], [np.round(alpha * 255)])
-    assert np.abs(shown[thin].astype(int) - PURPLE).max() <= 2
-
-
-GREY_FUR = np.array([150, 140, 130])
-GRASS = np.array([90, 150, 40])
-STAINED_FUR = np.array([140, 150, 90])
-FROM_THE_MIDDLE = np.hypot(COLUMNS - SIDE // 2, ROWS - SIDE // 2)
-
-
-def fur_with_a_rim(colour):
-    picture = np.full((SIDE, SIDE, 3), GRASS, np.uint8)
-    picture[FROM_THE_MIDDLE < RADIUS] = colour
-    picture[FROM_THE_MIDDLE < RADIUS - 4] = GREY_FUR
-    return picture, (FROM_THE_MIDDLE < RADIUS) * 255
-
-
-def colour_of_light(pixels):
-    return pixels.astype(int).max(axis=-1) - pixels.astype(int).min(axis=-1)
-
-
-def test_a_solid_rim_loses_the_colour_of_the_old_place(tmp_path):
-    picture, alpha = fur_with_a_rim(STAINED_FUR)
-    [shown] = without_grass(tmp_path, [picture], [alpha])
-    rim = (FROM_THE_MIDDLE < RADIUS - 1) & (FROM_THE_MIDDLE > RADIUS - 3)
-    assert colour_of_light(picture[rim]).mean() == 60
-    assert colour_of_light(shown[rim]).mean() < 35
-    inside = FROM_THE_MIDDLE < RADIUS / 3
-    assert np.array_equal(shown[inside], picture[inside])
-
-
-def test_a_rim_that_leans_away_from_the_old_place_keeps_its_colour(tmp_path):
-    picture, alpha = fur_with_a_rim(PURPLE)
-    [shown] = without_grass(tmp_path, [picture], [alpha])
-    rim = (FROM_THE_MIDDLE < RADIUS - 1) & (FROM_THE_MIDDLE > RADIUS - 3)
-    assert np.abs(shown[rim].astype(int) - PURPLE).max() < 6
-
-
-def test_an_object_in_the_colour_of_its_old_place_keeps_it(tmp_path):
-    picture = np.full((SIDE, SIDE, 3), GRASS, np.uint8)
-    alpha = (FROM_THE_MIDDLE < RADIUS) * 255
-    [shown] = without_grass(tmp_path, [picture], [alpha])
-    assert np.abs(shown.astype(int) - picture).max() <= 3
+    [cleaned] = spread(tmp_path, [picture], [np.round(alpha * 255)])
+    assert np.abs(cleaned[thin].astype(int) - PURPLE).max() <= 2
 
 
 def test_each_frame_takes_the_colour_of_its_own_frame(tmp_path):
@@ -288,9 +227,9 @@ def test_each_frame_takes_the_colour_of_its_own_frame(tmp_path):
         over(BRIGHT_GREEN, colour, alpha)
         for colour, alpha in zip(colours, alphas, strict=True)
     ]
-    shown = spread(tmp_path, pictures, [np.round(each * 255) for each in alphas])
-    assert len(shown) == len(pictures)
-    for frame, colour, alpha in zip(shown, colours, alphas, strict=True):
+    cleaned = spread(tmp_path, pictures, [np.round(each * 255) for each in alphas])
+    assert len(cleaned) == len(pictures)
+    for frame, colour, alpha in zip(cleaned, colours, alphas, strict=True):
         edge = (alpha > 0.3) & (alpha < 0.7)
         assert np.abs(frame[edge].astype(int) - colour).mean(axis=0).max() < 12
 

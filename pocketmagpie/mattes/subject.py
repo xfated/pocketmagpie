@@ -404,7 +404,7 @@ def _written(
 
 
 @matte(
-    version=13,
+    version=12,
     settled=_fixed_pieces,
     for_inset=_inset_problem,
     inset_only="it cuts objects out of the inset's own clip",
@@ -460,7 +460,7 @@ def subject(
         bool,
         Field(
             exclude_if=lambda trimmed: trimmed,
-            description="The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them. A little further in, colours that lean towards the old background are brought back to those of the object, their light unchanged, so that no rim of the old place shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill or flash, or a soft matte or a soft within, its colours stay as they are.",
+            description="The edge is trimmed by a hair and softened, and its pixels take the colour of the solid part beside them, so that no rim of the old background shows. Parts too thin to trim keep their width. false keeps the plain cut-out edge, for example for water and smoke. With dilate or ahead the edge is always the plain one, and with the inset's fill or flash, or a soft matte or a soft within, its colours stay as they are.",
         ),
     ] = True,
 ) -> str:
