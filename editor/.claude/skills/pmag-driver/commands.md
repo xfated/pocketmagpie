@@ -873,6 +873,14 @@ Join parts of kept songs on the beat into a new kept song. The songs used stay a
 - `--name` (str): Letters, digits and _. <first>_join, if left out.
 - `--json` (bool): Print a short JSON result.
 
+### pmag songs mix
+
+Lay parts of kept songs on one beat grid into a new kept song. Parts may overlap and may come in any order. The songs used stay as they are. The plan is one JSON object, at most 40 layers, and an unknown field is refused: {"tempo": 128, "layers": [{"song": "one", "start": 5.5, "end": 20.5, "at_beat": 0}, {"song": "two", "start": 8, "end": 23, "at_beat": 32, "lead_in": 2, "fade_in": 2, "gain_db": -3}]} tempo, in bpm, may be left out: the middle (geometric mean) of the songs' tempos. Half and double tempo count as the same. A part more than 25 % away is refused. song is a kept song. start and end are seconds in that song, and both move to the nearest beat. at_beat is the whole beat of the mix, from 0, on which start lands. lead_in and tail are beats heard before start and after end, as far as the song has them. fade_in and fade_out are lengths in beats, from the first and to the last sound heard; no edge is shorter than 0.01 s, so none clicks. semitones moves the pitch, up to 6 either way. gain_db, -24 to 6, is added after every song is brought to the loudness of the first layer's song. The layers are added up as they are, and a limiter holds the peaks. The mix starts at its earliest sound, and it is silent where no layer plays. --json gives name, joined (each layer, with at: the second of the mix on which its start lands), tempo (of the grid), checks and warnings. checks has one entry per layer: tempo_change (percent), semitones, beats_off (the median seconds between the beats heard in the mix and the grid, over 8 beats from at_beat; null when fewer than 4 are heard), cut_words (words of the saved lyrics that the first or last sound heard falls inside) and sung_over (songs whose words are sung at the same time, with the seconds). The last two are null without lyrics that time each word: run pmag songs lyrics first. warnings never refuse anything. The new song is only as cleared as its parts. It is not put in the project: use `pmag song --kept <name>`.
+
+- `<plan>` (str, required): The whole plan of the mix.
+- `--name` (str): Letters, digits and _. <first>_mix, if left out.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag songs describe
 
 Add tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit.

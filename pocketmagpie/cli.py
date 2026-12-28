@@ -249,6 +249,7 @@ from pocketmagpie.state import (
     MOST_LOOK_SIDE,
     MOST_PATHS,
     Brief,
+    CheckSettings,
     Config,
     Director,
     Folder,
@@ -6577,17 +6578,87 @@ def join_songs(
     made = song_library.join_songs(
         parts, fade_beats=fade_beats, match_level=match_level, new_name=name
     )
+    if as_json:
+        _print_json(_blend_facts(made))
+        return
+    _print_blend(made)
+
+
+@songs_group.command("mix")
+def mix_songs(
+    plan: Annotated[
+        str, typer.Argument(metavar="JSON", help="The whole plan of the mix.")
+    ],
+    name: Annotated[
+        str | None,
+        typer.Option(help="Letters, digits and _. <first>_mix, if left out."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Lay parts of kept songs on one beat grid into a new kept song. Parts may overlap and may come in any order. The songs used stay as they are.
+
+    The plan is one JSON object, at most 40 layers, and an unknown field is refused:
+    {"tempo": 128, "layers": [{"song": "one", "start": 5.5, "end": 20.5, "at_beat": 0},
+    {"song": "two", "start": 8, "end": 23, "at_beat": 32, "lead_in": 2, "fade_in": 2,
+    "gain_db": -3}]}
+
+    tempo, in bpm, may be left out: the middle (geometric mean) of the songs' tempos.
+    Half and double tempo count as the same. A part more than 25 % away is refused.
+    song is a kept song. start and end are seconds in that song, and both move to the
+    nearest beat. at_beat is the whole beat of the mix, from 0, on which start lands.
+    lead_in and tail are beats heard before start and after end, as far as the song has
+    them. fade_in and fade_out are lengths in beats, from the first and to the last
+    sound heard; no edge is shorter than 0.01 s, so none clicks. semitones moves the
+    pitch, up to 6 either way. gain_db, -24 to 6, is added after every song is brought
+    to the loudness of the first layer's song. The layers are added up as they are, and
+    a limiter holds the peaks. The mix starts at its earliest sound, and it is silent
+    where no layer plays.
+
+    --json gives name, joined (each layer, with at: the second of the mix on which its
+    start lands), tempo (of the grid), checks and warnings. checks has one entry per
+    layer: tempo_change (percent), semitones, beats_off (the median seconds between the
+    beats heard in the mix and the grid, over 8 beats from at_beat; null when fewer
+    than 4 are heard), cut_words (words of the saved lyrics that the first or last
+    sound heard falls inside) and sung_over (songs whose words are sung at the same
+    time, with the seconds). The last two are null without lyrics that time each word:
+    run pmag songs lyrics first. warnings never refuse anything.
+
+    The new song is only as cleared as its parts. It is not put in the project: use
+    `pmag song --kept <name>`."""
+    mixed = song_library.mix_songs(plan, new_name=name, limits=_check_settings())
+    facts = _blend_facts(mixed.kept) | {
+        "tempo": mixed.tempo,
+        "checks": mixed.checks,
+        "warnings": mixed.warnings,
+    }
+    if as_json:
+        _print_json(facts)
+        return
+    _print_blend(mixed.kept)
+    for warning in mixed.warnings:
+        say(printable(warning))
+
+
+def _check_settings() -> CheckSettings:
+    if not config().active_folder:
+        return CheckSettings()
+    return folder_settings(chosen_folder()).checks
+
+
+def _blend_facts(made: song_library.Kept) -> dict[str, Any]:
     record = song_library.read_kept(made.path)
     facts = record.model_dump(
         mode="json", include={"length", "tempo", "from_reference", "joined"}
     )
-    if as_json:
-        _print_json(
-            {"name": made.name, "file": tilde(made.path), "new": made.new}
-            | facts
-            | song_library.said_facts(record)
-        )
-        return
+    return (
+        {"name": made.name, "file": tilde(made.path), "new": made.new}
+        | facts
+        | song_library.said_facts(record)
+    )
+
+
+def _print_blend(made: song_library.Kept) -> None:
+    record = song_library.read_kept(made.path)
     say(
         f"{'Kept' if made.new else 'Already kept as'} {made.name}, {record.length:g} s, "
         f"{_cleared_text(record.cleared)}."
