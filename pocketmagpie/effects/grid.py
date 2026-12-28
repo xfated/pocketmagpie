@@ -14,7 +14,7 @@ from pocketmagpie.effects.base import (
 )
 from pocketmagpie.keys import UNIT, Key, Keyed, expression
 
-MINIMUM_HALF_LINE = 0.5
+MINIMUM_HALF_LINE = 0.51
 LINE = Keyed(0, 0.2)
 NO_LINE = "1e9"
 # Chosen against the thin half seen lines of skilled grid edits.
