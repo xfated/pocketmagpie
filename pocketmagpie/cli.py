@@ -281,6 +281,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.state import active_folder as chosen_folder
 from pocketmagpie.stickers import sticker_from_clip
+from pocketmagpie.subject_placing import place_shots
 from pocketmagpie.tags import (
     NewTags,
     Tag,
@@ -4955,6 +4956,64 @@ def scene_sharpness_(
     say(f"Inset {found.inset} ({found.clip}) over shot {shots}: {found.verdict}")
     say(f"  spread of edges: inset {found.inset_spread:g}, shot {found.scene_spread:g}")
     say(f"  soft: {found.soft:g}")
+
+
+@app.command("place")
+def place_(
+    entries: Annotated[
+        str,
+        typer.Argument(
+            metavar="JSON",
+            help="A list of entries, one for each shot, such as "
+            '[{"clip": "c001", "box": [0.4, 0.2, 0.1, 0.15], "height": 0.3}].',
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Work out crops that put a subject, or a horizon, at a wanted place and size.
+
+    It changes nothing and needs no edit. Parts are from 0 to 1, from the left and
+    the top. Each entry has clip and one of: box, [left, top, width, height] of the
+    subject in the clip's picture; object, a saved cut-out as in pmag cutouts, such as
+    {"at": [0.5, 0.4]}, with time, the second of the clip; or line, two points
+    [[x, y], [x, y]] of a horizon, edge or wall.
+
+    With box or object give height, the subject's height as a part of the frame, and
+    x and y, its centre in the frame (0.5 if left out). With "inset": true you get, in
+    place of crops and opening, the box of an inset that holds the whole picture. With
+    line give y, where it crosses the middle of the frame, level, its wanted angle in
+    degrees clockwise (0), and across, the part of the clip that stands in the middle,
+    from the left (0.5).
+
+    For each entry and format of the project: crops to paste into the shot (left out
+    when the picture must be turned), opening (a crop and a frame move that show the
+    same, for a view that opens or pushes later), shown (where it really ends up),
+    pixels of the clip that are seen (few look soft) and warnings. If any entry is
+    wrong, every problem is listed and nothing is given.
+
+    A head at the same place in a run of shots:
+
+    pmag place '[{"clip": "c001", "box": [0.42, 0.2, 0.1, 0.16], "height": 0.3,
+    "y": 0.35}, {"clip": "c002", "box": [0.6, 0.3, 0.12, 0.2], "height": 0.3,
+    "y": 0.35}]' --json
+
+    A level horizon a third from the top:
+
+    pmag place '[{"clip": "c003", "line": [[0.1, 0.52], [0.9, 0.48]], "y": 0.33}]'
+    """
+    found = place_shots(announced_folder(), entries)
+    if as_json:
+        _print_every_row(found.model_dump(mode="json"))
+        return
+    for shot in found.shots:
+        for name, each in shot.formats.items():
+            say(f"{shot.clip} {name}:")
+            made = each.model_dump(mode="json")
+            warnings = made.pop("warnings")
+            for label, value in made.items():
+                say(f"  {label}: {json.dumps(value)}")
+            for warning in warnings:
+                say(f"  warning: {warning}")
 
 
 @app.command("object-keys")

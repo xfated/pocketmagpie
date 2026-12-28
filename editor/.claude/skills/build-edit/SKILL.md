@@ -282,7 +282,8 @@ or any title, name or date, with the `text` effect: `pmag effects text` lists it
    collage cells take the same through `crops`. A fitted shot takes no `x`, `y` or
    `zoom`. `framing.fit_scale` makes fitted shots smaller, so that what is behind shows all
    round, `framing.fit_round` rounds their corners and `framing.fit_soft` softens their
-   edge (see the effects skill, **Rounded frame**).
+   edge (see the effects skill, **Rounded frame**). To put a subject or a horizon at a
+   set place and size, `pmag place` works out the crop.
 2. Grade every shot and give the reel its look (color-grader), if that isn't done.
 3. **Get the hard moves right before the first draft.** A hard move is any join that isn't a plain cut, mix or
    dip (a cut with short effects at it isn't plain), any cut-out that lands or leaves, the opening
