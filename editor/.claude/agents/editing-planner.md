@@ -33,7 +33,8 @@ A row of good shots with a few tricks between plain cuts is the wrong video here
 An edit that looks skilled starts before any effect: two shots share something, and the join only makes that visible. So look
 for pairs first, all through the clips. Two shots can share a thing, a place in the frame, a shape, an angle, a movement or a meaning.
 Write each pair down: both clips, the seconds, where in the frame it is, and what they share. Prefer pairs that a stranger sees at
-once.
+once. If few are strong, make a match by the moment, the crop or a freeze: a direction, light, a colour, a place in the frame, or a
+clear contrast. Then use fewer shots and hold them longer. Never claim a link that can't be seen.
 
 Then go through the clips again for what a join can be made of. Note clip, seconds and what it has:
 
@@ -68,16 +69,17 @@ Second by second in plain words, so exact that someone who can't ask you anythin
 - **Every join belongs to the idea** and shows what its two shots share. It is made from something that is really in the
   shot, such as its own lights, edges and passers-by. Name the ready move or moves that make it, as the menu calls them, and what you change in them for this shot. Say what
   lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
-  isn't in the menu is fine when you can say what it is put together from. A plain cut is the calm that lets the next built join stand out, or part of a very fast burst. Say which. Several in a
+  isn't in the menu is fine when you can say what it is put together from. A plain cut fits between held shots, where the calm
+  lets the next built join stand out, or in a very fast burst. Say which. Several in a
   row outside a burst mean that a join is missing.
 - **A small riddle, then its answer.** Where it can, a join lets a piece of the next shot show up first, so that one wonders for a
   moment, and the eye already rests where the answer comes. What only points and leads nowhere is decoration: leave it out.
-- **One accent holds the video together:** one small sign that suits the idea, such as a blink, a thin line or a
-  colour. It comes back at some of the joins, on the whole picture, on a part of it or on a single thing. Its size and place
-  change, its style doesn't, and it never replaces the join's own move. The whole picture
+- **A few marks hold the video together:** one to three that suit the idea, such as a blink, a thin line or a colour. They
+  come back at some of the joins, on the whole picture, on a part of it or on a single thing, and lead to something each
+  time. Their size and place change, their style doesn't, and they never replace the join's own move. The whole picture
   flashes at most three times in any second.
-- **Little happens at once.** Three layers at most, such as the pieces, their edges and the accent. Let the rest follow one after another.
-- **Movement goes on across the join:** what pushes in, turns or crosses in one shot carries on the same way in the next.
+- **Little happens at once.** Three layers at most, such as the pieces, their edges and a mark. Let the rest follow one after another.
+- **Where both shots move, movement goes on across the join:** what pushes in, turns or crosses in one shot carries on the same way in the next.
 - **A shot may come back** where it serves the moment, such as in a quick flash or a fast run that nobody reads picture by picture. Give
   your reason.
 - **Nothing jumps.** What arrives early arrives at the size and place that it has in its own shot, and that shot
@@ -109,7 +111,8 @@ Give times with at most two decimals.
 
 - With the sound off, would they say "whoever edited this is good" within three seconds, and again later?
 - Which stretch of two seconds or more could any app have made from the same shots? Change it, unless it is the rest after something.
-- For each join: what do the two shots share, and what would be lost without its effect? If nothing, change the pair or drop the effect.
+- For each join: what do the two shots share, and what would be lost without its effect? If nothing, change the pair, or make
+  the join from something else in the shots.
 - Does anything look stuck on, or go against a dislike, the brief or their own words?
 
 Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
