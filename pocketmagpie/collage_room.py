@@ -26,8 +26,6 @@ type Mattes = NDArray[np.uint8]
 def room_warnings(
     number: int, shown: Collage, mattes: Mattes, frames: Sequence[int], fps: float
 ) -> list[str]:
-    if not mattes.any():
-        return []
     solid = mattes > 127
     return [*_too_big(number, solid), *_behind_it(number, shown, solid, frames, fps)]
 
@@ -56,10 +54,14 @@ def _behind_it(
     ]
     if hidden:
         one = len(hidden) == 1
-        run = f"cell {hidden[0]} runs" if one else f"cells {and_joined(hidden)} run"
+        run = (
+            f"the box of cell {hidden[0]} runs"
+            if one
+            else f"the boxes of cells {and_joined(hidden)} run"
+        )
         yield (
-            f"Collage {number}: {run} behind the object. Fix: move the box away from it, make it smaller, or end the cell "
-            "earlier"
+            f"Collage {number}: {run} behind the object. Fix: move it away, make "
+            "it smaller, or end the cell earlier"
         )
 
 

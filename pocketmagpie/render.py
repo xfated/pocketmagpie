@@ -1724,7 +1724,11 @@ def oversized_cells(
                         f"Collage {number} cell {place}: in {name} it would be made "
                         f"at {made.width}x{made.height} pixels, too big for a "
                         f"{frame[0]}x{frame[1]} frame. Fix: a smaller box or area, "
-                        "or a smaller scale",
+                        + (
+                            "a smaller grows, or an earlier until"
+                            if shown.grows
+                            else "or a smaller scale"
+                        ),
                     )
     return list(problems.values())
 
@@ -2558,7 +2562,9 @@ class Shoot:
         seen = None
         if cell.object:
             clip = clip_of_cell(cell, collage.ends(shown, cell))
-            shot = shot_of(self.folder, place + 1, clip, cell.lands, "Cell")
+            shot = shot_of(self.folder, place + 1, clip, cell.lands, "Cell")._replace(
+                holds_its_pictures=True
+            )
             part = self._cell_part(cell, size)
             seen = object_in_shot(
                 self.folder, shot, cell.object, part, size, compose.PLAIN, on.fps

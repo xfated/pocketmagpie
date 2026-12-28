@@ -381,10 +381,6 @@ def _over_the_shot(label: str, source: str, position: str) -> str:
     return f"null[{label}_shot];{source}[{label}];[{label}_shot][{label}]{mix}"
 
 
-def _cut_to_edge(edge: str, label: str) -> list[str]:
-    return [cut_to(edge, label)] if edge else []
-
-
 def cell_chain(
     on: Canvas,
     made: Path,
@@ -399,7 +395,7 @@ def cell_chain(
             *_movie(on, made, (box.width, box.height)),
             on_reel_time(on, shown),
             *drawn,
-            *_cut_to_edge(edge, label),
+            cut_to(edge, label),
             just_before_each_frame(on),
         ]
     )
@@ -499,7 +495,7 @@ def moving_chain(
             *_movie(on, made, made_size),
             on_reel_time(on, shown),
             *drawn,
-            *_cut_to_edge(edge, label),
+            cut_to(edge, label),
             (
                 f"scale=w='{across.scaled_length}':h='{down.scaled_length}'"
                 ":eval=frame:flags=bicubic"

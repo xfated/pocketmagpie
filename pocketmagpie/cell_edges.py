@@ -15,11 +15,13 @@ from pocketmagpie.effects.base import (
     on_reel_time,
     shown_frames,
 )
-from pocketmagpie.effects.gate import Window, gate_mask, window_matte
+from pocketmagpie.effects.gate import Window, gate_mask
+from pocketmagpie.framing import Box
 from pocketmagpie.layers import cached_layer
 from pocketmagpie.state import frame_at
 
-VERSION = 1
+VERSION = 2
+MOST_FADED = 0.45
 SIGMAS_ACROSS_THE_FADE = 4
 LEFT_AT_THE_BOX_EDGE = 0.0228
 
@@ -30,13 +32,11 @@ type Mask = NDArray[np.uint8]
 def cell_edge(
     on: Canvas, cell: Cell, size: Size, grown: float, seen: ObjectInShot | None
 ) -> str:
-    fade = min(cell.soft * on.height * grown, min(size))
+    fade = min(cell.soft * on.height * grown, MOST_FADED * min(size))
     if seen:
         return _object_edge(on, cell, size, fade, seen)
-    if fade:
+    if fade or cell.round:
         return _soft_edge(on, cell, size, fade)
-    if cell.round:
-        return window_matte("cell-round", _box(size, cell, 0), size, on.fps, on.cache)
     return ""
 
 
@@ -69,7 +69,7 @@ def _soft_edge(on: Canvas, cell: Cell, size: Size, fade: float) -> str:
     made = cached_layer(
         "cell-soft",
         [VERSION, size, cell.round, fade, on.fps],
-        (_faded(_hard_box(size, cell, fade), fade).tobytes() for _ in range(1)),
+        [_faded(_hard_box(size, cell, fade), fade).tobytes()],
         size,
         on.fps,
         on.cache,
@@ -97,6 +97,7 @@ def _object_edge(
         ],
         _object_frames(
             _hard_box(size, cell, fade),
+            seen.region,
             fade,
             thing.grow,
             (seen.matte(first + slot) for slot in range(len(covered_frames(on)))),
@@ -116,12 +117,17 @@ def _object_edge(
 
 
 def _object_frames(
-    box: Mask, fade: float, grow: float, mattes: Iterator[Mask | None]
+    box: Mask, region: Box, fade: float, grow: float, mattes: Iterator[Mask | None]
 ) -> Iterator[bytes]:
     height, width = box.shape
+    x, y, wide, high = region
+    left, right = (min(max(round(edge), 0), width) for edge in (x, x + wide))
+    top, bottom = (min(max(round(edge), 0), height) for edge in (y, y + high))
     for matte in mattes:
         if matte is None:
             yield bytes(width * height)
             continue
-        whole = grown_matte(resized(matte, (width, height)), grow)
+        placed = np.zeros_like(box)
+        placed[top:bottom, left:right] = resized(matte, (right - left, bottom - top))
+        whole = grown_matte(placed, grow)
         yield _faded(np.minimum(smooth_edged(whole), box), fade).tobytes()

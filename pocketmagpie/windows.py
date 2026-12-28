@@ -132,7 +132,7 @@ def object_problems(
         if not use.settings.get("object"):
             continue
         covered = effects.frames_between(use.from_, use.to, fps)
-        if span := _span_to_move_into(covered, spans, fps):
+        if span := _where_to_keep_it(covered, spans, fps):
             problems.append(
                 f"effect {number}: {use.effect}: object needs the effect to stay inside "
                 f"one shot, outside its transitions. Fix: keep it {span}, or leave "
@@ -153,7 +153,7 @@ def behind_problems(
         if not shown.behind:
             continue
         covered = effects.frames_between(shown.from_, shown.to, fps)
-        if span := _span_to_move_into(covered, spans, fps):
+        if span := _where_to_keep_it(covered, spans, fps):
             problems.append(
                 f"collage {number}: behind needs the collage to stay inside one shot, "
                 f"outside its transitions. Fix: keep it {span}, or leave behind out"
@@ -161,9 +161,7 @@ def behind_problems(
     return problems
 
 
-def _span_to_move_into(
-    covered: range, spans: Sequence[range], fps: float
-) -> str | None:
+def _where_to_keep_it(covered: range, spans: Sequence[range], fps: float) -> str | None:
     nearest = max(spans, key=partial(_shared_frames, covered))
     if _shared_frames(covered, nearest) >= len(covered):
         return None

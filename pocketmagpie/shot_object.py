@@ -50,6 +50,10 @@ class Shot(NamedTuple):
     video: Video
     starts: Seconds
     kind: str = "Shot"
+    holds_its_pictures: bool = False
+
+    def makes_pictures(self, fps: float) -> bool:
+        return not self.holds_its_pictures and makes_pictures(self.clip, self.file, fps)
 
     @property
     def label(self) -> str:
@@ -224,7 +228,7 @@ def _shown_place(shot: Shot, rate: float, slot: int, fps: float) -> float:
     seek = shot.first_picture
     if shot.clip.freeze:
         return picture_frame(0, seek, rate, fps)
-    if makes_pictures(shot.clip, shot.file, fps):
+    if shot.makes_pictures(fps):
         return place_due(shot.due(slot / fps), rate)
     start, end = sorted(shot.due(edge / fps) for edge in (slot, slot + 1))
     return frame_shown(seek, timing.last_moment_shown(start, end, fps), rate)
@@ -305,7 +309,7 @@ def object_in_shot(
 
 
 def _places_between(shot: Shot, places: list[float], fps: float) -> list[list[float]]:
-    return [places] if makes_pictures(shot.clip, shot.file, fps) else []
+    return [places] if shot.makes_pictures(fps) else []
 
 
 def _filmed_places(shot: Shot, filmed: Filmed, fps: float) -> list[float]:

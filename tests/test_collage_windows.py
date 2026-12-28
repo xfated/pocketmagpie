@@ -238,13 +238,6 @@ def test_no_more_than_48_cells_are_on_screen_at_once(folder):
         ),
         ([window(RED)] * 121, {}, "at most 120"),
         ([window(RED, round=1.5)], {}, "less than or equal to 1"),
-        ([window(RED, round=0.5, border={})], {}, "round is refused with border"),
-        ([window(RED, round=0.5, picked=True)], {}, "round is refused with border"),
-        (
-            [window(RED, round=0.5)],
-            {"opens": {"cell": 1, "from": 0.5}},
-            "cell 1 has round",
-        ),
         (
             [window(RED)],
             {"behind": {"at": [0.5, 0.5]}, "opens": {"cell": 1, "from": 0.5}},
@@ -257,7 +250,7 @@ def test_what_cant_be_shown_is_refused_with_why(folder, cells, more, says):
     assert says in fails("build", edit(cells, **more))
 
 
-SHAPED = [{"soft": 0.05}, {"object": {"at": [0.5, 0.5]}}]
+SHAPED = [{"round": 0.5}, {"soft": 0.05}, {"object": {"at": [0.5, 0.5]}}]
 
 
 @pytest.mark.parametrize("shape", SHAPED)
@@ -416,15 +409,6 @@ def test_a_cell_cant_open_before_its_flash_ends(folder):
     pmag("build", edit(cells, opens={"cell": 1, "from": 0.5}))
 
 
-def test_the_printed_edit_keeps_what_the_collage_is_behind(folder):
-    given = json.loads(edit([window(WHITE)], behind={"at": [0.5, 0.5]}))
-    given["collages"][0]["to"] = 0.4
-    first = pmag("build", json.dumps(given))
-    printed = pmag("build")
-    assert printed["collages"][0]["behind"] == {"at": [0.5, 0.5]}
-    assert pmag("build", json.dumps(printed))["revision"] == first["revision"]
-
-
 GROWING_SCALE = [{"at": 0, "value": 0.7}, {"at": 29 / FPS, "value": 1.3}]
 
 
@@ -470,6 +454,17 @@ def test_a_soft_edge_fades_inside_the_box_and_leaves_the_middle(folder, scale):
     assert (np.diff(across_the_fade) >= -2).all()
 
 
+def test_the_softest_edge_leaves_the_middle_of_a_small_cell(folder):
+    cells = [window(WHITE, box(0.5, 0.5, 0.5, 0.25), soft=0.3)]
+    frames = built_draft(cells, background="black")
+    assert frames[5, HEIGHT // 2, WIDTH // 2].min() > 240
+
+
+def test_a_cell_too_large_from_growing_is_told_to_grow_less(folder):
+    said = fails("build", edit([window(RED, box(0.5, 0.5, 2, 2))], grows=1))
+    assert "a smaller grows, or an earlier until" in said
+
+
 def test_a_soft_cell_shows_the_shot_through_its_fade_without_a_dark_rim(folder):
     cells = [window(RED, soft=0.1, round=0.5)]
     frames = built_draft(cells, background=None)[:15]
@@ -496,11 +491,14 @@ def test_grows_takes_each_cell_from_its_box_away_from_a_point(folder):
         assert lit_centre(frames, number, row) == pytest.approx(centre, abs=0.75)
 
 
-def test_the_printed_edit_keeps_shapes_and_growth(folder):
+def test_the_printed_edit_keeps_shapes_growth_and_what_stays_in_front(folder):
     cells = [window(WHITE, object={"at": [0.4, 0.6], "grow": 0.1}, soft=0.02)]
-    first = pmag("build", edit(cells, grows=0.14, around=[0.4, 0.5]))
+    given = json.loads(edit(cells, grows=0.14, around=[0.4, 0.5]))
+    given["collages"][0] |= {"to": 0.4, "behind": {"at": [0.5, 0.5]}}
+    first = pmag("build", json.dumps(given))
     printed = pmag("build")
     [shown] = printed["collages"]
     assert (shown["grows"], shown["around"]) == (0.14, [0.4, 0.5])
+    assert shown["behind"] == {"at": [0.5, 0.5]}
     assert shown["cells"][0]["object"] == {"at": [0.4, 0.6], "grow": 0.1}
     assert pmag("build", json.dumps(printed))["revision"] == first["revision"]
