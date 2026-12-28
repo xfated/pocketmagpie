@@ -22,7 +22,7 @@ from helpers import (
 from pocketmagpie import file_grades, tools, zones
 from pocketmagpie.machines import cancel_render
 from pocketmagpie.presets import presets
-from pocketmagpie.scan import scan
+from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import UserError, is_locked, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -451,7 +451,17 @@ def test_the_copy_rate_is_the_lowest_that_keeps_every_picture(
     assert video
     update = {"fps": average, "nominal_fps": nominal, "duration": 6}
     variable = video.model_copy(update=update)
-    assert file_grades.copy_fps(variable, Path("v.mp4")) == copied_at
+    assert file_grades.copy_timing(variable, Path("v.mp4")).fps == copied_at
+
+
+def test_a_copy_has_a_frame_for_a_last_picture_stated_too_short(monkeypatch):
+    times = [*every(1 / 60, 30), 0.508]
+    monkeypatch.setattr(file_grades, "picture_times", lambda _: times)
+    video = a_video_file().video
+    assert video
+    update = {"fps": 59, "nominal_fps": 120, "duration": 0.509}
+    ends_early = video.model_copy(update=update)
+    assert file_grades.copy_timing(ends_early, Path("v.mp4")) == (60, 31)
 
 
 def test_the_size_estimate_counts_the_frames_of_the_copy(tmp_path):
@@ -473,9 +483,7 @@ def test_a_phone_clip_is_copied_at_60_with_every_picture_on_time(tmp_path):
         *("-pix_fmt", "yuv420p", "-c:a", "aac"),
         tmp_path / "v.mp4",
     )
-    rate = ["-select_streams", "v", "-show_entries", "stream=r_frame_rate"]
-    said = run_tool("ffprobe", *rate, "-of", "csv=p=0", tmp_path / "v.mp4")
-    assert said.strip() == b"120/1"
+    assert read_video(tmp_path / "v.mp4").nominal_fps == 120
     clip = scanned(tmp_path)["v.mp4"]
     graded({clip: {}})
 
