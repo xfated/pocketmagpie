@@ -42,7 +42,8 @@ Without `--at` Vision follows the biggest thing; a crowd or a flash gives "No cl
   things --at` only), `--guess largest`, another `--at`, or the other `--of`. Or take another
   moment of the clip (the inset's `in` or a piece's `lands`; for `object-keys` its `--from`
   and `--to`), then run the command the render or `object-keys` prints. Put the same points
-  in the piece or in `object-keys`. An edge smeared by motion on the sheet: `pmag set-folder
+  in the piece or in `object-keys`. To place a shot by a cut-out, give it as `object` to
+  `pmag place`. An edge smeared by motion on the sheet: `pmag set-folder
   cutouts.steady=0`. When SAM keeps missing parts of clear objects,
   `cutouts.model=large` can find more of them (`pmag models fetch cutouts-large`, a
   download: ask first). `cutouts.steady`, `cutouts.detail` (`careful`) and `cutouts.model` are for the
