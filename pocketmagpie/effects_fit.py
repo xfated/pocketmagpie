@@ -348,7 +348,7 @@ class Entry(State):
     form: Form | None = None
     parts: list[str] = Field(default_factory=list)
     places: list[Place] = Field(min_length=1)
-    needs: Conditions = Field(default_factory=dict)
+    needs: list[Conditions] = Field(default_factory=list)
     asks: Conditions = Field(default_factory=dict)
     has: list[Has] = Field(default_factory=list)
     jobs: list[Job] = Field(default_factory=list)
@@ -520,12 +520,9 @@ def _seen(folder: Folder, moment: Moment) -> Seen:
 
 
 def _how_it_is_built(entry: Entry) -> dict[str, Any]:
-    said = {
-        "transition": entry.transition,
-        "form": entry.form,
-        "parts": entry.parts,
-    }
-    return {key: value for key, value in said.items() if value}
+    return entry.model_dump(
+        include={"transition", "form", "parts"}, exclude_defaults=True
+    )
 
 
 def _shots_it_plays_on(entry: Entry, moment: Moment) -> list[Shot]:
@@ -556,20 +553,28 @@ def _match(
             if side in seen and seen[side][word] in values
         ]
 
-    unknown = [
-        f"check that {side} has {word} {' or '.join(values)}"
-        for side, wanted in entry.needs.items()
-        for word, values in wanted.items()
-        if side in seen and seen[side][word] is None
+    def unanswered(conditions: Conditions) -> list[str]:
+        return [
+            f"check that {side} has {word} {' or '.join(values)}"
+            for side, wanted in conditions.items()
+            for word, values in wanted.items()
+            if side in seen and seen[side][word] is None
+        ]
+
+    ways = [
+        (needed, unknown)
+        for each in entry.needs or [{}]
+        if len(needed := met(each)) + len(unknown := unanswered(each))
+        == sum(map(len, each.values()))
     ]
-    needed = met(entry.needs)
     if (
         moment.place not in entry.places
         or not set(entry.has) <= set(moment.has)
         or (moment.job and entry.jobs and moment.job not in entry.jobs)
-        or len(needed) + len(unknown) < sum(map(len, entry.needs.values()))
+        or not ways
     ):
         return None
+    needed, unknown = min(ways, key=lambda way: (len(way[1]), -len(way[0])))
     asked = met(entry.asks)
     liked = [f"they like {look}" for look in entry.looks if look in liked_looks]
     has = [f"has {each}" for each in entry.has]
@@ -756,7 +761,11 @@ def fit(
 
     answers = {name: found.choice for name in entries if (found := choice_of(name))}
     unwanted = {name for name, answer in answers.items() if answer == "disliked"}
-    loved_names = answers.keys() - unwanted
+    loved_names = {
+        name
+        for name in answers.keys() - unwanted
+        if (found := choice_of(name)) and not found.only_rules_out
+    }
 
     offered = [
         name
@@ -862,6 +871,7 @@ def fit(
                     if moment is not match.moment
                 ]
             }
+            | (_answered(choice) if (choice := choice_of(name)) else {})
             for name, match in matches.items()
         ]
 
@@ -885,9 +895,8 @@ def fit(
 
     best_first = dict(sorted(loved.items(), key=lambda each: -each[1].score))
     saved_parts, taken = _saved_parts(video_types)
-    recipe_rows = [row | _answered(choice_of(row["name"])) for row in rows(best_first)]
     all_loved = [
-        *recipe_rows,
+        *rows(best_first),
         *saved_parts,
         *_liked_own_names(choices, [*entries, *taken]),
     ]

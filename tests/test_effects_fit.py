@@ -186,9 +186,10 @@ def test_the_index_asks_only_for_what_a_shot_can_have():
     }
     for name, entry in effects_fit.index().items():
         assert set(entry.looks) <= effects_fit.LOOKS.keys(), name
-        for conditions in (entry.needs, entry.asks):
+        for needed in entry.needs:
+            assert "next" not in needed or entry.places == ["join"], name
+        for conditions in (*entry.needs, entry.asks):
             assert "next" not in conditions or "join" in entry.places, name
-            assert "next" not in entry.needs or entry.places == ["join"], name
             for wanted in conditions.values():
                 for word, values in wanted.items():
                     assert set(values) <= known[word], name
@@ -258,7 +259,7 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
     index(
         Raindrops={
             "places": ["join"],
-            "needs": {"next": {"water": ["calm", "wild"]}},
+            "needs": [{"next": {"water": ["calm", "wild"]}}],
             "asks": {"shot": {"light": ["sun"]}},
             "has": ["words"],
         }
@@ -283,7 +284,7 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
     "entry",
     [
         {"places": ["ending"]},
-        {"needs": {"shot": {"water": ["calm"], "subject": ["view"]}}},
+        {"needs": [{"shot": {"water": ["calm"], "subject": ["view"]}}]},
         {"has": ["words"]},
         {"bold": 1},
     ],
@@ -298,21 +299,70 @@ def test_an_effect_that_cannot_work_is_ruled_out(planned, index, entry):
 
 def test_a_need_of_one_shot_is_not_met_by_the_other(planned, index):
     index(
-        Raindrops={"places": ["join"], "needs": {"next": {"water": ["calm"]}}},
-        Clones={"places": ["join"], "needs": {"shot": {"water": ["calm"]}}},
+        Raindrops={"places": ["join"], "needs": [{"next": {"water": ["calm"]}}]},
+        Clones={"places": ["join"], "needs": [{"shot": {"water": ["calm"]}}]},
     )
     calm = {"water": "calm"}
     assert names(fit(join(first=calm))["transitions"]) == ["Clones"]
     assert names(fit(join(then=calm))["transitions"]) == ["Raindrops"]
 
 
+def test_an_effect_with_several_ways_to_work_needs_only_one_of_them(planned, index):
+    index(
+        Raindrops={
+            "needs": [{"shot": {"water": ["calm"]}}, {"shot": {"subject": ["food"]}}]
+        }
+    )
+    assert names(fit(moment(water="calm"))["effects"]) == ["Raindrops"]
+    [row] = fit(moment(subject="food"))["effects"]
+    assert row["why"] == ["shot: subject food"]
+    assert fit(moment())["effects"] == []
+
+
+def test_a_disliked_variant_does_not_make_an_effect_loved(planned):
+    effect_choices.choose(["Tile flash"], "disliked")
+    found = fit(moment(place="moment", subject="building"), dislikes="glow,punchy")
+    assert found["loved"] == []
+    assert "Flash" not in names(found["effects"])
+
+
+def test_an_effect_offered_in_spite_of_a_disliked_variant_says_which(planned, index):
+    index(Flash={})
+    effect_choices.choose(["Tile flash"], "disliked")
+    [row] = fit()["effects"]
+    assert (row["choice"], row["condition"]) == ("sometimes", "Not: tile by tile")
+
+
+@pytest.mark.parametrize(
+    ("name", "at", "is_offered"),
+    [
+        ("Rising liquid", join(), False),
+        ("Rising liquid", join(first={"subject": "food"}), True),
+        ("Rising liquid", join(then={"water": "calm"}), True),
+        ("Something lifts the scene", join(), False),
+        ("Trace", moment(horizon="shaped"), True),
+        ("Trace", moment(horizon="none"), False),
+        ("Lights one by one", moment(place="ending", light="lamps"), True),
+        ("Color pop", moment(subject="object", cut_out="whole", colours="no"), True),
+        ("Call-out", moment(has=["words"], cut_out="whole"), True),
+    ],
+)
+def test_a_merged_effect_is_offered_where_one_of_its_variants_works(
+    planned, name, at, is_offered
+):
+    entry = effects_fit.index()[name]
+    [given] = effects_fit.MOMENTS.validate_python([at])
+    seen = effects_fit._seen(planned, given)
+    assert bool(effects_fit._match(entry, given, seen, set())) == is_offered
+
+
 def test_what_a_shot_asks_for_counts_more_than_a_need_that_is_met(planned, index):
     view, flat = {"subject": ["view"]}, {"horizon": ["flat"]}
     index(
         Raindrops={},
-        Clones={"needs": {"shot": view}},
+        Clones={"needs": [{"shot": view}]},
         Echo={"asks": {"shot": flat}},
-        Mirror={"needs": {"shot": view}, "asks": {"shot": flat}},
+        Mirror={"needs": [{"shot": view}], "asks": {"shot": flat}},
         Halation={"asks": {"shot": {"water": ["wild"]}}},
     )
     found = names(fit(moment(horizon="flat"))["effects"])
@@ -360,7 +410,7 @@ def test_the_camera_is_what_was_measured(measured, index, step, camera):
     measured(step, step, step, step)
     index(
         **{
-            each: {"needs": {"shot": {"camera": [each]}}}
+            each: {"needs": [{"shot": {"camera": [each]}}]}
             for each in get_args(effects_fit.Camera)
         }
     )
@@ -406,7 +456,7 @@ def test_a_photo_holds_still_at_any_time(planned, tmp_path, index):
 
 def test_a_camera_that_was_not_measured_is_to_check(planned, index):
     still = {"camera": ["still"]}
-    index(Raindrops={"places": ["join"], "needs": {"shot": still, "next": still}})
+    index(Raindrops={"places": ["join"], "needs": [{"shot": still, "next": still}]})
     [row] = fit(join())["transitions"]
     assert row["why"] == [
         "check that shot has camera still",
@@ -425,9 +475,11 @@ def test_a_shot_must_name_a_known_clip_and_a_time_in_it(measured):
 
 
 def test_every_moment_gets_its_best_before_any_gets_a_second(planned, index):
-    calm = {"needs": {"shot": {"water": ["calm"]}}}
+    calm = {"needs": [{"shot": {"water": ["calm"]}}]}
     index(
-        Raindrops=calm, Clones=calm, Halation={"needs": {"shot": {"horizon": ["flat"]}}}
+        Raindrops=calm,
+        Clones=calm,
+        Halation={"needs": [{"shot": {"horizon": ["flat"]}}]},
     )
     found = fit(moment("1", water="calm"), moment("2", horizon="flat"))["effects"]
     assert [row["at"] for row in found] == ["1", "1", "2"]
@@ -437,8 +489,8 @@ def test_a_moment_with_one_fitting_effect_gets_it_before_others_do(planned, inde
     calm, flat = {"water": ["calm"]}, {"horizon": ["flat"]}
     index(
         Raindrops={"places": ["moment", "ending"], "asks": {"shot": calm}},
-        Clones={"needs": {"shot": calm}},
-        Echo={"needs": {"shot": flat}},
+        Clones={"needs": [{"shot": calm}]},
+        Echo={"needs": [{"shot": flat}]},
     )
     found = fit(moment("1", water="calm"), moment("2", place="ending"))
     assert [(row["at"], row["name"]) for row in found["effects"]] == [
@@ -476,7 +528,7 @@ def test_a_liked_look_comes_first_only_where_it_can_work(planned, index):
     index(
         Raindrops={"asks": {"shot": {"subject": ["view"]}}},
         Clones={"looks": ["glow"]},
-        Echo={"looks": ["glow"], "needs": {"shot": {"water": ["wild"]}}},
+        Echo={"looks": ["glow"], "needs": [{"shot": {"water": ["wild"]}}]},
         Whip={"looks": ["glow"], "bold": 1},
         Mirror={"looks": ["paper"]},
     )
@@ -517,7 +569,7 @@ def test_loved_effects_leave_the_transitions_their_places(planned, index):
 
 
 def test_a_loved_helper_is_listed_but_only_where_it_fits(planned, index):
-    index(Raindrops={"bold": 1}, Clones={"needs": {"shot": {"water": ["wild"]}}})
+    index(Raindrops={"bold": 1}, Clones={"needs": [{"shot": {"water": ["wild"]}}]})
     like("Raindrops")
     like("Clones")
     found = fit()
@@ -627,7 +679,7 @@ def test_moments_without_any_effect_are_named(planned, index):
 
 
 def test_without_json_the_rows_are_printed(planned, index):
-    index(Raindrops={"needs": {"shot": {"water": ["calm"]}}})
+    index(Raindrops={"needs": [{"shot": {"water": ["calm"]}}]})
     given = json.dumps([moment("1", water="calm"), moment("2")])
     result = CliRunner().invoke(app, ["effects-fit", "--moments", given])
     assert "1: Raindrops: About Raindrops [shot: water calm]" in result.stdout
@@ -730,7 +782,11 @@ def titled(behind=None, **moment_words):
     return moment(has=["words"], **moment_words) | {"behind": behind}
 
 
-NEON = {"kind": "text style", "needs": {"shot": {"behind": ["dark"]}}, "has": ["words"]}
+NEON = {
+    "kind": "text style",
+    "needs": [{"shot": {"behind": ["dark"]}}],
+    "has": ["words"],
+}
 PLAIN_WIPE = {"kind": "text animation", "bold": 1, "has": ["words"]}
 
 
@@ -800,9 +856,6 @@ def test_a_moment_served_by_an_effect_from_elsewhere_is_not_left_without(
     assert found["nothing_for"] == []
 
 
-NO_EFFECT_NEEDS_TO_DO_IT = {("ending", "carry")}
-
-
 def test_every_job_has_an_effect_for_every_place():
     offered = {
         (place, job)
@@ -816,7 +869,7 @@ def test_every_job_has_an_effect_for_every_place():
         for place in ("opening", "join", "moment", "ending")
         for job in effects_fit.JOBS
     }
-    assert wanted - offered <= NO_EFFECT_NEEDS_TO_DO_IT
+    assert wanted <= offered
 
 
 def test_a_text_style_says_which_other_titles_it_fits(planned, index):

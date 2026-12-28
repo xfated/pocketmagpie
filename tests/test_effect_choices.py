@@ -703,3 +703,40 @@ def test_each_older_name_leads_to_an_effect_that_there_is():
         if key in keys_of_today:
             meant = (keys_of_today[key], effect_recipes.WHOLE_EFFECT)
             assert earlier[name] == meant, "an answer of today would mean a variant"
+
+
+def test_a_saved_part_keeps_its_own_name_when_an_older_effect_had_it(monkeypatch):
+    saved(("Landing", "disliked", {}))
+    part = {"name": "landing", "about": "It lands", "show": "pmag technique show"}
+    monkeypatch.setattr(effect_recipes, "saved_rows", lambda: [part])
+
+    assert [row["effect"] for row in kept()] == ["Landing"]
+
+
+def test_dislikes_for_other_kinds_of_video_are_not_made_one():
+    saved(
+        ("Whip", "disliked", {"video_types": ["cinematic"]}),
+        ("Negative whip", "disliked", {}),
+    )
+
+    [whip] = kept()
+    assert whip["choice"] == "sometimes"
+    assert whip["condition"] == "Not: otherwise (in cinematic), with a negative flash"
+    [there] = effect_choices.for_video(["cinematic"])
+    assert there.choice == "disliked"
+
+
+def test_an_answer_under_a_name_that_only_changed_takes_the_place_of_the_older_one():
+    saved(("Fade to black", "liked", {}))
+    choose("dislike", "Landing")
+
+    assert [row["choice"] for row in kept()] == ["disliked"]
+    pmag("effect-choice", "forget", "Landing")
+    assert kept() == []
+
+
+def test_a_guide_stays_when_answers_are_read_as_one():
+    saved(("Flash", "liked", {"guide": "Do it"}), ("Flash cut", "liked", {}))
+
+    [flash] = kept()
+    assert flash["guide"] == "Do it"
