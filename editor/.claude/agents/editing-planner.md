@@ -66,7 +66,7 @@ beautiful shots that don't belong.
 
 Second by second in plain words, so exact that someone who can't ask you anything builds what you see.
 
-- **Every join belongs to the idea** and shows what its two shots share. It is made from something that is really in the
+- **Every built join belongs to the idea** and shows what its two shots share. It is made from something that is really in the
   shot, such as its own lights, edges and passers-by. Name the ready move or moves that make it, as the menu calls them, and what you change in them for this shot. Say what
   lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
   isn't in the menu is fine when you can say what it is put together from. A plain cut fits between held shots, where the calm
