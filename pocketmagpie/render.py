@@ -2024,21 +2024,20 @@ def _partly_graded(
     whole = colour.grade_filter(cache, clip.grade, colour.Grade()).removesuffix(",")
     whole_amounts, *zone_amounts = amounts
     kept: list[zones.Stage] = []
-    if whole or clip.zones:
+    if whole:
+        graded = zones.Stage("", whole, None)
+        if shown := zones.with_amounts(folder, graded, whole_amounts, fps):
+            kept.append(shown)
+    if clip.zones:
         filmed = zones.Filmed.of(folder, file, clip)
-        if whole:
-            graded = zones.Stage("", whole, None)
-            if shown := zones.with_amounts(filmed, graded, whole_amounts, fps):
-                kept.append(shown)
-        if clip.zones:
-            kept += zones.stages(
-                filmed,
-                clip.zones,
-                frames(filmed),
-                fps,
-                shown_by=zone_amounts,
-                read_before=read_before,
-            )
+        kept += zones.stages(
+            filmed,
+            clip.zones,
+            frames(filmed),
+            fps,
+            shown_by=zone_amounts,
+            read_before=read_before,
+        )
     reel = colour.grade_filter(cache, colour.Grade(), cut.settings.grade)
     if not kept:
         return Graded(reel, None)

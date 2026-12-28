@@ -129,7 +129,7 @@ from pocketmagpie.to_fix import Brightness, CheckEntry, optional_notes, to_fix
 from pocketmagpie.tools import ToolError, one_of_the_frames, run_tool
 from pocketmagpie.vet import Place, Vetted, note_shown, vetted
 from pocketmagpie.windows import plan, shot_frames
-from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
+from pocketmagpie.zones import CHANGES_NOTHING, Filmed, lost_share, missing_cut_outs
 
 if TYPE_CHECKING:
     from pocketmagpie.piece_landings import Landings
@@ -2045,8 +2045,7 @@ def ungraded_reel(cut: Revision) -> Revision:
 
 
 def _with_neutral_zones(clip: Clip) -> Clip:
-    neutral = {"grade": Grade(), "clarity": 0, "bloom": 0}
-    zones = [zone.model_copy(update=neutral) for zone in clip.zones]
+    zones = [zone.model_copy(update=CHANGES_NOTHING) for zone in clip.zones]
     return clip.model_copy(update={"grade": Grade(), "zones": zones})
 
 

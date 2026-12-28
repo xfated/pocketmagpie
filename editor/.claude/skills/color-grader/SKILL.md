@@ -65,7 +65,7 @@ with `highlights`. Pure white stays white whatever you do.
    `pmag scopes --clip <n> --at <x,y> --time <s> --json` and use about two thirds of the `warmth` and
    `tint` of `point`. Otherwise `balance` gives two estimates, `greys` and `average`; `average` is wrong
    when one colour fills the picture, such as a forest or the sea, and grass and leaves push both towards magenta. `reaches`
-   false means that the controls can't get that far, so nothing grey was found: go by eye. Never measure in the shade, which is
+   false means that the controls can't get that far: go by eye. Never measure in the shade, which is
    bluer than sun. Leave a cast that is the point: a sunset, blue hour, neon, candles.
 2. **Exposure and contrast.** To shape light with masks, take the whole picture down first, so that light
    has room to show. `exposure` holds back in the bright parts, so darken a sky with more of it than

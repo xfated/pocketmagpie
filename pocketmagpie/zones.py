@@ -182,6 +182,9 @@ class Zone(State):
         return value_at([Key(**dict(key)) for key in self.amount], second)
 
 
+CHANGES_NOTHING = {"grade": Grade(), "clarity": 0, "bloom": 0}
+
+
 Zones = Annotated[list[Zone], Field(max_length=MOST_ZONES)]
 ZONES = TypeAdapter(Zones)
 
@@ -730,19 +733,18 @@ def with_object_gone(zones: Sequence[Zone], gone: PointedObject) -> list[Zone]:
 
 def _without_its_object(zone: Zone) -> Zone:
     everywhere = {"object": None, "shape": None, "key": None, "invert": False}
-    neutral = {"grade": Grade(), "clarity": 0, "bloom": 0}
-    ungraded = {} if zone.invert else neutral
+    ungraded = {} if zone.invert else CHANGES_NOTHING
     return zone.model_copy(update=everywhere | ungraded)
 
 
 def with_amounts(
-    filmed: Filmed, stage: Stage, amounts: Sequence[float], fps: float
+    folder: Folder, stage: Stage, amounts: Sequence[float], fps: float
 ) -> Stage | None:
     if not any(amounts):
         return None
     if min(amounts) >= 1:
         return stage
-    cache = filmed.folder.state / "cache/effects/zones"
+    cache = folder.state / "cache/effects/zones"
     return stage._replace(amount=amount_video(cache, amounts, fps))
 
 
@@ -774,7 +776,7 @@ def stages(
             else None
         )
         drawn = stage(cache, zone, mask, show_mask)
-        if staged := with_amounts(filmed, drawn, amounts, fps):
+        if staged := with_amounts(filmed.folder, drawn, amounts, fps):
             found.append(staged)
     return tuple(found)
 

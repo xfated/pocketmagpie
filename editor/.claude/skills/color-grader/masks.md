@@ -65,8 +65,7 @@ bright, even look is the point.
 
 1. Find the light that is there and say it: "low sun from the right". With no sign of a direction, only
    darken the edges and lift the subject. Never invent a sun.
-2. Take the whole shot down: more `contrast`, less `exposure`, less `highlights` if the sky is pale. A sky recorded as pure white glares
-   over darkened land, so take such a shot down only a little.
+2. Take the whole shot down: more `contrast`, less `exposure`, less `highlights` if the sky is pale.
 3. One zone for each thing the light does, in the shape of the real thing: the beam or glow, the face it
    hits, its reflection, the side in shade, the sky and foreground away from it. Lit parts go warmer and brighter, the rest darker and a
    little cooler. Light in the air gets a wide `soft`, a ridge or a tree line a narrow one.

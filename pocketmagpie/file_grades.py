@@ -385,6 +385,7 @@ def clip_sheet(folder: Folder, name: str, count: int) -> ClipSheet:
 
 
 class DrawableFile(NamedTuple):
+    file: File
     cut: Revision
     planned: PlannedSize
     warnings: list[str]
@@ -401,13 +402,13 @@ def _shaped_like_itself(folder: Folder, name: str) -> DrawableFile:
     width = _planned(folder).width
     height = round(width * video.height / video.width / 2) * 2
     shaped = _planned(folder).model_copy(update={"height": height})
-    return DrawableFile(drawable, shaped, warnings)
+    return DrawableFile(files[name], drawable, shaped, warnings)
 
 
 def compare_sheet(folder: Folder, name: str, time: float | None = None) -> Sheets:
-    cut, planned, warnings = _shaped_like_itself(folder, name)
+    file, cut, planned, warnings = _shaped_like_itself(folder, name)
     [clip] = cut.clips
-    if time is not None and _files(folder)[name].kind == "photo":
+    if time is not None and file.kind == "photo":
         raise UserError(f"{name} is a photo, so it has one moment. Fix: leave out --at")
     if time is not None and time >= clip.out:
         raise UserError(
@@ -421,12 +422,11 @@ def compare_sheet(folder: Folder, name: str, time: float | None = None) -> Sheet
 def moving_sheet(
     folder: Folder, name: str, start: float, end: float | None, count: int
 ) -> Sheets:
-    cut, planned, warnings = _shaped_like_itself(folder, name)
+    file, cut, planned, warnings = _shaped_like_itself(folder, name)
     [clip] = cut.clips
-    file = _files(folder)[name]
     if file.kind == "photo":
         raise UserError(f"{name} is a photo, so nothing moves. Fix: pmag grades sheet")
-    last = min(clip.out, clip.out if end is None else end)
+    last = clip.out if end is None else min(end, clip.out)
     if start >= last:
         raise UserError(
             f"There is nothing from {start:g} to {last:g} s. Fix: give --start "
