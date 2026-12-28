@@ -47,7 +47,7 @@ def _problem(error: ErrorDetails) -> str:
     return f"{place}: {error['msg']}"
 
 
-def _read(given: str) -> list[Step]:
+def _parsed_steps(given: str) -> list[Step]:
     try:
         return STEPS.validate_json(given)
     except ValidationError as error:
@@ -57,7 +57,7 @@ def _read(given: str) -> list[Step]:
         ) from None
 
 
-def _checked(step: Step, place: str, start: Seconds, end: Seconds) -> Step:
+def _checked_step(step: Step, place: str, start: Seconds, end: Seconds) -> Step:
     first, last = _to_the_millisecond(step.from_), _to_the_millisecond(step.to)
     if not last > first:
         raise UserError(f"{place}: to must be after from. Fix: give a later to")
@@ -93,8 +93,8 @@ def _main_hit(steps: list[Step]) -> Seconds:
 
 def checked_steps(given: str, start: Seconds, end: Seconds) -> list[Step]:
     steps = [
-        _checked(step, f"steps: {number}", start, end)
-        for number, step in enumerate(_read(given), 1)
+        _checked_step(step, f"steps: {number}", start, end)
+        for number, step in enumerate(_parsed_steps(given), 1)
     ]
     hit = _main_hit(steps)
     return [

@@ -228,14 +228,16 @@ def test_refused_words_are_not_said_again(steps):
     assert "private" not in keep_steps(steps).output
 
 
-@pytest.mark.parametrize("option", ["--shares", "--on"])
-def test_a_location_is_refused_with_one_fix(option):
-    location = "at 48.8584, 2.2945"
-    refused = (
-        keep_steps([step(on=location)])
-        if option == "--on"
-        else keep(more=(option, location))
-    )
+@pytest.mark.parametrize(
+    "keep_with",
+    [
+        lambda place: keep(more=("--shares", place)),
+        lambda place: keep_steps([step(on=place)]),
+    ],
+    ids=["shares", "step_on"],
+)
+def test_a_location_is_refused_with_one_fix(keep_with):
+    refused = keep_with("at 48.8584, 2.2945")
     assert refused.exit_code != 0
     assert refused.output.count("Fix:") == 1
 
