@@ -7,6 +7,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from datetime import UTC
+from fractions import Fraction
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, NamedTuple
 
@@ -72,10 +73,13 @@ ESTIMATED_JPEG_BYTES_PER_PIXEL = 0.5
 NOMINAL_RATE_MARGIN = 1.01
 HIGHEST_NOMINAL_RATE = 240
 # Most screens show 60 pictures a second. From that rate on, a copy plays there like one
-# at the nominal rate. Below it, a picture off by half a refresh or more stutters: 24
-# pictures a second fit into 40 without a loss, but shown for one frame and two in turn.
+# at the nominal rate. Below it, pictures off their filmed time stutter: 24 pictures a
+# second fit into 40 without a loss, but shown for one frame and two in turn.
 SCREEN_FPS = 60
 MOST_SECONDS_OFF = 0.25 / SCREEN_FPS
+# Files can state a length for the last picture that ends before its frame in the copy.
+# ffmpeg's fps filter then drops it.
+LAST_PICTURE_HELD = "tpad=stop_duration=0.1:stop_mode=clone,"
 MOST_AAC_CHANNELS = 8
 
 CopyState = Literal["none", "current", "old", "not_ours"]
@@ -640,16 +644,15 @@ def _video_bits_per_second(found: Presets, file: File, fps: float) -> float:
 
 def copy_fps(video: Video, original: Path) -> float:
     nominal = video.nominal_fps
-    faster = nominal > video.fps * NOMINAL_RATE_MARGIN
-    if not faster or nominal > HIGHEST_NOMINAL_RATE:
+    if not video.fps * NOMINAL_RATE_MARGIN < nominal <= HIGHEST_NOMINAL_RATE:
         return video.fps
     since_start = (time - video.start for time in picture_times(original))
     times = [time for time in since_start if 0 <= round(time, 6) < video.duration]
     if not times:
         return nominal
-    slowest_first = range(math.ceil(nominal / video.fps), 1, -1)
-    rates = (nominal / divisor for divisor in slowest_first)
-    return next((rate for rate in rates if _fits(times, video.duration, rate)), nominal)
+    divisors = range(math.ceil(nominal / video.fps), 1, -1)
+    slowest_first = (nominal / divisor for divisor in divisors)
+    return next((r for r in slowest_first if _fits(times, video.duration, r)), nominal)
 
 
 def _fits(times: list[Seconds], duration: Seconds, rate: float) -> bool:
@@ -657,14 +660,19 @@ def _fits(times: list[Seconds], duration: Seconds, rate: float) -> bool:
     keeps_every_picture = len(set(frames)) == len(frames)
     if not keeps_every_picture or frames[-1] >= frame_at(duration, rate):
         return False
-    off = (abs(frame / rate - time) for frame, time in zip(frames, times, strict=True))
     # 59.94 counts as 60.
-    return round(rate) >= SCREEN_FPS or max(off) <= MOST_SECONDS_OFF
+    return round(rate) >= SCREEN_FPS or all(
+        abs(frame / rate - time) <= MOST_SECONDS_OFF
+        for frame, time in zip(frames, times, strict=True)
+    )
 
 
 def _frame_of_picture(time: Seconds, rate: float) -> int:
-    # As on_reel_frames does it: ffmpeg's fps filter takes halves away from zero.
-    return math.floor((time + PAST_HALFWAY_SECONDS) * rate + 0.5)
+    # As on_reel_frames does it: ffmpeg counts in whole microseconds, and its fps filter
+    # takes halves away from zero.
+    microseconds = round((time + PAST_HALFWAY_SECONDS) * 1_000_000)
+    exact_rate = Fraction(rate).limit_denominator(1001)
+    return math.floor(Fraction(microseconds, 1_000_000) * exact_rate + Fraction(1, 2))
 
 
 def _totals(folder: Folder, work: _Work) -> tuple[float, float]:
@@ -814,6 +822,7 @@ def _video_copy(
         grading=f"settb=1/{fps},setpts=N,{graded.grading}",
         zoned=graded.zoned,
     )
+    filters = f"{LAST_PICTURE_HELD}{filters}"
     filters += f"{OUT},setparams={BT709_LIMITED},tpad=stop=-1:stop_mode=clone"
     bitrate = _video_bits_per_second(found, file, fps) / 1e6
     taken = []

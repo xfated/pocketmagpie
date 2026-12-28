@@ -402,7 +402,8 @@ def every(seconds, count, start=0.0):
 
 
 PHONE = [0, *np.cumsum([1 / 24, 1 / 30] * 30)]
-DROPPED = [time for number, time in enumerate(every(1 / 30, 60)) if number % 4 != 1]
+DROPPED = [number / 30 for number in range(60) if number % 4 != 1]
+LATE_BY_HALF_A_FRAME = [24741 / 90000, 25741 / 90000, 0.3, 0.5]
 FILM_HELD = [*every(1 / 24, 24), *every(1 / 24, 5, start=5)]
 HELD = [*every(1 / 30, 30), *every(1 / 30, 5, start=5)]
 BURST = [*every(1 / 120, 12), *every(1 / 30, 30, start=0.1)]
@@ -421,6 +422,7 @@ ONE_LATE = [*every(1 / 60, 30), *every(1 / 60, 30, start=29 / 60 + 0.025)]
         (5, 120, FILM_HELD, 24),
         (37, 120, BURST, 120),
         (58, 120, ONE_LATE, 60),
+        (30, 120, LATE_BY_HALF_A_FRAME, 120),
         (26.7, 120, [], 120),
     ],
     ids=[
@@ -433,6 +435,7 @@ ONE_LATE = [*every(1 / 60, 30), *every(1 / 60, 30, start=29 / 60 + 0.025)]
         "film with a hold",
         "burst",
         "one late",
+        "two pictures in one frame, but for float rounding",
         "no times",
     ],
 )
@@ -468,8 +471,7 @@ def test_a_phone_clip_is_copied_at_60_with_every_picture_on_time(tmp_path):
         *("-f", "lavfi", "-i", greys, "-f", "lavfi", "-i", "sine=d=1.125"),
         *("-vf", gaps_of_24_and_30, "-fps_mode", "vfr", "-enc_time_base", "1/120"),
         *("-pix_fmt", "yuv420p", "-c:a", "aac"),
-        # ffmpeg states 1/120 s for the last picture, and fps then ends before it.
-        *("-bf", "0", "-bsf:v", "setts=duration=4", tmp_path / "v.mp4"),
+        tmp_path / "v.mp4",
     )
     rate = ["-select_streams", "v", "-show_entries", "stream=r_frame_rate"]
     said = run_tool("ffprobe", *rate, "-of", "csv=p=0", tmp_path / "v.mp4")
@@ -483,8 +485,8 @@ def test_a_phone_clip_is_copied_at_60_with_every_picture_on_time(tmp_path):
     assert streams["video"]["avg_frame_rate"] == "60/1"
     filmed = np.array([(4 * n + (n + 1) // 2) / 120 for n in range(30)])
     shown = frames_of(copy, 64, 36).mean((1, 2, 3))
-    greys_filmed = frames_of(tmp_path / "v.mp4", 64, 36).mean((1, 2, 3))
-    greys_filmed = np.unique(greys_filmed.round(2))
+    original_greys = frames_of(tmp_path / "v.mp4", 64, 36).mean((1, 2, 3))
+    greys_filmed = np.unique(original_greys.round(2))
     assert len(greys_filmed) == 30
     pictures = np.abs(shown[:, None] - greys_filmed).argmin(axis=1)
     numbers, first_frames = np.unique(pictures, return_index=True)
