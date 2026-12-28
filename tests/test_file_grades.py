@@ -702,15 +702,18 @@ def test_moving_draws_a_tall_video_in_many_small_cells(tmp_path):
     assert len(made["files"]) == 1
 
 
-def test_a_time_after_the_last_frame_shows_the_last_frame(tmp_path):
-    brighter = "color=s=64x36:r=30:d=0.6,format=gray,geq=lum='20+10*N'"
-    ffmpeg("-f", "lavfi", "-i", brighter, "-pix_fmt", "yuv420p", tmp_path / "up.mp4")
+@pytest.mark.parametrize(("rate", "frames"), [(30, 18), (240, 241)])
+def test_a_time_after_the_last_frame_shows_the_last_frame(tmp_path, rate, frames):
+    brighter = f"color=s=64x36:r={rate},format=gray,geq=lum='20+200*N/{frames}'"
+    made = ("-frames:v", str(frames), "-pix_fmt", "yuv420p", tmp_path / "up.mp4")
+    ffmpeg("-f", "lavfi", "-i", brighter, *made)
     video = scanned(tmp_path)["up.mp4"]
     graded({video: {}})
-    moving = pmag("grades", "moving", video, "--start", "0.5", "--count", "12")
-    compare = pmag("grades", "sheet", "--clip", video, "--compare", "--at", "0.599")
-    for made in (moving, compare):
-        [sheet] = made["files"]
+    end = frames / rate
+    moving = ("moving", video, "--start", f"{end - 0.05:.4f}", "--count", "24")
+    compare = ("sheet", "--clip", video, "--compare", "--at", f"{end - 0.001:.4f}")
+    for command in (moving, compare):
+        [sheet] = pmag("grades", *command)["files"]
         picture = cv2.imread(sheet)
         for cell in (picture[40:-10, 20:40], picture[-40:-20, -40:-20]):
             assert cell.mean() > 120, sheet

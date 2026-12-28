@@ -78,9 +78,13 @@ def _picture_times(original: Path, _changed: int, _size: int) -> list[Seconds]:
     video = read_video(original)
     if video is None or not can_hold_pictures(original.name, video):
         return []
+    return picture_times(original)
+
+
+def picture_times(video: Path) -> list[Seconds]:
     show = ["-select_streams", "V:0", "-show_entries"]
     show += ["packet=pts_time:format=start_time", "-of", "json"]
-    probed = json.loads(run_tool("ffprobe", *show, original, timeout=600))
+    probed = json.loads(run_tool("ffprobe", *show, video, timeout=600))
     file_start = float(probed["format"].get("start_time", 0))
     stated = {float(p["pts_time"]) for p in probed["packets"] if "pts_time" in p}
     return sorted(time - file_start for time in stated)

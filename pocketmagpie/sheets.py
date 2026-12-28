@@ -58,6 +58,7 @@ from pocketmagpie.effects import Use, magpie
 from pocketmagpie.framing import Box, Subject, can_find_subjects, view
 from pocketmagpie.hard_moves import MAX_STILLS, evenly_drawn, note_drawn, shown_by
 from pocketmagpie.health import ShortOfMemory
+from pocketmagpie.held_pictures import ROUNDING_SECONDS, picture_times
 from pocketmagpie.insets import Inset
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.machines import cancellable, vetting
@@ -2353,6 +2354,7 @@ def first_frame(
     width, height = size
     show = [*options, "-frames:v", "1", "-pix_fmt", pix_fmt, "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", video, *show)
-    if not raw:  # The time is after the last frame of a very short clip.
-        raw = run_tool("ffmpeg", "-i", video, *show)
+    if not raw:
+        last = max(0, picture_times(video)[-1] - ROUNDING_SECONDS)
+        raw = run_tool("ffmpeg", "-ss", f"{last:.6f}", "-i", video, *show)
     return np.frombuffer(raw, np.uint8).reshape(height, width, 3)
