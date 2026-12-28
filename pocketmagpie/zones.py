@@ -58,9 +58,12 @@ SMALLEST_REDUCED_SIGMA = 8
 SUBPIXEL_BITS = 4
 AMOUNT_SIDE = 8
 CLARITY_RADIUS_OF_HEIGHT = 0.02
-CLARITY_BLUR_REDUCTION = 4
+BLUR_REDUCTION = 4
 # A part of the full level. Chosen by eye: more shows as a halo along hard edges.
 MOST_SHARPENED = 0.08
+BLOOM_RADIUS_OF_HEIGHT = 0.04
+BLOOM_STARTS_AT_LUMA = 0.5
+BLOOM_FULL_AT_LUMA = 0.85
 # `pmag frames` prints times to 3 decimals, so a frame's time can read a little late.
 MOST_ROUNDED_UP = 0.0005
 # swscale makes 255 into 65280 of 65535; zscale makes it 65535.
@@ -124,6 +127,11 @@ class Zone(State):
         exclude_if=lambda clarity: clarity == 0,
         description="Contrast of details: above 0 brings them out, below 0 softens.",
     )
+    bloom: Fraction = Field(
+        default=0,
+        exclude_if=lambda bloom: bloom == 0,
+        description="Soft light that the bright parts spill over what is round them.",
+    )
 
     @field_validator("amount")
     @classmethod
@@ -144,16 +152,16 @@ class Zone(State):
 
     @model_validator(mode="after")
     def _does_something(self) -> Self:
-        if self.grade.is_neutral and not self.clarity:
+        if self.grade.is_neutral and not (self.clarity or self.bloom):
             raise ValueError(
-                "the grade changes nothing. Fix: set at least one control or clarity, "
-                "or leave the zone out"
+                "the grade changes nothing. Fix: set at least one control, clarity or "
+                "bloom, or leave the zone out"
             )
         return self
 
     @model_validator(mode="after")
     def _is_a_part(self) -> Self:
-        more_than_a_grade = isinstance(self.amount, list) or self.clarity
+        more_than_a_grade = isinstance(self.amount, list) or self.clarity or self.bloom
         whole_is_fine = more_than_a_grade and not self.invert
         if not (self.key or self.shape or self.object or whole_is_fine):
             raise ValueError(
@@ -230,6 +238,43 @@ def _cube(cache: Path, zone: Zone, window: float, show_mask: bool) -> str:
     return colour.lut_filter(colour.cube_file(path, coloured))
 
 
+def _bright(rgb: Values) -> Values:
+    past = rgb @ colour.LUMA - BLOOM_STARTS_AT_LUMA
+    part = np.clip(past / (BLOOM_FULL_AT_LUMA - BLOOM_STARTS_AT_LUMA), 0, 1)
+    return np.asarray(part * part * (3 - 2 * part))
+
+
+def _light_cube(cache: Path, zone: Zone, window: float) -> str:
+    if window == 0 and not zone.invert:
+        return _filled(False)
+    wanted = [
+        "light",
+        ZONES_VERSION,
+        GRADE_LUT_POINTS,
+        colour.GRADE_MATHS_VERSION,
+        BLOOM_STARTS_AT_LUMA,
+        BLOOM_FULL_AT_LUMA,
+        zone.grade.model_dump(),
+        zone.key.model_dump() if zone.key else None,
+        zone.invert,
+        window,
+    ]
+
+    def lit(grid: Values) -> Values:
+        mask = mask_of(grid, zone, window)
+        graded = grid + mask[..., None] * (colour.grade(grid, zone.grade) - grid)
+        return np.asarray(graded * (mask * _bright(graded))[..., None])
+
+    path = cache / f"{short_fingerprint(wanted, 24)}.cube"
+    return colour.lut_filter(colour.cube_file(path, lit))
+
+
+class Bloom(NamedTuple):
+    strength: float
+    outside: str
+    inside: str
+
+
 class Stage(NamedTuple):
     outside: str
     inside: str
@@ -237,6 +282,7 @@ class Stage(NamedTuple):
     amount: Path | None = None
     clarity: float = 0
     detail_grade: str = ""
+    bloom: Bloom | None = None
 
 
 def _filled(white: bool) -> str:
@@ -257,8 +303,24 @@ def _detail_stage(cache: Path, zone: Zone, mask: Path | None) -> Stage:
 
 
 def stage(cache: Path, zone: Zone, mask: Path | None, show_mask: bool = False) -> Stage:
-    if zone.clarity and not show_mask:
-        return _detail_stage(cache, zone, mask)
+    if show_mask:
+        return _graded_stage(cache, zone, mask, show_mask)
+    if zone.clarity:
+        drawn = _detail_stage(cache, zone, mask)
+    elif zone.grade.is_neutral:
+        drawn = Stage("", "", mask)
+    else:
+        drawn = _graded_stage(cache, zone, mask)
+    if not zone.bloom:
+        return drawn
+    outside = _light_cube(cache, zone, 0) if zone.windowed else ""
+    bloom = Bloom(zone.bloom, outside, _light_cube(cache, zone, 1))
+    return drawn._replace(bloom=bloom)
+
+
+def _graded_stage(
+    cache: Path, zone: Zone, mask: Path | None, show_mask: bool = False
+) -> Stage:
     outside = _cube(cache, zone, 0, show_mask) if zone.windowed else ""
     return Stage(outside, _cube(cache, zone, 1, show_mask), mask)
 
@@ -271,9 +333,9 @@ def shown_mask(mask: Path, whole_to_shown: str, size: Sequence[int], fps: float)
     )
 
 
-def _blurred(size: Sequence[int]) -> str:
-    wide, high = (max(1, side // CLARITY_BLUR_REDUCTION) for side in size)
-    sigma = CLARITY_RADIUS_OF_HEIGHT * high
+def _blurred(size: Sequence[int], radius_of_height: float) -> str:
+    wide, high = (max(1, side // BLUR_REDUCTION) for side in size)
+    sigma = radius_of_height * high
     zscale = f"{colour.SAME_LEVELS_IN_RGB}:filter=bilinear"
     return (
         f"{zscale}:w={wide}:h={high},gblur=sigma={sigma:.3f}:steps=2,"
@@ -287,7 +349,7 @@ def _weight_by_tone(amount: float) -> str:
 
 
 def _with_clarity(name: str, clarity: float, size: Sequence[int], fps: float) -> str:
-    base = f"[{name}blurred]{_blurred(size)}[{name}base]"
+    base = f"[{name}blurred]{_blurred(size, CLARITY_RADIUS_OF_HEIGHT)}[{name}base]"
     target = f"{name}base"
     graph = f"split=3[{name}kept][{name}blurred][{name}tones];{base};"
     if clarity > 0:
@@ -324,6 +386,36 @@ def _detailed_within_mask(
     )
 
 
+def _merged_by_mask(name: str, outside: str, inside: str, mask: str, fps: float) -> str:
+    return (
+        f"split[{name}a][{name}b];"
+        f"[{name}a]{outside or 'null'}[{name}o];"
+        f"[{name}b]{inside or 'null'}[{name}i];"
+        f"{mask},{GRAY_TO_RGB16}[{name}w];"
+        f"[{name}o][{name}i][{name}w]maskedmerge,settb=1/{fps}"
+    )
+
+
+def _bloomed(
+    name: str,
+    bloom: Bloom,
+    staged: str,
+    mask: str,
+    size: Sequence[int],
+    fps: float,
+) -> str:
+    light = bloom.inside
+    if mask:
+        light = _merged_by_mask(f"{name}light", bloom.outside, bloom.inside, mask, fps)
+    return (
+        f"split[{name}unlit][{name}source];"
+        f"[{name}source]{light},{_blurred(size, BLOOM_RADIUS_OF_HEIGHT)}[{name}glow];"
+        f"[{name}unlit]{staged or 'null'}[{name}lit];"
+        f"[{name}lit][{name}glow]blend=all_mode=screen:all_opacity={bloom.strength:.4f},"
+        f"settb=1/{fps}"
+    )
+
+
 class Zoned(NamedTuple):
     stages: tuple[Stage, ...]
     then: str = ""
@@ -334,25 +426,24 @@ class Zoned(NamedTuple):
         for number, each in enumerate(self.stages):
             name = f"{self.label}zone{number}"
             staged = each.inside
+            mask = ""
             if each.mask is not None:
-                staged = (
-                    f"split[{name}a][{name}b];"
-                    f"[{name}a]{each.outside or 'null'}[{name}o];"
-                    f"[{name}b]{each.inside or 'null'}[{name}i];"
-                    f"{shown_mask(each.mask, whole_to_shown, size, fps)},{GRAY_TO_RGB16}[{name}w];"
-                    f"[{name}o][{name}i][{name}w]maskedmerge,settb=1/{fps}"
-                )
+                mask = shown_mask(each.mask, whole_to_shown, size, fps)
+            if mask and (each.outside or each.inside):
+                staged = _merged_by_mask(name, each.outside, each.inside, mask, fps)
             if each.clarity:
                 staged = _detailed_within_mask(name, each, staged, size, fps)
+            if each.bloom:
+                staged = _bloomed(name, each.bloom, staged, mask, size, fps)
             if each.amount is not None:
                 how_much = shown_mask(each.amount, "", size, fps)
                 staged = (
                     f"split[{name}p][{name}q];"
-                    f"[{name}q]{staged}[{name}s];"
+                    f"[{name}q]{staged or 'null'}[{name}s];"
                     f"{how_much},{GRAY_TO_RGB16}[{name}t];"
                     f"[{name}p][{name}s][{name}t]maskedmerge,settb=1/{fps}"
                 )
-            text += f"{staged},"
+            text += f"{staged or 'null'},"
         return text + self.then
 
 
@@ -629,7 +720,8 @@ def with_object_gone(zones: Sequence[Zone], gone: PointedObject) -> list[Zone]:
 
 def _without_its_object(zone: Zone) -> Zone:
     everywhere = {"object": None, "shape": None, "key": None, "invert": False}
-    ungraded = {} if zone.invert else {"grade": Grade(), "clarity": 0}
+    neutral = {"grade": Grade(), "clarity": 0, "bloom": 0}
+    ungraded = {} if zone.invert else neutral
     return zone.model_copy(update=everywhere | ungraded)
 
 

@@ -644,6 +644,18 @@ def test_a_name_too_long_for_the_disk_does_not_stop_the_list(tmp_path):
     assert {each["copy"] for each in pmag("grades", "list")["files"]} == {"none"}
 
 
+def test_a_photo_copy_gets_the_bloom_of_its_zone(tmp_path):
+    lamp = np.zeros((64, 96, 3), np.uint8)
+    lamp[24:40, 40:56] = 255
+    cv2.imwrite(str(tmp_path / "lamp.png"), lamp)
+    clips = scanned(tmp_path)
+    graded({clips["lamp.png"]: {"zones": [{"bloom": 1}]}})
+    made = pmag("grades", "export")["made"][clips["lamp.png"]]
+    copy = cv2.imread(str(tmp_path / made)).astype(int)
+    assert copy[32, 59].min() > 10
+    assert copy[0, 0].max() <= 2 and copy[32, 48].min() >= 253
+
+
 def test_moving_shows_a_grade_that_goes_away_during_the_video(folder, clip):
     going = [{"at": 0, "value": 1}, {"at": 0.4, "value": 0}]
     graded({clip(VIDEO): {"zones": [{"grade": GREYED, "amount": going}]}})

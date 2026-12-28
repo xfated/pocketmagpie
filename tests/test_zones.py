@@ -31,7 +31,7 @@ from pocketmagpie.cutouts import (
 )
 from pocketmagpie.framing import TrackPoint
 from pocketmagpie.keys import Key
-from pocketmagpie.pointed import SoftObject
+from pocketmagpie.pointed import PointedObject, SoftObject
 from pocketmagpie.project import Look
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
@@ -234,8 +234,10 @@ def test_a_key_picks_light_and_hues_that_wrap_but_no_hue_in_grey():
     assert together == pytest.approx(1)
 
 
-def colours_through(zoned, tmp_path, source):
-    graph = f"{source},format=gbrpf32le,{zoned.filters('', (64, 64), 30)}format=rgb24"
+def colours_through(zoned, tmp_path, source, side=64):
+    graph = (
+        f"{source},format=gbrpf32le,{zoned.filters('', (side, side), 30)}format=rgb24"
+    )
     raw = subprocess.run(
         [
             *(find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i", graph),
@@ -244,7 +246,7 @@ def colours_through(zoned, tmp_path, source):
         check=True,
         capture_output=True,
     ).stdout
-    return np.frombuffer(raw, np.uint8).reshape(64, 64, 3) / 255
+    return np.frombuffer(raw, np.uint8).reshape(side, side, 3) / 255
 
 
 @pytest.mark.parametrize("invert", [False, True])
@@ -848,6 +850,84 @@ def test_clarity_and_the_grade_stay_inside_the_mask(tmp_path, invert, key):
     graded, kept = (outside, inside) if invert else (inside, outside)
     assert np.abs(found[kept] - plain[kept]).max() <= 1
     assert found[graded].mean() > plain[graded].mean() + 20
+
+
+GLOW_SIDE = 128
+FAR_CORNER = (slice(-16, None), slice(-16, None))
+PAST_THE_MASK = (slice(56, 72), slice(66, 72))
+
+
+def glowing(tmp_path, zone, ground=0, light=255, amount=None):
+    half = np.zeros((GLOW_SIDE, GLOW_SIDE), np.uint8)
+    half[:, : GLOW_SIDE // 2] = 255
+    mask = tmp_path / "half.mkv"
+    encode_frames([half.tobytes()], (GLOW_SIDE, GLOW_SIDE), 30, mask)
+    stages = ()
+    if zone:
+        stage = zones.stage(tmp_path / "cubes", zone, mask if zone.windowed else None)
+        if amount is not None:
+            video = zones.amount_video(tmp_path, [amount], 30)
+            stage = stage._replace(amount=video)
+        stages = (stage,)
+    lamp = f"between(X,40,63)*between(Y,52,75)*{light - ground}+{ground}"
+    source = (
+        f"color=s={GLOW_SIDE}x{GLOW_SIDE}:r=30,format=gbrp,"
+        f"geq=r='{lamp}':g='{lamp}':b='{lamp}'"
+    )
+    return colours_through(Zoned(stages), tmp_path, source, GLOW_SIDE) * 255
+
+
+LEFT_HALF = {"points": [(0, 0), (0.5, 0), (0.5, 1), (0, 1)], "at": 0}
+
+
+def test_bloom_spills_light_past_the_mask_and_keeps_white_and_far_black(tmp_path):
+    plain = glowing(tmp_path, None)
+    found = glowing(tmp_path, a_zone(grade={}, bloom=1, shape=LEFT_HALF))
+    spilled = found - plain
+    assert spilled[PAST_THE_MASK].min() > 8
+    assert spilled[FAR_CORNER].max() == 0
+    assert found[plain == 255].min() == 255
+    inverted = a_zone(grade={}, bloom=1, shape=LEFT_HALF, invert=True)
+    assert np.abs(glowing(tmp_path, inverted) - plain).max() <= 1
+
+
+def test_a_dark_part_of_the_mask_gives_no_bloom(tmp_path):
+    plain = glowing(tmp_path, None, ground=60, light=115)
+    found = glowing(tmp_path, a_zone(grade={}, bloom=1), ground=60, light=115)
+    assert np.abs(found - plain).max() <= 1
+
+
+def test_the_amount_of_a_zone_scales_its_bloom(tmp_path):
+    zone = a_zone(grade={}, bloom=1)
+    plain = glowing(tmp_path, None)
+    full = glowing(tmp_path, zone)
+    half = glowing(tmp_path, zone, amount=0.5)
+    assert np.abs(full - plain).max() > 20
+    assert half == pytest.approx((plain + full) / 2, abs=2)
+
+
+def test_a_zone_without_bloom_is_saved_and_drawn_as_before(tmp_path):
+    keyed = {"key": {"light": [0.5, 1]}}
+    off = a_zone(bloom=0, **keyed)
+    assert off.model_dump() == a_zone(**keyed).model_dump()
+    assert "bloom" not in off.model_dump()
+    on = a_zone(bloom=0.5, **keyed)
+    masks = [zones.stage(tmp_path, each, None, show_mask=True) for each in (on, off)]
+    assert masks[0] == masks[1]
+    gone = PointedObject(at=(0.5, 0.5))
+    lost = a_zone(object=gone.model_dump(), bloom=0.5)
+    [left] = zones.with_object_gone([lost], gone)
+    assert not left.bloom
+
+
+def test_a_zone_with_only_bloom_may_be_the_whole_picture(tmp_path, monkeypatch):
+    folder = open_folder(make_trip(tmp_path, 192))
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    build_two_shots(folder, monkeypatch)
+    pmag("edit", "zones", 1, json.dumps([{"bloom": 0.3}]))
+    assert pmag("build")["clips"][0]["zones"] == [{"bloom": 0.3}]
+    said = fails("edit", "zones", 1, json.dumps([{"bloom": 0.3, "invert": True}]))
+    assert "Fix:" in said
 
 
 def test_a_recipe_names_every_zone_as_staying_behind(tmp_path, monkeypatch):
