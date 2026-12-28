@@ -17,12 +17,12 @@ from pocketmagpie import colour, health, scopes, shape_follow, sheets, zones
 from pocketmagpie.assemble import Clip, Revision
 from pocketmagpie.colour import Grade
 from pocketmagpie.compose import OUT, prepare
-from pocketmagpie.cutouts import cutout_inputs
+from pocketmagpie.cutouts import cutout_inputs, last_picture
 from pocketmagpie.edit import wrong_fields
 from pocketmagpie.machines import cancellable, job
 from pocketmagpie.presets import Presets, decoder, h264, presets
 from pocketmagpie.project import Look, ProjectSettings
-from pocketmagpie.proxies import BT709_LIMITED, clips, turn_filter
+from pocketmagpie.proxies import BT709_LIMITED, clips, proxy_fps, turn_filter
 from pocketmagpie.render import (
     PlannedSize,
     clip_grading,
@@ -33,6 +33,7 @@ from pocketmagpie.scan import File, Video, library, original
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
     Folder,
+    Seconds,
     State,
     Step,
     UserError,
@@ -405,6 +406,12 @@ def _shaped_like_itself(folder: Folder, name: str) -> DrawableFile:
     return DrawableFile(files[name], drawable, shaped, warnings)
 
 
+def _just_before_last_frame(folder: Folder, file: File) -> Seconds:
+    assert file.video
+    rate = proxy_fps(folder, file)
+    return max(0, last_picture(file.video, rate) - 0.5) / rate
+
+
 def compare_sheet(folder: Folder, name: str, time: float | None = None) -> Sheets:
     file, cut, planned, warnings = _shaped_like_itself(folder, name)
     [clip] = cut.clips
@@ -414,6 +421,8 @@ def compare_sheet(folder: Folder, name: str, time: float | None = None) -> Sheet
         raise UserError(
             f"{name} ends at {clip.out:.2f} s. Fix: give an --at before that"
         )
+    if time is not None:
+        time = min(time, _just_before_last_frame(folder, file))
     label = name if time is None else f"{name} {time:.2f}s"
     picture = sheets.side_by_side(folder, cut, planned, label, time)
     file_name = f"file-{label.replace(' ', '-')}-compare.jpg"
@@ -434,7 +443,8 @@ def moving_sheet(
             f"There is nothing from {start:g} to {last:g} s. Fix: give --start "
             f"before --end, within the {clip.out:.2f} s of the video"
         )
-    times = np.linspace(start, last, count, endpoint=False).round(3).tolist()
+    evenly = np.linspace(start, last, count, endpoint=False)
+    times = evenly.clip(max=_just_before_last_frame(folder, file)).round(3).tolist()
     picture = sheets.graded_moments(folder, cut, planned, times)
     file_name = f"file-{name}-moving-{start:.2f}-{last:.2f}-{count}.jpg"
     path = sheets.write_sheet(folder, file_name, picture)

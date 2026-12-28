@@ -702,6 +702,20 @@ def test_moving_draws_a_tall_video_in_many_small_cells(tmp_path):
     assert len(made["files"]) == 1
 
 
+def test_a_time_after_the_last_frame_shows_the_last_frame(tmp_path):
+    brighter = "color=s=64x36:r=30:d=0.6,format=gray,geq=lum='20+10*N'"
+    ffmpeg("-f", "lavfi", "-i", brighter, "-pix_fmt", "yuv420p", tmp_path / "up.mp4")
+    video = scanned(tmp_path)["up.mp4"]
+    graded({video: {}})
+    moving = pmag("grades", "moving", video, "--start", "0.5", "--count", "12")
+    compare = pmag("grades", "sheet", "--clip", video, "--compare", "--at", "0.599")
+    for made in (moving, compare):
+        [sheet] = made["files"]
+        picture = cv2.imread(sheet)
+        for cell in (picture[40:-10, 20:40], picture[-40:-20, -40:-20]):
+            assert cell.mean() > 120, sheet
+
+
 def test_moving_refuses_a_photo_and_a_time_outside_the_video(folder, clip):
     assert "photo" in fails("grades", "moving", clip(JPEG))
     assert "Fix:" in fails("grades", "moving", clip(VIDEO), "--start", "99")
