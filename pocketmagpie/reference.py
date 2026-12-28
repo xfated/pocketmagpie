@@ -20,7 +20,12 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie import fonts as font_set
-from pocketmagpie.captions import Segment, chosen_language, chosen_transcriber, heard_by
+from pocketmagpie.captions import (
+    Segment,
+    chosen_language,
+    chosen_transcriber,
+    hearing_key,
+)
 from pocketmagpie.colour import LUMA
 from pocketmagpie.framing import cg_image, vision_box
 from pocketmagpie.ink import Ink, hex_colour, ink_of
@@ -1317,7 +1322,7 @@ class Parts:
             return None
         transcriber = chosen_transcriber()
         language = chosen_language(None)
-        source = short_fingerprint([*heard_by(transcriber), language])
+        source = short_fingerprint([*hearing_key(transcriber), language])
 
         def heard() -> Speech:
             transcriber.check_ready()
