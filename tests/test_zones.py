@@ -37,7 +37,7 @@ from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
 from pocketmagpie.scan import library, scan
 from pocketmagpie.sheets import times_across
-from pocketmagpie.shot_object import Shot, _shown_place
+from pocketmagpie.shot_object import Shot, _shown_place, shot_of
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
@@ -1059,13 +1059,12 @@ FITTED = (
         ({}, {}, {}),
         ({}, {}, {"grows": 0.1}),
         (*FITTED, {}),
-        ({}, {"speed": 0.2}, {}),
     ],
 )
 def test_a_cell_can_show_only_an_object_of_its_clip_and_follows_it(
     project, monkeypatch, box, cell_more, more
 ):
-    pan_cut(project, monkeypatch, speed=cell_more.get("speed", 1))
+    pan_cut(project, monkeypatch)
     clip = file_of(project, "pan.mp4").clip
     cell = {"clip": clip, "in": 0, "lands": 0} | cell_more
     cell["box"] = {"width": 1, "height": 1} | box
@@ -1081,7 +1080,21 @@ def test_a_cell_can_show_only_an_object_of_its_clip_and_follows_it(
         inside, outside = clearly_in_and_out(red_parts(whole[number]))
         kept = np.abs(shaped[number] - whole[number]).max(axis=-1)
         assert np.median(kept[inside]) < 10, number
-        assert np.percentile(shaped[number][outside], 2) > 245, number
+        left_over = np.count_nonzero(shaped[number][outside].min(axis=-1) < 245)
+        assert left_over < 0.1 * np.count_nonzero(inside), number
+
+
+def test_the_outline_in_a_slow_cell_waits_with_its_pictures(project, monkeypatch):
+    pan_cut(project, monkeypatch, speed=0.2)
+    clip = load_revision(project).clips[0]
+    shot = shot_of(project, 1, clip, 0)
+    in_a_cell = shot._replace(holds_its_pictures=True)
+
+    def shown(each):
+        return [_shown_place(each, RATE, slot, RATE) for slot in range(9)]
+
+    assert any(place % 1 for place in shown(shot))
+    assert not any(place % 1 for place in shown(in_a_cell))
 
 
 @pytest.mark.parametrize(
