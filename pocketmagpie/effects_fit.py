@@ -342,13 +342,26 @@ class Moment(State):
 Conditions = dict[Side, dict[str, list[str]]]
 
 
+class WayToWork(State):
+    places: list[Place] = Field(default_factory=list)
+    shot: dict[str, list[str]] = Field(default_factory=dict)
+    next: dict[str, list[str]] = Field(default_factory=dict)
+
+    def is_for(self, place: Place) -> bool:
+        return not self.places or place in self.places
+
+    @property
+    def conditions(self) -> Conditions:
+        return {"shot": self.shot, "next": self.next}
+
+
 class Entry(State):
     kind: Kind = "effect"
     transition: Transition | None = None
     form: Form | None = None
     parts: list[str] = Field(default_factory=list)
     places: list[Place] = Field(min_length=1)
-    needs: list[Conditions] = Field(default_factory=list)
+    needs: list[WayToWork] = Field(default_factory=list)
     asks: Conditions = Field(default_factory=dict)
     has: list[Has] = Field(default_factory=list)
     jobs: list[Job] = Field(default_factory=list)
@@ -563,9 +576,11 @@ def _match(
 
     ways = [
         (needed, unknown)
-        for each in entry.needs or [{}]
-        if len(needed := met(each)) + len(unknown := unanswered(each))
-        == sum(map(len, each.values()))
+        for each in entry.needs or [WayToWork()]
+        if each.is_for(moment.place)
+        and len(needed := met(each.conditions))
+        + len(unknown := unanswered(each.conditions))
+        == len(each.shot) + len(each.next)
     ]
     if (
         moment.place not in entry.places
@@ -668,7 +683,7 @@ def _limited_to_its_kinds(choice: EffectChoice) -> dict[str, Any]:
 def _saved_parts(
     video_types: Sequence[str],
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    choices = effect_choices.every()
+    choices = effect_choices.as_kept()
     found: list[dict[str, Any]] = []
     taken = []
     for row in effect_recipes.saved_rows():
@@ -759,12 +774,12 @@ def fit(
     def choice_of(name: str) -> EffectChoice | None:
         return choices.get(effect_choices.name_key(name))
 
-    answers = {name: found.choice for name in entries if (found := choice_of(name))}
-    unwanted = {name for name, answer in answers.items() if answer == "disliked"}
+    answered = {name: found for name in entries if (found := choice_of(name))}
+    unwanted = {name for name, found in answered.items() if found.choice == "disliked"}
     loved_names = {
         name
-        for name in answers.keys() - unwanted
-        if (found := choice_of(name)) and not found.only_rules_out
+        for name, found in answered.items()
+        if name not in unwanted and not found.only_rules_out
     }
 
     offered = [

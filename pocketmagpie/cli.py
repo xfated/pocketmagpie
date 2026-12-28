@@ -2611,6 +2611,7 @@ def effects_menu_(
         say(f"{title}:")
         for row in rows:
             say(f"  {row['name']}: {row['plain']} ({row['recipe']})")
+            _say_details(row)
 
 
 @app.command("effects-fit")
@@ -3923,7 +3924,7 @@ def apply_the_recipe(
 @technique.command("list")
 def list_techniques(as_json: Json = False) -> None:
     """List the saved techniques by name, with what each is for and what the owner said about it (choice, as in pmag effect-choice)."""
-    choices = effect_choices.every()
+    choices = effect_choices.as_kept()
     rows = [
         each.model_dump(mode="json")
         | effect_choices.answer_about(each.name, each.about, choices)

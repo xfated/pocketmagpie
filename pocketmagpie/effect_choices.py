@@ -39,12 +39,12 @@ def _path() -> Path:
     return config_path().with_name("effect-choices.json")
 
 
-def _kept() -> list[EffectChoice]:
+def as_kept() -> list[EffectChoice]:
     return EffectChoices.load(_path()).choices if _path().exists() else []
 
 
 def every() -> list[EffectChoice]:
-    return _under_todays_names(_kept())
+    return _under_todays_names(as_kept())
 
 
 def for_video(video_types: Sequence[str]) -> list[EffectChoice]:
@@ -52,7 +52,7 @@ def for_video(video_types: Sequence[str]) -> list[EffectChoice]:
     return _under_todays_names(
         [
             each.model_copy(update={"video_types": []})
-            for each in _kept()
+            for each in as_kept()
             if holds_for(each, given)
         ]
     )
@@ -63,13 +63,18 @@ def _under_todays_names(kept: Sequence[EffectChoice]) -> list[EffectChoice]:
     together: dict[str, list[tuple[Variant, EffectChoice]]] = {}
     for each in kept:
         name, variant = _todays(each.effect, earlier)
-        together.setdefault(name, []).append((variant, each))
+        together.setdefault(name_key(name), []).append((variant, each))
+    listed = {name_key(name): name for name in effect_recipes.recipes()}
     variants_of: dict[str, set[Variant]] = {}
-    for now, variant in earlier.values():
+    for now, variant in effect_recipes.earlier_names().values():
         variants_of.setdefault(now, set()).add(variant)
     return [
-        _as_one(name, answers, variants_of.get(name, set()))
-        for name, answers in together.items()
+        _as_one(
+            name := listed.get(key, answers[-1][1].effect),
+            answers,
+            variants_of.get(name, set()),
+        )
+        for key, answers in together.items()
     ]
 
 
@@ -259,7 +264,7 @@ def choose(
     given = _named(names, is_own_name)
     kept_guide = _checked_guide(guide, given, is_own_name)
     with locked(_path().with_suffix(".lock")):
-        by_key = {name_key(each.effect): each for each in _kept()}
+        by_key = {name_key(each.effect): each for each in as_kept()}
         made = [
             EffectChoice(
                 effect=name,
@@ -276,7 +281,7 @@ def choose(
         by_key = {
             key: old
             for key, old in by_key.items()
-            if not any(_answers_as_well(name, old.effect, earlier) for name in given)
+            if not any(_covers(name, old.effect, earlier) for name in given)
         } | {name_key(each.effect): each for each in made}
         if len(by_key) > MAX_CHOICES:
             raise UserError(
@@ -287,19 +292,19 @@ def choose(
     return made
 
 
-def _answers_as_well(name: str, older: str, earlier: dict[str, EarlierName]) -> bool:
+def _covers(name: str, kept_name: str, earlier: dict[str, EarlierName]) -> bool:
     now, variant = _todays(name, earlier)
-    older_now, older_variant = _todays(older, earlier)
-    return name_key(now) == name_key(older_now) and variant in (
+    kept_now, kept_variant = _todays(kept_name, earlier)
+    return name_key(now) == name_key(kept_now) and variant in (
         WHOLE_EFFECT,
-        older_variant,
+        kept_variant,
     )
 
 
 def forget(name: str) -> str:
     with locked(_path().with_suffix(".lock")):
-        kept, earlier = _kept(), _earlier_names()
-        gone = [each for each in kept if _answers_as_well(name, each.effect, earlier)]
+        kept, earlier = as_kept(), _earlier_names()
+        gone = [each for each in kept if _covers(name, each.effect, earlier)]
         if not gone:
             raise UserError(
                 "Nothing is kept for that effect. Fix: pmag effect-choice list"

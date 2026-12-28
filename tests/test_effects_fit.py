@@ -186,10 +186,11 @@ def test_the_index_asks_only_for_what_a_shot_can_have():
     }
     for name, entry in effects_fit.index().items():
         assert set(entry.looks) <= effects_fit.LOOKS.keys(), name
-        for needed in entry.needs:
-            assert "next" not in needed or entry.places == ["join"], name
-        for conditions in (*entry.needs, entry.asks):
-            assert "next" not in conditions or "join" in entry.places, name
+        for way in entry.needs:
+            assert not way.next or (way.places or entry.places) == ["join"], name
+            assert set(way.places) <= set(entry.places), name
+        for conditions in (*(way.conditions for way in entry.needs), entry.asks):
+            assert not conditions.get("next") or "join" in entry.places, name
             for wanted in conditions.values():
                 for word, values in wanted.items():
                     assert set(values) <= known[word], name
@@ -333,6 +334,9 @@ def test_an_effect_offered_in_spite_of_a_disliked_variant_says_which(planned, in
     assert (row["choice"], row["condition"]) == ("sometimes", "Not: tile by tile")
 
 
+CLOSE_FACE = {"subject": "person", "cut_out": "whole", "face": "close"}
+
+
 @pytest.mark.parametrize(
     ("name", "at", "is_offered"),
     [
@@ -343,6 +347,12 @@ def test_an_effect_offered_in_spite_of_a_disliked_variant_says_which(planned, in
         ("Trace", moment(horizon="shaped"), True),
         ("Trace", moment(horizon="none"), False),
         ("Lights one by one", moment(place="ending", light="lamps"), True),
+        ("Lights one by one", join(first={"cut_out": "several"}), False),
+        ("Drawn, then real", join(), False),
+        ("Drawn, then real", moment(place="opening"), True),
+        ("Fly through something", join(first=CLOSE_FACE), False),
+        ("Lens flare", moment(), False),
+        ("Lens flare", join(), True),
         ("Color pop", moment(subject="object", cut_out="whole", colours="no"), True),
         ("Call-out", moment(has=["words"], cut_out="whole"), True),
     ],

@@ -740,3 +740,35 @@ def test_a_guide_stays_when_answers_are_read_as_one():
 
     [flash] = kept()
     assert flash["guide"] == "Do it"
+
+
+def test_a_saved_part_named_like_a_new_effect_has_only_answers_about_itself(
+    monkeypatch, planned
+):
+    saved(("Torn edge", "disliked", {}), ("Tear to the next place", "disliked", {}))
+    part = {"name": "Paper tear", "about": "It tears", "show": "pmag technique show"}
+    monkeypatch.setattr(effect_recipes, "saved_rows", lambda: [part])
+
+    [row] = effects_fit._saved_parts([])[0]
+    assert row["choice"] == "liked"
+
+
+def test_a_part_named_like_one_variant_leaves_that_variant_wanted(monkeypatch):
+    saved(("Tear to the next place", "disliked", {}))
+    part = {"name": "Torn edge", "about": "It tears", "show": "pmag technique show"}
+    monkeypatch.setattr(effect_recipes, "saved_rows", lambda: [part])
+
+    assert [row["choice"] for row in kept()] == ["sometimes"]
+
+
+def test_answers_that_differ_only_in_capitals_are_one():
+    saved(("fade to black", "liked", {"guide": "Do it"}), ("Landing", "disliked", {}))
+
+    [black] = kept()
+    assert (black["effect"], black["choice"]) == ("Fade to black", "disliked")
+
+
+def test_the_printed_menu_says_which_variant_they_do_not_want():
+    saved(("Tile flash", "disliked", {}))
+    printed = CliRunner().invoke(app, ["effects-menu"]).stdout
+    assert "Not: tile by tile" in printed
