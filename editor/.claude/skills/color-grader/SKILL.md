@@ -93,7 +93,7 @@ a stranger could name. Dim what competes first; often the subject then needs onl
 nearly dark, or clean and bright. Read `masks.md`. Most pictures that gain from it use three to
 five of these, each following the light that is really there:
 
-- **the subject**: brighter, shadows opened, a little `clarity`, and `contrast` in the same zone, or a lifted face turns milky;
+- **the subject**: brighter, shadows opened, a little `clarity` (not on skin), and `contrast` in the same zone, or a lifted face turns milky;
 - **the side the light comes from**: a wide soft edge, brighter and a little warmer;
 - **a lamp, a window or a beam in the picture**: a little `bloom`;
 - **the foreground, and the sides away from the light**: darker, so that they frame the subject;

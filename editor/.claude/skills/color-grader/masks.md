@@ -15,7 +15,8 @@ A zone has a `name`, a `grade` with the controls of `pmag edit grade`, and:
   sunny picture it is fog.
 - `amount`, 0 to 1: how much of the zone is on. A number makes a finished mask milder. Keys let it change
   during a shot (`video.md`).
-- where it works, by one or more of the three below. With several, it works where all agree. `"invert": true` grades
+- where it works, by one or more of the three below. Without any, a zone with `clarity`, `bloom` or keys in
+  `amount` is the whole picture. With several, it works where all agree. `"invert": true` grades
   everything else instead, outside all of them together.
 
 | | Picks | Best for |
