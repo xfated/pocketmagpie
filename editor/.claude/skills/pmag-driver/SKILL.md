@@ -59,6 +59,7 @@ A folder can hold several videos from the same clips, one workflow each. Read
 | -- | -- |
 | Understand what the user needs | brief |
 | A finished video from one request, with one stop at most | one-pass |
+| A video like a short film, a movie or a music video (the brief's `director` is `movie`) | movie |
 | Follow the inspiration video, and compare each draft with it (`pmag reference <name> --draft`) | follow-reference |
 | The user says "get creative", or that an idea or draft is too safe | get-creative |
 | Learn what each clip offers | study-clips |
@@ -137,7 +138,7 @@ gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
   from you, and `pmag song <file>` too unless the file is inside the open folder. You can
   list them with `pmag luts list`, `pmag sounds list`, `pmag pictures list` and
   `pmag reference`. You can make a picture from a clip of the open folder yourself:
-  `pmag pictures from-clip` (effects, "Sticker from the footage").
+  `pmag pictures from-clip` (effects, "Sticker or photo card").
 - Only the user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
   Removing a kept song is the user's to do, with `/songs remove <name>`. Say whether a song is
   cleared only when the owner asks. Never remind them to clear it, or to tag it when posting.

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
@@ -252,6 +253,15 @@ def test_another_model_path_or_transcriber_hears_the_clips_again(folder):
     assert len(named.calls) == 2
 
 
+def test_a_mac_hears_again_what_was_heard_with_the_shorter_window(folder, monkeypatch):
+    fake = Fake(HEARD)
+    monkeypatch.setattr(sys, "platform", "linux")
+    run(folder, fake)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert not run(folder, fake).reused
+    assert len(fake.calls) == 4
+
+
 def test_the_work_folder_is_in_the_cache_and_the_transcriber_is_checked_once(folder):
     fake = Fake(HEARD)
     run(folder, fake)
@@ -418,9 +428,16 @@ def test_it_cuts_the_sound_and_runs_whisper_cli_for_word_times(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("length", "steps"), [(1, 300), (11, 800), (24.9, 1495), (25, 0), (60, 0)]
+    ("platform", "length", "steps"),
+    [
+        *(("linux", 1, 300), ("linux", 11, 800), ("linux", 24.9, 1495)),
+        *(("linux", 25, 0), ("linux", 60, 0), ("darwin", 1, 0)),
+    ],
 )
-def test_whisper_listens_only_as_long_as_a_short_sound_lasts(tmp_path, length, steps):
+def test_only_linux_hears_a_short_sound_with_a_shorter_window(
+    tmp_path, monkeypatch, platform, length, steps
+):
+    monkeypatch.setattr(sys, "platform", platform)
     runner = Calls(SUNG)
     whisper_cli(tmp_path, runner).transcribe(
         tmp_path / "a.mov", 3, 3 + length, "en", scratch_of(tmp_path)
@@ -445,8 +462,9 @@ def said_again(times):
     ],
 )
 def test_a_short_sound_whose_words_repeat_is_heard_again_with_the_whole_window(
-    tmp_path, times, length, heard_with
+    tmp_path, monkeypatch, times, length, heard_with
 ):
+    monkeypatch.setattr(sys, "platform", "linux")
     runner = Calls(said_again(times), SUNG)
     found = whisper_cli(tmp_path, runner).transcribe(
         tmp_path / "a.mov", 0, length, None, scratch_of(tmp_path)
