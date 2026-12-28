@@ -374,7 +374,7 @@ def fingerprint_of(reel: Reel, place: Place) -> str:
     cells = [cell for each in collages for cell in each.cells]
     drawn: list[Clip | Inset] = [*shown, *insets]
     moved = [move for each in drawn for move in each.moves]
-    zoned = [zone for clip in shown for zone in clip.zones]
+    zoned = [zone for each in drawn for zone in each.zones]
     filmed: list[Clip | Inset | Cell] = [*drawn, *cells]
     removed = None
     if place.removable:
