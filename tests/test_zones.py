@@ -1395,7 +1395,8 @@ def test_a_thing_that_fills_a_cell_of_an_odd_size_reaches_its_edges(
     high, wide = rendered_frames(project, "landscape_1080").shape[1:3]
     file = file_of(project, "pan.mp4")
     cell = {"clip": file.clip, "in": 0, "lands": 0}
-    cell["box"] = {"width": odd / wide, "height": odd / high}
+    centred_on_a_pixel = {"x": 0.5 + 0.5 / wide, "y": 0.5 + 0.5 / high}
+    cell["box"] = {"width": odd / wide, "height": odd / high} | centred_on_a_pixel
     collage = {"from": 0, "to": 1, "background": "white", "cells": [cell]}
     pmag("build", json.dumps({"collages": [collage]}))
     whole = rendered_frames(project, "landscape_1080")
