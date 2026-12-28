@@ -70,8 +70,8 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   another place stands in a shot for about a second at most, and then its own place takes over around it. Never leave it there or
   build one scene out of several places, unless the user asks for that. The exception is a person or thing that stays exactly where it
   was in the frame while whole places change behind it.
-  Whatever stands in another place stands there whole, its feet inside the frame and on that ground. Write in the plan that its light and
-  sharpness are matched to that place and that it throws a shadow there.
+  Whatever stands in another place stands there whole, its feet inside the frame and on that ground. Write in the plan how its light,
+  sharpness and shadow are matched to that place, or why one is left out.
 - **The song plays it.** Give each piece its own time, taken from the `hits` or a steady run between them, and end the sequence of pieces on a strong hit.
   Then let the finished picture rest long enough to be enjoyed. Busy and calm take turns.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
