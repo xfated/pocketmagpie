@@ -652,7 +652,7 @@ Manage the model weights.
 
 Download the model weights and the parts that draw text once, so that everything else works offline.
 
-- `<what>` (str): One of beat, cutouts, cutouts-large, sounds, subjects, text, voice, watch, whisper. Left out: everything that is pinned, without voice and cutouts-large.
+- `<what>` (str): One of beat, cutouts, cutouts-large, sounds, stems, subjects, text, voice, watch, whisper. Left out: everything that is pinned, without voice, stems and cutouts-large.
 
 ### pmag luts
 

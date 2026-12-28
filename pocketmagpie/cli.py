@@ -55,6 +55,7 @@ from pocketmagpie import (
     scene_sharpness,
     scopes,
     screens,
+    song_stems,
     standout,
     subjects,
     techniques,
@@ -9366,6 +9367,7 @@ FETCHABLE = (
     "cutouts",
     "cutouts-large",
     "sounds",
+    "stems",
     "subjects",
     "text",
     "voice",
@@ -9387,7 +9389,7 @@ def fetch(
         str | None,
         typer.Argument(
             help=f"One of {', '.join(FETCHABLE)}. Left out: everything that is pinned, "
-            "without voice and cutouts-large."
+            "without voice, stems and cutouts-large."
         ),
     ] = None,
 ) -> None:
@@ -9409,6 +9411,10 @@ def fetch(
     if what == "voice":
         voiceover.fetch_model()
         say("The voice model is ready.")
+        return
+    if what == "stems":
+        song_stems.fetch_models()
+        say("The models that split songs are ready.")
         return
     if what == "cutouts-large":
         sam.fetch_model(model="large")
