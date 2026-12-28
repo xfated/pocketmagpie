@@ -265,7 +265,7 @@ def check_that_build_reads(recipe, beats):
 def effects_recipes():
     return [
         json.loads(found)
-        for page in sorted((SKILLS / "effects/recipes").glob("*.md"))
+        for page in sorted((SKILLS / "effects/recipes").rglob("*.md"))
         for found in re.findall(r"`(\{.+?\})`\n", page.read_text())
     ]
 
@@ -283,6 +283,17 @@ def test_the_effects_list_names_each_recipe_file_once():
     for name, file in zip(listed, files, strict=True):
         page = (SKILLS / "effects/recipes" / file).read_text()
         assert page.startswith(f"**{name}**")
+
+
+def test_a_recipe_leads_to_each_edit_that_depends_on_the_shape_of_the_video():
+    folder = SKILLS / "effects/recipes"
+    by_shape = {f"recipes/by-shape/{page.name}" for page in folder.glob("by-shape/*")}
+    named = {
+        found
+        for page in folder.glob("*.md")
+        for found in re.findall(r"`(recipes/by-shape/.+?)`", page.read_text())
+    }
+    assert named == by_shape
 
 
 @pytest.mark.parametrize("beat_seconds", [BEAT_SECONDS, 0.75])

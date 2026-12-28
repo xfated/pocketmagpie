@@ -137,7 +137,7 @@ gives each clip's `ticked`, `good`, `part`, `why`, `by` and `in_cut`.
   from you, and `pmag song <file>` too unless the file is inside the open folder. You can
   list them with `pmag luts list`, `pmag sounds list`, `pmag pictures list` and
   `pmag reference`. You can make a picture from a clip of the open folder yourself:
-  `pmag pictures from-clip` (effects, "Sticker from the footage").
+  `pmag pictures from-clip` (effects, "Sticker or photo card").
 - Only the user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
   Removing a kept song is the user's to do, with `/songs remove <name>`. Say whether a song is
   cleared only when the owner asks. Never remind them to clear it, or to tag it when posting.

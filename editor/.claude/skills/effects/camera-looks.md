@@ -9,9 +9,9 @@ insets that shot's `clip`; an inset's `in` is the shot's `in` plus the time from
 to the inset's start.
 - **Frame nothing important.** A look must not hide the picture: move or drop what covers a
   face or the subject, and shrink the shot rather than lay a frame over it (binoculars are
-  the exception). They were laid out for 9:16, and the three film ones marked wide (camera
+  the exception). They were laid out for 9:16, and those marked wide (camera
   screen, film strip and viewfinder) for 16:9: for another format, check where each part sits
-  in the frames of a draft. The film ones marked upright are 9:16 round 16:9 pictures.
+  in the frames of a draft. Those marked upright are 9:16 round 16:9 pictures.
 - **The focus box goes on the subject.** Read its place off `pmag frames`: `x` is part of the
   width, `y` of the height.
 - **The clock is the clip's own.** `clock` is the time at the effect's start: the `taken` of

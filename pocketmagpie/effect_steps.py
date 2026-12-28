@@ -4,7 +4,7 @@ from typing import Annotated
 from pydantic import Field, TypeAdapter, ValidationError
 from pydantic_core import ErrorDetails
 
-from pocketmagpie import effects_fit
+from pocketmagpie import effect_recipes, effects_fit
 from pocketmagpie.reference_parts import Step, checked_words
 from pocketmagpie.state import Seconds, UserError
 
@@ -22,13 +22,16 @@ def _to_the_millisecond(time: Seconds) -> Seconds:
 
 
 def _known_effect(given: str, place: str) -> str:
-    names = {name.casefold(): name for name in effects_fit.index()}
+    earlier = effect_recipes.earlier_names().items()
+    names = {name.casefold(): meant.now for name, meant in earlier}
+    names |= {name.casefold(): name for name in effects_fit.index()}
     if name := names.get(given.casefold()):
         return name
     close = difflib.get_close_matches(given.casefold(), names)
-    nearest = f" Closest: {', '.join(names[each] for each in close)}." if close else ""
+    nearest = ", ".join(dict.fromkeys(names[each] for each in close))
+    closest = f" Closest: {nearest}." if nearest else ""
     raise UserError(
-        f"{place}: the effects skill has no effect of that name.{nearest} Fix: use a "
+        f"{place}: the effects skill has no effect of that name.{closest} Fix: use a "
         "name from that skill, or leave effect out for a rest or a plain cut"
     )
 

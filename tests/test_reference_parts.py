@@ -168,14 +168,14 @@ def test_steps_are_kept_from_the_main_hit_with_why_they_work():
         (0.6, 1.5),
     ]
     assert [each["effect"] for each in part["steps"]] == [
-        "Motion blur",
+        "Speed streaks",
         "Whip",
         None,
     ]
     assert part["shares"] == "a round shape"
     assert part["lost_without"] == "the beat has no answer"
     said = run("parts").output
-    assert "announce -0.5 to 0 s: Motion blur on the tiles" in said
+    assert "announce -0.5 to 0 s: Speed streaks on the tiles" in said
     assert "rest 0.6 to 1.5 s: the tiles" in said
     assert "Shares: a round shape" in said
     assert "Lost without it: the beat has no answer" in said
@@ -186,7 +186,7 @@ def test_steps_are_kept_from_the_main_hit_with_why_they_work():
     [
         ("[{", "steps: Invalid JSON"),
         ([step("rest")], "job hit"),
-        ([step(effect="Motion blurr")], "Closest: Motion blur"),
+        ([step(effect="Motion blurr")], "Closest: Speed streaks"),
         ([step(effect="Qqq")], "steps: 1: the effects skill"),
         ([step(start=3, end=3)], "steps: 1: to must be after"),
         ([step(start=3, end=3.0002)], "steps: 1: to must be after"),
