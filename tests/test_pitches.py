@@ -170,6 +170,12 @@ def test_a_pitch_saved_without_links_still_loads(folder):
     assert [shot["link"] for shot in shown["storyboard"]] == ["", "", ""]
 
 
+def test_a_palette_colour_that_is_not_hex_is_refused(listed_folder, monkeypatch):
+    monkeypatch.chdir(listed_folder.root)
+    refused = run("pitch", "add", json.dumps(pitch(palette=["orange"])))
+    assert "wrong at palette.0" in refused.stderr
+
+
 def test_a_pitch_says_which_clips_and_checked_moments_it_leaves_out(folder):
     for clip, start, end in (("c001", 0, 0.6), ("c001", 1.5, 2), ("c002", 0.5, 1.5)):
         when = ["--start", start, "--end", end, "--tags", "sea"]

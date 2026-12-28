@@ -376,6 +376,14 @@ List the song's hits (drum hits and other sudden sounds) in reel seconds, the ti
 - `--to` (float range): Reel seconds to stop at.
 - `--json` (bool): Print a short JSON result.
 
+### pmag colours
+
+Measure which colours the clips hold. It changes nothing. Each clip has up to 5 colours from a few small pictures of its small copy, in normal colours and before any grade: hex, and share, the part of the picture from 0 to 1, largest first. Colours that look alike are one, and very small ones are dropped. project merges the colours of the clips asked for, each clip counting the same, up to 10, the strong and frequent ones first and greys last, and names those that hold each. With --json, a long answer has page and pages: read the rest of clips with --page. project is the same on every page.
+
+- `<clips>` (list[str], repeatable): Such as c003 c014. Left out: all that aren't left out.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag scopes
 
 Measure the light and colour of the clips of the reel. It changes nothing. For each clip, the median of 3 frames across the shot, of the whole picture: shot is what the clip's grade receives (normal colours and the match to the other clips) and graded is after its grade, its zones, the reel's grade and the look; graded is null, with a warning, for a clip with an object zone that has no cut-out. light is the mean, black and white the 1st and 99th percentile, all from 0 to 1. crushed and blown are the shares of pixels that are black or clipped, saturation the mean chroma, and red and blue how far the grey parts lean from green (null without enough grey). balance gives the warmth and tint of pmag edit grade --clip that would make a grey neutral, from the near-grey pixels (greys, null if too few) and from an average of all (average); reaches is false when the controls can't go that far. Neither knows what should be grey: with --at, point gives rgb, warmth and tint for one spot of the shot. project gives the light, black, white, grey, red and blue of every analysed clip that isn't left out, in the reel or not, before any match or grade, and their median (typical), so that a shot can be brought to the look of the others; it is null before pmag analyse. With --json, a long answer has page and pages: read the rest of clips with --page. project is the same on every page.
@@ -1359,6 +1367,14 @@ Take clips out of the video.
 - `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
 - `--json` (bool): Print a short JSON result.
 
+### pmag picks clear
+
+Take saved ticks back, as if nobody had said anything about the clips.
+
+- `<names>` (list[str], repeatable, required): Such as c001 c002.
+- `--asked` (bool): Only when the owner asked for it in words: change a tick or a part they saved.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag picks good
 
 Mark clips as good moments. It doesn't put them in the video.
@@ -1397,7 +1413,7 @@ Show the newest version of every pitch, oldest first, with its state.
 
 ### pmag pitch add
 
-Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. link says what ties the shot to the one before, and can be left out. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. plain_runs lists the shots of each run of more than `checks.plain_joins` joins in a row between different clips where the later shot names no transition but cut, and no path, trace, shape, map, flare or light_leak; an inset or a collage has no tool name, so a run may hold one. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. plan is the id of the plan it carries out, from pmag plan save. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
+Check an idea and keep it with its storyboard sheet: one still per shot. The JSON has title, idea, shape (the kind of pacing, in words), length (seconds), formats (names such as reels_vertical), song (the part of the song, if any), look, from_reference (which parts follow the reference video, if there is one), left_out, unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques that come back, with their sounds), accent (the colour of flashes and lines), palette (at most 6 main colours the video is graded and titled in, as #rrggbb; left out: each shot in its own colours), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end and still are seconds in the clip, sound is the clip's own sound the shot keeps and how it sits with the song, and tools are names from pmag effects and pmag transitions. link says what ties the shot to the one before, and can be left out. The answer's clips_used of usable_clips says how many of the usable clips the storyboard uses, and unused_moments lists the checked moments it leaves out. plain_runs lists the shots of each run of more than `checks.plain_joins` joins in a row between different clips where the later shot names no transition but cut, and no path, trace, shape, map, flare or light_leak; an inset or a collage has no tool name, so a run may hold one. What no tool does goes in needs, as {what, shots}, with the numbers of the shots, from 1, that need it. plan is the id of the plan it carries out, from pmag plan save. A refined idea is `pmag pitch revise`; a different or mixed idea is a new pitch. A JSON that starts with `-` goes after `--`.
 
 - `<text>` (str, required): The pitch, as JSON.
 - `--json` (bool): Print a short JSON result.

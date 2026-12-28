@@ -222,6 +222,28 @@ def _refuse_the_owners_ticks(
         )
 
 
+def _holds_the_owners_tick(pick: Pick) -> bool:
+    saved_now = pick.actor in OWNER_ACTORS and pick.ticked is not None
+    can_undo_to_it = pick.before_actor in OWNER_ACTORS and pick.before != "unset"
+    return saved_now or can_undo_to_it
+
+
+def _refuse_clearing_the_owners_ticks(
+    saved: dict[str, Pick], files: list[File]
+) -> None:
+    clashes = [
+        str(file.clip)
+        for file in files
+        if (pick := saved.get(file.id)) and _holds_the_owners_tick(pick)
+    ]
+    if clashes:
+        raise UserError(
+            f"The user saved the tick of {and_joined(clashes)}, so nothing changed. "
+            "Fix: leave that as it is, or add --asked only if the user asked for it "
+            "in words"
+        )
+
+
 def _owners_part(pick: Pick) -> Part | None:
     if pick.actor in OWNER_ACTORS and pick.ticked and not pick.part_by_claude:
         return pick.part
@@ -361,6 +383,22 @@ def tick(
                 why,
             ):
                 leave_out.append(str(file.clip))
+        _leave_out(folder, leave_out)
+    return [str(file.clip) for file in files]
+
+
+def clear(folder: Folder, names: list[str], *, asked: bool = False) -> list[str]:
+    files = _files(folder, names)
+    with _changed(folder) as saved:
+        if actor() == "claude" and not asked:
+            _refuse_clearing_the_owners_ticks(saved, files)
+        leave_out = []
+        for file in files:
+            if pick := saved.pop(file.id, None):
+                if pick.before_left_out:
+                    leave_out.append(str(file.clip))
+                if pick.good is not None:
+                    saved[file.id] = Pick(good=pick.good)
         _leave_out(folder, leave_out)
     return [str(file.clip) for file in files]
 
