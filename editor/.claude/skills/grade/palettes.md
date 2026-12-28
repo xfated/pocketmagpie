@@ -7,7 +7,8 @@ equally good shots, and the colours of titles and lines. It is optional: a video
 ## Find it in the clips
 
 - `pmag colours --json` measures what the clips hold. `project` lists the strong and frequent colours first, with the
-  `clips` that carry each. Look at those clips too: a number doesn't know a sky from a jacket.
+  `clips` that hold each, even a little. `clips` has each clip's own colours, where a dark blue still shows that `project`
+  joined with black. Look at the clips too (`pmag highlights`): a number doesn't know a sky from a jacket.
 - Take what is there, and see how it could belong together. Some ways: neighbours on the colour circle, opposites, one hue
   from dark to light, warm light against cool shade, soft and pale, earthy, glowing at night, or one strong colour in
   a quiet picture. Mix them, or find your own. They are ideas, not a menu.
@@ -16,7 +17,7 @@ equally good shots, and the colours of titles and lines. It is optional: a video
   words of what they filmed, such as "warm sand and blue sea", with the shots that carry it and those that don't.
   Never say complementary, analogous or hex. What they or their taste notes say about colour goes first.
 
-Write it down as `palette` in the pitch, with what each colour is for in `look`.
+Write the colours you are aiming for as `palette` in the pitch, at most six, with what each colour is for in `look`.
 
 ## Grade towards it
 

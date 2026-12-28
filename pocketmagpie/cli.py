@@ -4755,8 +4755,8 @@ def colours_(
     colours and before any grade: hex, and share, the part of the picture from 0 to 1,
     largest first. Colours that look alike are one, and very small ones are dropped.
     project merges the colours of the clips asked for, each clip counting the same, up
-    to 8, the strong and frequent ones first and greys last; its clips are those where
-    that colour has at least a tenth of the picture.
+    to 10, the strong and frequent ones first and greys last, and names those that hold
+    each.
     With --json, a long answer has page and pages: read the rest of clips with --page.
     project is the same on every page.
     """

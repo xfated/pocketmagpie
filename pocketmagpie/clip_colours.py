@@ -28,8 +28,7 @@ ALIKE_IN_THE_PROJECT_LAB_DISTANCE = 20.0
 LIGHTNESS_COUNTS_FULLY = np.ones(3, np.float32)
 LIGHTNESS_COUNTS_HALF = np.array((0.5, 1, 1), np.float32)
 SMALLEST_SHARE_OF_A_CLIP = 0.05
-SHARE_THAT_NAMES_A_CLIP = 0.1
-MOST_PROJECT_COLOURS = 8
+MOST_PROJECT_COLOURS = 10
 GREY_BELOW_CHROMA = 12.0
 
 Lab = NDArray[np.float32]
@@ -57,7 +56,7 @@ class Colours(State):
 class Patch(NamedTuple):
     lab: Lab
     share: float
-    shares_by_clip: dict[str, float]
+    clips: frozenset[str]
 
 
 def clip_colours(folder: Folder, names: list[str]) -> Colours:
@@ -132,7 +131,7 @@ def _main_colours(pixels: Lab) -> list[ClipColour]:
     counts = np.bincount(np.asarray(labels, np.intp).ravel(), minlength=len(centres))
     shares = counts / len(pixels)
     clusters = [
-        Patch(centre, float(share), {})
+        Patch(centre, float(share), frozenset())
         for centre, share in zip(centres, shares, strict=True)
     ]
     return [
@@ -170,10 +169,7 @@ def _merged(patches: Sequence[Patch], weights: Lab, alike_below: float) -> list[
 def _joined(one: Patch, other: Patch) -> Patch:
     share = one.share + other.share
     lab = (one.lab * one.share + other.lab * other.share) / share
-    by_clip = dict(one.shares_by_clip)
-    for clip, part in other.shares_by_clip.items():
-        by_clip[clip] = by_clip.get(clip, 0) + part
-    return Patch(np.asarray(lab, np.float32), share, by_clip)
+    return Patch(np.asarray(lab, np.float32), share, one.clips | other.clips)
 
 
 def project_colours(clips: list[ClipColours]) -> list[ProjectColour]:
@@ -181,7 +177,7 @@ def project_colours(clips: list[ClipColours]) -> list[ProjectColour]:
         Patch(
             _lab(np.frombuffer(bytes.fromhex(colour.hex[1:]), np.uint8))[0],
             colour.share / len(clips),
-            {each.clip: colour.share},
+            frozenset({each.clip}),
         )
         for each in clips
         for colour in each.colours
@@ -191,14 +187,7 @@ def project_colours(clips: list[ClipColours]) -> list[ProjectColour]:
         ProjectColour(
             hex=_hex(each.lab),
             share=min(round(each.share, 3), 1),
-            clips=sorted(
-                (
-                    clip
-                    for clip, share in each.shares_by_clip.items()
-                    if share >= SHARE_THAT_NAMES_A_CLIP
-                ),
-                key=lambda clip: int(clip[1:]),
-            ),
+            clips=sorted(each.clips, key=lambda clip: int(clip[1:])),
         )
         for each in sorted(merged, key=_strong_before_grey)[:MOST_PROJECT_COLOURS]
     ]

@@ -378,7 +378,7 @@ List the song's hits (drum hits and other sudden sounds) in reel seconds, the ti
 
 ### pmag colours
 
-Measure which colours the clips hold. It changes nothing. Each clip has up to 5 colours from a few small pictures of its small copy, in normal colours and before any grade: hex, and share, the part of the picture from 0 to 1, largest first. Colours that look alike are one, and very small ones are dropped. project merges the colours of the clips asked for, each clip counting the same, up to 8, the strong and frequent ones first and greys last; its clips are those where that colour has at least a tenth of the picture. With --json, a long answer has page and pages: read the rest of clips with --page. project is the same on every page.
+Measure which colours the clips hold. It changes nothing. Each clip has up to 5 colours from a few small pictures of its small copy, in normal colours and before any grade: hex, and share, the part of the picture from 0 to 1, largest first. Colours that look alike are one, and very small ones are dropped. project merges the colours of the clips asked for, each clip counting the same, up to 10, the strong and frequent ones first and greys last, and names those that hold each. With --json, a long answer has page and pages: read the rest of clips with --page. project is the same on every page.
 
 - `<clips>` (list[str], repeatable): Such as c003 c014. Left out: all that aren't left out.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
