@@ -1058,6 +1058,10 @@ def used_spans(cut: Revision, fps: float) -> list[UsedSpan]:
     return [(each.file, *footage_span(each)) for each in shown]
 
 
+def without_the_reason(shot: dict[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in shot.items() if name != "why"}
+
+
 def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     rendered = render(folder, final=False)
     cut = load_revision(folder)
@@ -1155,7 +1159,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         moments_sheet=MomentsSheet(file=file, times=times),
         song_start=edit.get("song_start"),
         song_delay=edit.get("song_delay"),
-        shots=edit["clips"],
+        shots=[without_the_reason(shot) for shot in edit["clips"]],
         cuts=cuts_of(folder, cut, fps),
         cut_short=short,
         song_parts=parts,

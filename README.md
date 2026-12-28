@@ -141,9 +141,9 @@ Claude plans each video in one of three ways. Say which you want, or Claude asks
 |---|---|---|---|
 | Starts from | your best shots and what happened | one editing idea, such as places that arrive piece by piece | something you wonder about, and the picture that answers it |
 | Then | tells a story, with a few big moments and clean cuts between | picks only the shots that suit the idea | makes you wait for it, with long looks beside quick glimpses |
-| Joins | mostly clean cuts | nearly all special, each one different, in time with the song | cuts that carry something over, and a few bold moments that mean something |
+| Joins | mostly clean cuts | nearly all special, each one different, in time with the song | mostly clean cuts between shots that belong together, and a few bold moments, each for a reason |
 | Good for | memories, people, real moments | showing off a trip with an edit that people watch twice | a trip or a day that should feel like a short film, a movie or a music video |
-| Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people | a person, a place or a light that comes back, and a song with a quiet part |
+| Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people | something that shows up twice, such as a person or a place. A song with a quiet part helps |
 
 Story first is what you get when you don't choose. "Editing first" learns most from videos you like, so
 add one or two.

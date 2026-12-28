@@ -25,7 +25,8 @@ them, and don't open the plan or the pitch.
 4. Look again, every frame (at most 48 stills a call), at each main move, each join that worries you, and all words:
    `pmag frames --draft --start <s> --end <s> --count <n> --json`. One white frame looks like a long blank between stills that are far apart.
 
-You see stills and hear nothing. The pack gives the times of beats, hits and loudness: compare cuts with those, and say so. Claim a jump or a shake only when
+You see stills and hear nothing. The pack says how far each cut is from a beat and a hit, and where the song
+changes: compare with those, and say so. Claim a jump or a shake only when
 neighbouring frames show it.
 
 ## Your questions, in order
@@ -38,7 +39,8 @@ neighbouring frames show it.
 4. **Pacing.** Read the lengths of the shots in a row. Do they tighten and release for a reason? Sameness is the fault, at any speed.
 5. **Main moves.** What does each tell that a cut couldn't? Can a first-time viewer read it? A weak move needs a stronger version, not removal.
 6. **Making.** Rough or flickering edges, holes or leftovers in a cut-out, something pasted on that doesn't share the light of its scene, jumps, broken
-   joins, a face or subject cut off, words that can't be read, more than three flashes of the whole picture within a second (they can harm people).
+   joins, a face or subject cut off, words that can't be read, more than three flashes within a second (they can harm people). A flash is the whole picture jumping to much
+   brighter or darker and back, not a run of short pictures that are about as bright as each other.
 
 With an example (`pmag reference <name> --json`, its `storyboards` and `motion` sheets), ask these questions of it first. Compare what each
 achieves: how soon it takes hold, how it sets quiet against rush, how the peak is prepared. Never fault a draft for lacking the example's

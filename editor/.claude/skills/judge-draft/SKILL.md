@@ -54,7 +54,8 @@ run `pmag vet --json` until `left` is 0.
      It has the open comments, the warnings, cuts, words and lettering that differ from
      the reference's (`reference_...`), a song change with nothing on it, a draft that its grading made
      darker (`darker`: lift the reel, or say why this video should be dark), actions cut short,
-     repeated footage, and sound effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
+     repeated footage (among `optional_notes` when the brief's `director` is `editing_first` or `movie`, who may
+     bring a scene back on purpose), and sound effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
      have a reason for it, such as the plan's own choice;
    - `optional_notes`: counts that may be just what the video wants, in the same form: no look of
@@ -178,7 +179,8 @@ run `pmag vet --json` until `left` is 0.
 
 ## A reviewer who didn't make it
 
-When the brief's `director` is `movie`, the movie skill, section 5, takes the place of this section.
+When the brief's `director` is `movie`, a `movie-reviewer` does this. When to start or skip one is the same, and the movie skill,
+section 5, says the rest.
 
 You made this draft, so you see what you meant. Before the user gets it, once your own checks pass and no 6 or more of
 the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus any

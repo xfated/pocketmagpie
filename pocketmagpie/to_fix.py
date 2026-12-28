@@ -164,12 +164,7 @@ def to_fix(
         *(
             []
             if scenes_may_return
-            else _repeated(
-                cut.clips,
-                starts,
-                fps,
-                _looped_spans(reference, checks.reference_cuts),
-            )
+            else _repeats_of_its_own(cut, starts, fps, reference, checks)
         ),
         *_sounds_off(sound_levels),
         *(
@@ -219,22 +214,17 @@ def optional_notes(
         ),
         *_hits_alone(cut, borders, joined, fps, hits, beats, checks.hits_alone),
         *_even_pace(song_parts, checks.even_pace),
-        *(
-            _repeated(
-                cut.clips,
-                starts,
-                fps,
-                _looped_spans(reference, checks.reference_cuts),
-            )
-            if scenes_may_return
-            else []
-        ),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_pieces_off_hit(landings),
         *_unused(unused_moments),
         *_too_many_kinds(used, checks.transition_kinds),
         *([] if reference else _overused(used, checks.transition_uses)),
         *_uneven(used),
+        *(
+            _repeats_of_its_own(cut, starts, fps, reference, checks)
+            if scenes_may_return
+            else []
+        ),
     ]
     return _no_more_than_fit(found)
 
@@ -794,6 +784,17 @@ def _box_fills_the_frame(use: Use) -> bool:
 def _keyed_values(use: Use, name: str, default: float) -> list[float]:
     given = use.settings.get(name, default)
     return [key["value"] for key in given] if isinstance(given, list) else [given]
+
+
+def _repeats_of_its_own(
+    cut: Revision,
+    starts: list[Seconds],
+    fps: float,
+    reference: ReferenceCheck | None,
+    checks: CheckSettings,
+) -> Iterator[CheckEntry]:
+    looped = _looped_spans(reference, checks.reference_cuts)
+    return _repeated(cut.clips, starts, fps, looped)
 
 
 def _repeated(

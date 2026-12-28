@@ -12,7 +12,7 @@ it afterwards, and anything you can describe can be made. Don't think about soft
 ## What makes it a film
 
 - **Something opens early and is answered late.** The viewer wonders, waits, and is answered in pictures: who that is,
-  where the path goes, what that flash was. It can be as small as a place glimpsed too briefly and later given time. The
+  where the path goes, what that glimpse was. It can be as small as a place glimpsed too briefly and later given time. The
   answer is more than the question was: closer, longer, in other light, with someone there or gone.
 - **Something is different at the end**: the distance, the light, the company, the energy, or what we know. If the middle could be
   shuffled and nothing lost, it is a slideshow.
@@ -60,8 +60,8 @@ Dark bars, grain, teal shadows and slow motion prove nothing by themselves.
 quick run in which nobody sees each picture clearly. It looks like a mistake when it returns with the same length and role and tells nothing new.
 
 **A fast run** has one rule that ties it together, such as the same place in the frame, the same shape or the same movement, and it lands
-somewhere that is held. What the viewer must understand is never only in the run. Never plan more than three flashes of the whole
-picture within a second: they can harm people.
+somewhere that is held. What the viewer must understand is never only in the run. Never plan more than three
+flashes within a second, where the whole picture jumps to much brighter or darker and back: they can harm people.
 
 ## The plan
 
@@ -83,14 +83,8 @@ the sheets of the parts whose `about` could suit these clips. Follow a note with
 no effect that they dislike, and one that is `sometimes` only where its `condition` holds. Their likes sharpen this film, they don't
 replace it.
 
-Then read the plan as a stranger with a thumb over the screen:
-
-- What do I wonder in the first three seconds? Am I answered, and is the answer better than the question?
-- Where would I say "how did they do that?", and does it mean something there?
-- Could the middle be shuffled? Are neighbouring shots all as long, or all as far away?
-- Does the last picture end the film, or do the clips just stop?
-
-Change what fails. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
+Then read the plan as a stranger with a thumb over the screen: what do I wonder in the first three seconds, and where would I
+say "how did they do that?"? Change what fails. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
 
 - Run only `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`,
   `pmag effect-choice list` and `pmag plan save`. Read only the pictures they name.

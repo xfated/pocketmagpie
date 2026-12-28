@@ -9,15 +9,14 @@ The other skills still say how to do each step. This one says what changes when 
 
 ## 1. Plan
 
-- Start one `movie-planner` for each plan. What the kit says about the planner holds for it: pitch, section 1.
-- Read the fourth line of its plan first: what opens and what answers. That pair is the film. When you can't see both halves in the clips, have
+- Read the fourth line of the `movie-planner`'s plan first: what opens and what answers. That pair is the film. When you can't see both halves in the clips, have
   the plan made again before anything is built.
 
 ## 2. Match it to the tools
 
 - Go through the main moves with the pitch skill, section 2. A move means something in this film, so choose what makes it by
   that meaning, not by its name.
-- A planned plain cut stays a plain cut. A planned move never becomes one.
+- A planned plain cut stays a plain cut.
 - In the pitch, `idea` holds the film in one sentence, and the `link` of a shot what its join carries over.
 
 ## 3. Build in the order of what matters
@@ -37,12 +36,13 @@ judge-draft, with these differences:
 - A scene that comes back is listed under `optional_notes` (`repeated`, `clip_returns`). Leave each one that the plan gives a reason for. Change one that looks like a
   mistake or tells nothing new.
 - An even pace, a run of plain cuts and cuts between beats are listed there too. Look at the plan: is it a choice?
-- Never more than three flashes of the whole picture within a second, whatever the plan says.
+- Never more than three flashes within a second, whatever the plan says: the whole picture jumping to much brighter or
+  darker and back. A run of short pictures that are about as bright as each other isn't one.
 - Ask yourself, without the plan: what did I wonder, and when was I answered?
 
 ## 5. The last look
 
-Start a `movie-reviewer` where judge-draft starts a `reviewer`. Give it only this:
+Start a `movie-reviewer` when judge-draft would start a `reviewer`. Give it only this:
 
 - the user's own words;
 - the goal, which is the second line of the plan;
