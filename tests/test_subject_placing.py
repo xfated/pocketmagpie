@@ -310,7 +310,7 @@ def test_every_problem_of_every_entry_is_listed(folder):
         "height and x are not for a line",
         "time 9 is past the clip's end",
         "stands upright or is one point",
-        "never crosses the middle",
+        "ends up nearly upright",
         "entry 5: size",
         "inset is not for a line",
         "Nothing was placed",
