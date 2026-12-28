@@ -17,7 +17,7 @@ from test_zones import (
     rendered_frames,
 )
 
-from pocketmagpie import render, sheets
+from pocketmagpie import render, shape_follow, sheets, zones
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cutouts import Of, cut_out_size
 
@@ -194,7 +194,9 @@ def test_only_an_inset_with_zones_changes_what_a_render_depends_on(two_shots):
     build(two_shots, patch_shots(two_shots), [an_inset(two_shots, zones=[thing])])
     inputs = render.render_inputs(two_shots, load_revision(two_shots))
 
-    assert {"zones", "zones/follow", "zones/inputs"} <= set(inputs)
+    assert inputs["zones"] == str(zones.ZONES_VERSION)
+    assert inputs["zones/follow"] == str(shape_follow.FOLLOW_VERSION)
+    assert "zones/inputs" in inputs
 
 
 def test_a_missing_cut_out_of_an_insets_zone_is_named(two_shots):

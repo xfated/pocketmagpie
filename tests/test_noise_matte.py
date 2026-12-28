@@ -172,7 +172,7 @@ def change_over(picture, degrees, pixels=8):
     return np.abs(moved - picture[y, x]).mean()
 
 
-@pytest.mark.parametrize("angle", [0, 45])
+@pytest.mark.parametrize("angle", [0, 30, 45])
 def test_stretch_draws_streaks_along_the_angle(tmp_path, angle):
     frame = drawn(tmp_path, (480, 270), angle=angle, spread=1, edge=0.5, stretch=8)[5]
     assert change_over(frame, angle + 90) > 3 * change_over(frame, angle)
