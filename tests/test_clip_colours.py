@@ -84,6 +84,18 @@ def test_a_strong_colour_of_one_clip_comes_before_the_greys_of_all():
     assert (first.hex, first.clips) == (ORANGE, ["c001"])
 
 
+def test_a_colour_joins_the_one_it_is_nearest_to():
+    light, dark, nearer_dark = "#999999", "#2e2e2e", "#4f4f4f"
+    clips = [
+        ClipColours(clip=f"c00{number}", colours=[ClipColour(hex=colour, share=share)])
+        for number, (colour, share) in enumerate(
+            ((light, 1), (dark, 0.9), (nearer_dark, 0.5)), 1
+        )
+    ]
+    found = [each.clips for each in clip_colours.project_colours(clips)]
+    assert sorted(found) == [["c001"], ["c002", "c003"]]
+
+
 def test_a_second_call_does_not_decode_again(monkeypatch):
     first = pmag("colours")
     monkeypatch.setattr(clip_colours, "first_frame", None)

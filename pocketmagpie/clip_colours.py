@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from pocketmagpie.ink import hex_colour
 from pocketmagpie.machine_budget import processors_of_this_machine
 from pocketmagpie.notes import clip_file
 from pocketmagpie.presets import fit
@@ -23,7 +24,7 @@ CLUSTERING_SEED = 0
 CLUSTERING_ATTEMPTS = 3
 CLUSTERING_STOP = cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.5
 ALIKE_IN_A_CLIP_LAB_DISTANCE = 12.0
-# On eight real clips, 12 split the orange of two balloons, and 25 lost dry grass in the greys.
+# On eight real clips, 12 split the orange of two balloons, and 25 joined dry grass with greys.
 ALIKE_IN_THE_PROJECT_LAB_DISTANCE = 20.0
 LIGHTNESS_COUNTS_FULLY = np.ones(3, np.float32)
 LIGHTNESS_COUNTS_HALF = np.array((0.5, 1, 1), np.float32)
@@ -115,7 +116,7 @@ def _lab(rgb: NDArray[np.uint8]) -> Lab:
 
 def _hex(lab: Lab) -> str:
     rgb = cv2.cvtColor(lab.reshape(1, 1, 3), cv2.COLOR_Lab2RGB).reshape(3)
-    return "#" + bytes(np.clip(np.round(rgb * 255), 0, 255).astype(np.uint8)).hex()
+    return hex_colour(rgb.astype(np.float64) * 255)
 
 
 def _main_colours(pixels: Lab) -> list[ClipColour]:
@@ -157,10 +158,12 @@ def _merged(patches: Sequence[Patch], weights: Lab, alike_below: float) -> list[
     for patch in sorted(patches, key=lambda each: -each.share):
         if not patch.share:
             continue
-        for index, other in enumerate(kept):
-            if np.linalg.norm((patch.lab - other.lab) * weights) < alike_below:
-                kept[index] = _joined(other, patch)
-                break
+        distances = [
+            float(np.linalg.norm((patch.lab - other.lab) * weights)) for other in kept
+        ]
+        if min(distances, default=alike_below) < alike_below:
+            nearest = int(np.argmin(distances))
+            kept[nearest] = _joined(kept[nearest], patch)
         else:
             kept.append(patch)
     return sorted(kept, key=lambda each: -each.share)

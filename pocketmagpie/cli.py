@@ -4771,7 +4771,7 @@ def _say_colours(answer: dict[str, Any]) -> None:
     for each in answer["clips"]:
         say(f"{each['clip']}: {_shares(each['colours'])}")
     for each in answer["project"]:
-        say(f"Project: {_shares([each])} in {' '.join(each['clips'])}".rstrip())
+        say(f"Project: {_shares([each])} in {' '.join(each['clips'])}")
 
 
 def _shares(colours: list[dict[str, Any]]) -> str:
