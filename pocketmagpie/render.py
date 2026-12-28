@@ -1974,6 +1974,10 @@ def _held_within(frames: list[float], joined: list[float]) -> list[float]:
     return [min(max(each, low), high) for each in frames]
 
 
+def _frames_read_before(span: tuple[int, int], stabilising: Stabilising | None) -> int:
+    return span[0] - stabilising.reading.first if stabilising else 0
+
+
 def clip_grading(
     folder: Folder,
     clip: Clip,
@@ -1984,14 +1988,19 @@ def clip_grading(
     label: str = "",
     show_mask: bool = False,
     amounts: list[list[float]] | None = None,
+    read_before: int = 0,
 ) -> Graded:
     cache = folder.state / "cache/grades"
     if amounts and any(amount < 1 for stage in amounts for amount in stage):
-        return _partly_graded(folder, clip, file, cut, fps, frames, label, amounts)
+        return _partly_graded(
+            folder, clip, file, cut, fps, frames, label, amounts, read_before
+        )
     if not clip.zones:
         return Graded(colour.grade_filter(cache, clip.grade, cut.settings.grade), None)
     filmed = zones.Filmed.of(folder, file, clip)
-    stages = zones.stages(filmed, clip.zones, frames(filmed), fps, show_mask)
+    stages = zones.stages(
+        filmed, clip.zones, frames(filmed), fps, show_mask, read_before=read_before
+    )
     reel = cut.settings.grade
     after = "" if show_mask else colour.grade_filter(cache, colour.Grade(), reel)
     return Graded(
@@ -2009,6 +2018,7 @@ def _partly_graded(
     frames: Callable[[zones.Filmed], list[float]],
     label: str,
     amounts: list[list[float]],
+    read_before: int,
 ) -> Graded:
     cache = folder.state / "cache/grades"
     whole = colour.grade_filter(cache, clip.grade, colour.Grade()).removesuffix(",")
@@ -2022,7 +2032,12 @@ def _partly_graded(
                 kept.append(shown)
         if clip.zones:
             kept += zones.stages(
-                filmed, clip.zones, frames(filmed), fps, shown_by=zone_amounts
+                filmed,
+                clip.zones,
+                frames(filmed),
+                fps,
+                shown_by=zone_amounts,
+                read_before=read_before,
             )
     reel = colour.grade_filter(cache, colour.Grade(), cut.settings.grade)
     if not kept:
@@ -2794,6 +2809,7 @@ class Shoot:
             lambda _: played,
             instance,
             amounts=self._amounts(number, span),
+            read_before=_frames_read_before(span, stabilising),
         )
         surround = self._surround(clip)
         chain, corners = _picture(
@@ -2905,6 +2921,7 @@ class Shoot:
                 stabilising,
             ),
             amounts=self._amounts(number, (skip, frames)),
+            read_before=_frames_read_before((skip, frames), stabilising),
         )
         options = [
             *_filters(
@@ -3023,6 +3040,7 @@ class Shoot:
                 partial(places_of_shot, each, file, fps, playback, span, stabilising),
                 label,
                 amounts=self._amounts(number + input_number, span),
+                read_before=_frames_read_before(span, stabilising),
             )
             surround = self._surround(each)
             head, inner = compose.prepare(

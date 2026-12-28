@@ -753,6 +753,7 @@ def stages(
     fps: float,
     mask_of_last: bool = False,
     shown_by: Sequence[Sequence[float]] | None = None,
+    read_before: int = 0,
 ) -> tuple[Stage, ...]:
     cache = filmed.folder.state / "cache/grades"
     found = []
@@ -760,9 +761,11 @@ def stages(
         show_mask = mask_of_last and number == len(zones)
         amounts = [1.0]
         if not show_mask:
-            amounts = [zone.amount_at(frame / filmed.rate) for frame in frames]
+            shown = frames[read_before:]
+            amounts = [zone.amount_at(frame / filmed.rate) for frame in shown]
         if shown_by:
-            amounts = np.multiply(amounts, shown_by[number - 1]).tolist()
+            making = shown_by[number - 1]
+            amounts = np.multiply(amounts[: len(making)], making).tolist()
         if not any(amounts):
             continue
         mask = (
@@ -771,8 +774,8 @@ def stages(
             else None
         )
         drawn = stage(cache, zone, mask, show_mask)
-        if shown := with_amounts(filmed, drawn, amounts, fps):
-            found.append(shown)
+        if staged := with_amounts(filmed, drawn, amounts, fps):
+            found.append(staged)
     return tuple(found)
 
 

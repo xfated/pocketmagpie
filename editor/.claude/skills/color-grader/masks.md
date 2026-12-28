@@ -25,14 +25,16 @@ A zone has a `name`, a `grade` with the controls of `pmag edit grade`, and:
 | `object` | a thing cut out with `pmag cutouts`: `at` a point on it, `of` people or things, `soft` | a person or animal against a busy background, anything small that moves |
 
 - **A side or a corner** (a linear or round gradient elsewhere) is a shape drawn far past the picture, to
-  -0.5 or 1.5, with `soft` 0.25 to 0.5.
+  -0.5 or 1.5 (at most -1 to 2), with `soft` 0.25 to 0.5.
 - **A thing**: trace it with as many points as it needs, up to 24, never a box, and go past the edge of the picture where it does.
-  In a photo a close trace just inside its edge, with `soft` about 0.01, is often the cleanest. In a video a loose trace lights the ground
+  In a photo a close trace just inside its edge, with `soft` about 0.008, is often the cleanest: look close up for a light rim. In a video a loose trace lights the ground
   around a subject like a halo: add a `key` on what sets it apart, and drop the key again if its mask is speckled, as on fur.
-- **What is around it** takes the same trace again with `"invert": true`. Subject up, surroundings down does most of the work.
+- **What is around it** takes the same trace again with `"invert": true`. Subject up, surroundings down does most of the work, and a big step between
+  the two is what makes a rim: close the gap a little when you see one.
 - **Every key needs `soft`**, about 0.2. A hard or speckled mask needs more of it or a wider range. On nearly grey parts a `hue` is
   noise: raise the low end of `saturation` to about 0.2, or add a shape. Where the key finds the edge, draw the shape loosely.
 - **Skin in shade** needs a very wide key, such as `saturation` from 0.02 and `soft` 0.35, or the eye sockets stay dark. Hold it with a shape.
+- Two `hue` keys next to each other, such as orange and green, both take what lies between them, and it is graded twice.
 - A key takes everything of that colour or light. Taken down far, bright bits of a striped coat, grass or leaves
   turn into painted patches: stay mild, or keep them out with a shape.
 - Keep `soft` well below the width of a narrow shape, or its middle is only half graded.

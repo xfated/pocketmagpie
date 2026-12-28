@@ -51,7 +51,7 @@ give their clip names to every command.
 3. Set many files at once:
    `pmag grades set '{"c001": {"grade": {"exposure": -0.3, "warmth": 0.2}, "zones": [{"name": "sky", "key": {"hue": [185, 235], "saturation": [0.25, 1], "soft": 0.15}, "grade": {"exposure": -0.5}}]}, "c002": {}}' --json`.
    An entry replaces all of that file's grade, `{}` says that the file is good as it is, and
-   `null` takes your decision back. Never give `{}` to a file that you haven't looked at. Read what the command answers before you make a sheet: a refused grade changes nothing.
+   `null` takes your decision back. Never give `{}` to a file that you haven't looked at. Read what the command answers before you make a sheet: one wrong entry refuses them all, and the sheet then shows the old grades.
 4. Look at the group with `pmag grades sheet c001 c002 c003 --json`. For each file with zones,
    check its masks on the `--clip` sheet too.
 

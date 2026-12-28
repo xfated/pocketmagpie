@@ -8,7 +8,7 @@ the light.
 - `follow` of a shape: `scene` moves with the camera (the default: the ground, a sky, a building), `inside` with what is in it (a
   person, a boat), `none` stays on the screen (dirt on the glass, a side that is always darker).
 - `inside` drifts on a thing smaller than a twentieth of the picture's width, and on one that turns or is covered. Use an
-  `object` there, or a key.
+  `object` there, or a key within a loose shape that covers all the places it goes to, with `follow` `none`.
 - A subject that changes its pose, such as an animal that turns, takes two shapes with `inside`, one drawn on each pose. While it
   turns, `amount` goes from 1 to 0 on the first and from 0 to 1 on the second.
 - When the camera pans, draw a sky or a side far past the picture, to -1 and 2, or it runs out.

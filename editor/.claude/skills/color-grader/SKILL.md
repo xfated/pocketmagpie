@@ -74,7 +74,7 @@ with `highlights`. Pure white stays white whatever you do.
    keep the one colour that it is about.
 
 What was recorded as pure white, or nearly, holds nothing to bring back: glaring sand or sky taken down far turns to flat paint in
-one colour. Keep it the brightest thing in the picture and stay above about -0.8 there, or swap the shot. Photos kept as JPG and phone video have
+one colour. Keep it the brightest thing in the picture and stay above about -0.8 there, the clip and its zones together, or swap the shot. Photos kept as JPG and phone video have
 little room; a raw photo has more.
 
 ## 3. Then the light, one mask for each thing it does

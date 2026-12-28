@@ -564,6 +564,27 @@ def build_mix(folder, monkeypatch):
     pmag("build", json.dumps({"clips": plan}))
 
 
+@pytest.mark.parametrize("making_of", [None, {"start": 0, "every": 0.2, "steps": True}])
+def test_a_zone_comes_on_at_the_same_moment_in_a_steadied_slow_shot(
+    project, monkeypatch, making_of
+):
+    keys = [{"at": 0.6, "value": 0}, {"at": 0.62, "value": 1}]
+    darker = {"grade": {"exposure": -2}, "amount": keys}
+    slow = {"in": 0.4, "speed": 0.4, "until": 1.3}
+
+    def comes_on(steady):
+        shot = slow | steady
+        pan_cut(project, monkeypatch, "landscape_1080", **shot)
+        plain = rendered_frames(project, "landscape_1080").mean(axis=(1, 2, 3))
+        shown = {"making_of": making_of} if making_of else {}
+        pan_cut(project, monkeypatch, "landscape_1080", zones=[darker], **shot, **shown)
+        graded = rendered_frames(project, "landscape_1080").mean(axis=(1, 2, 3))
+        return np.argmax(graded < plain * 0.8)
+
+    steadied = comes_on({"steady": {"smoothing": 1, "edges": "zoom"}})
+    assert 0 < steadied == comes_on({})
+
+
 @pytest.mark.parametrize("longest", [60_000, 100])
 def test_a_shot_played_from_the_start_of_its_file_is_trimmed_wherever_its_filters_are(
     tmp_path, monkeypatch, longest
