@@ -16,6 +16,7 @@ from pocketmagpie.assemble import (
     makes_pictures,
     reel_starts,
 )
+from pocketmagpie.collage import Cell
 from pocketmagpie.compose import Surround, shot_spans
 from pocketmagpie.cutouts import (
     ALONG_VERSION,
@@ -92,6 +93,24 @@ def clip_of_inset(inset: Inset) -> Clip:
             "steady": inset.steady,
             "moves": inset.moves,
             "gamma": inset.gamma,
+        }
+    )
+
+
+def clip_of_cell(cell: Cell, ends: Seconds) -> Clip:
+    footage = timing.clip_time(cell.speed, ends - cell.lands)
+    return Clip.model_validate(
+        {
+            "slot": 0,
+            "shot": cell.shot,
+            "file": cell.file,
+            "in": cell.in_,
+            "out": cell.in_ + footage,
+            "speed": cell.speed,
+            "freeze": cell.freeze,
+            "why": "",
+            "subject": cell.subject,
+            "crops": cell.crops,
         }
     )
 

@@ -25,7 +25,7 @@ from pocketmagpie.effects.base import (
     on_reel_time,
     shown_frames,
 )
-from pocketmagpie.effects.gate import Rounding, Window, window_matte
+from pocketmagpie.effects.gate import Rounding
 from pocketmagpie.framing import Box as Subject
 from pocketmagpie.framing import Crop
 from pocketmagpie.insets import ROUNDING_NOISE
@@ -41,7 +41,7 @@ from pocketmagpie.order import (
     landing_groups,
     listed,
 )
-from pocketmagpie.pointed import GROW_HELP, Grow, SoftObject
+from pocketmagpie.pointed import GROW_HELP, Grow, PointedObject, SoftObject
 from pocketmagpie.scan import File
 from pocketmagpie.song import Time
 from pocketmagpie.state import Seconds, State, frame_at
@@ -52,6 +52,7 @@ MOST_OF_THE_FRAME = 2
 LONGEST_CELL_EDGE_TO_ENCODE = 4096
 VERSION = 2
 SCALE = Keyed(0.1, 4)
+MIDDLE = (0.5, 0.5)
 # Clear pixels round a moving cell, for `perspective` to blend its edges with.
 CLEAR_EDGE = 2
 
@@ -112,6 +113,17 @@ class BehindObject(SoftObject):
     grow: Grow = Field(default=-0.002, description=GROW_HELP)
 
 
+class CellObject(PointedObject):
+    grow: Grow = Field(
+        default=0.03,
+        description="Moves the outline outwards, a part of the cell's height, so that "
+        "some of the thing's own background stays round it.",
+    )
+
+
+Fade = Annotated[float, Field(ge=0, le=0.3)]
+
+
 class Cell(State):
     shot: str
     file: str
@@ -133,6 +145,8 @@ class Cell(State):
     border: Border | None = Field(default=None, exclude_if=_unset)
     flash: insets.Flash | None = Field(default=None, exclude_if=_unset)
     round: Rounding = Field(default=0, exclude_if=_square)
+    soft: Fade = Field(default=0, exclude_if=lambda soft: soft == 0)
+    object: CellObject | None = Field(default=None, exclude_if=_unset)
 
 
 class Highlight(State):
@@ -192,6 +206,10 @@ class Collage(State):
     scale: Annotated[float | list[Key], SCALE] = Field(
         default=1, exclude_if=lambda scale: scale == 1
     )
+    grows: float = Field(default=0, exclude_if=lambda grows: grows == 0)
+    around: tuple[Fraction, Fraction] = Field(
+        default=MIDDLE, exclude_if=lambda around: around == MIDDLE
+    )
     behind: BehindObject | None = Field(default=None, exclude_if=_unset)
 
 
@@ -199,12 +217,26 @@ def ends(collage: Collage, cell: Cell) -> Seconds:
     return collage.to if cell.until is None else cell.until
 
 
+def reads_cut_outs(collage: Collage) -> bool:
+    return bool(collage.behind or any(cell.object for cell in collage.cells))
+
+
 def is_scaled(collage: Collage) -> bool:
-    return collage.scale != 1
+    return collage.scale != 1 or collage.grows != 0
+
+
+def scale_of(collage: Collage, cell: Cell) -> float | list[Key]:
+    if not collage.grows:
+        return collage.scale
+    end = ends(collage, cell)
+    return [
+        Key(at=cell.lands, value=1),
+        Key(at=end, value=1 + collage.grows * (end - cell.lands)),
+    ]
 
 
 def largest_scale(collage: Collage, cell: Cell, fps: float) -> float:
-    value_on = on_frames(collage.scale, fps, SCALE)
+    value_on = on_frames(scale_of(collage, cell), fps, SCALE)
     first, stop = frame_at(cell.lands, fps), frame_at(ends(collage, cell), fps)
     return max(map(value_on, range(first, max(stop, first + 1))))
 
@@ -349,16 +381,8 @@ def _over_the_shot(label: str, source: str, position: str) -> str:
     return f"null[{label}_shot];{source}[{label}];[{label}_shot][{label}]{mix}"
 
 
-def _round_corners(
-    on: Canvas, size: tuple[int, int], rounding: float, label: str
-) -> list[str]:
-    if not rounding:
-        return []
-    width, height = size
-    corner = rounding * min(size) / 2
-    window = Window(0, 0, width, height, corner, soft_edge=1, opacity=1)
-    mask = window_matte("cell-round", window, size, on.fps, on.cache)
-    return [cut_to(mask, label)]
+def _cut_to_edge(edge: str, label: str) -> list[str]:
+    return [cut_to(edge, label)] if edge else []
 
 
 def cell_chain(
@@ -367,7 +391,7 @@ def cell_chain(
     box: Pixels,
     label: str,
     drawn: Sequence[str] = (),
-    rounding: float = 0,
+    edge: str = "",
 ) -> str:
     shown = shown_frames(on)
     source = ",".join(
@@ -375,20 +399,24 @@ def cell_chain(
             *_movie(on, made, (box.width, box.height)),
             on_reel_time(on, shown),
             *drawn,
-            *_round_corners(on, (box.width, box.height), rounding, label),
+            *_cut_to_edge(edge, label),
             just_before_each_frame(on),
         ]
     )
     return _over_the_shot(label, source, f"x={box.left}:y={box.top}")
 
 
-def _movie(on: Canvas, made: Path, size: tuple[int, int]) -> list[str]:
+def trimmed_to_shown(on: Canvas) -> str:
     shown, covered = shown_frames(on), covered_frames(on)
     start, stop = shown.start - covered.start, shown.stop - covered.start
+    return f"trim=start_frame={start}:end_frame={stop}"
+
+
+def _movie(on: Canvas, made: Path, size: tuple[int, int]) -> list[str]:
     return [
         f"{colour.movie_filter(made)},{colour.FROM_709},{RGB}",
         f"crop={size[0]}:{size[1]}:0:0",
-        f"trim=start_frame={start}:end_frame={stop}",
+        trimmed_to_shown(on),
     ]
 
 
@@ -405,11 +433,11 @@ def _whole_expression(length: str) -> str:
 
 
 def _moving_axis(
-    start_at: int, length: int, frame: int, room: int, scale_now: str
+    start_at: int, length: int, middle: float, room: int, scale_now: str
 ) -> _MovingAxis:
-    from_middle = start_at - frame / 2
-    there = f"{frame / 2}+({from_middle})*{scale_now}"
-    exact = f"{frame / 2}+({from_middle})*ld(1)"
+    from_middle = start_at - middle
+    there = f"{middle}+({from_middle})*{scale_now}"
+    exact = f"{middle}+({from_middle})*ld(1)"
     return _MovingAxis(
         # `scale` works out a first size at time 0, before any picture, and `pad` checks
         # its canvas against it (ffmpeg 6.1 and 9.1).
@@ -444,9 +472,10 @@ def moving_chain(
     box: Pixels,
     made_size: tuple[int, int],
     scale: float | list[Key],
+    around: tuple[Fraction, Fraction],
     label: str,
     drawn: Sequence[str] = (),
-    rounding: float = 0,
+    edge: str = "",
 ) -> str:
     shown, fps = shown_frames(on), on.fps
     canvas = [even_up(edge + 2 * CLEAR_EDGE + 1) for edge in made_size]
@@ -459,9 +488,9 @@ def moving_chain(
     seen_by_perspective = scaled(f"((in-1+{shown.start})/{fps})")
     seen_by_others = scaled(f"(round(t*{fps})/{fps})")
     across, down = (
-        _moving_axis(start_at, length, frame, room, seen_by_others)
-        for start_at, length, frame, room in zip(
-            box[:2], box[2:], (on.width, on.height), canvas, strict=True
+        _moving_axis(start_at, length, share * frame, room, seen_by_others)
+        for start_at, length, share, frame, room in zip(
+            box[:2], box[2:], around, (on.width, on.height), canvas, strict=True
         )
     )
     corners = _perspective_corners((across, down), seen_by_perspective)
@@ -470,7 +499,7 @@ def moving_chain(
             *_movie(on, made, made_size),
             on_reel_time(on, shown),
             *drawn,
-            *_round_corners(on, made_size, rounding, label),
+            *_cut_to_edge(edge, label),
             (
                 f"scale=w='{across.scaled_length}':h='{down.scaled_length}'"
                 ":eval=frame:flags=bicubic"
@@ -688,6 +717,14 @@ def opening_frames(collage: Collage, fps: float) -> range:
     return range(after_the_cell_as_it_was, frame_at(collage.to, fps))
 
 
+def _shaped_by(cell: "Cell | Celled") -> str | None:
+    if cell.object:
+        return "object"
+    if cell.soft:
+        return "soft"
+    return "round" if cell.round else None
+
+
 class Celled(State):
     clip: str
     in_: float = Field(alias="in", ge=0, strict=True)
@@ -737,13 +774,27 @@ class Celled(State):
         "a part of half the cell's shorter side. Refused with border, picked or a "
         "cell that opens.",
     )
+    soft: Fade = Field(
+        default=0,
+        description="Feathers the cell's edge, so that it melts into the shot: the "
+        "width of the fade, a part of the frame's height. It fades inside the box and "
+        "the middle stays sharp. Refused with border, picked or a cell that opens.",
+    )
+    object: CellObject | None = Field(
+        default=None,
+        description="{at, of, guess, also, without, every_frame, grow}: the cell shows "
+        "only this object of its own clip, with a loose outline (grow) that follows "
+        "it, feathered by soft. It reads the cut-out that pmag cutouts saved and pmag "
+        "check-cutout called good; a render without one prints the command. Refused "
+        "with border, picked or a cell that opens.",
+    )
 
     @model_validator(mode="after")
-    def _round_has_no_square_lines(self) -> "Celled":
-        if self.round and (self.border or self.picked):
+    def _shaped_edge_has_no_square_lines(self) -> "Celled":
+        if (shape := _shaped_by(self)) and (self.border or self.picked):
             raise ValueError(
-                "round is refused with border or picked, whose lines are square. "
-                "Fix: leave out round, or the border and picked"
+                f"{shape} is refused with border or picked, whose lines are square. "
+                f"Fix: leave out {shape}, or the border and picked"
             )
         return self
 
@@ -801,7 +852,20 @@ class Gathered(State):
     cells: list[Celled] = Field(min_length=1, max_length=MOST_IN_ONE)
     scale: Annotated[float | list[Key], SCALE] = Field(
         default=1,
-        description="Of every cell's place and size, around the middle of the frame.",
+        description="Of every cell's place and size, around `around`.",
+    )
+    grows: float = Field(
+        default=0,
+        ge=0,
+        le=1,
+        description="Every cell starts in its box as it lands, then grows and moves "
+        "away from `around` by this part of its size and distance each second. "
+        "Refused with scale and opens.",
+    )
+    around: tuple[Fraction, Fraction] = Field(
+        default=MIDDLE,
+        description="The point that scale and grows work from, as parts of the frame. "
+        "The middle of the frame, or the subject that the cells should leave.",
     )
     highlight: Highlight | None = Field(
         default=None,
@@ -880,6 +944,8 @@ def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[st
             "background": given.background,
             "cells": cells,
             "scale": given.scale,
+            "grows": given.grows,
+            "around": given.around,
             "behind": given.behind,
         }
     )
@@ -887,6 +953,8 @@ def gathered(given: Gathered, footage: Footage) -> tuple[Collage | None, list[st
 
 
 def _scale_problems(given: Gathered, fps: float) -> list[str]:
+    if given.grows and given.scale != 1:
+        return ["grows is refused with scale. Fix: leave out scale or grows"]
     if not isinstance(given.scale, list):
         return []
     keys = [key.model_dump() for key in given.scale]
@@ -977,6 +1045,8 @@ def _opening_problems(
     first, last = span
     if given.scale != 1:
         return ["opens is refused with scale. Fix: leave out scale or opens"]
+    if given.grows:
+        return ["opens is refused with grows. Fix: leave out grows or opens"]
     if given.behind:
         return ["opens is refused with behind. Fix: leave out behind or opens"]
     if opens.cell > len(cells):
@@ -989,11 +1059,11 @@ def _opening_problems(
                 "can't have. Fix: leave them out, or open another cell"
             )
         ]
-    if cell.round:
+    if shape := _shaped_by(cell):
         return [
             (
-                f"opens: cell {opens.cell} is round, and a cell that opens grows "
-                "square. Fix: leave out its round, or open another cell"
+                f"opens: cell {opens.cell} has {shape}, and a cell that opens grows "
+                f"square. Fix: leave out its {shape}, or open another cell"
             )
         ]
     if not first <= start < last - 1:
@@ -1191,6 +1261,8 @@ def _cell(
             "border": each.border,
             "flash": each.flash,
             "round": each.round,
+            "soft": each.soft,
+            "object": each.object,
             "across": each.across,
             "down": each.down,
             "lands": round(landed, 6),

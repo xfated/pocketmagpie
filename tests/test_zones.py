@@ -1040,3 +1040,46 @@ def test_new_cut_out_settings_make_a_draft_with_a_collage_behind_an_object_stale
     before = render.render_inputs(project, load_revision(project))
     pmag("set-folder", "cutouts.steady=0")
     assert before != render.render_inputs(project, load_revision(project))
+
+
+@pytest.mark.parametrize("scale", [{}, {"grows": 0.1}])
+def test_a_cell_can_show_only_an_object_of_its_clip_and_follows_it(
+    project, monkeypatch, scale
+):
+    pan_cut(project, monkeypatch)
+    pmag("build", json.dumps({"collages": []}))
+    cell = {"clip": file_of(project, "pan.mp4").clip, "in": 0, "lands": 0}
+    cell |= {"box": {"width": 1, "height": 1}}
+    collage = {"from": 0, "to": 1, "background": "white", "cells": [cell]} | scale
+    pmag("build", json.dumps({"collages": [collage]}))
+    whole = rendered_frames(project, "landscape_1080")
+    cell["object"] = {"at": [0.6, 0.5], "grow": 0}
+    pmag("build", json.dumps({"collages": [collage]}))
+    clip = file_of(project, "pan.mp4").clip
+    assert f"pmag cutouts {clip} --start 0 --end 1 --of things" in fails("render")
+    marker_cut_out(project)
+    shaped = rendered_frames(project, "landscape_1080")
+    for number in (2, 7, 12):
+        marker = red_parts(whole[number]).astype(np.uint8)
+        inside = cv2.erode(marker, np.ones((5, 5), np.uint8)) > 0
+        outside = cv2.dilate(marker, np.ones((9, 9), np.uint8)) == 0
+        kept = np.abs(shaped[number] - whole[number]).max(axis=-1)
+        assert np.median(kept[inside]) < 10, number
+        assert np.percentile(shaped[number][outside], 2) > 245, number
+
+
+@pytest.mark.parametrize(
+    ("box", "warned"),
+    [
+        ({"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5}, True),
+        ({"x": 0.1, "y": 0.1, "width": 0.1, "height": 0.1}, False),
+    ],
+)
+def test_a_render_warns_of_a_cell_behind_the_object(project, monkeypatch, box, warned):
+    pan_cut(project, monkeypatch)
+    collage = collage_behind_the_marker(file_of(project, "pan.mp4").clip)
+    collage["cells"][0]["box"] = box
+    pmag("build", json.dumps({"collages": [collage]}))
+    marker_cut_out(project)
+    said = " ".join(pmag("render")["warnings"])
+    assert ("Collage 1: cell 1 runs behind the object" in said) == warned

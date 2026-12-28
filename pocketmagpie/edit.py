@@ -631,6 +631,8 @@ def _printed_collage(
             "highlight": shown.highlight and shown.highlight.model_dump(),
             "opens": shown.opens and shown.opens.model_dump(by_alias=True),
             "scale": shown.scale,
+            "grows": shown.grows,
+            "around": shown.around,
             "behind": shown.behind,
             "cells": [
                 {
@@ -650,6 +652,8 @@ def _printed_collage(
                     "crops": cell.crops,
                     "picked": cell.picked,
                     "round": cell.round,
+                    "soft": cell.soft,
+                    "object": cell.object,
                 }
                 for cell in shown.cells
             ],

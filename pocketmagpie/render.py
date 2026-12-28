@@ -23,6 +23,7 @@ from threading import Event, Lock, Semaphore
 from typing import NamedTuple
 
 import numpy as np
+from numpy.typing import NDArray
 from pydantic import Field, ValidationError
 
 from pocketmagpie import (
@@ -60,6 +61,8 @@ from pocketmagpie.assemble import (
     reel_starts,
     too_slow,
 )
+from pocketmagpie.cell_edges import cell_edge
+from pocketmagpie.collage_room import room_warnings
 from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.cutouts import Unjudged, cutout_inputs, made_in_turn, note_unjudged
 from pocketmagpie.effects import magpie
@@ -119,10 +122,13 @@ from pocketmagpie.proxies import (
 from pocketmagpie.scan import File, clip_video, original
 from pocketmagpie.shot_object import (
     Shot,
+    clip_of_cell,
     object_in_shot,
     refuse_past_shot,
     refuse_unfollowed,
     scenery_in_shot,
+    shot_number_at,
+    shot_of,
     shot_shown_at,
     visible_part,
     zone_in_shot,
@@ -274,7 +280,7 @@ def _effect_object_inputs(
     folder: Folder, uses: list[effects.Use], collages: list[collage.Collage]
 ) -> dict[str, str]:
     cut_out = any(use.settings.get("object") for use in uses)
-    if not cut_out and not any(each.behind for each in collages):
+    if not cut_out and not any(map(collage.reads_cut_outs, collages)):
         return {}
     return {
         "effects/object": str(zones.ZONES_VERSION),
@@ -531,6 +537,7 @@ def render_cut(
     )
     with drawing as make:
         segments = _segments_of_the_reel(reel_plan, make)
+    warnings += shoot.room_in_collages()
     card_frames = 0
     if found.signoff.end_card and not trial:
         card_frames = round(found.signoff.seconds * style.fps)
@@ -1651,6 +1658,8 @@ def _shown_parts(
 
 # Sizes are rounded to even numbers, which alone can put a shot just over the limit.
 ROUNDING_OVER_THE_LIMIT = 1.005
+FRAMES_PER_LOOK = 3
+LOOK_LONG_EDGE = 240
 
 
 class SoftZooms(NamedTuple):
@@ -2477,20 +2486,82 @@ class Shoot:
             chains += laid
         return chains
 
+    def room_in_collages(self) -> list[str]:
+        fps = self.style.fps
+        warnings = []
+        for number, each in enumerate(self.cut.collages, 1):
+            if each.behind:
+                frames = effects.frames_between(each.from_, each.to, fps)
+                mattes = self._small_mattes(each.behind, frames)
+                looked_at = frames[::FRAMES_PER_LOOK]
+                warnings += room_warnings(number, each, mattes, looked_at, fps)
+        return warnings
+
+    def _small_mattes(self, thing: SoftObject, frames: range) -> NDArray[np.uint8]:
+        fps = self.style.fps
+        number = shot_number_at(self.cut, frames.start / fps, fps) - 1
+        clip = self.cut.clips[number]
+        starts = frame_at(reel_starts(self.cut.clips)[number][1], fps)
+        playback, _ = self._playback_and_between(number)
+        span = (frames.start - starts, len(frames))
+        chain = self._object_matte(
+            clip,
+            self.files[clip.file],
+            playback,
+            span,
+            self._stabilising_of(number),
+            thing,
+        )
+        width, height = (
+            max(1, round(edge * LOOK_LONG_EDGE / max(self.size))) for edge in self.size
+        )
+        looks = f"select='not(mod(n,{FRAMES_PER_LOOK}))',scale={width}:{height}"
+        raw = run_tool(
+            "ffmpeg",
+            *("-filter_complex", f"{chain},{looks},format=gray[matte]"),
+            *("-map", "[matte]", "-fps_mode", "passthrough"),
+            *("-frames:v", str(len(frames[::FRAMES_PER_LOOK]))),
+            *("-pix_fmt", "gray", "-f", "rawvideo"),
+            timeout=60 + 10 * len(frames),
+        )
+        return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
+
     def _laid_cell(self, on: effects.Canvas, shown: collage.Collage, place: int) -> str:
         cell, fps = shown.cells[place], self.style.fps
         box = collage.cell_pixels(shown, cell, self.size)
         movie = self.cell(shown, cell)
         if not collage.is_scaled(shown):
             drawn = collage.drawn_on_cell(on, shown, place, 1)
-            return collage.cell_chain(on, movie, box, on.instance, drawn, cell.round)
+            edge = self._cell_edge(on, shown, place, (box.width, box.height), 1)
+            return collage.cell_chain(on, movie, box, on.instance, drawn, edge)
         made = collage.made_pixels(shown, cell, self.size, fps)
         largest = collage.largest_scale(shown, cell, fps)
         drawn = collage.drawn_on_cell(on, shown, place, largest)
         size = made.width, made.height
+        edge = self._cell_edge(on, shown, place, size, largest)
+        scale = collage.scale_of(shown, cell)
         return collage.moving_chain(
-            on, movie, box, size, shown.scale, on.instance, drawn, cell.round
+            on, movie, box, size, scale, shown.around, on.instance, drawn, edge
         )
+
+    def _cell_edge(
+        self,
+        on: effects.Canvas,
+        shown: collage.Collage,
+        place: int,
+        size: tuple[int, int],
+        grown: float,
+    ) -> str:
+        cell = shown.cells[place]
+        seen = None
+        if cell.object:
+            clip = clip_of_cell(cell, collage.ends(shown, cell))
+            shot = shot_of(self.folder, place + 1, clip, cell.lands, "Cell")
+            part = self._cell_part(cell, size)
+            seen = object_in_shot(
+                self.folder, shot, cell.object, part, size, compose.PLAIN, on.fps
+            )
+        return cell_edge(on, cell, size, grown, seen)
 
     def _opening(
         self, number: int, shown: collage.Collage, whole: effects.Canvas
