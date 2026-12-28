@@ -38,7 +38,7 @@ give their clip names to every command.
   file that belongs to no group is graded for itself, and needn't match the others.
 - The pages are for sorting. Before you grade a file, see it large:
   `pmag frames c005 --count 1 --json`, with a higher count for a video. Draw a mask's points on
-  that picture; the strip with the time above it doesn't count.
+  that picture; the strip with the time above it and black beside it don't count.
 - Tell the user in a few lines what you see and plan, group by group: "the lake shots are flat
   and grey, so I'll relight them; the two indoor photos are too orange". Then go on
   without waiting for an answer.

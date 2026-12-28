@@ -10,7 +10,8 @@ the light.
 - `inside` drifts on a thing smaller than a twentieth of the picture's width, and on one that turns or is covered. Use an
   `object` there, or a key within a loose shape that covers all the places it goes to, with `follow` `none`.
 - A subject that changes its pose, such as an animal that turns, takes two shapes with `inside`, one drawn on each pose. While it
-  turns, `amount` goes from 1 to 0 on the first and from 0 to 1 on the second.
+  turns, `amount` goes from 1 to 0 on the first and from 0 to 1 on the second, and
+  the same for what is graded around it, or the ground pulses.
 - When the camera pans, draw a sky or a side far past the picture, to -1 and 2, or it runs out.
 - A `key` picks anew on every frame, so it can't slide. But it grows and shrinks as the light changes, and
   shimmers on grass, leaves, water and grain: give it more `soft`, and stay mild.
@@ -18,7 +19,7 @@ the light.
   or use a key or an object.
 - Small bright masks, such as eyes, only where they hold on every frame. A lit spot that slides off an eye is worse than none.
 
-- **A fast pan** is blur in the middle, and no mask is seen there. Grade the calm stretch at each end for what the eye should go to, and let `amount` take
+- **A pan** from one thing to another: a fast one is blur in the middle, and no mask is seen there. Grade the calm stretch at each end for what the eye should go to, and let `amount` take
   one over from the other during the pan.
 
 ## Light that changes during the shot
