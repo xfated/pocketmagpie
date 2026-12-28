@@ -336,8 +336,8 @@ ONE_TRACK = probe_answer(
 
 
 class Calls:
-    def __init__(self, *words: bytes | None, log: str = ""):
-        self.words = list(words)
+    def __init__(self, words: bytes | None, log: str = ""):
+        self.words = words
         self.log = log
         self.calls = []
 
@@ -347,9 +347,8 @@ class Calls:
             return ONE_TRACK
         if "-dl" in args:
             return self.log.encode()
-        if name == "whisper-cli" and self.words[0] is not None:
-            heard = self.words.pop(0) if len(self.words) > 1 else self.words[0]
-            Path(args[args.index("-of") + 1] + ".json").write_bytes(heard)
+        if name == "whisper-cli" and self.words is not None:
+            Path(args[args.index("-of") + 1] + ".json").write_bytes(self.words)
         return b""
 
 
