@@ -1,7 +1,9 @@
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
-from pydantic import AwareDatetime
+from pydantic import AwareDatetime, Field
 
 from pocketmagpie import techniques
 from pocketmagpie.chat import SHEETS, installed_kit
@@ -20,13 +22,26 @@ from pocketmagpie.state import (
 
 ABOUT_LENGTH = 400
 LONGEST_PART_SECONDS = 8
+SHARES_LENGTH = 160
+LOST_LENGTH = 200
 STILLS = 12
 SUFFIXES = (".json", ".jpg")
+
+
+class Step(State):
+    effect: str | None = None
+    on: str
+    from_: Seconds = Field(alias="from")
+    to: Seconds
+    job: Literal["announce", "hit", "rest", "hand_over"]
 
 
 class Part(State):
     name: str
     about: str
+    steps: list[Step] = Field(default_factory=list, exclude_if=lambda steps: not steps)
+    shares: str = Field(default="", exclude_if=lambda shares: not shares)
+    lost_without: str = Field(default="", exclude_if=lambda lost: not lost)
     length: Seconds
     by: str
     at: AwareDatetime
@@ -85,6 +100,19 @@ def _check_stretch(
         )
 
 
+def checked_words(text: str, limit: int, noun: str, fix: str) -> str:
+    try:
+        return checked_text(text, limit, noun, 1)
+    except UserError as error:
+        raise UserError(f"{error} Fix: {fix}") from None
+
+
+def _optional_words(text: str | None, limit: int, option: str) -> str:
+    if text is None:
+        return ""
+    return checked_words(text, limit, option, f"change {option}")
+
+
 def keep(
     folder_: Folder,
     reference: str,
@@ -92,9 +120,19 @@ def keep(
     start: Seconds,
     end: Seconds,
     about: str,
+    steps: Sequence[Step] = (),
+    shares: str | None = None,
+    lost_without: str | None = None,
 ) -> Part:
     techniques.check_name(name)
     about = checked_text(about, ABOUT_LENGTH, "About", 1)
+    if steps and lost_without is None:
+        raise UserError(
+            "--steps needs --lost-without. Fix: say what the viewer loses without "
+            "this part, or don't keep it"
+        )
+    shares = _optional_words(shares, SHARES_LENGTH, "--shares")
+    lost_without = _optional_words(lost_without, LOST_LENGTH, "--lost-without")
     path, video = reference_path(folder_, reference)
     _check_stretch(start, end, video.duration, 0.5 / video.fps)
     last_frame = max(round(video.duration * video.fps) - 1, 0)
@@ -112,6 +150,9 @@ def keep(
         made = Part(
             name=name,
             about=about,
+            steps=list(steps),
+            shares=shares,
+            lost_without=lost_without,
             length=round(end - start, 3),
             by=actor(),
             at=datetime.now().astimezone(),

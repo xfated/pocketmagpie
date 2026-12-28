@@ -63,9 +63,15 @@ In the pitch, `from_reference` says how each of these is followed, or why one is
 
 Once the plan is saved, keep the best parts of a new reference, three to ten, as examples for later videos in
 every folder. First look at the ones kept already with `pmag reference parts --json`, every page, so
-that none is kept twice. Then, for each part:
+that none is kept twice. Then, for each part, ask first:
 
-`pmag reference keep <reference> <name> --start <s> --end <s> --about "<what it is>" --json`
+- What do the two shots share: a thing, a place in the frame, an angle, a movement or a meaning?
+- What does the viewer wonder just before the cut, and what answers it?
+- What is lost if this is taken out? If nothing, don't keep it.
+
+`pmag reference keep <reference> <name> --start <s> --end <s> --about "<what it is>" --steps '<JSON>' --shares "<what both shots share>" --lost-without "<what is lost>" --json`
+
+Leave out `--shares` inside one shot. `pmag reference keep --help` says what a step holds.
 
 In `--about`, say what happens step by step, what in the shot starts it, and why it works. Never
 put in text or places read from the video. A part is an example to look at, not a rule.
