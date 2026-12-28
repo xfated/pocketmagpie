@@ -54,7 +54,8 @@ Dark bars, grain, teal shadows and slow motion prove nothing by themselves.
    or goes dark in the last picture while the song ends.
 4. Place the holds and the few big moments on the song, then fill between them. Every shot between the question and its answer brings
    the answer nearer or changes what it will mean. Leave out one that only shows that the trip had other days, or that could
-   swap places with its neighbour, however good it looks.
+   swap places with its neighbour, however good it looks. A fast run counts as one shot here, and a `must_use` clip gets a place where it
+   does help.
 5. Test the film on the pictures. Compare the frames of the question, the answer and each big moment, only the part
    that fits the video's shape, and write what a stranger sees in them: who, clothes, colour, light, and what the thing is. If it is plain at once what
    you call a riddle, if two people or things you call the same don't look it, or if a shot before gives the answer
@@ -63,11 +64,10 @@ Dark bars, grain, teal shadows and slow motion prove nothing by themselves.
    Compare all shots of each main move the same way, side by side. Write where the subject is, how much of the
    height it takes, what else is in the picture, what the shots share, and what a stranger sees change. If you have to explain it, choose other
    shots. When the clips don't show what a move needs, such as a size, a place or an empty view, name one other way to get it from them, or plan another bold move that they can carry.
-6. The story must hold with plain cuts alone. Then ask what the film itself could do at its turns: where the question is raised, where it
-   comes back, where the world changes, where the answer arrives. What is in the picture there, such as a hand, a cloth, a door or a
-   light, can open, cover, carry or become the next picture. Give the film one such idea, let it return and grow, and plan each time so
-   that a stranger would wonder how it was made. One made moment among plain cuts looks like an accident. For each, name another
-   made way that is easier to build.
+6. The story must hold with plain cuts alone. Then find one idea for what the film itself does at its turns: where the question is raised
+   and comes back, where the world changes, where the answer arrives. What is in the picture there, such as a hand, a cloth, a door or a
+   light, can open, cover, carry or become the next picture. Let the idea return and grow. When no turn offers one, look at the clips
+   again before you settle for cuts. For each time, name an easier made way.
 7. Choose how shots join last. Name what each join carries over: a place in the frame, a direction, a gesture, a shape, light,
    sound or a thought. If nothing carries over, the break is the point.
 
@@ -89,8 +89,8 @@ changes its light on purpose: the darks, the bright parts, skin and the stronges
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the opening, the strongest
 moment and the last picture, with their times. The fourth is the film in one sentence: what opens and what answers, with both times. The
-fifth says which of the three kinds it is and what is different at the end. End with the main moves, each with its time, its name and
-what it means, with the easier way to make each made one; every scene used twice, and why; and what to protect first if time is short.
+fifth says which of the three kinds it is and what is different at the end. End with the main moves, each with its time, its name,
+what it means and, if it is made, the easier way; every scene used twice, and why; and what to protect first if time is short.
 
 Give times with at most two decimals.
 
