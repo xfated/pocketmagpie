@@ -653,6 +653,15 @@ def test_moving_shows_a_grade_that_goes_away_during_the_video(folder, clip):
     assert np.ptp(first, axis=-1).mean() < np.ptp(last, axis=-1).mean() / 2
 
 
+def test_moving_draws_a_tall_video_in_many_small_cells(tmp_path):
+    flat = ("-f", "lavfi", "-i", "color=c=gray:s=90x160:r=30:d=1")
+    ffmpeg(*flat, "-pix_fmt", "yuv420p", tmp_path / "tall.mp4")
+    clips = scanned(tmp_path)
+    graded({clips["tall.mp4"]: {"zones": [{"grade": GREYED, "clarity": 0.2}]}})
+    made = pmag("grades", "moving", clips["tall.mp4"], "--count", "24")
+    assert len(made["files"]) == 1
+
+
 def test_moving_refuses_a_photo_and_a_time_outside_the_video(folder, clip):
     assert "photo" in fails("grades", "moving", clip(JPEG))
     assert "Fix:" in fails("grades", "moving", clip(VIDEO), "--start", "99")

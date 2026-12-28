@@ -23,7 +23,7 @@ files yourself. Never run `pmag edit` for this: the folder may hold a reel of th
 
 `pmag scan --json`, then `pmag proxies --json`, which makes small copies to look at. Nothing needs
 to be watched or analysed, whatever `unwatched` or `pmag status` says. Then `pmag grades list --json`: `undecided` is your list
-of work, and grades from an earlier session are kept. `unreadable` files, such as DNG, can't be
+of work, and grades from an earlier session are kept. A long list is cut (`left_out`): name the clips to see the rest. `unreadable` files, such as DNG, can't be
 graded: tell the user which.
 
 When the user named only some files, or only photos or only videos, work on those alone, and
@@ -51,7 +51,7 @@ give their clip names to every command.
 3. Set many files at once:
    `pmag grades set '{"c001": {"grade": {"exposure": -0.3, "warmth": 0.2}, "zones": [{"name": "sky", "key": {"hue": [185, 235], "saturation": [0.25, 1], "soft": 0.15}, "grade": {"exposure": -0.5}}]}, "c002": {}}' --json`.
    An entry replaces all of that file's grade, `{}` says that the file is good as it is, and
-   `null` takes your decision back. Never give `{}` to a file that you haven't looked at.
+   `null` takes your decision back. Never give `{}` to a file that you haven't looked at. Read what the command answers before you make a sheet: a refused grade changes nothing.
 4. Look at the group with `pmag grades sheet c001 c002 c003 --json`. For each file with zones,
    check its masks on the `--clip` sheet too.
 

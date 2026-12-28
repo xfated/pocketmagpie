@@ -676,4 +676,6 @@ def stages(
 
 def lost_share(filmed: Filmed, zone: Zone) -> float | None:
     track = following(filmed, zone.shape) if zone.shape else None
-    return track.lost_share if track else None
+    if not track:
+        return None
+    return track.lost_share(lambda frame: zone.amount_at(frame / filmed.rate) > 0)

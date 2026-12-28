@@ -1923,7 +1923,7 @@ def graded_moments(
     [clip] = cut.clips
     [file] = [each for each in clips(folder) if each.id == clip.file]
     columns, box = _grid(len(times), planned.width, planned.height)
-    size = box[0], round(box[1] / 2) * 2
+    size = box[0] // 2 * 2, box[1] // 2 * 2
     cells = [
         (f"{time:.2f}s", clip_frame(folder, cut, planned, clip, file, size, time))
         for time in times

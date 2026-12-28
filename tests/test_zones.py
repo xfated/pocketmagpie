@@ -299,7 +299,7 @@ def test_following_moves_with_the_picture_with_what_is_inside_or_not_at_all(
     moved = 0 if follow != "inside" else 2 * 25 / WIDE
     assert centre == pytest.approx((60 + MARKER) / WIDE + moved, abs=0.01)
     if track:
-        assert track.lost_share == 0
+        assert track.lost_share() == 0
         assert zones.following(filmed, zone.shape) == track
 
 
@@ -375,8 +375,40 @@ def test_following_counts_the_frames_where_it_lost_its_place(tmp_path):
     write_video(tmp_path / "flat.mp4", [np.full((HIGH, WIDE, 3), 90, np.uint8)] * 10)
     footage = shape_follow.Footage(tmp_path / "flat.mp4", (WIDE, HIGH), RATE, 0, 9)
     track = shape_follow.follow(tmp_path / "cache", footage, 4, None)
-    assert track.lost_share == 1
+    assert track.lost_share() == 1
     assert track.matrix(9) == pytest.approx(np.eye(3))
+
+
+def test_the_lost_share_counts_only_the_frames_that_are_shown():
+    still = shape_follow.as_affine(np.eye(3))
+    lost = [False] * 6 + [True] * 5
+    track = shape_follow.Track(
+        first=10, from_drawn_in_mask_pixels=[still] * 11, lost=lost
+    )
+    assert track.lost_share() == 0.5
+    assert track.lost_share(lambda frame: frame < 16) == 0
+    assert track.lost_share(lambda frame: frame >= 16) == 1
+
+
+def test_a_zone_that_is_off_where_its_shape_is_lost_reports_none_lost(
+    monkeypatch, tmp_path
+):
+    still = shape_follow.as_affine(np.eye(3))
+    lost = [False] * 5 + [True] * 5
+    track = shape_follow.Track(
+        first=0, from_drawn_in_mask_pixels=[still] * 10, lost=lost
+    )
+    monkeypatch.setattr(zones, "following", lambda *_: track)
+    filmed = SimpleNamespace(rate=10)
+    shape = {"points": [[0, 0], [1, 0], [1, 1]], "at": 0}
+    grade = {"exposure": 0.5}
+    going = [{"at": 0.3, "value": 1}, {"at": 0.5, "value": 0}]
+    whole = zones.Zone.model_validate({"shape": shape, "grade": grade})
+    partly = zones.Zone.model_validate(
+        {"shape": shape, "grade": grade, "amount": going}
+    )
+    assert zones.lost_share(filmed, whole) > 0.5
+    assert zones.lost_share(filmed, partly) == 0
 
 
 def test_a_shape_is_followed_to_every_frame_asked_for_far_outside_the_shot(project):

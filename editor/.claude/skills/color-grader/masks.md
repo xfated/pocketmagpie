@@ -2,8 +2,8 @@
 
 A zone is a grade for a part of one picture. `pmag edit zones <n> '<json list>'` sets all zones of a
 clip (`[]` removes them), and a clip in `pmag build` takes the same list as `zones`. At most 8, graded in
-order after the clip's grade and before the reel's. Each sees what the one before left, so lift the subject before you change
-what is around it.
+order after the clip's grade and before the reel's. Each sees what the one before left, its `key` too: a warm zone first can
+leave a key on blue with nothing to find. So lift the subject before you change what is around it, and put zones with a key early.
 
 A zone has a `name`, a `grade` with the controls of `pmag edit grade`, and:
 
@@ -23,11 +23,12 @@ A zone has a `name`, a `grade` with the controls of `pmag edit grade`, and:
 
 - **A side or a corner** (a linear or round gradient elsewhere) is a shape drawn far past the picture, to
   -0.5 or 1.5, with `soft` 0.25 to 0.5.
-- **A thing**: trace it with as many points as it needs, never a box, and go past the edge of the picture where it does.
-  A shape alone lights the ground around a subject like a halo. Hold it with a loose shape and a `key` on what sets it apart from
-  its surroundings, such as low saturation for grey fur on grass.
+- **A thing**: trace it with as many points as it needs, up to 24, never a box, and go past the edge of the picture where it does.
+  In a photo a close trace with a narrow `soft` is often the cleanest. In a video a loose trace lights the ground around a subject like
+  a halo: add a `key` on what sets it apart, such as low saturation for grey fur on grass, and drop the key again if its mask is speckled.
 - **Every key needs `soft`**, about 0.2. A hard or speckled mask needs more of it or a wider range. On nearly grey parts a `hue` is
   noise: raise the low end of `saturation` to about 0.2, or add a shape. Where the key finds the edge, draw the shape loosely.
+- **Skin in shade** needs a very wide key, such as `saturation` from 0.02 and `soft` 0.35, or the eye sockets stay dark. Hold it with a shape.
 - A key takes everything of that colour or light. Taken down far, bright bits of a striped coat, grass or leaves
   turn into painted patches: stay mild, or keep them out with a shape.
 - Keep `soft` well below the width of a narrow shape, or its middle is only half graded.
