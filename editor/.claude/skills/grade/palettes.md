@@ -1,8 +1,8 @@
 # Colours that belong together
 
 A palette is a few colours that come back through the whole video. It guides the grade, the choice between two
-equally good shots, and the colours of titles and lines. It is optional: a video without one is graded shot by shot
-as section 5 says. Don't ask the user to choose one, and never wait for it.
+equally good shots, and the colours of titles and lines. It is optional: a video without one is graded as
+`SKILL.md` says. Don't ask the user to choose one, and never wait for it.
 
 ## Find it in the clips
 
@@ -20,14 +20,14 @@ Write it down as `palette` in the pitch, with what each colour is for in `look`.
 
 ## Grade towards it
 
-1. Each shot's own verdict and correction come first (sections 1 to 4).
-2. Bring one strong shot to the palette. Then move each other shot from its own colours, with its own numbers. The same numbers
+1. Bring one strong shot to the palette. Then move each other shot from its own colours, with its own numbers. The same numbers
    on every shot look like a filter.
-3. Move a colour with a zone that has a `key` on its hue, and `warmth` and `tint` in its grade: a blue sky goes to teal
-   with `warmth` up and `tint` down, green water with `warmth` down and `tint` up, green grass to gold with both up. A colour that
+2. Move a colour with a zone that has a `key` on its hue, and `warmth` and `tint` in its grade: a blue sky goes towards teal
+   with `warmth` up and `tint` down, green water with `warmth` down and `tint` up, green grass towards gold with both up. One zone
+   turns a strong colour by about 10 to 15 degrees and a pale one by more, so don't plan on red leaves from green ones. A colour that
    should step back loses some `saturation`, not all: with a quarter or more left it still looks filmed.
-4. Skin, white things, foam, clouds and food keep believable colours, whatever the palette.
-5. A shot that doesn't carry it stays calm in its own colours, or gives its place to another. Never drop the strongest moment for its
+3. Skin, white things, foam, clouds and food keep believable colours, whatever the palette.
+4. A shot that doesn't carry it stays calm in its own colours, or gives its place to another. Never drop the strongest moment for its
    colours.
 
 Look for these on the sheets:

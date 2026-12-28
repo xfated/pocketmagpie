@@ -1,10 +1,13 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from typing import NamedTuple
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from pocketmagpie.machine_budget import processors_of_this_machine
 from pocketmagpie.notes import clip_file
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import kept_clips, proxy_path, ready_proxy
@@ -22,10 +25,12 @@ CLUSTERING_STOP = cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 0.5
 ALIKE_IN_A_CLIP_LAB_DISTANCE = 12.0
 # On eight real clips, 12 split the orange of two balloons, and 25 lost dry grass in the greys.
 ALIKE_IN_THE_PROJECT_LAB_DISTANCE = 20.0
+LIGHTNESS_COUNTS_FULLY = np.ones(3, np.float32)
 LIGHTNESS_COUNTS_HALF = np.array((0.5, 1, 1), np.float32)
 SMALLEST_SHARE_OF_A_CLIP = 0.05
 SHARE_THAT_NAMES_A_CLIP = 0.1
 MOST_PROJECT_COLOURS = 8
+GREY_BELOW_CHROMA = 12.0
 
 Lab = NDArray[np.float32]
 
@@ -61,7 +66,15 @@ def clip_colours(folder: Folder, names: list[str]) -> Colours:
         if names
         else kept_clips(folder)
     )
-    found = [_saved_or_measured(folder, file) for file in files]
+    contexts = [copy_context() for _ in files]
+    with ThreadPoolExecutor(processors_of_this_machine()) as threads:
+        found = list(
+            threads.map(
+                lambda context, file: context.run(_saved_or_measured, folder, file),
+                contexts,
+                files,
+            )
+        )
     return Colours(clips=found, project=project_colours(found))
 
 
@@ -124,32 +137,29 @@ def _main_colours(pixels: Lab) -> list[ClipColour]:
     ]
     return [
         ClipColour(hex=_hex(each.lab), share=round(each.share, 2))
-        for each in _merged(clusters, _lab_distance, ALIKE_IN_A_CLIP_LAB_DISTANCE)
+        for each in _merged(
+            clusters, LIGHTNESS_COUNTS_FULLY, ALIKE_IN_A_CLIP_LAB_DISTANCE
+        )
         if each.share >= SMALLEST_SHARE_OF_A_CLIP
     ]
 
 
-def _lab_distance(one: Lab, other: Lab) -> float:
-    return float(np.linalg.norm(one - other))
+def _chroma(patch: Patch) -> float:
+    return float(np.hypot(patch.lab[1], patch.lab[2]))
 
 
-def _distance_mostly_by_hue(one: Lab, other: Lab) -> float:
-    return _lab_distance(one * LIGHTNESS_COUNTS_HALF, other * LIGHTNESS_COUNTS_HALF)
+def _strong_before_grey(patch: Patch) -> tuple[bool, float]:
+    chroma = _chroma(patch)
+    return chroma < GREY_BELOW_CHROMA, -patch.share * chroma
 
 
-def _colourfulness(patch: Patch) -> float:
-    return patch.share * float(np.hypot(patch.lab[1], patch.lab[2]))
-
-
-def _merged(
-    patches: Sequence[Patch], distance: Callable[[Lab, Lab], float], alike_below: float
-) -> list[Patch]:
+def _merged(patches: Sequence[Patch], weights: Lab, alike_below: float) -> list[Patch]:
     kept: list[Patch] = []
     for patch in sorted(patches, key=lambda each: -each.share):
         if not patch.share:
             continue
         for index, other in enumerate(kept):
-            if distance(patch.lab, other.lab) < alike_below:
+            if np.linalg.norm((patch.lab - other.lab) * weights) < alike_below:
                 kept[index] = _joined(other, patch)
                 break
         else:
@@ -176,13 +186,11 @@ def project_colours(clips: list[ClipColours]) -> list[ProjectColour]:
         for each in clips
         for colour in each.colours
     ]
-    merged = _merged(
-        patches, _distance_mostly_by_hue, ALIKE_IN_THE_PROJECT_LAB_DISTANCE
-    )
+    merged = _merged(patches, LIGHTNESS_COUNTS_HALF, ALIKE_IN_THE_PROJECT_LAB_DISTANCE)
     return [
         ProjectColour(
             hex=_hex(each.lab),
-            share=min(round(each.share, 2), 1),
+            share=min(round(each.share, 3), 1),
             clips=sorted(
                 (
                     clip
@@ -192,7 +200,5 @@ def project_colours(clips: list[ClipColours]) -> list[ProjectColour]:
                 key=lambda clip: int(clip[1:]),
             ),
         )
-        for each in sorted(merged, key=_colourfulness, reverse=True)[
-            :MOST_PROJECT_COLOURS
-        ]
+        for each in sorted(merged, key=_strong_before_grey)[:MOST_PROJECT_COLOURS]
     ]
