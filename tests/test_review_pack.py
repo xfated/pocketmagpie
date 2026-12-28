@@ -285,6 +285,33 @@ def test_the_pack_and_its_text_say_what_still_fails(folder, monkeypatch):
     assert lines.index(note) > fault
 
 
+@pytest.mark.parametrize(
+    ("director", "listed_in"),
+    [
+        ("story_first", "to_fix"),
+        ("editing_first", "optional_notes"),
+        ("movie", "optional_notes"),
+    ],
+)
+def test_a_scene_that_returns_is_no_fault_for_a_director_who_may_repeat(
+    folder, monkeypatch, director, listed_in
+):
+    two_shots(folder, monkeypatch, CUT)
+    edit = json.loads(CliRunner().invoke(app, ["build"]).stdout)
+    first, second = edit["clips"]
+    again = {**second, "clip": first["clip"], "in": first["in"]}
+    pmag("build", json.dumps(edit | {"clips": [first, again]}))
+    pmag("brief", "set", "--director", director)
+
+    pack = pmag("review-pack")
+
+    lists = {
+        name: [entry["what"] for entry in pack[name]]
+        for name in ("to_fix", "optional_notes")
+    }
+    assert [name for name, kinds in lists.items() if "repeated" in kinds] == [listed_in]
+
+
 def test_the_pack_warns_where_a_move_shows_past_the_edge(folder, monkeypatch):
     two_shots(folder, monkeypatch, CUT)
     edit = json.loads(CliRunner().invoke(app, ["build"]).stdout)

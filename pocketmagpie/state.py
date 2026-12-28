@@ -628,6 +628,7 @@ class Follow(StrEnum):
 class Director(StrEnum):
     story_first = "story_first"
     editing_first = "editing_first"
+    movie = "movie"
 
 
 MOST_PATHS = 6

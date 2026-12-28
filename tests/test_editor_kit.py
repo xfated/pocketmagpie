@@ -69,6 +69,8 @@ def test_each_subagent_keeps_the_kit_limits(agent):
         "clip-reader": "study-clips",
         "planner": "pitch",
         "editing-planner": "pitch",
+        "movie-planner": "movie",
+        "movie-reviewer": "movie",
         "builder": "explore",
         "reviewer": "judge-draft",
         "viewer": "judge-draft",

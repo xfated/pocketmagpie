@@ -143,6 +143,7 @@ def to_fix(
     sound_levels: Sequence[SoundLevel] = (),
     brightness: Brightness | None = None,
     landings: Landings | None = None,
+    scenes_may_return: bool = False,
 ) -> list[CheckEntry]:
     borders, joined = _joined_shots(cut, fps, footage_lengths)
     starts = [border / fps for border in borders[:-1]]
@@ -160,11 +161,15 @@ def to_fix(
         *_pieces_unseen(landings),
         *_missed_changes(song_parts, borders, joined, beat, fps),
         *reference_entries(reference, checks),
-        *_repeated(
-            cut.clips,
-            starts,
-            fps,
-            _looped_spans(reference, checks.reference_cuts),
+        *(
+            []
+            if scenes_may_return
+            else _repeated(
+                cut.clips,
+                starts,
+                fps,
+                _looped_spans(reference, checks.reference_cuts),
+            )
         ),
         *_sounds_off(sound_levels),
         *(
@@ -195,6 +200,7 @@ def optional_notes(
     reference: ReferenceCheck | None = None,
     clip_names: Mapping[str, str] | None = None,
     landings: Landings | None = None,
+    scenes_may_return: bool = False,
 ) -> list[CheckEntry]:
     borders, joined = _joined_shots(cut, fps, footage_lengths)
     starts = [border / fps for border in borders[:-1]]
@@ -213,6 +219,16 @@ def optional_notes(
         ),
         *_hits_alone(cut, borders, joined, fps, hits, beats, checks.hits_alone),
         *_even_pace(song_parts, checks.even_pace),
+        *(
+            _repeated(
+                cut.clips,
+                starts,
+                fps,
+                _looped_spans(reference, checks.reference_cuts),
+            )
+            if scenes_may_return
+            else []
+        ),
         *_clip_returns(cut.clips, starts, checks.clip_returns, clip_names or {}),
         *_pieces_off_hit(landings),
         *_unused(unused_moments),

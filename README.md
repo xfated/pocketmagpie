@@ -133,17 +133,17 @@ Other things you can ask for:
 - "Which song would suit this video?" Claude searches the web for songs by what they are about,
   their lyrics or what is trending. Put a recording of the one you like in your folder.
 
-## Two directors
+## Three directors
 
-Claude plans each video in one of two ways. Say which you want, or Claude asks:
+Claude plans each video in one of three ways. Say which you want, or Claude asks:
 
-| | Story first | Editing first |
-|---|---|---|
-| Starts from | your best shots and what happened | one editing idea, such as places that arrive piece by piece |
-| Then | tells a story, with a few big moments and clean cuts between | picks only the shots that suit the idea |
-| Joins | mostly clean cuts | nearly all special, each one different, in time with the song |
-| Good for | memories, people, real moments | showing off a trip with an edit that people watch twice |
-| Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people |
+| | Story first | Editing first | Movie |
+|---|---|---|---|
+| Starts from | your best shots and what happened | one editing idea, such as places that arrive piece by piece | something you wonder about, and the picture that answers it |
+| Then | tells a story, with a few big moments and clean cuts between | picks only the shots that suit the idea | makes you wait for it, with long looks beside quick glimpses |
+| Joins | mostly clean cuts | nearly all special, each one different, in time with the song | cuts that carry something over, and a few bold moments that mean something |
+| Good for | memories, people, real moments | showing off a trip with an edit that people watch twice | a trip or a day that should feel like a short film, a movie or a music video |
+| Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people | a person, a place or a light that comes back, and a song with a quiet part |
 
 Story first is what you get when you don't choose. "Editing first" learns most from videos you like, so
 add one or two.

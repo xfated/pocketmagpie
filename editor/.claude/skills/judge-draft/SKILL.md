@@ -168,7 +168,7 @@ run `pmag vet --json` until `left` is 0.
 - The user can post it as it is. Name what looks unfinished or broken, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check
   that a caption which stays can be read over its busiest shot.
-- No shot repeats by mistake.
+- No shot repeats by mistake. One that comes back for a reason is fine.
 - The subject stays in frame in each format.
 - A cut-out that snaps in shows the whole object and nothing else, and its edge does not
   flicker. If not, judge it bad (`pmag check-cutout`) and repair it (effects, `cut-outs.md`).
@@ -177,6 +177,8 @@ run `pmag vet --json` until `left` is 0.
 - No frame is clipped to white or crushed to black, unless it is meant to be.
 
 ## A reviewer who didn't make it
+
+When the brief's `director` is `movie`, the movie skill, section 5, takes the place of this section.
 
 You made this draft, so you see what you meant. Before the user gets it, once your own checks pass and no 6 or more of
 the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus any

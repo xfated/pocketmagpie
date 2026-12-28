@@ -111,6 +111,7 @@ from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
 from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
     Busy,
+    Director,
     Folder,
     Follow,
     Seconds,
@@ -1107,6 +1108,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         landings = draft_landings(folder, cut, Path(rendered.files[0]), size, fps)
     except (Busy, ShortOfMemory) as error:
         warnings.append(f"The landings of the draft were not measured. {error}")
+    scenes_may_return = brief(folder).director is not Director.story_first
     return ReviewPack(
         picks=pick_gaps(folder, used_files(cut)),
         revision=f"{cut.revision}{cut.alternative}",
@@ -1129,6 +1131,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             sound_levels=sound_levels(folder).sounds,
             brightness=light,
             landings=landings,
+            scenes_may_return=scenes_may_return,
         ),
         optional_notes=optional_notes(
             shown,
@@ -1142,6 +1145,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             reference=reference,
             clip_names={file.id: file.clip for file in clips(folder) if file.clip},
             landings=landings,
+            scenes_may_return=scenes_may_return,
         ),
         shots_sheet=str(
             contact_sheet(
