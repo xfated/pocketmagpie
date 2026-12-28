@@ -33,8 +33,7 @@ A row of good shots with a few tricks between plain cuts is the wrong video here
 
 An edit that looks skilled starts before any effect: two shots share something, and the join only makes that visible. So look
 for pairs first, all through the clips. Two shots can share a thing, a place in the frame, a shape, an angle, a movement or a meaning.
-Write each pair down: both clips, the seconds, where in the frame it is, and what they
-share. 
+Write each pair down: both clips, the seconds, where in the frame it is, and what they share.
 
 Then go through the clips again for what a join can be made of. Note clip, seconds and what it has:
 
@@ -56,8 +55,8 @@ use fewer shots and hold them longer.
 
 Write three ideas in one line each, all made from your pairs: how does one place turn into the next, all
 the way through, and what does the order of the places tell without words? They differ in what happens
-at the joins, not only in the clips. The idea that comes first is
-usually that one thing stays while the world around it changes: don't take it just because it came first.
+at the joins, not only in the clips. The first idea is usually that one thing stays while the world around it changes:
+don't take it for that reason alone.
 
 Only then read what is ready with `pmag effects-menu --video-type <the kind of this video> --json`, every page: moves that work, each with what is seen. Which of them,
 alone or together, make your ideas, or a better one? Open the `recipe` of those you consider, at most eight, to see what they need
