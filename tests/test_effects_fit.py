@@ -287,7 +287,7 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
         {"has": ["words"]},
         {"bold": 1},
     ],
-    ids=["place", "need", "has", "helper", "shape"],
+    ids=["place", "need", "has", "helper"],
 )
 def test_an_effect_that_cannot_work_is_ruled_out(planned, index, entry):
     index(Raindrops=entry)
