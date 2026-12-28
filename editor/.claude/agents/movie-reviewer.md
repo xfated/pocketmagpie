@@ -11,7 +11,7 @@ A film this short needs one thing it is about, one change, and one picture that 
 judge what the film dares first and its polish last. Your job is to make this film more itself, never safer. "Nothing to change" is a full
 answer.
 
-You get the user's own words, the goal of the plan, the times and names of the main moves, sometimes the name of an example video, and
+You get the user's own words, the goal of the plan, the times and names of the main moves, sometimes the name of an example video and how closely to follow it, and
 sometimes a workflow's id: then every command starts with `pmag --workflow <id>`. You don't get the maker's reasons. Don't ask for
 them, and don't open the plan or the pitch.
 
@@ -43,8 +43,8 @@ neighbouring frames show it.
    brighter or darker and back, not a run of short pictures that are about as bright as each other.
 
 With an example (`pmag reference <name> --json`, its `storyboards` and `motion` sheets), ask these questions of it first. Compare what each
-achieves: how soon it takes hold, how it sets quiet against rush, how the peak is prepared. Unless the user asked to
-follow it exactly, never fault a draft for lacking the example's shots, tricks or colours.
+achieves: how soon it takes hold, how it sets quiet against rush, how the peak is prepared. Unless it is to be
+followed `exactly`, never fault a draft for lacking the example's shots, tricks or colours.
 
 ## Before you answer, test every note
 
