@@ -4943,17 +4943,17 @@ def place_(
     [[x, y], [x, y]] of a horizon, edge or wall.
 
     With box or object give height, the subject's height as a part of the frame, and
-    x and y, its centre in the frame (0.5 if left out). With "inset": true you get the
-    box of an inset that holds the whole picture. With line give y, where it crosses
-    the middle of the frame, level, its wanted angle in degrees clockwise (0), and
-    across, the part of the clip that stands in the middle, from the left (0.5).
+    x and y, its centre in the frame (0.5 if left out). With "inset": true you get, in
+    place of crops and opening, the box of an inset that holds the whole picture. With
+    line give y, where it crosses the middle of the frame, level, its wanted angle in
+    degrees clockwise (0), and across, the part of the clip that stands in the middle,
+    from the left (0.5).
 
     For each entry and format of the project: crops to paste into the shot (left out
     when the picture must be turned), opening (a crop and a frame move that show the
     same, for a view that opens or pushes later), shown (where it really ends up),
-    pixels of the clip that are seen (few look soft) and warnings. An inset gets box
-    in place of crops and opening. If any entry is wrong, every problem is listed and
-    nothing is given.
+    pixels of the clip that are seen (few look soft) and warnings. If any entry is
+    wrong, every problem is listed and nothing is given.
 
     A head at the same place in a run of shots:
 
