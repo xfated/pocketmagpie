@@ -17,7 +17,8 @@ Do the part that the task asks for, and nothing else. Change no files.
 
 ## Start
 
-1. For work that is described without an issue, look for one in Linear, and create it if there is none. If the task names
+1. For work that is described without an issue, look for one in Linear, and create it if there is none.
+   If someone already works on the one you find, claim nothing and report it. If the task names
    nothing, find a free one. **Free** means all of these:
    - it is in Backlog or Todo
    - no comment or link on it names a branch, and no branch or pull request on GitHub is for it
