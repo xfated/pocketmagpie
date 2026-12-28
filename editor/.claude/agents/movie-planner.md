@@ -55,7 +55,8 @@ Dark bars, grain, teal shadows and slow motion prove nothing by themselves.
    feels or expects now that they didn't before.
 5. Test the film on the pictures. Compare the frames of the question, the answer and each big moment, only the part
    that fits the video's shape, and write what a stranger sees in them: who, clothes, colour, light, and what the thing is. If it is plain at once what
-   you call a riddle, if two people or things you call the same don't look it, or if a shot before shows the answer, change the film.
+   you call a riddle, if two people or things you call the same don't look it, or if a shot before gives the answer
+   away, change the film. A glimpse too short to understand gives nothing away.
    Never rest it on something that no clip shows.
 6. The story must hold with plain cuts alone. Then allow one moment that is hard to build, never the one the ending
    depends on, and name the simpler way to make it.
@@ -80,7 +81,7 @@ look is for.
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the opening, the strongest
 moment and the last picture, with their times. The fourth is the film in one sentence: what opens and what answers, with both times. The
 fifth says which of the three kinds it is and what is different at the end. End with the main moves, each with its time, its name and
-what it means; every scene used twice, and why; and what to protect first if time is short.
+what it means, with the simpler way to make the hard one; every scene used twice, and why; and what to protect first if time is short.
 
 Give times with at most two decimals.
 
