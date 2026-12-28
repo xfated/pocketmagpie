@@ -243,3 +243,40 @@ def test_a_mix_prints_its_parts_and_warnings(tmp_path):
     shown = CliRunner().invoke(app, ["songs", "mix", plan])
     assert "At 0" in shown.output
     assert "Fix: move it less" in " ".join(shown.output.split())
+
+
+def test_songs_are_evened_out_and_edges_fade(tmp_path):
+    add(tmp_path, "loud", tone(440))
+    add(tmp_path, "soft", tone(440) * 0.25)
+    made = mix(
+        layer("loud", *bars(120, 0, 8), 0, fade_out=2),
+        layer("soft", *bars(120, 0, 8), 8),
+    )
+    assert made["joined"][1]["gain_db"] == pytest.approx(12, abs=0.5)
+    held = amplitude("loud_mix", 440, 2.3, 2.8)
+    assert amplitude("loud_mix", 440, 4.3, 4.8) == pytest.approx(held, rel=0.1)
+    assert amplitude("loud_mix", 440, 3.8, 3.98) < 0.5 * held
+
+
+def test_voices_and_cut_words_follow_the_sound_that_is_heard(tmp_path):
+    add(tmp_path, "one", track(SECTION_A + SECTION_A))
+    add(tmp_path, "two", track(SECTION_B + SECTION_B, tempo=140))
+    add(tmp_path, "none", track(SECTION_A))
+    say_words("one", (1.6, 2.0, "before"), (2.0, 3.0, "a"), (2.5, 3.5, "b"))
+    say_words("two", (0.3, 0.9, "after"), (4.9, 5.5, "end"))
+    made = mix(
+        layer("one", *bars(120, 4, 8), 0, lead_in=1),
+        layer("two", *bars(140, 2, 8), 0, tail=2),
+        layer("none", 0, 4, 40),
+        tempo=120,
+    )
+    one, two, none = made["checks"]
+    assert one["cut_words"] == ["before"]
+    assert two["cut_words"] == ["end"]
+    assert one["sung_over"] == {}
+    assert two["sung_over"] == {}
+    assert (none["cut_words"], none["sung_over"]) == (None, None)
+    over = mix(
+        layer("one", *bars(120, 4, 8), 0), layer("one", *bars(120, 4, 8), 0), tempo=120
+    )
+    assert over["checks"][0]["sung_over"]["one"] == pytest.approx(1.3, abs=0.05)
