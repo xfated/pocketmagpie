@@ -198,6 +198,17 @@ def test_a_line_that_would_show_the_edge_is_refused():
         of_line(frame(), ((0.1, 0.01), (0.9, 0.03)), y=0.5)
 
 
+def test_a_steep_line_that_leaves_the_picture_before_the_middle_is_refused():
+    with pytest.raises(UserError, match="can't cross the frame"):
+        of_line(frame((1080, 1920)), ((0, 0.0312), (0.05, 0.0031)), y=0.1)
+
+
+def test_a_large_inset_can_have_its_middle_far_outside_the_frame():
+    made = of_box(frame((1080, 1920)), (0.85, 0.4, 0.1, 0.1), 0.3, inset=True)
+
+    assert (made.box.x, made.box.width) == pytest.approx((-0.7, 3), abs=0.001)
+
+
 def test_an_inset_shows_the_whole_picture_with_the_subject_where_asked():
     on = frame((1920, 1080), 9 / 16)
 
@@ -310,7 +321,9 @@ def test_an_object_is_read_from_its_cut_out(folder):
         "time": 1,
         "height": 0.3,
     }
-    missing = run([entry])
+    missing = run([entry, entry | {"time": 0.5}])
+    assert "entry 1 (c001): " in missing.stderr
+    assert "entry 2 (c001): " in missing.stderr
     assert "has no saved cut-out" in missing.stderr
     assert "then run this again" in missing.stderr
 

@@ -5,6 +5,7 @@ from typing import Any, NamedTuple
 from pydantic import Field, ValidationError
 
 from pocketmagpie.cutouts import (
+    Point,
     exact_box,
     frame_at_or_before,
     last_picture,
@@ -14,9 +15,8 @@ from pocketmagpie.cutouts import (
     saved_cutouts,
 )
 from pocketmagpie.edit import wrong_fields
-from pocketmagpie.effects.base import POSITION
-from pocketmagpie.framing import Box, Crop, view
-from pocketmagpie.insets import LONGEST_EDGE
+from pocketmagpie.framing import MOST_ZOOM, Box, Crop, view
+from pocketmagpie.insets import LONGEST_EDGE, POSITION
 from pocketmagpie.moves.frame import ZOOM as MOVE_ZOOM
 from pocketmagpie.pointed import PointedObject
 from pocketmagpie.presets import check_formats, presets
@@ -33,14 +33,13 @@ from pocketmagpie.state import (
 )
 
 DIGITS = 4
-MOST_CROP_ZOOM = 10
 OFF_WORTH_SAYING = 0.005
 AT_THE_EDGE = 0.002
+OUTSIDE_FROM_ROUNDING = 1e-4
 NO_TURN_DEGREES = 0.05
 UPRIGHT_DEGREES = 1
 SIDES = ("left", "top", "right", "bottom")
 
-Point = tuple[float, float]
 Line = tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction]]
 
 
@@ -52,7 +51,7 @@ class Entry(State):
     line: Line | None = None
     height: float | None = Field(default=None, gt=0)
     x: float | None = Field(default=None, ge=0, le=1)
-    y: float | None = Field(default=None, ge=0, le=1)
+    y: float = Field(default=0.5, ge=0, le=1)
     level: float | None = None
     across: Fraction | None = None
     inset: bool = False
@@ -97,9 +96,9 @@ class Frame(NamedTuple):
     shape: float
 
     @property
-    def base(self) -> Point:
-        ratio = self.shape / (self.video.width / self.video.height)
-        return min(1.0, ratio), min(1.0, 1 / ratio)
+    def unzoomed_size(self) -> Point:
+        _, _, width, height = view(self.video, self.shape, None, None, "fill")
+        return width, height
 
 
 def place_shots(folder: Folder, text: str) -> Placing:
@@ -107,12 +106,12 @@ def place_shots(folder: Folder, text: str) -> Placing:
     problems: list[str] = []
     entries = _parsed(text, files, problems)
     _refuse(problems)
-    found = presets(folder)
-    names = project_settings(folder).formats or found.defaults.formats
-    check_formats(found, names)
+    styles = presets(folder)
+    names = project_settings(folder).formats or styles.defaults.formats
+    check_formats(styles, names)
     shapes = {}
     for name in names:
-        across, down = found.formats[name].shape()
+        across, down = styles.formats[name].shape()
         shapes[name] = across / down
     shots = []
     for number, entry in enumerate(entries, 1):
@@ -120,7 +119,11 @@ def place_shots(folder: Folder, text: str) -> Placing:
         assert file.video
         subject = entry.box
         if entry.cut_out:
-            subject = _box_of_cut_out(folder, file, entry)
+            try:
+                subject = _box_of_cut_out(folder, file, entry)
+            except UserError as error:
+                problems.append(f"entry {number} ({entry.clip}): {error}")
+                continue
             if subject is None:
                 problems.append(
                     f"entry {number} ({entry.clip}): the cut-out is empty at "
@@ -148,20 +151,21 @@ def _refuse(problems: list[str]) -> None:
 
 
 def _parsed(text: str, files: dict[str, File], problems: list[str]) -> list[Entry]:
-    shape = 'Fix: give [{"clip": "c001", "box": [...], "height": 0.3}], see --help'
+    example = 'Fix: give [{"clip": "c001", "box": [...], "height": 0.3}], see --help'
     try:
         given = json.loads(text)
     except json.JSONDecodeError as error:
-        raise UserError(f"That isn't JSON: {error}. {shape}") from None
+        raise UserError(f"That isn't JSON: {error}. {example}") from None
     if not isinstance(given, list) or not given:
-        raise UserError(f"That isn't a list of entries. {shape}")
+        raise UserError(f"That isn't a list of entries. {example}")
     found = []
     for number, value in enumerate(given, 1):
         try:
             entry = Entry.model_validate(value)
         except ValidationError as error:
             problems += [
-                f"{each}. {shape}" for each in wrong_fields(error, [f"entry {number}"])
+                f"{each}. {example}"
+                for each in wrong_fields(error, [f"entry {number}"])
             ]
             continue
         problems += [
@@ -213,7 +217,7 @@ def _wrong_with_line(entry: Entry, line: Line) -> list[str]:
         found.append("height and x are not for a line. Fix: leave them out")
     if entry.inset:
         found.append("inset is not for a line. Fix: leave inset out")
-    if abs(_between_upright(entry.level or 0)) > 90 - UPRIGHT_DEGREES:
+    if abs(_within_a_quarter_turn(entry.level or 0)) > 90 - UPRIGHT_DEGREES:
         found.append(
             "a line that ends up upright never crosses the middle of the frame. "
             "Fix: give a level further from 90"
@@ -252,7 +256,7 @@ def placed(frame: Frame, entry: Entry, subject: Box | None) -> Placed:
     if entry.line:
         return _placed_line(frame, entry.line, entry)
     assert subject and entry.height
-    wanted = _or_middle(entry.x), _or_middle(entry.y)
+    wanted = _or_middle(entry.x), entry.y
     if entry.inset:
         return _placed_inset(frame, subject, entry.height, wanted)
     return _placed_box(frame, subject, entry.height, wanted)
@@ -264,6 +268,16 @@ def _or_middle(part: float | None) -> float:
 
 def _clamp(value: float, low: float, high: float) -> float:
     return min(max(value, low), high)
+
+
+def _middle(box: Box) -> Point:
+    left, top, width, height = box
+    return left + width / 2, top + height / 2
+
+
+def _gaps(box: Box) -> tuple[float, float, float, float]:
+    left, top, width, height = box
+    return left, top, 1 - left - width, 1 - top - height
 
 
 def _round(value: float) -> float:
@@ -283,7 +297,7 @@ def _opening(
 ) -> dict[str, Any]:
     window_zoom = _round(max(1.0, zoom / MOVE_ZOOM.high))
     move_zoom = _round(min(zoom, MOVE_ZOOM.high))
-    wide, high = (side / window_zoom for side in frame.base)
+    wide, high = (side / window_zoom for side in frame.unzoomed_size)
     crop = Crop(
         x=_round(_clamp(centre[0], wide / 2, 1 - wide / 2)),
         y=_round(_clamp(centre[1], high / 2, 1 - high / 2)),
@@ -317,30 +331,29 @@ def _cut_off(subject: Box, shown: Box) -> list[str]:
         (top + height - start_y - high) / height,
     )
     return [
-        f"{share:.0%} of the subject's {'width' if number % 2 == 0 else 'height'} "
-        f"is past the frame's {side} edge."
-        for number, (side, share) in enumerate(zip(SIDES, shares, strict=True))
+        f"{share:.0%} of the subject's {length} is past the frame's {side} edge."
+        for side, length, share in zip(
+            SIDES, ("width", "height") * 2, shares, strict=True
+        )
         if share >= OFF_WORTH_SAYING
     ]
 
 
 def _touches(subject: Box) -> list[str]:
-    left, top, width, height = subject
-    gaps = (left, top, 1 - left - width, 1 - top - height)
     return [
         f"The subject touches the clip's {side} edge, so a part may not have been "
         "filmed."
-        for side, gap in zip(SIDES, gaps, strict=True)
+        for side, gap in zip(SIDES, _gaps(subject), strict=True)
         if gap <= AT_THE_EDGE
     ]
 
 
 def _placed_box(frame: Frame, subject: Box, height: float, wanted: Point) -> Placed:
-    left, top, width, tall = subject
-    centre = left + width / 2, top + tall / 2
-    base_w, base_h = frame.base
+    tall = subject[3]
+    centre = _middle(subject)
+    base_w, base_h = frame.unzoomed_size
     exact = height * base_h / tall
-    zoom = _round(_clamp(exact, 1, MOST_CROP_ZOOM))
+    zoom = _round(_clamp(exact, 1, MOST_ZOOM))
     warnings = []
     if exact < 1 - 1e-6:
         warnings.append(
@@ -348,10 +361,10 @@ def _placed_box(frame: Frame, subject: Box, height: float, wanted: Point) -> Pla
             f"{tall / base_h:.3f} of the frame's height (asked {height:g}). Use an "
             "inset or a smaller subject."
         )
-    if exact > MOST_CROP_ZOOM:
+    if exact > MOST_ZOOM:
         warnings.append(
-            f"Zoom stops at {MOST_CROP_ZOOM}: the subject can't be larger than "
-            f"{tall * MOST_CROP_ZOOM / base_h:.3f} of the frame's height (asked "
+            f"Zoom stops at {MOST_ZOOM}: the subject can't be larger than "
+            f"{tall * MOST_ZOOM / base_h:.3f} of the frame's height (asked "
             f"{height:g})."
         )
     sides = base_w / zoom, base_h / zoom
@@ -362,29 +375,24 @@ def _placed_box(frame: Frame, subject: Box, height: float, wanted: Point) -> Pla
     crop = Crop(x=x, y=y, zoom=zoom)
     seen = _crop_view(frame, crop)
     start_x, start_y, wide, high = seen
-    shown = Shown(
-        x=_round((centre[0] - start_x) / wide),
-        y=_round((centre[1] - start_y) / high),
-        height=_round(tall / high),
-    )
-    assert shown.x is not None
-    warnings += _moved(frame, centre, tall, wanted, (shown.x, shown.y))
+    landed = _round((centre[0] - start_x) / wide), _round((centre[1] - start_y) / high)
+    warnings += _off_target_warnings(frame, centre, tall, wanted, landed)
     return Placed(
         crops=crop,
         opening=_opening(
             frame,
-            (start_x + wide / 2, start_y + high / 2),
+            _middle(seen),
             zoom,
             (wide / 2, high / 2),
             0,
         ),
-        shown=shown,
+        shown=Shown(x=landed[0], y=landed[1], height=_round(tall / high)),
         pixels=_pixels(frame.video, wide, high),
         warnings=warnings + _cut_off(subject, seen) + _touches(subject),
     )
 
 
-def _moved(
+def _off_target_warnings(
     frame: Frame, centre: Point, tall: float, wanted: Point, shown: Point
 ) -> list[str]:
     off = [
@@ -400,18 +408,19 @@ def _moved(
     ]
     if not off:
         return []
-    zoom = 1.0
-    for at, want, side in zip(centre, wanted, frame.base, strict=True):
+    least_zoom = 1.0
+    for at, want, side in zip(centre, wanted, frame.unzoomed_size, strict=True):
         rooms = [
             room / share
             for room, share in ((at, want), (1 - at, 1 - want))
             if share > 0
         ]
         room = min(rooms)
-        zoom = max(zoom, side / room if room > 0 else math.inf)
+        least_zoom = max(least_zoom, side / room if room > 0 else math.inf)
+    least_height = least_zoom * tall / frame.unzoomed_size[1]
     least = (
-        f"It fits from height {math.ceil(zoom * tall / frame.base[1] * 1000) / 1000}."
-        if zoom <= MOST_CROP_ZOOM
+        f"It fits from height {math.ceil(least_height * 1000) / 1000}."
+        if least_zoom <= MOST_ZOOM
         else "No height lets it sit there."
     )
     return [
@@ -421,12 +430,11 @@ def _moved(
 
 def _placed_inset(frame: Frame, subject: Box, height: float, wanted: Point) -> Placed:
     left, top, width, tall = subject
-    centre = left + width / 2, top + tall / 2
     high = height / tall
     wide = high * frame.video.width / frame.video.height / frame.shape
     x, y = (
         want - (at - 0.5) * side
-        for want, at, side in zip(wanted, centre, (wide, high), strict=True)
+        for want, at, side in zip(wanted, _middle(subject), (wide, high), strict=True)
     )
     box = InsetPlace(x=_round(x), y=_round(y), width=_round(wide), height=_round(high))
     _refuse_over_the_limits(box)
@@ -437,26 +445,18 @@ def _placed_inset(frame: Frame, subject: Box, height: float, wanted: Point) -> P
         width * box.width,
         tall * box.height,
     )
-    gaps = (
-        edge_left,
-        edge_top,
-        1 - edge_left - box.width,
-        1 - edge_top - box.height,
-    )
+    gaps = _gaps((edge_left, edge_top, box.width, box.height))
     empty = [
         f"The inset leaves {gap:.3f} of the frame empty on the {side}."
         for side, gap in zip(SIDES, gaps, strict=True)
         if gap >= OFF_WORTH_SAYING
     ]
+    shown_x, shown_y = _middle(in_frame)
     seen_w = (min(1, edge_left + box.width) - max(0, edge_left)) / box.width
     seen_h = (min(1, edge_top + box.height) - max(0, edge_top)) / box.height
     return Placed(
         box=box,
-        shown=Shown(
-            x=_round(in_frame[0] + in_frame[2] / 2),
-            y=_round(in_frame[1] + in_frame[3] / 2),
-            height=_round(in_frame[3]),
-        ),
+        shown=Shown(x=_round(shown_x), y=_round(shown_y), height=_round(in_frame[3])),
         pixels=_pixels(frame.video, max(0, seen_w), max(0, seen_h)),
         warnings=_cut_off(in_frame, (0, 0, 1, 1)) + _touches(subject) + empty,
     )
@@ -474,7 +474,7 @@ def _refuse_over_the_limits(box: InsetPlace) -> None:
         )
 
 
-def _between_upright(degrees: float) -> float:
+def _within_a_quarter_turn(degrees: float) -> float:
     return (degrees + 90) % 180 - 90
 
 
@@ -489,14 +489,14 @@ class TurnedLine(NamedTuple):
         turn = math.radians(self.rotation)
         return math.sin(turn), math.cos(turn)
 
-    def extents(self, view: Point) -> Point:
+    def extents(self, seen_size: Point) -> Point:
         sin, cos = map(abs, self._turn)
-        wide, high = view
+        wide, high = seen_size
         return cos * wide + sin * high, sin * wide + cos * high
 
-    def centre(self, view: Point) -> Point:
+    def centre(self, seen_size: Point) -> Point:
         sin, cos = self._turn
-        drop = (self.y - 0.5) * view[1]
+        drop = (self.y - 0.5) * seen_size[1]
         across, down = self.crosses
         return across, down + drop * (sin * self.slope - cos)
 
@@ -516,37 +516,48 @@ class TurnedLine(NamedTuple):
 
 
 def _placed_line(frame: Frame, line: Line, entry: Entry) -> Placed:
-    level, y = entry.level or 0, _or_middle(entry.y)
-    clip = float(frame.video.width), float(frame.video.height)
-    (x, down), (end_x, end_down) = ((at * clip[0], to * clip[1]) for at, to in line)
+    level, y = entry.level or 0, entry.y
+    clip_size = float(frame.video.width), float(frame.video.height)
+    (x, down), (end_x, end_down) = (
+        (at * clip_size[0], to * clip_size[1]) for at, to in line
+    )
     slope = (end_down - down) / (end_x - x)
     tilt = math.degrees(math.atan(slope))
-    rotation = _round(_between_upright(level - tilt))
+    rotation = _round(_within_a_quarter_turn(level - tilt))
     if abs(rotation) < NO_TURN_DEGREES:
         rotation = 0.0
-    across = _or_middle(entry.across) * clip[0]
+    across = _or_middle(entry.across) * clip_size[0]
     turned = TurnedLine((across, down + (across - x) * slope), slope, rotation, y)
-    base = frame.base[0] * clip[0], frame.base[1] * clip[1]
-    share = turned.largest_share(clip, base)
+    base = frame.unzoomed_size[0] * clip_size[0], frame.unzoomed_size[1] * clip_size[1]
+    share = turned.largest_share(clip_size, base)
     if share < 1 / MOVE_ZOOM.high:
-        raise UserError(
-            f"the line can't cross the frame at {y:g} without showing past the "
-            "picture's edge, or only over 8 times as large. Fix: give another y or "
-            "across"
-        )
+        raise _no_place_for_the_line(y)
     zoom = min(MOVE_ZOOM.high, math.ceil(10**DIGITS / share) / 10**DIGITS)
-    view = base[0] / zoom, base[1] / zoom
-    centre = turned.centre(view)
-    at_x, at_y = centre[0] / clip[0], centre[1] / clip[1]
-    wide, high = turned.extents(view)
+    seen_size = base[0] / zoom, base[1] / zoom
+    centre = turned.centre(seen_size)
+    at_x, at_y = centre[0] / clip_size[0], centre[1] / clip_size[1]
+    wide, high = turned.extents(seen_size)
     crops = None
     if not rotation:
         crops = Crop(x=_round(at_x), y=_round(at_y), zoom=zoom)
-    half = wide / 2 / clip[0], high / 2 / clip[1]
+    half = wide / 2 / clip_size[0], high / 2 / clip_size[1]
+    if not all(
+        reach - OUTSIDE_FROM_ROUNDING <= at <= 1 - reach + OUTSIDE_FROM_ROUNDING
+        for at, reach in zip((at_x, at_y), half, strict=True)
+    ):
+        raise _no_place_for_the_line(y)
     return Placed(
         crops=crops,
         opening=_opening(frame, (at_x, at_y), zoom, half, rotation),
-        shown=Shown(y=y, level=_round(_between_upright(tilt + rotation)) + 0.0),
-        pixels=(round(view[0]), round(view[1])),
+        shown=Shown(y=y, level=_round(_within_a_quarter_turn(tilt + rotation)) + 0.0),
+        pixels=(round(seen_size[0]), round(seen_size[1])),
         warnings=[],
+    )
+
+
+def _no_place_for_the_line(y: float) -> UserError:
+    return UserError(
+        f"the line can't cross the frame at {y:g} without showing past the "
+        f"picture's edge, or only over {MOVE_ZOOM.high:g} times as large. Fix: give "
+        "another y or across"
     )
