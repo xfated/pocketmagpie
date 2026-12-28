@@ -41,6 +41,12 @@ def test_a_thin_line_still_shows_on_a_small_frame():
     assert frame(line=0.001, columns=3).max() > 200
 
 
+def test_a_thin_line_that_falls_between_two_pixels_still_shows():
+    lit = frame(line=0.001, columns=4, rows=1)
+    lines = [lit[EDGE // 2, round(EDGE * column / 4) - 1 :][:3] for column in (1, 2, 3)]
+    assert all(line.max() > 200 for line in lines)
+
+
 def test_columns_and_rows_can_differ():
     lit = frame(columns=2, rows=5)
     assert lit[EDGE // 2, EDGE // 2] > 200

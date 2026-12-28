@@ -129,7 +129,7 @@ A transition has one of nine types, which are the headings below. Two effects ca
 
 ### Transitions: a cut
 The picture changes at once. The match is what one sees.
-- **Match cut**: one simple shape or movement stays in place while the world round it changes. For two shots that share a shape, such as a balloon, sun, wheel or plate
+- **Match cut**: one simple shape or movement stays in place while the world round it changes, once or as a chain of shots. For shots that share a shape, such as a balloon, sun, wheel or plate
 - **Same-framing swap**: two shots with the same framing swap on the beats, such as day and night. Also inside a stretch, back and forth
 
 ### Transitions: a move of the camera
@@ -140,11 +140,12 @@ The whole view moves away or in.
 - **Slide over**: the next shot slides over this one, which holds still. Leaves an edge that a line can carry on
 
 ### Transitions: light
-A flash, a glow or the dark covers the change. **Flash**, **Lens flare**, **Lights one by one** and **Flying light** also work inside one shot.
-- **Flash**: white, a color or the negative over the whole picture, one thing, a box or tiles for a moment, once or several times. Over a cut or inside a shot, on a hit
+A flash, a glow or the dark covers the change. **Flash**, **Lens flare**, **Light sweep**, **Lights one by one** and **Flying light** also work inside one shot.
+- **Flash**: white, a color or the negative over the whole picture, a half, one thing, a box or tiles for a moment, once or several times. Over a cut or inside a shot, on a hit
 - **Bloom to white**: the bright parts of the shot blow out until the cut, or the next shot starts white-hot and settles. From or into sky, snow, windows or a bright day
 - **Lens flare**: a light crosses the picture, and can hide a cut as it swells. From a sun or a lamp, or into a move the same way
-- **Film burn**: heat grows in from the edges, hides the cut and dies away over the next shot
+- **Light sweep**: soft light in one color or several glides across: over a cut, the shot or one thing in it, or slowly over the last shot while it fades
+- **Film burn**: heat grows in from the edges, hides the cut and dies away over the next shot, also with tape, film holes and dust
 - **Daylight goes out**: the light of this shot dies away and the next one lights up. From day into dusk, night or a dim room
 - **Passing the light**: this shot's light turns into the next one's, then it melts in. For time going by, with layouts that agree
 - **Lights one by one**: separate things glare and settle, or go dark, one after another on the beats, also until all is dark and the next shot comes on
@@ -162,7 +163,7 @@ The next shot opens inside this one and grows. Many are an inset of the next cli
 - **Shape opens**: the next shot opens in a shape that grows: a circle from a point, a strip or a bar, to the whole frame or to a window that stays. From a sun, a wheel, a door, a gap or a line, or out of black
 - **Fly through something**: the next shot opens inside a thing or an opening of this one and the view flies in, or back out into a thing of the next shot. From a balloon, window, screen, arch, eye or clock face
 - **Open along lines**: light runs out along real lines of a held shot, such as seams or spokes, the areas between them open onto the next shot and the lines fly off
-- **Ink reveal**: the next shot spreads like ink from a point. From water, smoke or a dark spot
+- **Ink reveal**: the next shot spreads like ink from a point, or opens quickly as a soft cloud. From water, smoke or a dark spot
 - **Video inside a word**: another clip plays inside a short word, which can grow until that clip is the next shot
 
 ### Transitions: pieces
@@ -209,7 +210,6 @@ Read `cut-outs.md` first.
 - **Clones**: one subject two to four times in the same place, as itself, as a line of light, a glow or a fading echo, also when the camera moved
 - **Freeze and introduce**: the shot stops and goes dim, and people or things step out one by one with their names. Stacked: **Held picture**, **Color pop**, **Push in** and a title. Near the start of a video
 - **Trace**: a line or a light runs along the edge of a real thing, all round or only over its top. Leaves an outline that can become a line, a frame or the next shape: its lines can turn into a **Grid build**
-- **Light sweep**: a soft bar of light crosses the shot, or only one thing in it
 
 ### Text styles
 How the letters look. One for a title, on any font. It can go with a text animation: put the settings of both in one `text`,
@@ -254,13 +254,13 @@ A line can travel: end one where the next thing starts.
 - **Cell swap**: one cell of a collage changes its clip while the others stay
 - **Burst of cuts**: cuts on the song's own hits, then a hold. In succession: plain cuts, with a **Whip** or a **Flash** between some
 - **Double exposure**: a second clip shows in the dark parts of the first. From a clear dark shape
-- **Picture in picture**: a second shot in a smaller frame over the first, with round corners or in torn paper
+- **Picture in picture**: a second shot in a smaller frame over the first, with round corners or in torn paper, or several in succession, each larger
 - **Sticker or photo card**: a picture, or a thing cut out of a clip, drops in, floats or sits over the shot
 - **Your own overlay clip**: a film burn or light leak the user filmed, laid over the shot
 
 ### On a hit
 **Flash** belongs here too.
-- **Punch on a hit**: a quick zoom that blurs outwards
+- **Punch on a hit**: a quick zoom that blurs outwards, also with a burst of light and a negative before it
 - **Lens bulge**: the picture bulges like a wide lens, all the time or swelling on a hit
 - **Glitch hit**: the picture breaks for a moment on a hit, as strips with a color split or as a torn band of tape noise
 - **Speed streaks**: the picture streaks along one line, as a shot lands or all round something that stays sharp. Makes a slow move look fast
