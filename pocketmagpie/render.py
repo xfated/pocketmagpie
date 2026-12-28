@@ -1520,7 +1520,9 @@ def _with_pictures_between(
     inset = layer.inset
     if inset.steady or inset.paint or not layer.playback.making_run_up:
         return layer
-    cut_by_its_picture = inset.matte and mattes.made_from_the_picture(inset.matte.matte)
+    cut_by_its_picture = any(
+        mattes.made_from_the_picture(mask.matte) for mask in inset.mattes
+    )
     if inset.fill and not cut_by_its_picture:
         return layer
     playback, between = _pictures_made_once(

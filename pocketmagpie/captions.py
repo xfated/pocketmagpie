@@ -2,6 +2,7 @@ import itertools
 import json
 import math
 import re
+import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from http.client import HTTPException
@@ -214,7 +215,15 @@ class WhisperCli:
         dtw_preset(self.model)
 
 
+# On 10 iPhone clips, a Mac was only 10% faster with a shorter window, and it lost words in 2
+# of the 7 clips with speech.
+def hears_the_whole_window() -> bool:
+    return sys.platform == "darwin"
+
+
 def steps_to_hear(length: Seconds) -> int:
+    if hears_the_whole_window():
+        return WHOLE_WINDOW
     steps = math.ceil((length + SPARE_SECONDS) * WINDOW_STEPS / WINDOW_SECONDS)
     return steps if steps < WINDOW_STEPS else WHOLE_WINDOW
 
@@ -383,8 +392,13 @@ def chosen_language(option: str | None) -> str:
     return language
 
 
+def hearing_key(transcriber: Transcriber) -> list[str]:
+    window = ["whole window"] if hears_the_whole_window() else []
+    return [transcriber.name, str(transcriber.model), *window]
+
+
 def _source(transcriber: Transcriber) -> str:
-    return fingerprint([transcriber.name, str(transcriber.model)])
+    return fingerprint(hearing_key(transcriber))
 
 
 def _transcripts(folder: Folder) -> Path:

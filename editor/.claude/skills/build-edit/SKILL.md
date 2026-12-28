@@ -127,10 +127,10 @@ The values here are made up. Only the keys are fixed.
   it is a cut, and a `length` left out is the transition's default. All but `burn` and `dip` need spare
   footage on both sides of the cut, and `build` says how much is missing. The last shot can only cut
   or dip.
-  `drops`, `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and the rising
-  peak recipe suit only some pairs of shots: read `joins.md` in the effects skill
+  `drops`, `silk`, `planet`, `tide`, `outlines`, `pass_light`, `dive`, `wall` and **Rises from
+  behind** suit only some pairs of shots: read `joins.md` in the effects skill
   before you use one. `through` needs a whole object in one of the two shots: read
-  `recipes/fly-through-an-object.md` there. `open_along_lines` needs a held shot with real lines
+  `recipes/fly-through-something.md` there. `open_along_lines` needs a held shot with real lines
   that run out from a point: read `recipes/open-along-lines.md` there.
 - Send only `clips`, or only `effects`, or only `mix`, to keep the other part as it is.
 - `pmag effects <name>` and `pmag transitions <name>` give the settings, and what
@@ -195,7 +195,7 @@ another clip, `pmag scene-light <inset>` measures a `grade`, `pmag scene-sharpne
 inset one flat colour, for a silhouette with a matte. `flash` `{}` starts an inset as a white shape for 0.04 s before it shows as itself
 (`colour` and `seconds` change it). `paint` `{}`
 draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effects skill,
-**Sketch, then pop**). No layout is built in: these are all just boxes.
+**Drawn, then real** (quick, over this shot)). No layout is built in: these are all just boxes.
 
 - **Side by side:** two insets with `"box": {"x": 0.25, "y": 0.5, "width": 0.5, "height": 1}` and `"box": {"x": 0.75, "y": 0.5, "width": 0.5, "height": 1}`.
 - **Top and bottom:** `"box": {"x": 0.5, "y": 0.25, "width": 1, "height": 0.5}` and the same with `"y": 0.75`.
@@ -215,7 +215,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   over the whole frame and bend together, give each cell a box a little larger than the cell and
   the same line keys: the cells meet on the lines with no gap, and `outline` follows the lines.
   Such a box can move by `x` and `y` keys and reach outside the frame: the matte stays put on the
-  frame while the box slides under it (see the effects skill, **Balloon lifts the scene**). It can't
+  frame while the box slides under it (see the effects skill, **Something lifts the scene** (something in one piece, such as a balloon)). It can't
   scale or turn by keys, and takes no `rotation` or `motion_blur`.
   The `subject` matte cuts objects out of the inset's own clip and shows the inset where they are, from the time each `lands`: a frozen `window` inset with it snaps the next shot in object by object (see the effects skill, **Snap-in**). Run `pmag cutouts` for each piece first and judge its sheet with `pmag check-cutout` (see the effects skill, `cut-outs.md`).
 - **Block collage, clones, rectangles of the same shot:** with `"window": true` the clip is
@@ -242,9 +242,10 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   the shot there until they land. A collage is silent and shows at most 48 cells at once.
   A cell with a `box` instead of a column and row goes anywhere, over others and past the
   frame's edge. With `until` a cell ends early, so another clip can take its place. Cells
-  also take a `border`, a `flash` and `round` corners, and a keyed `scale` grows the whole
-  collage slowly from the middle (see the effects skill, **Clip windows**). With `behind`
-  a cut-out person or thing stands in front of it all (**Wall of clips behind someone**).
+  also take a `border`, a `flash`, `round` corners, a `soft` edge, or an `object` to show
+  only that thing of their clip. `grows` makes each cell larger from when it lands, away from
+  the point `around`; a keyed `scale` does it to the whole collage. With `behind` a cut-out
+  person or thing stands in front of it all. See the effects skill, **Clip windows**.
   `pmag build --json` answers with `cells[].boxes`, each cell's box per format, so a `flat`
   flash or a `tone` can cover one cell or, with the area's box, the whole grid.
   Send only `collages` to keep the rest, and `"collages": []` to remove them.
