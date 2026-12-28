@@ -158,3 +158,41 @@ def test_two_of_them_fit_in_one_graph(tmp_path):
 def test_half_a_point_or_a_point_with_an_angle_is_refused(settings, message):
     with pytest.raises((ValueError, ValidationError), match=message):
         mattes.check("noise", settings)
+
+
+def change_over(picture, degrees, pixels=8):
+    turned = np.radians(degrees)
+    across, down = np.cos(turned), np.sin(turned)
+    rows, columns = picture.shape
+    y, x = np.mgrid[20 : rows - 20, 20 : columns - 20]
+    moved = picture[
+        np.round(y + pixels * down).astype(int),
+        np.round(x + pixels * across).astype(int),
+    ]
+    return np.abs(moved - picture[y, x]).mean()
+
+
+@pytest.mark.parametrize("angle", [0, 45])
+def test_stretch_draws_streaks_along_the_angle(tmp_path, angle):
+    frame = drawn(tmp_path, (480, 270), angle=angle, spread=1, edge=0.5, stretch=8)[5]
+    assert change_over(frame, angle + 90) > 3 * change_over(frame, angle)
+
+
+def test_a_stretch_of_one_is_the_very_same_table(tmp_path):
+    drawn(tmp_path, angle=30)
+    drawn(tmp_path, angle=30, stretch=1)
+    assert len(list((tmp_path / "mattes").iterdir())) == 1
+    assert "stretch" not in mattes.check("noise", {"angle": 30})
+
+
+def test_a_draft_and_a_final_show_the_same_streaks(tmp_path):
+    settings = {"angle": 30, "edge": 0, "spread": 0.6, "stretch": 8}
+    small = drawn(tmp_path, (90, 160), **settings)[5]
+    large = drawn(tmp_path, (270, 480), **settings)[5]
+    shrunk = large.reshape(160, 3, 90, 3).mean(axis=(1, 3))
+    assert np.abs(shrunk - small).mean() < 8
+
+
+def test_streaks_without_an_angle_are_refused():
+    with pytest.raises((ValueError, ValidationError), match="Fix: give an angle"):
+        mattes.check("noise", {"stretch": 4})

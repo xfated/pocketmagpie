@@ -70,15 +70,20 @@ def noise_table(
     rows: int = MATTE_ROWS,
     ramp: Ramp | None = None,
     spread: float = 1,
+    stretch: float = 1,
+    along: float = 0,
 ) -> Path:
     columns = plane_width(width, height, rows)
     wanted = [NOISE_VERSION, columns, rows, size, detail, seed, repr(ramp), spread]
+    if stretch != 1:
+        wanted += [stretch, along]
 
     def made() -> np.ndarray:
-        noise = _equalised(_fractal(columns, rows, size * rows, detail, seed))
+        y, x = np.mgrid[0:rows, 0:columns].astype(float) + 0.5
+        u, v = (x, y) if stretch == 1 else _squeezed(x, y, along, stretch)
+        noise = _equalised(_fractal(u, v, size * rows, detail, seed))
         if ramp is None:
             return noise
-        y, x = np.mgrid[0:rows, 0:columns].astype(float) + 0.5
         return _equalised((1 - spread) * ramp.over(x, y) + spread * noise)
 
     return _table(cache, short_fingerprint(wanted, 16), made)
@@ -103,11 +108,18 @@ def _equalised(values: np.ndarray) -> np.ndarray:
     return ranked.reshape(values.shape)
 
 
+def _squeezed(
+    x: np.ndarray, y: np.ndarray, degrees: float, stretch: float
+) -> tuple[np.ndarray, np.ndarray]:
+    across = math.cos(math.radians(degrees))
+    down = math.sin(math.radians(degrees))
+    return (x * across + y * down) / stretch, y * across - x * down
+
+
 def _fractal(
-    columns: int, rows: int, cell: float, detail: float, seed: int
+    x: np.ndarray, y: np.ndarray, cell: float, detail: float, seed: int
 ) -> np.ndarray:
     chance = np.random.default_rng(seed)
-    y, x = np.mgrid[0:rows, 0:columns].astype(float) + 0.5
     cell = max(SMALLEST_CELL, cell)
     bend = detail * WARP * cell
     x, y = (

@@ -1,8 +1,7 @@
 # Masks
 
 A zone is a grade for a part of one picture. `pmag edit zones <n> '<json list>'` sets all zones of a
-clip (`[]` removes them), and a clip in `pmag build` takes the same list as `zones`. So does an inset, in `pmag build` and
-`pmag edit insets`, so a clip laid over the reel keeps the colours it has as a shot. At most 8, graded in
+clip (`[]` removes them), and a clip in `pmag build` takes the same list as `zones`. So does an inset in `pmag build`, so a clip laid over the reel keeps the colours it has as a shot. At most 8, graded in
 order after the clip's (or inset's) grade and before the reel's. Each sees what the one before left, its `key` too: a warm zone first can
 leave a key on blue with nothing to find. So lift the subject before you change what is around it, and put zones with a key early.
 
