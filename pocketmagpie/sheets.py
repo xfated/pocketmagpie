@@ -2045,9 +2045,9 @@ def ungraded_reel(cut: Revision) -> Revision:
     return cut.model_copy(update={"settings": settings})
 
 
-def _with_neutral_zones(clip: Clip) -> Clip:
-    zones = [zone.model_copy(update=CHANGES_NOTHING) for zone in clip.zones]
-    return clip.model_copy(update={"grade": Grade(), "zones": zones})
+def _with_neutral_zones[Shown: (Clip, Inset)](shown: Shown) -> Shown:
+    zones = [zone.model_copy(update=CHANGES_NOTHING) for zone in shown.zones]
+    return shown.model_copy(update={"grade": Grade(), "zones": zones})
 
 
 def _without_grades_and_effects(cut: Revision, removed: Collection[str]) -> Revision:
@@ -2055,9 +2055,7 @@ def _without_grades_and_effects(cut: Revision, removed: Collection[str]) -> Revi
     return plain.model_copy(
         update={
             "clips": [_with_neutral_zones(clip) for clip in cut.clips],
-            "insets": [
-                inset.model_copy(update={"grade": Grade()}) for inset in cut.insets
-            ],
+            "insets": [_with_neutral_zones(inset) for inset in cut.insets],
             "effects": [use for use in cut.effects if use.effect not in removed],
         }
     )

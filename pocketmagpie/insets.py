@@ -18,6 +18,7 @@ from pocketmagpie.sound import Decibels
 from pocketmagpie.state import Seconds, State, frame_at
 from pocketmagpie.steady import Steadying
 from pocketmagpie.timing import Playback, Speed
+from pocketmagpie.zones import Zones
 
 MOST_AT_ONCE = 6
 POSITION = Keyed(-2, 3, overshoot=(-1, 2))
@@ -310,6 +311,7 @@ class Inset(State):
     grade: Grade = Field(
         default_factory=Grade, exclude_if=lambda grade: grade.is_neutral
     )
+    zones: Zones = Field(default_factory=list, exclude_if=lambda zones: not zones)
     print: Print | None = Field(default=None, exclude_if=lambda made: made is None)
     in_shot: bool = Field(default=False, exclude_if=lambda in_shot: not in_shot)
     made_by: MadeBy | None = Field(default=None, exclude_if=lambda made: made is None)

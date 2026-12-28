@@ -396,7 +396,7 @@ Measure the light and colour of the clips of the reel. It changes nothing. For e
 
 ### pmag scene-light
 
-Measure the grade that puts an inset in the light of the shot under it. For a cut-out from one scene laid over another. It compares the whole picture the inset was filmed in with the whole picture of every shot under it, at 3 moments of each, and changes nothing. grade replaces the inset's grade in pmag build. It is a full match, so scale it down when it goes too far. filmed and scene are numbers of pmag scopes: filmed without the inset's grade, scene with the grade and zones of the shots, both without the reel's grade and look. over lists those shots. Collages, other insets and effects are not seen. A subject that fills most of its picture counts as its light, so trust the eye there.
+Measure the grade that puts an inset in the light of the shot under it. For a cut-out from one scene laid over another. It compares the whole picture the inset was filmed in with the whole picture of every shot under it, at 3 moments of each, and changes nothing. grade replaces the inset's grade in pmag build. It is a full match, so scale it down when it goes too far. filmed and scene are numbers of pmag scopes: filmed without the inset's grade and zones (its zones are drawn on top of the suggested grade), scene with the grade and zones of the shots, both without the reel's grade and look. over lists those shots. Collages, other insets and effects are not seen. A subject that fills most of its picture counts as its light, so trust the eye there.
 
 - `<inset>` (int, required): The number of the inset, from 1, as in pmag build.
 - `--json` (bool): Print a short JSON result.
@@ -3290,7 +3290,7 @@ Examples:
 
 ### noise
 
-Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge.
+Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge, or streaks along one direction.
 
 - `size`: {"default": 0.2, "description": "The largest blobs, of the height.", "maximum": 1, "minimum": 0.01, "type": "number"}
 - `detail`: {"default": 0.5, "description": "How much finer structure: 0 is smooth blobs, 1 is ragged.", "maximum": 1, "minimum": 0, "type": "number"}
@@ -3300,6 +3300,7 @@ Opens through an organic pattern: ink, burn holes, a rough brush, a torn edge.
 - `x`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With y: it opens outwards from here, from the left edge."}
 - `y`: {"anyOf": [{"maximum": 1, "minimum": 0, "type": "number"}, {"type": "null"}], "default": null, "description": "With x: it opens outwards from here, from the top edge."}
 - `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `stretch`: {"default": 1, "description": "How many times longer than wide the blobs are, along angle: above 1 they are streaks. Needs angle.", "maximum": 20, "minimum": 1, "type": "number"}
 - Shared: ease, way, from, to
 
 Examples:
@@ -3307,6 +3308,7 @@ Examples:
 - `{"size": 0.3}`
 - `{"x": 0.3, "y": 0.4, "edge": 0.15}`
 - `{"angle": 0, "spread": 0.1, "detail": 1, "edge": 0}`
+- `{"angle": 0, "spread": 0.45, "edge": 0.35, "stretch": 8}`
 
 ### shape
 
