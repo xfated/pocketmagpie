@@ -2,7 +2,11 @@
 
 The spec lives in Linear, in the [PocketMagpie spec](https://linear.app/xfated/document/pocketmagpie-spec-4eeb8aaa265c)
 document and its numbered pages. For each issue, read section 1 and the
-sections the issue names. To work on an issue, use the `pmag-task` skill.
+sections the issue names. Each kind of work has a skill in `.claude/skills/` that runs in its own subagent.
+For an issue: `track-issue`, `write-issue-plan`, `build-issue`, then `review-logic` and
+`review-simplicity` until both find nothing, then `track-issue` again. What people see also needs
+both design reviews, and an effect starts with `propose-effect`. A new rule for one kind of work goes
+into its skill, not here.
 
 - Never add a spec, design doc or plan to the repo, and never
   open a PR that only changes the spec: edit the Linear page instead. `README.md` is
