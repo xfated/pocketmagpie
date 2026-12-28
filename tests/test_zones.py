@@ -747,6 +747,70 @@ def test_amounts_multiply_and_a_zone_that_is_off_is_not_drawn(project):
     assert shown.amount is None
 
 
+DETAIL_SIDE = 64
+
+
+def detailed(tmp_path, zone, side=DETAIL_SIDE, mask=None):
+    stripes = "geq=lum='if(lt(X,W/2),0,if(lt(mod(X,W/8),W/16),100,150))':cb=128:cr=128"
+    source = f"color=s={side}x{side}:r=30,format=yuv444p,{stripes},format=rgb24"
+    stages = (zones.stage(tmp_path / "cubes", zone, mask),) if zone else ()
+    zoned = Zoned(stages).filters("", (side, side), 30)
+    raw = subprocess.run(
+        [
+            *(find_tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i"),
+            f"{source},format=gbrpf32le,{zoned}format=rgb24",
+            *("-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"),
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    picture = np.frombuffer(raw, np.uint8).reshape(side, side, 3).astype(float)
+    return picture[side // 2, :, 1]
+
+
+def spread(row):
+    stripes = row[len(row) * 5 // 8 : len(row) * 7 // 8]
+    return stripes.max() - stripes.min()
+
+
+def test_clarity_changes_the_contrast_of_details_and_leaves_black_black(tmp_path):
+    plain = detailed(tmp_path, None)
+    more = detailed(tmp_path, a_zone(grade={}, clarity=1))
+    less = detailed(tmp_path, a_zone(grade={}, clarity=-1))
+    assert spread(less) < 0.5 * spread(plain)
+    assert spread(more) > 1.3 * spread(plain)
+    assert more[: DETAIL_SIDE // 4].max() == less[: DETAIL_SIDE // 4].max() == 0
+
+
+def test_clarity_looks_the_same_at_twice_the_size(tmp_path):
+    zone = a_zone(grade={}, clarity=1)
+    small = detailed(tmp_path, zone, 128)
+    large = detailed(tmp_path, zone, 256).reshape(128, 2).mean(1)
+    assert np.abs(small - large).mean() < 3
+
+
+@pytest.mark.parametrize("invert", [False, True])
+def test_clarity_and_the_grade_stay_inside_the_mask(tmp_path, invert):
+    left_third = np.zeros((DETAIL_SIDE, DETAIL_SIDE), np.uint8)
+    left_third[:, : DETAIL_SIDE * 3 // 4] = 255
+    mask = tmp_path / "mask.mkv"
+    encode_frames([left_third.tobytes()], (DETAIL_SIDE, DETAIL_SIDE), 30, mask)
+    plain = detailed(tmp_path, None)
+    zone = a_zone(
+        grade={"exposure": 1},
+        clarity=1,
+        shape={"points": [(0, 0), (1, 0), (1, 1)], "at": 0},
+        key={"light": [0.2, 1], "soft": 0.02},
+        invert=invert,
+    )
+    found = detailed(tmp_path, zone, mask=mask)
+    outside = slice(DETAIL_SIDE * 3 // 4, None)
+    inside = slice(DETAIL_SIDE // 2, DETAIL_SIDE * 3 // 4)
+    graded, kept = (outside, inside) if invert else (inside, outside)
+    assert np.abs(found[kept] - plain[kept]).max() <= 1
+    assert found[graded].mean() > plain[graded].mean() + 20
+
+
 def test_a_recipe_names_every_zone_as_staying_behind(tmp_path, monkeypatch):
     folder = open_folder(make_trip(tmp_path, 192))
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))

@@ -2019,7 +2019,8 @@ def ungraded_reel(cut: Revision) -> Revision:
 
 
 def _with_neutral_zones(clip: Clip) -> Clip:
-    zones = [zone.model_copy(update={"grade": Grade()}) for zone in clip.zones]
+    neutral = {"grade": Grade(), "clarity": 0}
+    zones = [zone.model_copy(update=neutral) for zone in clip.zones]
     return clip.model_copy(update={"grade": Grade(), "zones": zones})
 
 

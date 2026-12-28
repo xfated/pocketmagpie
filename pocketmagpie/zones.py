@@ -57,6 +57,10 @@ ANTIALIASING = 4
 SMALLEST_REDUCED_SIGMA = 8
 SUBPIXEL_BITS = 4
 AMOUNT_SIDE = 8
+CLARITY_RADIUS_OF_HEIGHT = 0.02
+CLARITY_BLUR_REDUCTION = 4
+# A part of the full level. Chosen by eye: more shows as a halo along hard edges.
+MOST_SHARPENED = 0.08
 # `pmag frames` prints times to 3 decimals, so a frame's time can read a little late.
 MOST_ROUNDED_UP = 0.0005
 # swscale makes 255 into 65280 of 65535; zscale makes it 65535.
@@ -97,7 +101,10 @@ AmountKeys = Annotated[list[AmountKey], Field(min_length=2)]
 
 class Zone(State):
     name: str = Field(default="", max_length=40, description="For the sheet.")
-    grade: Grade = Field(description="As in pmag edit grade, for this zone only.")
+    grade: Grade = Field(
+        default_factory=Grade,
+        description="As in pmag edit grade, for this zone only.",
+    )
     key: Tones | None = Field(default=None, description="Picks by colour or light.")
     shape: Shape | None = Field(default=None, description="Picks inside a polygon.")
     object: SoftObject | None = Field(
@@ -110,15 +117,13 @@ class Zone(State):
         description="How much of the grade is on: a number, or keys over the clip.",
     )
 
-    @field_validator("grade")
-    @classmethod
-    def _does_something(cls, grade: Grade) -> Grade:
-        if grade.is_neutral:
-            raise ValueError(
-                "the grade changes nothing. Fix: set at least one control, or leave "
-                "the zone out"
-            )
-        return grade
+    clarity: float = Field(
+        default=0,
+        ge=-1,
+        le=1,
+        exclude_if=lambda clarity: clarity == 0,
+        description="Contrast of details: above 0 brings them out, below 0 softens.",
+    )
 
     @field_validator("amount")
     @classmethod
@@ -138,9 +143,19 @@ class Zone(State):
         return amount
 
     @model_validator(mode="after")
+    def _does_something(self) -> Self:
+        if self.grade.is_neutral and not self.clarity:
+            raise ValueError(
+                "the grade changes nothing. Fix: set at least one control or clarity, "
+                "or leave the zone out"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _is_a_part(self) -> Self:
-        changes_over_time = isinstance(self.amount, list) and not self.invert
-        if not (self.key or self.shape or self.object or changes_over_time):
+        more_than_a_grade = isinstance(self.amount, list) or self.clarity
+        whole_is_fine = more_than_a_grade and not self.invert
+        if not (self.key or self.shape or self.object or whole_is_fine):
             raise ValueError(
                 "a zone without key, shape or object is the whole picture. Fix: give "
                 "one, or use the clip's grade (pmag edit grade --clip)"
@@ -220,9 +235,30 @@ class Stage(NamedTuple):
     inside: str
     mask: Path | None
     amount: Path | None = None
+    clarity: float = 0
+    detail_grade: str = ""
+
+
+def _filled(white: bool) -> str:
+    level = "maxval" if white else "0"
+    return f"lutrgb=r={level}:g={level}:b={level}"
+
+
+def _detail_stage(cache: Path, zone: Zone, mask: Path | None) -> Stage:
+    outside = _filled(zone.invert) if zone.windowed else ""
+    inside = _filled(not zone.invert) if zone.windowed else ""
+    if zone.key:
+        inside = _cube(cache, zone, 1, show_mask=True)
+    graded = ""
+    if not zone.grade.is_neutral:
+        everywhere = zone.model_copy(update={"key": None, "invert": False})
+        graded = _cube(cache, everywhere, 1, show_mask=False)
+    return Stage(outside, inside, mask, clarity=zone.clarity, detail_grade=graded)
 
 
 def stage(cache: Path, zone: Zone, mask: Path | None, show_mask: bool = False) -> Stage:
+    if zone.clarity and not show_mask:
+        return _detail_stage(cache, zone, mask)
     outside = _cube(cache, zone, 0, show_mask) if zone.windowed else ""
     return Stage(outside, _cube(cache, zone, 1, show_mask), mask)
 
@@ -232,6 +268,59 @@ def shown_mask(mask: Path, whole_to_shown: str, size: Sequence[int], fps: float)
     return (
         f"{colour.movie_filter(mask)},settb=1/{fps},setpts=N,{whole_to_shown}"
         f"scale={size[0]}:{size[1]}:flags=bilinear"
+    )
+
+
+def _blurred(size: Sequence[int]) -> str:
+    wide, high = (max(1, side // CLARITY_BLUR_REDUCTION) for side in size)
+    sigma = CLARITY_RADIUS_OF_HEIGHT * high
+    zscale = f"{colour.SAME_LEVELS_IN_RGB}:filter=bilinear"
+    return (
+        f"{zscale}:w={wide}:h={high},gblur=sigma={sigma:.3f}:steps=2,"
+        f"{zscale}:w={size[0]}:h={size[1]}"
+    )
+
+
+def _weight_by_tone(amount: float) -> str:
+    weight = f"'{amount:.4f}*maxval*(1-pow(2*val/maxval-1,4))'"
+    return f"lutrgb=r={weight}:g={weight}:b={weight}"
+
+
+def _with_clarity(name: str, clarity: float, size: Sequence[int], fps: float) -> str:
+    base = f"[{name}blurred]{_blurred(size)}[{name}base]"
+    target = f"{name}base"
+    graph = f"split=3[{name}kept][{name}blurred][{name}tones];{base};"
+    if clarity > 0:
+        target = f"{name}sharp"
+        limit = round(MOST_SHARPENED * 65535)
+        # blend does this in half the time of mix with weights 2 -1.
+        graph = (
+            f"split=7[{name}kept][{name}twice][{name}once][{name}low][{name}high]"
+            f"[{name}blurred][{name}tones];{base};"
+            f"[{name}once][{name}base]blend=all_mode=grainextract[{name}apart];"
+            f"[{name}twice][{name}apart]blend=all_mode=grainmerge[{name}over];"
+            f"[{name}over][{name}low][{name}high]"
+            f"maskedclamp=undershoot={limit}:overshoot={limit}[{target}];"
+        )
+    return (
+        f"{graph}[{name}tones]{_weight_by_tone(abs(clarity))}[{name}weight];"
+        f"[{name}kept][{target}][{name}weight]maskedmerge,settb=1/{fps}"
+    )
+
+
+def _detailed_within_mask(
+    name: str, stage: Stage, mask: str, size: Sequence[int], fps: float
+) -> str:
+    detailed = _with_clarity(name, stage.clarity, size, fps)
+    if stage.detail_grade:
+        detailed += f",{stage.detail_grade}"
+    if not mask:
+        return detailed
+    return (
+        f"split=3[{name}c][{name}d][{name}e];"
+        f"[{name}d]{detailed}[{name}f];"
+        f"[{name}e]{mask}[{name}g];"
+        f"[{name}c][{name}f][{name}g]maskedmerge,settb=1/{fps}"
     )
 
 
@@ -253,6 +342,8 @@ class Zoned(NamedTuple):
                     f"{shown_mask(each.mask, whole_to_shown, size, fps)},{GRAY_TO_RGB16}[{name}w];"
                     f"[{name}o][{name}i][{name}w]maskedmerge,settb=1/{fps}"
                 )
+            if each.clarity:
+                staged = _detailed_within_mask(name, each, staged, size, fps)
             if each.amount is not None:
                 how_much = shown_mask(each.amount, "", size, fps)
                 staged = (
@@ -538,7 +629,7 @@ def with_object_gone(zones: Sequence[Zone], gone: PointedObject) -> list[Zone]:
 
 def _without_its_object(zone: Zone) -> Zone:
     everywhere = {"object": None, "shape": None, "key": None, "invert": False}
-    ungraded = {} if zone.invert else {"grade": Grade()}
+    ungraded = {} if zone.invert else {"grade": Grade(), "clarity": 0}
     return zone.model_copy(update=everywhere | ungraded)
 
 

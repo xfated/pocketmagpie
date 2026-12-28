@@ -3071,9 +3071,11 @@ def edit_zones(
 ) -> None:
     """Grade parts of a clip, at most 8. The list replaces the clip's zones, which are
     graded in order after its grade and before the reel's grade and the look. A zone
-    is {name, grade, key, shape, object, invert, amount}. grade takes the controls of
-    pmag edit grade and is needed, with at least one of key, shape and object unless
-    amount has keys; where several are given, the zone is what all of them pick. invert grades everything
+    is {name, grade, clarity, key, shape, object, invert, amount}. grade takes the
+    controls of pmag edit grade. clarity, -1 to 1, is the contrast of details: above 0
+    brings out a subject, below 0 softens, such as a reflection. A zone needs grade or
+    clarity, and at least one of key, shape and object unless it has clarity or keys in
+    amount; where several are given, the zone is what all of them pick. invert grades everything
     else instead. key picks by colour: {light: [low, high], hue: [from, to],
     saturation: [low, high], soft}, light and saturation from 0 to 1, hue in degrees
     and it may wrap, such as [330, 30]. shape picks inside a polygon that follows the
