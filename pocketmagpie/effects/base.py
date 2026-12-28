@@ -532,6 +532,14 @@ def soft_edge(soft: float, height: int) -> str:
     return f",gblur=sigma={sigma:.6f}" if soft else ""
 
 
+def moved_edge(morphology: str, pixels: int) -> str:
+    cross, square = 90, 255
+    return ",".join(
+        f"{morphology}=coordinates={square if step % 2 else cross}"
+        for step in range(pixels)
+    )
+
+
 # swscale's area and neighbor scaling drift by levels and pixels at large ratios (ffmpeg
 # 6.1), so pixelize takes the means and both scales stay near 1:1. pixelize takes blocks
 # of at most 1024.

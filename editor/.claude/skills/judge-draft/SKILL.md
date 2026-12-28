@@ -54,7 +54,8 @@ run `pmag vet --json` until `left` is 0.
      It has the open comments, the warnings, cuts, words and lettering that differ from
      the reference's (`reference_...`), a song change with nothing on it, a draft that its grading made
      darker (`darker`: lift the reel, or say why this video should be dark), actions cut short,
-     repeated footage, and sound effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
+     repeated footage (among `optional_notes` when the brief's `director` is `editing_first` or `movie`, who may
+     bring a scene back on purpose), and sound effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
      have a reason for it, such as the plan's own choice;
    - `optional_notes`: counts that may be just what the video wants, in the same form: no look of
@@ -168,15 +169,21 @@ run `pmag vet --json` until `left` is 0.
 - The user can post it as it is. Name what looks unfinished or broken, and fix it.
 - A line, grid or caption leaves when its job is done and never covers the best picture. Check
   that a caption which stays can be read over its busiest shot.
-- No shot repeats by mistake.
+- No shot repeats by mistake. One that comes back for a reason is fine.
 - The subject stays in frame in each format.
 - A cut-out that snaps in shows the whole object and nothing else, and its edge does not
   flicker. If not, judge it bad (`pmag check-cutout`) and repair it (effects, `cut-outs.md`).
   Look at `pmag frames --draft` where each piece lands: it does not land on a face of the
   shot before or slice across a person. If it does, move the landing or choose another piece.
+- A person, animal or thing in a scene that it wasn't filmed in has that scene's light, stands whole
+  with a shadow on its ground, and keeps its ears, hands and feet in every frame. If not, repair it
+  (effects, `cut-outs.md`, which says when light, sharpness or shadow is left out).
 - No frame is clipped to white or crushed to black, unless it is meant to be.
 
 ## A reviewer who didn't make it
+
+When the brief's `director` is `movie`, start or skip a `movie-reviewer` as below, and for everything else follow the movie skill,
+section 5, in place of this section.
 
 You made this draft, so you see what you meant. Before the user gets it, once your own checks pass and no 6 or more of
 the last `viewer` is open or three are used up, start one `reviewer` with the user's own words and the plan's id, plus any
