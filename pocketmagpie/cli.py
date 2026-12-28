@@ -123,6 +123,7 @@ from pocketmagpie.notes import (
 )
 from pocketmagpie.object_keys import Anchor, Tracking, object_keys, parse_offset
 from pocketmagpie.picks import (
+    clear,
     mark_good,
     pick_rows,
     see_changes,
@@ -464,6 +465,7 @@ _KNOWN_IN = {
         "picks",
         "tick",
         "untick",
+        "clear",
         "good",
         "not-good",
         "undo",
@@ -8390,6 +8392,15 @@ def untick_clips(
     """Take clips out of the video."""
     done = tick(announced_folder(), names, False, asked=asked)
     _say_picked(as_json, "unticked", done)
+
+
+@picks_group.command("clear")
+def clear_picks(
+    names: PickedClips, asked: AskedForTick = False, as_json: Json = False
+) -> None:
+    """Take saved ticks back, as if nobody had said anything about the clips."""
+    done = clear(announced_folder(), names, asked=asked)
+    _say_picked(as_json, "cleared", done)
 
 
 @picks_group.command("good")
