@@ -12,6 +12,7 @@ from pydantic import Field, TypeAdapter, field_validator, model_validator
 from pocketmagpie import colour, shape_follow, timing
 from pocketmagpie.colour import GRADE_LUT_POINTS, Grade
 from pocketmagpie.cutouts import (
+    ALONG_EDGE,
     ALONG_VERSION,
     SavedCutouts,
     cut_out_hash,
@@ -31,6 +32,7 @@ from pocketmagpie.cutouts import (
 )
 from pocketmagpie.keys import EaseThatStays, Key, check_key_order, value_at
 from pocketmagpie.pointed import PointedObject, SoftObject
+from pocketmagpie.presets import fit
 from pocketmagpie.proxies import proxy_fps, ready_proxy
 from pocketmagpie.scan import File
 from pocketmagpie.state import (
@@ -618,6 +620,7 @@ def cut_out_of_shot(filmed: Filmed, thing: PointedObject, fps: float) -> Path:
         end,
         thing.target,
         "make the shot longer with pmag build",
+        photo_too=True,
     )
 
 
@@ -646,7 +649,8 @@ def window_video(
         return output
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    encode_frames(_drawn(window.load(), frames), filmed.size, fps, output)
+    loaded = window.load()
+    encode_frames(_drawn(loaded, frames), loaded.size, fps, output)
     return output
 
 
@@ -665,6 +669,12 @@ def window_of(
     track = following(filmed, shape, frames) if shape else None
     cut_out = cut_out_of_shot(filmed, thing, fps) if thing else None
     proxy = ready_proxy(filmed.folder, filmed.file)
+    size = filmed.size
+    if thing and filmed.file.kind == "photo":
+        assert filmed.file.video
+        # A photo is graded at its full size. On the edge of a disc in a 2400 px photo, a
+        # mask at the size of a video's cut-outs blurred 6 px across, and this one 4 px.
+        size = fit(filmed.file.video.width, filmed.file.video.height, ALONG_EDGE)
     made_from: list[object] = [
         ZONES_VERSION,
         ALONG_VERSION,
@@ -674,7 +684,7 @@ def window_of(
         cut_out_hash(cut_out) if cut_out else None,
         proxy.name,
         proxy.stat().st_size,
-        filmed.size,
+        size,
     ]
 
     def load() -> Window:
@@ -682,7 +692,7 @@ def window_of(
         if cut_out:
             assert filmed.file.video
             saved = load_along_the_picture(cut_out, proxy, filmed.file.video)
-        return Window(shape, thing, filmed.size, track, saved)
+        return Window(shape, thing, size, track, saved)
 
     return Windowing(made_from, load)
 

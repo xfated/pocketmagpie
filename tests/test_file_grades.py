@@ -19,7 +19,7 @@ from helpers import (
     spatial_clip,
 )
 
-from pocketmagpie import file_grades, tools, zones
+from pocketmagpie import file_grades, sam, tools, zones
 from pocketmagpie.machines import cancel_render
 from pocketmagpie.presets import presets
 from pocketmagpie.scan import scan
@@ -628,12 +628,40 @@ def test_the_project_can_be_edited_during_an_export(folder, clip, monkeypatch):
     assert held == [False, True]
 
 
-def test_an_object_zone_on_a_photo_is_refused_when_it_is_set(folder, clip):
-    zones_of_photo = {
-        clip(JPEG): {"zones": [{"object": {"at": [0.5, 0.5]}, "grade": GREYED}]}
-    }
-    said = fails("grades", "set", json.dumps(zones_of_photo))
-    assert "needs a video" in said and "Fix:" in said
+def test_an_object_zone_draws_on_a_photo_at_its_full_size(tmp_path, monkeypatch):
+    wide, high, radius = 2400, 1600, 400
+    down, across = np.mgrid[:high, :wide]
+    away = np.hypot(across - wide / 2, down - high / 2)
+    photo = np.where(away[..., None] < radius, (20, 60, 255), (90, 40, 20))
+    cv2.imwrite(str(tmp_path / "disc.png"), photo.astype(np.uint8))
+    clip = scanned(tmp_path)["disc.png"]
+    fake_the_cut_out_model(monkeypatch)
+
+    found = pmag("cutouts", clip, "--of", "things", "--at", "0.5,0.5")
+
+    assert (found["frames"], found["start"], found["end"]) == (1, 0, 1)
+    assert cv2.imread(found["sheet"]) is not None
+    thing = {"object": {"at": [0.5, 0.5], "soft": 0}, "grade": GREYED}
+    graded({clip: {"zones": [thing]}})
+    assert pmag("grades", "sheet", clip)["warnings"]
+    pmag("check-cutout", found["id"], "good", "--subject", "disc", "--seen", "all")
+    assert not pmag("grades", "sheet", clip)["warnings"]
+    assert not pmag("grades", "sheet", "--compare", "--clip", clip)["warnings"]
+    copy = cv2.imread(str(tmp_path / pmag("grades", "export")["made"][clip])).astype(
+        int
+    )
+    assert copy.shape == (high, wide, 3)
+    colour_left = np.ptp(copy, axis=-1)
+    assert colour_left[away < radius - 5].max() < 25
+    assert colour_left[away > radius + 5].min() > 40
+
+
+def fake_the_cut_out_model(monkeypatch):
+    def cut_out(frames, count, *_, **__):
+        return [np.packbits(each[..., 0] > 200) for each in np.load(frames)[:count]]
+
+    monkeypatch.setattr(sam, "check_ready", lambda model: None)
+    monkeypatch.setattr(sam, "cut_out", cut_out)
 
 
 def test_a_name_too_long_for_the_disk_does_not_stop_the_list(tmp_path):

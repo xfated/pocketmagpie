@@ -22,7 +22,7 @@ A zone has a `name`, a `grade` with the controls of `pmag edit grade`, and:
 | -- | -- | -- |
 | `key` | by colour: `light` [low, high], `saturation` [low, high], `hue` [from, to] in degrees (0 red, 30 orange, 60 yellow, 120 green, 210 sky, 240 blue, may wrap), `soft` | sky, light, leaves, water |
 | `shape` | a soft polygon: `points` as parts of the clip's whole picture, `at` the second they were drawn on, `soft` the width of its edge, `follow` | a side, a beam, the ground, a face, eyes |
-| `object` | a thing cut out with `pmag cutouts`: `at` a point on it, `of` people or things, `soft` | a person or animal against a busy background, anything small that moves. Videos only |
+| `object` | a thing cut out with `pmag cutouts`: `at` a point on it, `of` people or things, `soft` | a person or animal against a busy background, anything small that moves |
 
 - **A side or a corner** (a linear or round gradient elsewhere) is a shape drawn far past the picture, to
   -0.5 or 1.5, with `soft` 0.25 to 0.5.

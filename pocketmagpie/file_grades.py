@@ -227,10 +227,6 @@ def _parsed(text: str, files: dict[str, File]) -> dict[str, FileGrade | None]:
         photo = files[name].kind == "photo"
         if late := late_problem(entry.zones, video.duration, photo):
             problems.append(f"{name}: {late}")
-        if photo and any(zone.object for zone in entry.zones):
-            problems.append(
-                f"{name}: an object zone needs a video. Fix: use a shape or a key"
-            )
         found[name] = entry
     if problems:
         said = "\n".join(problems)

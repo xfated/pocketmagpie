@@ -24,6 +24,7 @@ from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.sam import Guess
 from pocketmagpie.scan import File, Video, moving_video
+from pocketmagpie.scan import clip_video as video_or_photo
 from pocketmagpie.state import (
     CutoutMade,
     CutoutModel,
@@ -984,7 +985,9 @@ def _located(
     shorter_fix: str,
 ) -> Located:
     file = clip_file(folder, clip)
-    video = moving_video(file)
+    video = video_or_photo(file)
+    if file.kind == "photo":
+        start, end = 0, video.duration
     start, end = clamp_range(
         start, end, video.duration, "no cut-out", clip, shorter_fix
     )
@@ -1162,7 +1165,10 @@ def saved_cutouts(
     target: Target,
     shorter_fix: str = LAND_EARLIER_FIX,
     afterwards: str = "render again",
+    photo_too: bool = False,
 ) -> Path:
+    if not photo_too:
+        clip_video(folder, clip)
     found = _located(folder, clip, start, end, target, shorter_fix)
     named = f"{clip} {found.start:g}-{found.end:g} s"
     command = cutouts_command(clip, found.start, found.end, target)

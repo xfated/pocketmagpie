@@ -5309,6 +5309,9 @@ def cutouts_(
 ) -> None:
     """Cut a subject out of a clip, frame by frame, for effects that need a matte.
 
+    A photo gets one cut-out of the whole picture, whatever --start and --end say. Only
+    the object of a zone takes it: effects and transitions need a video.
+
     Gives the clip, the range (start moves up to the first whole frame), frames, fps
     (the proxy's own, so frame n is at start + n / fps), empty_share (the part of the
     frames with no cut-out, after short gaps are filled), filled (how many frames were

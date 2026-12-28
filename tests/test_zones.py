@@ -637,6 +637,39 @@ def test_an_object_zone_reads_its_cut_out_and_says_how_to_make_a_missing_one(
     assert right > 60
 
 
+def test_an_object_zone_and_no_other_cut_out_draws_on_a_photo_shot(
+    project, monkeypatch
+):
+    picture = np.full((HIGH, WIDE, 3), (20, 60, 90), np.uint8)
+    picture[:, : WIDE // 2] = (20, 60, 255)
+    cv2.imwrite(str(project.root / "half.png"), picture)
+    scan(project)
+    make_proxies(project)
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    song_and_lengths(project)
+    clip = file_of(project, "half.png").clip
+    pmag("set", "formats=landscape_1080")
+    pmag("build", json.dumps({"clips": [{"clip": clip, "in": 0, "until": 1}]}))
+    thing = {"grade": GREYED, "object": {"at": [0.25, 0.5], "soft": 0}}
+    pmag("edit", "zones", 1, json.dumps([thing]))
+    assert f"pmag cutouts {clip} --start 0 --end 1" in fails("render")
+    size = cut_out_size(file_of(project, "half.png").video)
+    matte = np.zeros((size[1], size[0]), bool)
+    matte[:, : size[0] // 2] = True
+    save_fake_cutouts(
+        project, clip, 0, 1, Of.things, (0.25, 0.5), matte.shape, lambda _: matte
+    )
+    coloured = np.ptp(rendered_frames(project, "landscape_1080")[5], axis=-1)
+    half = coloured.shape[1] // 2
+    assert coloured[:, : half - 8].mean() < 8
+    assert coloured[:, half + 8 :].mean() > 40
+    for effect, more in (("flat", {"colour": "white"}), ("erase", {})):
+        settings = {"object": thing["object"]} | more
+        use = {"effect": effect, "from": 0, "to": 1, "settings": settings}
+        pmag("build", json.dumps({"effects": [use]}))
+        assert "is a photo" in fails("render")
+
+
 def test_without_zones_the_filters_and_the_fingerprint_are_as_before(
     project, monkeypatch
 ):

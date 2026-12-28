@@ -116,7 +116,7 @@ from pocketmagpie.proxies import (
     reads_original,
     ready_proxy,
 )
-from pocketmagpie.scan import File, clip_video, original
+from pocketmagpie.scan import File, clip_video, moving_video, original
 from pocketmagpie.shot_object import (
     Shot,
     object_in_shot,
@@ -2677,6 +2677,7 @@ class Shoot:
         *,
         of_the_footage_shown: bool = False,
     ) -> str:
+        moving_video(file)
         fps = self.style.fps
         filmed = zones.Filmed.of(self.folder, file, clip)
         frames_of = partial(
@@ -2743,6 +2744,7 @@ class Shoot:
         empty: effects.Stretch | None,
         shown: range,
     ) -> str:
+        moving_video(file)
         stabilising = self._stabilising_of(number)
         if stabilising and not stabilising.held:
             raise UserError(
