@@ -12,8 +12,6 @@ from pocketmagpie.chat import KIT
 from pocketmagpie.edit import wrong_fields
 from pocketmagpie.effect_choices import EffectChoice
 from pocketmagpie.motion import Move
-from pocketmagpie.presets import check_formats, presets
-from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import clips
 from pocketmagpie.scan import moving_video
 from pocketmagpie.state import (
@@ -28,9 +26,20 @@ Place = Literal["opening", "join", "moment", "ending", "stretch"]
 YesNo = Literal["yes", "no"]
 Side = Literal["shot", "next"]
 Camera = Literal["still", "sideways", "up_down", "forward", "back", "shaky"]
-VideoShape = Literal["wide", "upright"]
 Behind = Literal["dark", "bright", "mixed", "busy"]
 Kind = Literal["effect", "text style", "text animation"]
+Transition = Literal[
+    "cut",
+    "camera_move",
+    "light",
+    "blend",
+    "opening",
+    "pieces",
+    "thing_in_the_shot",
+    "material",
+    "collage",
+]
+Form = Literal["in_succession", "stacked"]
 Job = Literal["hit", "soft", "carry", "notice", "remember", "play"]
 Movement = Literal[
     "swipes",
@@ -335,12 +344,14 @@ Conditions = dict[Side, dict[str, list[str]]]
 
 class Entry(State):
     kind: Kind = "effect"
+    transition: Transition | None = None
+    form: Form | None = None
+    parts: list[str] = Field(default_factory=list)
     places: list[Place] = Field(min_length=1)
     needs: Conditions = Field(default_factory=dict)
     asks: Conditions = Field(default_factory=dict)
     has: list[Has] = Field(default_factory=list)
     jobs: list[Job] = Field(default_factory=list)
-    shape: VideoShape | None = None
     looks: list[str] = Field(default_factory=list)
     moves: list[Movement] = Field(min_length=1, max_length=3)
     bold: int = Field(ge=HELPER, le=3)
@@ -469,14 +480,6 @@ def _checked_looks(given: Sequence[str], option: str) -> set[str]:
     return looks
 
 
-def _shapes_of_the_video(folder: Folder) -> set[VideoShape]:
-    found = presets(folder)
-    names = project_settings(folder).formats or found.defaults.formats
-    check_formats(found, names)
-    sizes = [found.formats[name].shape() for name in names]
-    return {"wide" if width > height else "upright" for width, height in sizes}
-
-
 def _measured_camera(folder: Folder, shot: Shot, at_its_end: bool) -> Camera | None:
     if shot.clip is None or shot.time is None:
         return None
@@ -514,6 +517,15 @@ def _seen(folder: Folder, moment: Moment) -> Seen:
     if moment.next:
         seen["next"] = side(moment.next, at_its_end=False)
     return seen
+
+
+def _how_it_is_built(entry: Entry) -> dict[str, Any]:
+    said = {
+        "transition": entry.transition,
+        "form": entry.form,
+        "parts": entry.parts,
+    }
+    return {key: value for key, value in said.items() if value}
 
 
 def _shots_it_plays_on(entry: Entry, moment: Moment) -> list[Shot]:
@@ -577,20 +589,18 @@ def _match(
     return Match(score, moment, why, _warning(entry, shots))
 
 
-def _row(
-    name: str, entry: Entry, match: Match, has_both_shapes: bool
-) -> dict[str, Any]:
-    only_for = [f"only for the {entry.shape} format"] if entry.shape else []
+def _row(name: str, entry: Entry, match: Match) -> dict[str, Any]:
     warning = {"warning": match.warning} if match.warning else {}
-    return {
+    row = {
         "at": match.moment.at,
         "name": name,
         "plain": entry.plain,
-        "why": match.why + (only_for if has_both_shapes else []),
+        "why": match.why,
         "bold": entry.bold,
         "suits": entry.suits,
         "recipe": effect_recipes.recipe_row(name, entry.plain)["recipe"],
-    } | warning
+    }
+    return row | _how_it_is_built(entry) | warning
 
 
 def _picked_in_turn(
@@ -715,7 +725,7 @@ def menu(video_types: Sequence[str] = ()) -> dict[str, list[dict[str, Any]]]:
                 "plain": entry.plain,
                 "recipe": effect_recipes.recipe_row(name, entry.plain)["recipe"],
             }
-            | ({"only_for": entry.shape} if entry.shape else {})
+            | _how_it_is_built(entry)
             | (_answered(choice) if (choice := choice_of(name)) else {})
             for name, entry in offered.items()
             if ("join" in entry.places) == of_joins
@@ -735,7 +745,6 @@ def fit(
     liked_looks = _checked_looks(likes, "--likes")
     disliked_looks = _checked_looks(dislikes, "--dislikes")
     seed = effect_recipes.plan_seed(folder)
-    shapes = _shapes_of_the_video(folder)
     entries = index()
     choices = {
         effect_choices.name_key(each.effect): each
@@ -753,7 +762,6 @@ def fit(
         name
         for name in sorted(entries)
         if name not in unwanted
-        and entries[name].shape in (None, *shapes)
         and (name in loved_names or not disliked_looks & set(entries[name].looks))
     ]
     random.Random(seed).shuffle(offered)
@@ -846,7 +854,7 @@ def fit(
 
     def rows(matches: Matches) -> list[dict[str, Any]]:
         return [
-            _row(name, entries[name], match, len(shapes) > 1)
+            _row(name, entries[name], match)
             | {
                 "also_at": [
                     moment.at

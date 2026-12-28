@@ -1,0 +1,4 @@
+**Light streaks**, each small bright light gets a long line or a star. For lamps, car lights and glints at night.
+**Choose for this video:** number of rays (1 is a cinema streak, 2 or 3 a star), angle, color, length.
+**One level line**, a blue level line through each small bright light, for night lamps and car lights: `{"effects": [{"effect": "glow", "from": 8.0, "to": 12.0, "settings": {"streaks": 1, "size": 0.4, "threshold": 0.85, "colour": "#4a90ff", "tint": 0.8, "strength": 0.8}}]}`
+**A star**, a four-point star on each small bright light (`streaks` 3 gives six points). It needs points of light: a large bright area only gets a soft band: `{"effects": [{"effect": "glow", "from": 8.0, "to": 12.0, "settings": {"streaks": 2, "angle": 45, "size": 0.08, "threshold": 0.85, "strength": 0.9}}]}`

@@ -1,4 +1,6 @@
+import json
 import re
+from typing import NamedTuple
 
 from pocketmagpie import reference_parts, techniques
 from pocketmagpie.chat import KIT
@@ -7,12 +9,26 @@ from pocketmagpie.state import Folder
 
 EFFECTS_SKILL = ".claude/skills/effects"
 
+EARLIER_NAMES = f"{EFFECTS_SKILL}/earlier-names.json"
+WHOLE_EFFECT = ""
+
 Row = dict[str, str]
+Variant = str
+
+
+class EarlierName(NamedTuple):
+    now: str
+    variant: Variant
 
 
 def recipes() -> dict[str, str]:
     listed = (KIT / EFFECTS_SKILL / "SKILL.md").read_text().split("\n## Recipes\n")[1]
     return dict(re.findall(r"^- \*\*(.+?)\*\*: (.+)$", listed, re.MULTILINE))
+
+
+def earlier_names() -> dict[str, EarlierName]:
+    written = json.loads((KIT / EARLIER_NAMES).read_text())
+    return {name: EarlierName(*meant) for name, meant in written.items()}
 
 
 def plan_seed(folder: Folder) -> str:

@@ -1,0 +1,4 @@
+**Paper tear**, this shot is torn away like a sheet of paper, whole or ripped in two, with the next under it.
+**Choose for this video:** one sheet or two halves, direction, place, rim.
+**One sheet**, the shot before torn away whole like a sheet of paper, with a ragged white rim and a shadow on the next shot (`angle` is the way the sheet leaves; `rim` and `shadow` change its edge): `{"then": {"transition": "tear", "length": 0.6, "settings": {"pieces": 1, "angle": 0}}, "sounds": [{"sound": "swish", "at": "16b", "align": "peak", "volume": -12}]}`
+**Ripped in two**, the shot before ripped in two like a sheet of paper, its white core showing, with the next shot under it (`pieces` 1 lets the whole sheet leave the way `angle` points; `x`, `y` and `angle` place the tear): `{"then": {"transition": "tear", "length": 0.6, "settings": {"angle": 80}}, "sounds": [{"sound": "swish", "at": "16b", "align": "peak", "volume": -12}]}`

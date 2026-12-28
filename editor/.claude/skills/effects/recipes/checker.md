@@ -1,1 +1,0 @@
-**Checker** of small squares into the next shot, under the thin lines of their grid (`cells`, with the same columns and rows): `{"then": {"transition": "reveal", "length": 0.4, "settings": {"matte": {"matte": "tiles", "settings": {"columns": 9, "rows": 15, "order": "rows", "stagger": 0.7}}, "cells": {"columns": 9, "rows": 15}}}}`

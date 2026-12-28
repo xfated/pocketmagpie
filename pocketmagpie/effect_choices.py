@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from pocketmagpie import effect_recipes
+from pocketmagpie.effect_recipes import WHOLE_EFFECT, EarlierName, Variant
 from pocketmagpie.notes import checked_text
 from pocketmagpie.state import State, UserError, config_path, locked
 from pocketmagpie.taste import checked_video_types, type_set
@@ -37,13 +38,78 @@ def _path() -> Path:
     return config_path().with_name("effect-choices.json")
 
 
-def every() -> list[EffectChoice]:
+def _kept() -> list[EffectChoice]:
     return EffectChoices.load(_path()).choices if _path().exists() else []
+
+
+def every() -> list[EffectChoice]:
+    return _under_todays_names(_kept())
 
 
 def for_video(video_types: Sequence[str]) -> list[EffectChoice]:
     given = checked_video_types(video_types)
-    return [each for each in every() if holds_for(each, given)]
+    return _under_todays_names([each for each in _kept() if holds_for(each, given)])
+
+
+def _under_todays_names(kept: Sequence[EffectChoice]) -> list[EffectChoice]:
+    earlier = _earlier_names()
+    together: dict[str, list[tuple[Variant, EffectChoice]]] = {}
+    for each in kept:
+        name, variant = earlier.get(name_key(each.effect), (each.effect, WHOLE_EFFECT))
+        together.setdefault(name, []).append((variant, each))
+    return [_as_one(name, answers) for name, answers in together.items()]
+
+
+def _earlier_names() -> dict[str, EarlierName]:
+    listed = effect_recipes.earlier_names()
+    return {name_key(name): meant for name, meant in listed.items()}
+
+
+def _todays_name(name: str) -> str:
+    return _earlier_names().get(name_key(name), (name, WHOLE_EFFECT))[0]
+
+
+def _as_one(name: str, answers: Sequence[tuple[Variant, EffectChoice]]) -> EffectChoice:
+    asked = {variant for variant, _ in answers}
+    _, newest = answers[-1]
+    if asked == {WHOLE_EFFECT}:
+        return newest.model_copy(update={"effect": name})
+    all_variants = {
+        variant for now, variant in _earlier_names().values() if now == name
+    }
+    choices = {each.choice for _, each in answers}
+    is_disliked = choices == {"disliked"} and (
+        WHOLE_EFFECT in asked or asked == all_variants
+    )
+    is_liked = choices == {"liked"}
+    kinds = [each.video_types for _, each in answers]
+    return EffectChoice(
+        effect=name,
+        choice=newest.choice if is_disliked or is_liked else "sometimes",
+        condition="" if is_disliked else _condition_of_the_variants(answers),
+        video_types=sorted({kind for each in kinds for kind in each})
+        if all(kinds)
+        else [],
+    )
+
+
+def _condition_of_the_variants(
+    answers: Sequence[tuple[Variant, EffectChoice]],
+) -> str:
+    def said(*wanted: Answer) -> str:
+        return ", ".join(
+            (variant or "otherwise")
+            + (f" ({each.condition})" if each.condition else "")
+            for variant, each in answers
+            if each.choice in wanted
+        )
+
+    liked, disliked = said("liked", "sometimes"), said("disliked")
+    return ". ".join(
+        f"{verdict}: {variants}"
+        for verdict, variants in (("They like", liked), ("Not", disliked))
+        if variants
+    )
 
 
 def holds_for(each: EffectChoice, video_types: Sequence[str]) -> bool:
@@ -79,6 +145,7 @@ def name_key(name: str) -> str:
 
 def _known_names() -> dict[str, str]:
     names = [
+        *effect_recipes.earlier_names(),
         *effect_recipes.recipes(),
         *(row["name"] for row in effect_recipes.saved_rows()),
     ]
@@ -126,7 +193,10 @@ def _checked_guide(guide: str, names: Sequence[str], is_own_name: bool) -> str:
     kept = checked_text(filled, GUIDE_LENGTH, "A guide", lines=True)
     if not kept:
         return kept
-    listed = {name.casefold() for name in effect_recipes.recipes()}
+    listed = {
+        name.casefold()
+        for name in (*effect_recipes.recipes(), *effect_recipes.earlier_names())
+    }
     if not is_own_name or any(name.casefold() in listed for name in names):
         raise UserError(
             "A guide is only for an effect that isn't in the effects skill. Fix: give "
@@ -163,7 +233,7 @@ def choose(
     given = _named(names, is_own_name)
     kept_guide = _checked_guide(guide, given, is_own_name)
     with locked(_path().with_suffix(".lock")):
-        by_key = {each.effect.casefold(): each for each in every()}
+        by_key = {each.effect.casefold(): each for each in _kept()}
         made = [
             EffectChoice(
                 effect=name,
@@ -176,7 +246,13 @@ def choose(
             for name in given
         ]
         _refuse_without_guide(made)
-        by_key |= {each.effect.casefold(): each for each in made}
+        for each in made:
+            by_key = {
+                key: other
+                for key, other in by_key.items()
+                if not _is_answered_by(each.effect, other.effect)
+            }
+            by_key[each.effect.casefold()] = each
         if len(by_key) > MAX_CHOICES:
             raise UserError(
                 f"At most {MAX_CHOICES} effects can be kept. Fix: forget some with "
@@ -186,16 +262,23 @@ def choose(
     return made
 
 
+def _is_answered_by(name: str, older: str) -> bool:
+    is_todays_name = name_key(_todays_name(name)) == name_key(name)
+    return name_key(older) == name_key(name) or (
+        is_todays_name and name_key(_todays_name(older)) == name_key(name)
+    )
+
+
 def forget(name: str) -> str:
     with locked(_path().with_suffix(".lock")):
-        kept = every()
-        gone = [each for each in kept if each.effect.casefold() == name.casefold()]
+        kept = _kept()
+        gone = [each for each in kept if _is_answered_by(name, each.effect)]
         if not gone:
             raise UserError(
                 "Nothing is kept for that effect. Fix: pmag effect-choice list"
             )
         EffectChoices(choices=[each for each in kept if each not in gone]).save(_path())
-    return gone[0].effect
+    return gone[0].effect if len(gone) == 1 else _todays_name(gone[0].effect)
 
 
 def row(each: EffectChoice) -> dict[str, Any]:
