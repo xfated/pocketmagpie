@@ -62,8 +62,8 @@ BLUR_REDUCTION = 4
 # A part of the full level. Chosen by eye: more shows as a halo along hard edges.
 MOST_SHARPENED = 0.08
 BLOOM_RADIUS_OF_HEIGHT = 0.04
-BLOOM_STARTS_AT_LUMA = 0.5
-BLOOM_FULL_AT_LUMA = 0.85
+BLOOM_STARTS_AT_LUMA = 0.65
+BLOOM_FULL_AT_LUMA = 0.95
 # `pmag frames` prints times to 3 decimals, so a frame's time can read a little late.
 MOST_ROUNDED_UP = 0.0005
 # swscale makes 255 into 65280 of 65535; zscale makes it 65535.

@@ -10,6 +10,9 @@ A zone has a `name`, a `grade` with the controls of `pmag edit grade`, and:
 - `clarity`, -1 to 1: the contrast of details. 0.3 to 0.5 brings out fur, stone or a building. Below 0 softens
   water, mist or a busy background. Keep it at 0 or a little below on skin, and low on a grainy or
   already sharp phone picture, where it makes the grain crawl.
+- `bloom`, 0 to 1: the bright parts of the zone spill soft light over what is next to them, past its edge too. For light that is in the
+  picture: a window, a lamp, sun through a roof or at the mouth of a cave. 0.3 to 0.6 on a zone that holds only the light; on a whole
+  sunny picture it is fog.
 - `amount`, 0 to 1: how much of the zone is on. A number makes a finished mask milder. Keys let it change
   during a shot (`video.md`).
 - where it works, by one or more of the three below. With several, it works where all agree. `"invert": true` grades
@@ -49,6 +52,7 @@ Take the points and numbers from your picture, never from here.
 - **Warm light, cool shade**: `[{"name": "sun", "key": {"light": [0.6, 1], "soft": 0.2}, "grade": {"warmth": 0.25}}, {"name": "shade", "key": {"light": [0, 0.3], "soft": 0.2}, "grade": {"warmth": -0.15}}]`
 - **The subject stands out**: `[{"name": "off the subject", "object": {"at": [0.5, 0.55], "of": "people", "soft": 0.03}, "invert": true, "grade": {"exposure": -0.5, "saturation": -0.2}}]`
 - **Calmer greens**: `[{"name": "greens", "key": {"hue": [70, 160], "saturation": [0.2, 1], "soft": 0.2}, "grade": {"saturation": -0.3, "warmth": 0.1}}]`
+- **Light that comes in** through an opening, a roof or a window: `[{"name": "light coming in", "shape": {"points": [[0.1, 0.2], [0.5, 0.2], [0.5, 0.75], [0.1, 0.75]], "at": 1.0, "soft": 0.1}, "key": {"light": [0.45, 1], "soft": 0.2}, "bloom": 0.5, "grade": {"warmth": 0.2}}]`
 - **A calm reflection**: `[{"name": "reflection", "shape": {"points": [[-0.3, 0.6], [1.3, 0.6], [1.3, 1.3], [-0.3, 1.3]], "at": 1.0, "soft": 0.1}, "clarity": -0.5, "grade": {"exposure": -0.3}}]`
 
 ## Relight a flat landscape

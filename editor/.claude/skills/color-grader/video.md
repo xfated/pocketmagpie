@@ -9,8 +9,8 @@ the light.
   person, a boat), `none` stays on the screen (dirt on the glass, a side that is always darker).
 - `inside` drifts on a thing smaller than a twentieth of the picture's width, and on one that turns or is covered. Use an
   `object` there, or a key.
-- A subject that changes its pose, such as an animal that turns, takes two shapes with `inside`, one drawn on each pose, and `amount`
-  keys that hand over from one to the other: `[{"at": 4, "value": 1}, {"at": 5, "value": 0}]` on the first, the opposite on the second.
+- A subject that changes its pose, such as an animal that turns, takes two shapes with `inside`, one drawn on each pose. While it
+  turns, `amount` goes from 1 to 0 on the first and from 0 to 1 on the second.
 - When the camera pans, draw a sky or a side far past the picture, to -1 and 2, or it runs out.
 - A `key` picks anew on every frame, so it can't slide. But it grows and shrinks as the light changes, and
   shimmers on grass, leaves, water and grain: give it more `soft`, and stay mild.

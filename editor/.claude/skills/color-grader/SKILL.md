@@ -71,6 +71,7 @@ five of these, each following the light that is really there:
 
 - **the subject**: brighter, shadows opened, a little `clarity`;
 - **the side the light comes from**: a wide soft edge, brighter and a little warmer;
+- **a lamp, a window or a beam in the picture**: a little `bloom`;
 - **the foreground, and the sides away from the light**: darker, so that they frame the subject;
 - **the sky**: deeper, never dirty;
 - **a small thing that holds the look**: eyes, a lamp, a wet edge. A small shape, very little;
