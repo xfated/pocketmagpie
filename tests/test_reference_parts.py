@@ -184,9 +184,10 @@ def test_steps_are_kept_from_the_main_hit_with_why_they_work():
 @pytest.mark.parametrize(
     ("steps", "why"),
     [
-        ("[{", "Invalid JSON"),
+        ("[{", "steps: Invalid JSON"),
         ([step("rest")], "job hit"),
         ([step(effect="Motion blurr")], "Closest: Motion blur"),
+        ([step(effect="Qqq")], "steps: 1: the effects skill"),
         ([step(start=3, end=3)], "steps: 1: to must be after"),
         ([step(start=3, end=3.0002)], "steps: 1: to must be after"),
         ([step(), step(on=5)], "steps: 2: on"),
@@ -194,8 +195,8 @@ def test_steps_are_kept_from_the_main_hit_with_why_they_work():
         ([step(start=1.5)], "outside"),
         ([step(end=4.5)], "outside"),
         ([step()] * 21, "20"),
-        ([step(on=" ")], "80"),
-        ([step(on="a" * 81)], "80"),
+        ([step(on=" ")], "steps: 1: on has"),
+        ([step(on="a" * 81)], "Fix: say what it acts on"),
         ([step(job="boom")], "announce"),
     ],
 )
@@ -210,8 +211,8 @@ def test_steps_that_cannot_be_kept_are_refused(steps, why):
     ("more", "why"),
     [
         (("--steps", json.dumps([step()])), "--lost-without"),
-        (("--lost-without", "a" * 201), "200"),
-        (("--shares", " "), "160"),
+        (("--lost-without", "a" * 201), "--lost-without has"),
+        (("--shares", " "), "--shares has"),
     ],
 )
 def test_why_a_part_works_is_checked(more, why):
