@@ -414,8 +414,10 @@ def compare_sheet(folder: Folder, name: str, time: float | None = None) -> Sheet
         raise UserError(
             f"{name} ends at {clip.out:.2f} s. Fix: give an --at before that"
         )
-    picture = sheets.side_by_side(folder, cut, planned, name, time)
-    made = sheets.write_sheet(folder, f"file-{name}-compare.jpg", picture)
+    label = name if time is None else f"{name} {time:.2f}s"
+    picture = sheets.side_by_side(folder, cut, planned, label, time)
+    file_name = f"file-{label.replace(' ', '-')}-compare.jpg"
+    made = sheets.write_sheet(folder, file_name, picture)
     return Sheets(files=[made], warnings=warnings)
 
 
@@ -434,7 +436,8 @@ def moving_sheet(
         )
     times = np.linspace(start, last, count, endpoint=False).round(3).tolist()
     picture = sheets.graded_moments(folder, cut, planned, times)
-    path = sheets.write_sheet(folder, f"file-{name}-moving.jpg", picture)
+    file_name = f"file-{name}-moving-{start:.2f}-{last:.2f}-{count}.jpg"
+    path = sheets.write_sheet(folder, file_name, picture)
     return Sheets(files=[path], warnings=warnings)
 
 

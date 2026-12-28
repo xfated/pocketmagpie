@@ -707,6 +707,16 @@ def test_moving_refuses_a_photo_and_a_time_outside_the_video(folder, clip):
     assert "Fix:" in fails("grades", "moving", clip(VIDEO), "--start", "99")
 
 
+def test_pictures_of_two_moments_are_two_files(folder, clip):
+    video = clip(VIDEO)
+    graded({video: {"grade": GREYED}})
+    compare = ("grades", "sheet", "--clip", video, "--compare", "--at")
+    moving = ("grades", "moving", video, "--count", "2", "--start")
+    for command in (compare, moving):
+        first, second = (pmag(*command, at)["files"] for at in ("0", "0.3"))
+        assert first != second
+
+
 def test_compare_shows_a_video_at_the_second_asked_for(folder, clip):
     going = [{"at": 0, "value": 1}, {"at": 0.4, "value": 0}]
     video = clip(VIDEO)

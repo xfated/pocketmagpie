@@ -65,7 +65,8 @@ other clips, and `typical` their median. Trust the picture over the numbers.
 | `highlights` -1 | 0.19 | 0.44 | 0.70 | 0.83 |
 
 So a shaded subject needs `exposure` 1 to 2 together with `shadows`, and sunlit ground that should fall back -1 to -2 together
-with `highlights`. Pure white stays white whatever you do.
+with `highlights`. Pure white stays white, except with `contrast` below 0, which
+greys it.
 
 1. **Balance.** Is something white or grey in life: snow in the sun, a road, a shirt? Measure it with
    `pmag scopes --clip <n> --at <x,y> --time <s> --json` and use about two thirds of the `warmth` and
