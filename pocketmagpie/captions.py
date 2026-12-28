@@ -392,9 +392,13 @@ def chosen_language(option: str | None) -> str:
     return language
 
 
+def heard_by(transcriber: Transcriber) -> list[str]:
+    window = ["whole window"] if hears_the_whole_window() else []
+    return [transcriber.name, str(transcriber.model), *window]
+
+
 def _source(transcriber: Transcriber) -> str:
-    made_with = [transcriber.name, str(transcriber.model)]
-    return fingerprint(made_with + ["whole window"] * hears_the_whole_window())
+    return fingerprint(heard_by(transcriber))
 
 
 def _transcripts(folder: Folder) -> Path:
