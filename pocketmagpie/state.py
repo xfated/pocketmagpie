@@ -360,6 +360,7 @@ def replace_file(path: Path, content: bytes) -> None:
     if changed and path.parent.name not in (
         "stamps",
         "features",
+        "colours",
         "effects",
         "masks",
         "fits",
@@ -1131,7 +1132,7 @@ def file_sha256(path: Path) -> str:
 
 
 CLEANABLE = ("proxies", "cache", "renders")
-ANALYSIS_CACHES = ("captions", "features", "thumbnails", "watch")
+ANALYSIS_CACHES = ("captions", "colours", "features", "thumbnails", "watch")
 
 
 def cleaned_folders(folder: Folder, place: str) -> list[Path]:

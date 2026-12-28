@@ -24,6 +24,7 @@ from pocketmagpie import (
     backup,
     chat,
     claude_skill,
+    clip_colours,
     colour,
     edit,
     edit_parts,
@@ -4739,6 +4740,44 @@ def _say_left_out(
         say(f"{name}: {reason}")
 
 
+@app.command("colours")
+def colours_(
+    clips: Annotated[
+        list[str] | None,
+        typer.Argument(help="Such as c003 c014. Left out: all that aren't left out."),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Measure which colours the clips hold. It changes nothing.
+
+    Each clip has up to 5 colours from a few small pictures of its small copy, in normal
+    colours and before any grade: hex, and share, the part of the picture from 0 to 1,
+    largest first. Colours that look alike are one, and very small ones are dropped.
+    project merges the colours of the clips asked for, each clip counting the same, up
+    to 8, the strong and frequent ones first and greys last; its clips are those where
+    that colour has at least a tenth of the picture.
+    With --json, a long answer has page and pages: read the rest of clips with --page.
+    project is the same on every page.
+    """
+    answer = clip_colours.clip_colours(announced_folder(), clips or []).model_dump()
+    if as_json:
+        _print_page(answer, page, "clips")
+    else:
+        _say_colours(answer)
+
+
+def _say_colours(answer: dict[str, Any]) -> None:
+    for each in answer["clips"]:
+        say(f"{each['clip']}: {_shares(each['colours'])}")
+    for each in answer["project"]:
+        say(f"Project: {_shares([each])} in {' '.join(each['clips'])}".rstrip())
+
+
+def _shares(colours: list[dict[str, Any]]) -> str:
+    return ", ".join(f"{each['hex']} {each['share']:g}" for each in colours)
+
+
 @app.command("scopes")
 def scopes_(
     clip: Annotated[
@@ -8574,7 +8613,7 @@ def add_a_pitch(
     formats (names such as reels_vertical), song (the part of the song, if any), look,
     from_reference (which parts follow the reference video, if there is one), left_out,
     unsure, motifs (up to five, each {name, tools, sound, returns, budget}: the techniques
-    that come back, with their sounds), accent (the colour of flashes and lines), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
+    that come back, with their sounds), accent (the colour of flashes and lines), palette (at most 6 main colours the video is graded and titled in, as #rrggbb; left out: each shot in its own colours), needs, mixes (ids of the pitches it mixes) and storyboard. A shot in the
     storyboard is {clip, start, end, still, see, why, link, text, sound, tools}: start, end
     and still are seconds in the clip, sound is the clip's own sound the shot keeps and
     how it sits with the song, and tools are names from pmag effects and pmag
