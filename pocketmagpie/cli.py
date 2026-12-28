@@ -6716,7 +6716,7 @@ def mix_songs(
 
     --json gives name, joined (each layer, with at: the second of the mix on which its
     start lands), tempo (of the grid), checks and warnings. checks has one entry per
-    layer: tempo_change (percent), semitones, beats_off (the median seconds between the
+    layer: stem, tempo_change (percent), semitones, beats_off (the median seconds between the
     beats heard in the mix and the grid, in the worst 8 beats of the layer from
     at_beat on, against half beats where twice as many are heard; 8 beats with fewer
     than 4 heard don't count, and null when none has 4), beats_off_at
@@ -6724,11 +6724,32 @@ def mix_songs(
     cause it too), cut_words (words of the saved lyrics that the first or last
     sound heard falls inside) and sung_over (songs whose words are sung at the same
     time, with the seconds). The last two are null without lyrics that time each word:
-    run pmag songs lyrics first. warnings never refuse anything.
+    run pmag songs lyrics first. A layer of a stem without a voice has none of both.
+    warnings never refuse anything.
+
+    A layer may also name a stem, to play only that part of its song: voice, music (the
+    song without its voice), drums, bass, rest (without voice, drums and bass) or
+    music_without_drums. Stems need two or more songs in the plan (a song and its cut
+    copy count as one), an open project and the models of `pmag models fetch stems`.
+    A new stretch takes about 3 seconds to split for each second of voice or band on 4
+    processors, and is kept in the project. A band stem under another song's voice
+    takes the level of the band that voice had, with gain_db on top. To lay one song's
+    voice over another's band: run `pmag songs over` first. Give the voice layer "stem":
+    "voice", no semitones and a lead_in for its first words. For each entry of band give
+    two layers with the same start, end and beat: music_without_drums with semitones,
+    and drums without. At each jump of the band: lead_in 0.05, tail 0.05, fade_in 0.1
+    and fade_out 0.1.
 
     The new song is only as cleared as its parts. It is not put in the project: use
     `pmag song --kept <name>`."""
-    mixed = song_library.mix_songs(plan, new_name=name, limits=_check_settings())
+    folder = _open_folder_or_none()
+    mixed = song_library.mix_songs(
+        plan,
+        new_name=name,
+        limits=_check_settings(),
+        folder=folder,
+        health=folder_settings(folder).health if folder else HealthSettings(),
+    )
     facts = _blend_facts(mixed.kept) | {
         "tempo": mixed.tempo,
         "checks": mixed.checks,

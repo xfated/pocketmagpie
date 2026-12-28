@@ -1664,7 +1664,8 @@ class CheckSettings(State):
         default=2,
         ge=0,
         description="The most semitones that pmag songs mix may move a part before it "
-        "warns. Not measured yet.",
+        "warns. Layers of the stems music_without_drums, bass and rest are not warned "
+        "about: a band moved by 5 was liked. Not otherwise measured.",
     )
     mix_beats_off: Seconds = Field(
         default=0.04,

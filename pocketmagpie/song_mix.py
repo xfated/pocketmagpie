@@ -1,6 +1,9 @@
 import math
+import struct
 from collections.abc import Sequence
+from dataclasses import replace
 from itertools import combinations, pairwise
+from pathlib import Path
 from statistics import geometric_mean, median
 from typing import Any, NamedTuple
 
@@ -27,6 +30,7 @@ from pocketmagpie.song_join import (
     stretch_to,
     too_far,
 )
+from pocketmagpie.song_stems import SPLIT_RATE, Split, Stem, Wanted
 from pocketmagpie.sound.loudness import limiter
 from pocketmagpie.state import CheckSettings, Seconds, State, UserError
 
@@ -39,6 +43,8 @@ MOST_STRAY_BEATS = 0.25
 MOST_TEMPO_STEP = 0.1
 CHECKED_BEATS = 8
 FEWEST_CHECKED_BEATS = 4
+SPLIT_EDGE_SECONDS = 0.1
+STEMS_MADE_WITHOUT_VOICE = ("music", "music_without_drums", "rest")
 
 Span = tuple[Seconds, Seconds]
 TimedWords = list[tuple[Seconds, Seconds, str]]
@@ -55,6 +61,7 @@ class MixLayer(State):
     fade_out: float = Field(default=0, ge=0)
     semitones: int = Field(default=0, ge=-MOST_SEMITONES, le=MOST_SEMITONES)
     gain_db: float = Field(default=0, ge=LEAST_GAIN_DB, le=MOST_GAIN_DB)
+    stem: Stem | None = None
 
 
 class MixPlan(State):
@@ -74,6 +81,8 @@ class PlacedLayer(NamedTuple):
     asked: MixLayer
     piece: Piece
     at: Seconds
+    file: Path
+    file_start: Seconds = 0
 
     @property
     def begins(self) -> Seconds:
@@ -187,6 +196,7 @@ def _part(layer: PlacedLayer) -> JoinedPart:
         tempo_change=percent_change(piece.stretch),
         gain_db=round(piece.gain_db, 2),
         at=round(layer.at, 3),
+        stem=layer.asked.stem,
     )
 
 
@@ -220,7 +230,9 @@ def plan_mix(plan: MixPlan, sources: dict[str, SourceSong]) -> Mix:
     ]
     origin = -min(starts)
     layers = [
-        PlacedLayer(layer.asked, piece, origin + layer.asked.at_beat * beat)
+        PlacedLayer(
+            layer.asked, piece, origin + layer.asked.at_beat * beat, piece.source.path
+        )
         for layer, piece in zip(snapped, pieces, strict=True)
     ]
     if max(layer.ends for layer in layers) > LONGEST_SECONDS:
@@ -238,7 +250,11 @@ def _layer_filters(layer: PlacedLayer, beat: Seconds) -> list[str]:
     fade_in = _fade_samples(layer.asked.fade_in, beat, samples)
     fade_out = _fade_samples(layer.asked.fade_out, beat, samples)
     return [
-        *piece_filters(layer.piece),
+        *piece_filters(
+            layer.piece,
+            file_start=layer.file_start,
+            keeps_voice_shape=layer.asked.stem is not None,
+        ),
         f"afade=t=in:ns={fade_in}:curve=qsin",
         f"afade=t=out:ss={samples - fade_out}:ns={fade_out}:curve=qsin",
         f"adelay=delays={round(layer.begins * JOIN_RATE)}S:all=1",
@@ -287,6 +303,133 @@ def _heard_in_song(layer: PlacedLayer) -> Span:
     first = piece.start - piece.run_before * piece.stretch
     last = piece.end + piece.run_after * piece.stretch
     return max(first, 0), min(last, piece.source.length)
+
+
+def _has_voice(stem: Stem | None) -> bool:
+    return stem in (None, "voice")
+
+
+def _wanted_of(layer: PlacedLayer) -> Wanted:
+    first, last = _heard_in_song(layer)
+    assert layer.asked.stem is not None
+    return Wanted(
+        layer.asked.song,
+        layer.asked.stem,
+        max(first - SPLIT_EDGE_SECONDS, 0),
+        min(last + SPLIT_EDGE_SECONDS, layer.piece.source.length),
+    )
+
+
+def _shared_mix_seconds(one: PlacedLayer, other: PlacedLayer) -> Seconds:
+    return max(0, min(one.ends, other.ends) - max(one.begins, other.begins))
+
+
+class BandUnderVoice(NamedTuple):
+    bands: list[int]
+    voices: list[int]
+
+
+def _bands_under_voices(mix: Mix) -> list[BandUnderVoice]:
+    voices = [n for n, layer in enumerate(mix.layers) if layer.asked.stem == "voice"]
+    found: dict[tuple[str, str], BandUnderVoice] = {}
+    for number, layer in enumerate(mix.layers):
+        if _has_voice(layer.asked.stem):
+            continue
+        shared: dict[str, Seconds] = {}
+        for voice in voices:
+            song = mix.layers[voice].asked.song
+            seconds = _shared_mix_seconds(layer, mix.layers[voice])
+            if song != layer.asked.song and seconds > 0:
+                shared[song] = shared.get(song, 0) + seconds
+        if not shared:
+            continue
+        under = max(shared, key=shared.__getitem__)
+        group = found.setdefault((layer.asked.song, under), BandUnderVoice([], []))
+        group.bands.append(number)
+        group.voices.extend(
+            voice
+            for voice in voices
+            if mix.layers[voice].asked.song == under
+            and voice not in group.voices
+            and _shared_mix_seconds(layer, mix.layers[voice]) > 0
+        )
+    return [
+        group
+        for group in found.values()
+        if any(
+            mix.layers[n].asked.stem in STEMS_MADE_WITHOUT_VOICE for n in group.bands
+        )
+    ]
+
+
+def wanted_stems(mix: Mix) -> list[Wanted]:
+    wanted = [_wanted_of(layer) for layer in mix.layers if layer.asked.stem]
+    for group in _bands_under_voices(mix):
+        wanted += [
+            _wanted_of(mix.layers[n])._replace(stem="music") for n in group.voices
+        ]
+    return wanted
+
+
+def _music_level(split: Split, mix: Mix, numbers: list[int]) -> float | None:
+    heard = _union([_heard_in_song(mix.layers[n]) for n in numbers])
+    name = mix.layers[numbers[0]].asked.song
+    samples = np.concatenate(
+        [split.samples(name, "music", start, end) for start, end in heard]
+    )
+    power = float(np.mean(np.square(samples, dtype=np.float64)))
+    return 10 * math.log10(power) if power > 0 else None
+
+
+def _band_gains(split: Split, mix: Mix) -> dict[int, float]:
+    gains = {}
+    for group in _bands_under_voices(mix):
+        needing = [
+            n
+            for n in group.bands
+            if mix.layers[n].asked.stem in STEMS_MADE_WITHOUT_VOICE
+        ]
+        home = _music_level(split, mix, group.voices)
+        found = _music_level(split, mix, needing)
+        if home is None or found is None:
+            continue
+        voice = mix.layers[group.voices[0]]
+        song_gain = voice.piece.gain_db - voice.asked.gain_db
+        for n in group.bands:
+            gains[n] = song_gain + home - found + mix.layers[n].asked.gain_db
+    return gains
+
+
+def _write_float_wav(path: Path, stereo: np.ndarray) -> None:
+    data = stereo.astype("<f4").tobytes()
+    frame = 2 * 4
+    # A WAV header for 32-bit float (format 3), which the wave module can't write: a stem
+    # can pass full scale, and whole numbers would clip it.
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        *(b"RIFF", 36 + len(data), b"WAVE"),
+        *(b"fmt ", 16, 3, 2, SPLIT_RATE, SPLIT_RATE * frame, frame, 32),
+        *(b"data", len(data)),
+    )
+    path.write_bytes(header + data)
+
+
+def with_stems(mix: Mix, split: Split, work: Path) -> Mix:
+    gains = _band_gains(split, mix)
+    layers = []
+    for number, layer in enumerate(mix.layers):
+        if layer.asked.stem:
+            name, stem, start, end = _wanted_of(layer)
+            file = work / f"layer-{number}.wav"
+            _write_float_wav(file, split.samples(name, stem, start, end))
+            piece = replace(layer.piece, gain_db=gains.get(number, layer.piece.gain_db))
+            layer = layer._replace(
+                piece=piece,
+                file=file,
+                file_start=round(start * SPLIT_RATE) / SPLIT_RATE,
+            )
+        layers.append(layer)
+    return mix._replace(layers=layers, parts=[_part(layer) for layer in layers])
 
 
 def _cut_words(layer: PlacedLayer, words: TimedWords) -> list[str]:
@@ -341,6 +484,8 @@ def _sung_over(
     mix: Mix,
     sung: list[list[Span] | None],
 ) -> dict[str, Seconds] | None:
+    if not _has_voice(mix.layers[number].asked.stem):
+        return {}
     mine = sung[number]
     beside: dict[str, list[Span]] = {}
     for other, layer in enumerate(mix.layers):
@@ -360,6 +505,14 @@ def _layer_name(number: int, mix: Mix) -> str:
     return f"Layer {number + 1} ({mix.layers[number].asked.song})"
 
 
+def _key_move_fix(stem: Stem | None) -> str | None:
+    if _has_voice(stem):
+        return "move it less"
+    if stem in ("music", "drums"):
+        return "move music_without_drums, and lay drums beside it without semitones"
+    return None
+
+
 def _layer_warnings(
     name: str, check: dict[str, Any], limits: CheckSettings
 ) -> list[str]:
@@ -369,10 +522,10 @@ def _layer_warnings(
             f"{name} changes tempo by {check['tempo_change']:+g} %. "
             "Fix: a tempo nearer to this song's, or a song of a closer tempo"
         )
-    if abs(check["semitones"]) > limits.mix_key_move:
-        found.append(
-            f"{name} moves by {check['semitones']:+d} semitones. Fix: move it less"
-        )
+    if abs(check["semitones"]) > limits.mix_key_move and (
+        fix := _key_move_fix(check["stem"])
+    ):
+        found.append(f"{name} moves by {check['semitones']:+d} semitones. Fix: {fix}")
     if (check["beats_off"] or 0) > limits.mix_beats_off:
         found.append(
             f"{name} is {check['beats_off']:g} s off the grid from "
@@ -411,21 +564,29 @@ def mix_checks(
     words: dict[str, TimedWords | None],
     limits: CheckSettings,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    sung = []
+    sung: list[list[Span] | None] = []
     for layer in mix.layers:
         timed = words[layer.asked.song]
+        if not _has_voice(layer.asked.stem):
+            sung.append([])
+            continue
         sung.append(None if timed is None else _sung_in_mix(layer, timed))
     checks, warnings = [], []
     for number, layer in enumerate(mix.layers):
         timed = words[layer.asked.song]
         off = _beats_off(layer, mix, heard_beats)
+        if not _has_voice(layer.asked.stem):
+            cut_words: list[str] | None = []
+        else:
+            cut_words = None if timed is None else _cut_words(layer, timed)
         check = {
             "song": layer.asked.song,
+            "stem": layer.asked.stem,
             "tempo_change": mix.parts[number].tempo_change,
             "semitones": layer.asked.semitones,
             "beats_off": off and off[0],
             "beats_off_at": off and off[1],
-            "cut_words": None if timed is None else _cut_words(layer, timed),
+            "cut_words": cut_words,
             "sung_over": _sung_over(number, mix, sung),
         }
         checks.append(check)

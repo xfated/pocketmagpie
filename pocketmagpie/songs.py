@@ -72,7 +72,10 @@ from pocketmagpie.song_mix import (
     mix_filter,
     plan_mix,
     read_mix,
+    wanted_stems,
+    with_stems,
 )
+from pocketmagpie.song_stems import SongSound, split
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.loudness import LOUDNESS_METER, measured_loudness
 from pocketmagpie.state import (
@@ -80,6 +83,7 @@ from pocketmagpie.state import (
     VIDEO,
     CheckSettings,
     Folder,
+    HealthSettings,
     Seconds,
     State,
     UserError,
@@ -501,6 +505,7 @@ def _sources(
 
 def _keep_blend(
     pieces: list[Piece],
+    inputs: list[str | Path],
     graph: str,
     records: dict[str, KeptSong],
     parts: list[JoinedPart],
@@ -511,7 +516,6 @@ def _keep_blend(
     fields = joined_rights([records[piece.asked.name] for piece in pieces])
     with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
         flac = Path(work).resolve() / "song.flac"
-        inputs = [arg for piece in pieces for arg in ("-i", piece.source.path)]
         run_tool(
             "ffmpeg",
             *inputs,
@@ -551,8 +555,9 @@ def join_songs(
     paths, records = _read_songs(names)
     sources = _sources(paths, records, match_level and len(names) > 1)
     plan = plan_join(asked, sources, fade_beats)
+    inputs = [arg for piece in plan.pieces for arg in ("-i", piece.source.path)]
     return _keep_blend(
-        plan.pieces, join_filter(plan), records, plan.parts, new_name, "join"
+        plan.pieces, inputs, join_filter(plan), records, plan.parts, new_name, "join"
     )
 
 
@@ -577,7 +582,23 @@ def _timed_words(lyrics: Lyrics | None) -> TimedWords | None:
     ]
 
 
-def mix_songs(text: str, *, new_name: str | None, limits: CheckSettings) -> Mixed:
+def _songs_to_split(
+    paths: dict[str, Path], records: dict[str, KeptSong]
+) -> dict[str, SongSound]:
+    return {
+        name: SongSound(paths[name], record.sound_hash, record.cut_from_hash)
+        for name, record in records.items()
+    }
+
+
+def mix_songs(
+    text: str,
+    *,
+    new_name: str | None,
+    limits: CheckSettings,
+    folder: Folder | None,
+    health: HealthSettings,
+) -> Mixed:
     songs.refuse_linked()
     if new_name is not None:
         songs.check_name(new_name)
@@ -585,14 +606,19 @@ def mix_songs(text: str, *, new_name: str | None, limits: CheckSettings) -> Mixe
     names = list(dict.fromkeys(layer.song for layer in asked.layers))
     paths, records = _read_songs(names)
     mix = plan_mix(asked, _sources(paths, records, len(names) > 1))
-    made = _keep_blend(
-        [layer.piece for layer in mix.layers],
-        mix_filter(mix),
-        records,
-        mix.parts,
-        new_name,
-        "mix",
-    )
+    with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
+        if wanted := wanted_stems(mix):
+            found = split(folder, wanted, _songs_to_split(paths, records), health)
+            mix = with_stems(mix, found, Path(work).resolve())
+        made = _keep_blend(
+            [layer.piece for layer in mix.layers],
+            [arg for layer in mix.layers for arg in ("-i", layer.file)],
+            mix_filter(mix),
+            records,
+            mix.parts,
+            new_name,
+            "mix",
+        )
     words = {name: _timed_words(record.lyrics) for name, record in records.items()}
     checks, warnings = mix_checks(mix, read_kept(made.path).beats, words, limits)
     return Mixed(made, round(60 / mix.beat, 2), checks, warnings)
