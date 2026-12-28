@@ -833,8 +833,10 @@ def _video_copy(
         zoned=graded.zoned,
     )
     # Files can state a length for the last picture that ends before its frame in the
-    # copy. ffmpeg's fps filter then drops it.
-    last_picture_held = f"tpad=stop_duration={2 / fps:.6f}:stop_mode=clone,"
+    # copy. ffmpeg's fps filter then drops it. tpad's own frames last at least one at the
+    # nominal rate, but H.264 can state a lower rate, at which a stop_duration rounds to 0.
+    filmed_frames_in_one_of_the_copy = math.ceil(video.nominal_fps / fps)
+    last_picture_held = f"tpad=stop={filmed_frames_in_one_of_the_copy}:stop_mode=clone,"
     filters = (
         f"{last_picture_held}{filters}{OUT},setparams={BT709_LIMITED},"
         "tpad=stop=-1:stop_mode=clone"

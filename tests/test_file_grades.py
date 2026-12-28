@@ -464,15 +464,20 @@ def test_a_copy_has_a_frame_for_a_last_picture_stated_too_short(monkeypatch):
     assert file_grades.copy_timing(ends_early, Path("v.mp4")) == (60, 31)
 
 
-def test_a_slow_time_lapse_keeps_a_last_picture_stated_too_short(tmp_path):
+@pytest.mark.parametrize(
+    ("nominal", "stated_in_h264"), [(2, 2), (240, 30)], ids=["time lapse", "burst"]
+)
+def test_a_last_picture_stated_too_short_is_kept(tmp_path, nominal, stated_in_h264):
+    greys = f"color=s=64x36:r={nominal}:d={10 / nominal},format=gray,geq=lum='20+20*N'"
+    short_last = f"setts=duration=1,h264_metadata=tick_rate={2 * stated_in_h264}"
     ffmpeg(
-        *("-f", "lavfi", "-i", "color=s=64x36:r=2:d=5,format=gray,geq=lum='20+20*N'"),
-        *("-vf", "select='not(eq(n,3)+eq(n,6))',settb=1/120", "-fps_mode", "vfr"),
-        *("-enc_time_base", "1/120", "-pix_fmt", "yuv420p", "-bf", "0"),
-        *("-bsf:v", "setts=duration=1", tmp_path / "lapse.mp4"),
+        *("-f", "lavfi", "-i", greys, "-fps_mode", "vfr"),
+        *("-vf", "select='not(eq(n,3)+eq(n,6))',settb=1/960"),
+        *("-enc_time_base", "1/960", "-pix_fmt", "yuv420p", "-bf", "0"),
+        *("-bsf:v", short_last, tmp_path / "short.mp4"),
     )
-    assert read_video(tmp_path / "lapse.mp4").nominal_fps == 2
-    clip = scanned(tmp_path)["lapse.mp4"]
+    assert read_video(tmp_path / "short.mp4").nominal_fps == nominal
+    clip = scanned(tmp_path)["short.mp4"]
     graded({clip: {}})
     copy = pmag("grades", "export")["made"][clip]
     before, last = frames_of(copy, 64, 36)[-2:].mean((1, 2, 3))
