@@ -512,8 +512,8 @@ def test_contact_sheets(folder, monkeypatch):
     path = folder.analysis / "shots.json"
     path.write_text(json.dumps({"shots": shots, "lengths": {}}))
     levels, picture = sheet("--top", "3")
-    # There is nothing at 9 s, so the last one shows the start.
-    assert levels == pytest.approx([65, 130, 20, 0], abs=3)
+    # There is nothing at 9 s, so the third one shows the clip's last frame.
+    assert levels == pytest.approx([65, 130, 109, 0], abs=3)
     assert picture[:20, :300].max() > 200  # The number, the shot and its score.
     assert picture[300, 5].max() < 5  # All of the tall picture, with black beside it.
 
@@ -1293,21 +1293,6 @@ def test_a_move_is_drawn_inside_its_shot_and_leaves_other_shots_alone(
     assert (moved[:15] == plain[:15]).all()
     assert abs(moved[15:24] - plain[15:24]).max() <= 1
     assert moved[24:].mean() < plain[24:].mean() * 0.8
-
-
-def test_a_frame_after_the_end_of_a_short_clip_is_read_from_the_start(monkeypatch):
-    calls = []
-
-    def fake(*args):
-        calls.append(args)
-        return b"" if len(calls) == 1 else bytes(2 * 3 * 3)
-
-    monkeypatch.setattr(sheets, "run_tool", fake)
-    picture = sheets.first_frame(Path("v.mp4"), 1.5, ["-vf", "x"], (3, 2))
-    assert picture.shape == (2, 3, 3)
-    assert calls[0][:4] == ("ffmpeg", "-ss", "1.500000", "-i")
-    assert calls[1][:3] == ("ffmpeg", "-i", Path("v.mp4"))
-    assert "-ss" not in calls[1]
 
 
 def test_a_stalled_shot_is_not_tried_again_from_the_start_of_its_file(tmp_path):

@@ -72,6 +72,7 @@ def test_each_subagent_keeps_the_kit_limits(agent):
         "movie-planner": "movie",
         "movie-reviewer": "movie",
         "builder": "explore",
+        "color-grader": "color-grader",
         "reviewer": "judge-draft",
         "viewer": "judge-draft",
     }
@@ -329,7 +330,9 @@ def test_each_motion_style_has_a_recipe_that_build_reads(library):
 
 
 def test_the_grading_recipes_are_zones_that_an_edit_takes():
-    text = (SKILLS / "grade/SKILL.md").read_text()
+    text = "".join(
+        page.read_text() for page in sorted((SKILLS / "color-grader").glob("*.md"))
+    )
     recipes = re.findall(r"`(\[\{.+?\}\])`", text)
     assert len(recipes) >= 6
     for recipe in recipes:
@@ -337,7 +340,7 @@ def test_the_grading_recipes_are_zones_that_an_edit_takes():
 
 
 def test_the_making_of_recipes_are_ones_that_an_edit_takes():
-    text = (SKILLS / "grade/making-of.md").read_text()
+    text = (SKILLS / "color-grader/making-of.md").read_text()
     recipes = re.findall(r"`(\{\".+?\})`", text)
     beats = Beats([BEAT_SECONDS * number for number in range(40)], fps=30, steps=2)
     assert len(recipes) >= 4
@@ -565,7 +568,7 @@ def test_the_kit_places_one_magpie_only_when_the_user_has_it_on():
 
 
 def test_the_folder_grading_example_is_one_that_grades_set_reads():
-    text = (SKILLS / "grade-folder/SKILL.md").read_text()
+    text = (SKILLS / "color-grader/folder.md").read_text()
     [example] = re.findall(r"pmag grades set '(\{.+?\})' --json", text)
     entries = json.loads(example)
     assert {} in entries.values()

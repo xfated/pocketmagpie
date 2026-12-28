@@ -120,7 +120,8 @@ The values here are made up. Only the keys are fixed.
   held together the same. It lines up what is far away. Things close to the camera still shift
   when it was carried along.
 - `grade` and `zones` colour a shot, whole or only a part of it, such as a ray of light or
-  everything around it. Use the grade skill for both, and for the look of the whole reel: grade
+  everything around it. A `color-grader` subagent sets both and the look of the whole reel
+  (the color-grader skill): give it the user's words, the plan's id and the workflow, and judge what it made. Grade
   before the first draft render, because a draft without its look can't be judged.
 - `then` is how the shot goes into the next one: `{"transition": "<name>", "length": <seconds>,
   "settings": {...}}`, with a name from `pmag transitions`. Take the one the plan describes. Left out,
@@ -282,7 +283,7 @@ or any title, name or date, with the `text` effect: `pmag effects text` lists it
    `zoom`. `framing.fit_scale` makes fitted shots smaller, so that what is behind shows all
    round, `framing.fit_round` rounds their corners and `framing.fit_soft` softens their
    edge (see the effects skill, **Rounded frame**).
-2. Grade every shot and give the reel its look (grade), if that isn't done.
+2. Grade every shot and give the reel its look (color-grader), if that isn't done.
 3. **Get the hard moves right before the first draft.** A hard move is any join that isn't a plain cut, mix or
    dip (a cut with short effects at it isn't plain), any cut-out that lands or leaves, the opening
    and the ending. Make and check their cut-outs first (effects, `cut-outs.md`). Skip this step for the rough drafts of explore: render those
