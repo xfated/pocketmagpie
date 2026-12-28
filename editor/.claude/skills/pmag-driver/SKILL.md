@@ -59,6 +59,7 @@ A folder can hold several videos from the same clips, one workflow each. Read
 | -- | -- |
 | Understand what the user needs | brief |
 | A finished video from one request, with one stop at most | one-pass |
+| A video like a short film, a movie or a music video (the brief's `director` is `movie`) | movie |
 | Follow the inspiration video, and compare each draft with it (`pmag reference <name> --draft`) | follow-reference |
 | The user says "get creative", or that an idea or draft is too safe | get-creative |
 | Learn what each clip offers | study-clips |
