@@ -130,7 +130,7 @@ from pocketmagpie.to_fix import Brightness, CheckEntry, optional_notes, to_fix
 from pocketmagpie.tools import ToolError, one_of_the_frames, run_tool
 from pocketmagpie.vet import Place, Vetted, note_shown, vetted
 from pocketmagpie.windows import plan, shot_frames
-from pocketmagpie.zones import CHANGES_NOTHING, Filmed, lost_share, missing_cut_outs
+from pocketmagpie.zones import Filmed, lost_share, missing_cut_outs
 
 if TYPE_CHECKING:
     from pocketmagpie.piece_landings import Landings
@@ -2045,17 +2045,16 @@ def ungraded_reel(cut: Revision) -> Revision:
     return cut.model_copy(update={"settings": settings})
 
 
-def _with_neutral_zones[Shown: (Clip, Inset)](shown: Shown) -> Shown:
-    zones = [zone.model_copy(update=CHANGES_NOTHING) for zone in shown.zones]
-    return shown.model_copy(update={"grade": Grade(), "zones": zones})
+def _without_grade_and_zones[Shown: (Clip, Inset)](shown: Shown) -> Shown:
+    return shown.model_copy(update={"grade": Grade(), "zones": []})
 
 
 def _without_grades_and_effects(cut: Revision, removed: Collection[str]) -> Revision:
     plain = ungraded_reel(cut)
     return plain.model_copy(
         update={
-            "clips": [_with_neutral_zones(clip) for clip in cut.clips],
-            "insets": [_with_neutral_zones(inset) for inset in cut.insets],
+            "clips": [_without_grade_and_zones(clip) for clip in cut.clips],
+            "insets": [_without_grade_and_zones(inset) for inset in cut.insets],
             "effects": [use for use in cut.effects if use.effect not in removed],
         }
     )
