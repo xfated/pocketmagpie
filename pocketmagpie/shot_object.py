@@ -92,6 +92,8 @@ def clip_of_inset(inset: Inset) -> Clip:
             "steady": inset.steady,
             "moves": inset.moves,
             "gamma": inset.gamma,
+            "grade": inset.grade,
+            "zones": inset.zones,
         }
     )
 

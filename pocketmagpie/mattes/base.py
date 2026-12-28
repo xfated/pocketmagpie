@@ -27,6 +27,7 @@ UNSAVED_DEFAULTS: dict[str, Any] = {
     "reverse": False,
     "sequence": [],
     "together": 1,
+    "stretch": 1,
     "strips": 1,
     "strip_share": STRIP_SHARE,
     "layout": "grid",

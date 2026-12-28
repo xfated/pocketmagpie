@@ -123,6 +123,11 @@ class Placed(NamedTuple):
     stop: int
 
 
+class Graded(NamedTuple):
+    grading: str
+    zoned: Zoned | None
+
+
 @dataclass(frozen=True)
 class Scene:
     folder: Folder
@@ -138,6 +143,7 @@ class Scene:
     painted: Callable[[Layer, str, tuple[int, int]], Path] | None = None
     measured: Callable[[Placed], None] | None = None
     inset_layers: Sequence[Layer] = ()
+    zoned_inset: Callable[[Placed, str], Graded] | None = None
 
 
 def placed(layers: Sequence[Layer], first: int, frames: int) -> list[Placed]:
@@ -1804,6 +1810,7 @@ def _prepared(
     look: Look,
     grading: str,
     gamma: colour.Gamma | None,
+    zoned: Zoned | None = None,
 ) -> tuple[str, list[int]]:
     layer = on.layer
     return prepare(
@@ -1820,8 +1827,18 @@ def _prepared(
         layer.inset.moves,
         grading=grading,
         stabilising=layer.stabilising,
+        zoned=zoned,
         whole_picture=bool(layer.inset.paint),
     )
+
+
+def _graded(on: Placed, scene: Scene, label: str) -> Graded:
+    inset = on.layer.inset
+    if inset.zones:
+        assert scene.zoned_inset
+        return scene.zoned_inset(on, label)
+    cache = scene.folder.state / "cache/grades"
+    return Graded(colour.grade_filter(cache, inset.grade, scene.grade), None)
 
 
 def _chain(
@@ -1836,10 +1853,8 @@ def _chain(
     crop = inset.crops.get(scene.format)
     framing = _framing(inset, file, scene, crop, size)
     label = "painted_" if inset.paint else f"inset{number}_"
-    grading = colour.grade_filter(
-        scene.folder.state / "cache/grades", inset.grade, scene.grade
-    )
-    head, inner = _prepared(on, scene, framing, scene.look, grading, inset.gamma)
+    grading, zoned = _graded(on, scene, label)
+    head, inner = _prepared(on, scene, framing, scene.look, grading, inset.gamma, zoned)
     if framing.behind_the_whole_frame:
         mask = corner_mask(
             framing.surround, inner, scene.frame[1], scene.fps, scene.folder.state

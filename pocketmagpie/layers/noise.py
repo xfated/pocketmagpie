@@ -22,9 +22,18 @@ class Toward:
     degrees: float
 
     def over(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        across = math.cos(math.radians(self.degrees))
+        return _zero_to_one(self._turned(x, y)[0])
+
+    def squeezed(
+        self, x: np.ndarray, y: np.ndarray, stretch: float
+    ) -> tuple[np.ndarray, np.ndarray]:
+        along, across = self._turned(x, y)
+        return along / stretch, across
+
+    def _turned(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        right = math.cos(math.radians(self.degrees))
         down = math.sin(math.radians(self.degrees))
-        return _zero_to_one(x * across + y * down)
+        return x * right + y * down, y * right - x * down
 
 
 @dataclass(frozen=True)
@@ -70,15 +79,22 @@ def noise_table(
     rows: int = MATTE_ROWS,
     ramp: Ramp | None = None,
     spread: float = 1,
+    stretch: float = 1,
 ) -> Path:
     columns = plane_width(width, height, rows)
     wanted = [NOISE_VERSION, columns, rows, size, detail, seed, repr(ramp), spread]
+    if stretch != 1:
+        wanted += [stretch]
 
     def made() -> np.ndarray:
-        noise = _equalised(_fractal(columns, rows, size * rows, detail, seed))
+        y, x = np.mgrid[0:rows, 0:columns].astype(float) + 0.5
+        u, v = x, y
+        if stretch != 1:
+            assert isinstance(ramp, Toward)
+            u, v = ramp.squeezed(x, y, stretch)
+        noise = _equalised(_fractal(u, v, size * rows, detail, seed))
         if ramp is None:
             return noise
-        y, x = np.mgrid[0:rows, 0:columns].astype(float) + 0.5
         return _equalised((1 - spread) * ramp.over(x, y) + spread * noise)
 
     return _table(cache, short_fingerprint(wanted, 16), made)
@@ -104,10 +120,9 @@ def _equalised(values: np.ndarray) -> np.ndarray:
 
 
 def _fractal(
-    columns: int, rows: int, cell: float, detail: float, seed: int
+    x: np.ndarray, y: np.ndarray, cell: float, detail: float, seed: int
 ) -> np.ndarray:
     chance = np.random.default_rng(seed)
-    y, x = np.mgrid[0:rows, 0:columns].astype(float) + 0.5
     cell = max(SMALLEST_CELL, cell)
     bend = detail * WARP * cell
     x, y = (

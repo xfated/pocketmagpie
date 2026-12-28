@@ -4916,9 +4916,10 @@ def scene_light_(
     inset was filmed in with the whole picture of every shot under it, at 3 moments of
     each, and changes nothing. grade replaces the inset's grade in pmag build. It is a
     full match, so scale it down when it goes too far. filmed and scene are numbers of
-    pmag scopes: filmed without the inset's grade, scene with the grade and zones of the
-    shots, both without the reel's grade and look. over lists those shots. Collages,
-    other insets and effects are not seen. A subject that fills most of its picture
+    pmag scopes: filmed without the inset's grade and zones (its zones are drawn on top
+    of the suggested grade), scene with the grade and zones of the shots, both without
+    the reel's grade and look. over lists those shots. Collages, other insets and
+    effects are not seen. A subject that fills most of its picture
     counts as its light, so trust the eye there.
     """
     found = scene_light.scene_light(announced_folder(), inset)

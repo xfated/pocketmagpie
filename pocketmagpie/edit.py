@@ -357,7 +357,14 @@ class Laid(State):
     grade: Grade = Field(
         default_factory=Grade,
         description="As on a clip, for the inset's own picture; the reel's grade comes "
-        "after it. An inset does not take the grade or zones of a shot of the same clip.",
+        "after it. An inset does not take the grade or zones of a shot of the same clip "
+        "by itself: give it its own.",
+    )
+    zones: Zones = Field(
+        default_factory=list,
+        description="As on a clip, in pmag edit zones: grades for parts of the inset's "
+        "own picture, after its grade and before the reel's. A shape or a key over time "
+        "is in the seconds of the inset's clip. Not with fill.",
     )
     print: Print | None = Field(
         default=None,
@@ -690,6 +697,7 @@ def _printed_inset(
         "paint": inset.paint,
         "outline": inset.outline,
         "grade": inset.grade,
+        "zones": inset.zones,
         "print": inset.print,
         "in_shot": inset.in_shot,
         "made_by": inset.made_by,
@@ -1469,6 +1477,15 @@ def _window_problem(each: Laid) -> str | None:
     return None
 
 
+def _zones_problem(each: Laid, duration: float, photo: bool) -> str | None:
+    if each.zones and each.fill:
+        return (
+            "fill shows a flat colour, so zones would grade nothing that is seen. "
+            "Fix: leave out zones or fill"
+        )
+    return late_problem(each.zones, duration, photo)
+
+
 def _inset(
     each: Laid,
     label: str,
@@ -1509,6 +1526,7 @@ def _inset(
         or _outline_problem(each)
         or _print_problem(each)
         or _soft_problem(each)
+        or _zones_problem(each, file.video.duration, file.kind == "photo")
     ):
         return refuse(problem)
     each = _held(each, file)
@@ -1584,6 +1602,7 @@ def _inset(
             "paint": each.paint,
             "outline": each.outline,
             "grade": each.grade,
+            "zones": each.zones,
             "print": each.print,
             "in_shot": each.in_shot,
             "made_by": each.made_by,
