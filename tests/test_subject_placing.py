@@ -20,7 +20,7 @@ from pocketmagpie.subject_placing import Entry, Frame, placed
 
 SIZES = [(3840, 2160), (1080, 1920), (1440, 1080)]
 SHAPES = [9 / 16, 16 / 9, 4 / 5]
-SHAPES_OF_THE_PICTURE = [(size, shape) for size in SIZES for shape in SHAPES]
+SIZES_AND_SHAPES = [(size, shape) for size in SIZES for shape in SHAPES]
 
 
 def frame(size=(1920, 1080), shape=9 / 16):
@@ -90,7 +90,7 @@ def line_in_the_frame(on, made, line):
     return crossing, (level + 90) % 180 - 90
 
 
-@pytest.mark.parametrize(("size", "shape"), SHAPES_OF_THE_PICTURE)
+@pytest.mark.parametrize(("size", "shape"), SIZES_AND_SHAPES)
 def test_a_box_lands_where_asked_by_crop_and_by_opening(size, shape):
     on = frame(size, shape)
     box = (0.465, 0.45, 0.03, 0.08)
@@ -148,7 +148,7 @@ def test_the_least_height_it_gives_fits():
     assert not of_box(on, box, least).warnings
 
 
-@pytest.mark.parametrize(("size", "shape"), SHAPES_OF_THE_PICTURE)
+@pytest.mark.parametrize(("size", "shape"), SIZES_AND_SHAPES)
 @pytest.mark.parametrize(
     ("line", "level"),
     [
@@ -201,6 +201,11 @@ def test_a_line_that_would_show_the_edge_is_refused():
 def test_a_steep_line_that_leaves_the_picture_before_the_middle_is_refused():
     with pytest.raises(UserError, match="can't cross the frame"):
         of_line(frame((1080, 1920)), ((0, 0.0312), (0.05, 0.0031)), y=0.1)
+
+
+def test_a_steep_line_that_keeps_its_angle_is_refused_when_it_leaves_the_picture():
+    with pytest.raises(UserError, match="can't cross the frame"):
+        of_line(frame(), ((0.5, 0.2), (0.6, 0.8)), level=73.5, y=0, across=0.2)
 
 
 def test_a_large_inset_can_have_its_middle_far_outside_the_frame():

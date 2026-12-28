@@ -11,8 +11,8 @@ from pocketmagpie.cutouts import (
     last_picture,
     load_saved,
     proxy_rate,
-    rounded,
     saved_cutouts,
+    span_of_picture,
 )
 from pocketmagpie.edit import wrong_fields
 from pocketmagpie.framing import MOST_ZOOM, Box, Crop, view
@@ -37,7 +37,7 @@ OFF_WORTH_SAYING = 0.005
 AT_THE_EDGE = 0.002
 OUTSIDE_FROM_ROUNDING = 1e-4
 NO_TURN_DEGREES = 0.05
-UPRIGHT_DEGREES = 1
+UPRIGHT_DEGREES = 10
 SIDES = ("left", "top", "right", "bottom")
 
 Line = tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction]]
@@ -219,8 +219,8 @@ def _wrong_with_line(entry: Entry, line: Line) -> list[str]:
         found.append("inset is not for a line. Fix: leave inset out")
     if abs(_within_a_quarter_turn(entry.level or 0)) > 90 - UPRIGHT_DEGREES:
         found.append(
-            "a line that ends up upright never crosses the middle of the frame. "
-            "Fix: give a level further from 90"
+            "a line that ends up nearly upright has no clear place where it crosses "
+            f"the middle. Fix: give a level {UPRIGHT_DEGREES} or more away from 90"
         )
     return found
 
@@ -242,8 +242,7 @@ def _box_of_cut_out(folder: Folder, file: File, entry: Entry) -> Box | None:
         saved_cutouts(
             folder,
             entry.clip,
-            rounded(first / rate),
-            rounded((first + 1) / rate),
+            *span_of_picture(first, rate),
             entry.cut_out.target,
             afterwards="run this again",
         )
@@ -537,15 +536,15 @@ def _placed_line(frame: Frame, line: Line, entry: Entry) -> Placed:
     centre = turned.centre(seen_size)
     at_x, at_y = centre[0] / clip_size[0], centre[1] / clip_size[1]
     wide, high = turned.extents(seen_size)
-    crops = None
-    if not rotation:
-        crops = Crop(x=_round(at_x), y=_round(at_y), zoom=zoom)
     half = wide / 2 / clip_size[0], high / 2 / clip_size[1]
     if not all(
         reach - OUTSIDE_FROM_ROUNDING <= at <= 1 - reach + OUTSIDE_FROM_ROUNDING
         for at, reach in zip((at_x, at_y), half, strict=True)
     ):
         raise _no_place_for_the_line(y)
+    crops = None
+    if not rotation:
+        crops = Crop(x=_round(at_x), y=_round(at_y), zoom=zoom)
     return Placed(
         crops=crops,
         opening=_opening(frame, (at_x, at_y), zoom, half, rotation),

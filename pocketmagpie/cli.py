@@ -4951,8 +4951,9 @@ def place_(
     For each entry and format of the project: crops to paste into the shot (left out
     when the picture must be turned), opening (a crop and a frame move that show the
     same, for a view that opens or pushes later), shown (where it really ends up),
-    pixels of the clip that are seen (few look soft) and warnings. If any entry is
-    wrong, every problem is listed and nothing is given.
+    pixels of the clip that are seen (few look soft) and warnings. An inset gets box
+    in place of crops and opening. If any entry is wrong, every problem is listed and
+    nothing is given.
 
     A head at the same place in a run of shots:
 
