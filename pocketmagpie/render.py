@@ -947,7 +947,8 @@ def _segments_of_the_reel(
         if number in reel_plan.windows:
             window = partial(reel_plan.window_segment, number, make)
             parts.append(_Part(window, len(reel_plan.window_frames(number))))
-    return _all_prepared(parts)
+    with _naming_every_missing_cut_out() as going_on_past_cut_outs:
+        return _all_prepared(parts, going_on_past_cut_outs)
 
 
 class _Part[Made](NamedTuple):
@@ -1089,12 +1090,12 @@ def _naming_every_missing_cut_out() -> Iterator[
         raise CutoutNotReady("\n".join([*not_ready, by_itself]))
 
 
-def _all_prepared[Made](parts: Sequence[_Part[Made]]) -> list[Made]:
+def _all_prepared[Made](
+    parts: Sequence[_Part[Made]],
+    going_on_past_cut_outs: Callable[[], AbstractContextManager[None]],
+) -> list[Made]:
     made = []
-    with (
-        _naming_every_missing_cut_out() as going_on_past_cut_outs,
-        _prepared_at_once(parts) as prepared,
-    ):
+    with _prepared_at_once(parts) as prepared:
         for made_of in prepared:
             with going_on_past_cut_outs():
                 made.append(made_of())
@@ -1119,14 +1120,22 @@ def reel_frames(
     wanted = sorted(set(frames))
     parts: list[_Part[dict[int, Still]]] = []
     found: dict[int, Still] = {}
-    with _segments_in_parallel(folder) as make:
+    with (
+        _naming_every_missing_cut_out() as going_on_past_cut_outs,
+        _segments_in_parallel(folder) as make,
+    ):
         for number in range(len(cut.clips)):
             for piece in reel_plan.pieces_of_shot(number):
                 span = range(piece.first, piece.first + piece.frames)
                 if here := [frame for frame in wanted if frame in span]:
                     stills = partial(
                         _stills_of_piece,
-                        *(reel_plan, number, piece, here, make, shared_with_drafts),
+                        reel_plan,
+                        number,
+                        piece,
+                        here,
+                        make,
+                        shared_with_drafts,
                     )
                     parts.append(_Part(stills, piece.frames))
             if number in reel_plan.windows:
@@ -1134,7 +1143,7 @@ def reel_frames(
                 if here := [frame for frame in wanted if frame in span]:
                     stills = partial(_stills_of_window, reel_plan, number, here, make)
                     parts.append(_Part(stills, len(span)))
-        for stills_of_part in _all_prepared(parts):
+        for stills_of_part in _all_prepared(parts, going_on_past_cut_outs):
             found |= stills_of_part
     return found
 

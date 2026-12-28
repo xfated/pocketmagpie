@@ -1,6 +1,7 @@
 import math
 import os
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import partial
@@ -232,6 +233,40 @@ def test_shots_looked_at_are_prepared_at_once(folder, monkeypatch):  # noqa: F81
         folder, load_revision(folder), "reels_vertical", one_of_each_shot
     )
     assert sorted(stills) == one_of_each_shot
+
+
+def test_a_missing_cut_out_lets_the_other_shots_be_saved(
+    folder,  # noqa: F811
+    monkeypatch,
+):
+    monkeypatch.setattr("os.cpu_count", lambda: 1)
+    build_two_shots(folder, monkeypatch)
+    stills_of_piece, play_into = render._stills_of_piece, render._play_into
+    asked_for = []
+
+    def second_has_no_cut_out(reel_plan, number, *given):
+        if number == 1:
+            raise cutouts.CutoutNotReady("c002 has no cut-out")
+        stills = stills_of_piece(reel_plan, number, *given)
+        asked_for.extend(each.video for each in stills.values())
+        return stills
+
+    def slowly(*given):
+        time.sleep(0.5)
+        return play_into(*given)
+
+    monkeypatch.setattr(render, "_stills_of_piece", second_has_no_cut_out)
+    monkeypatch.setattr(render, "_play_into", slowly)
+    two_of_the_first_shot = [3, 12]
+    with pytest.raises(cutouts.CutoutNotReady):
+        render.reel_frames(
+            folder,
+            load_revision(folder),
+            "reels_vertical",
+            [*two_of_the_first_shot, 25],
+        )
+    assert len(set(asked_for)) == 2
+    assert all(video.exists() for video in asked_for)
 
 
 def test_the_memory_of_linux_is_what_the_machine_has():
