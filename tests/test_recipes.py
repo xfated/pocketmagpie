@@ -2,6 +2,7 @@ import hashlib
 import json
 import shutil
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -14,6 +15,7 @@ from pocketmagpie.assemble import Edit, Head, load_revision, revision_path
 from pocketmagpie.cli import app
 from pocketmagpie.collage import Collage
 from pocketmagpie.insets import Inset, InsetBox
+from pocketmagpie.presets import FORMATS_NEWER_THAN_SAVED_DRAFTS
 from pocketmagpie.recipes import Known, Recipe, recipes_folder
 from pocketmagpie.song import song_path
 from pocketmagpie.state import FolderSettings, UserError, open_folder
@@ -76,6 +78,16 @@ def test_a_draft_render_writes_a_recipe_of_the_video_its_inputs_and_the_cut(
     assert recipe.presets["draft"]["long_edge"] == 512
     assert recipe.render_fingerprints["revision"]
     assert recipe.environment.ffmpeg not in ("", "missing")
+
+
+def test_a_recipe_records_a_newer_format_only_when_its_video_uses_it(folder, video):
+    newer = set(FORMATS_NEWER_THAN_SAVED_DRAFTS)
+    assert not newer & set(kept(folder, video).presets["formats"])
+    pmag("set", "formats=landscape_3x2")
+    [made] = pmag("render", "--draft")["files"]
+    recorded = kept(folder, Path(made)).presets["formats"]
+    assert newer & set(recorded) == {"landscape_3x2"}
+    assert recipes.preset_differences(folder, kept(folder, Path(made))) == []
 
 
 def test_recipe_show_and_list_name_the_video(folder, video):

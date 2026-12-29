@@ -3,16 +3,16 @@ import json
 import cv2
 import numpy as np
 import pytest
-from helpers import build_two_shots, make_trip, pmag
+from helpers import build_two_shots, make_trip, pmag, presets_print_without_additions
 from typer.testing import CliRunner
 
 from pocketmagpie import signoff
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.presets import CardBackground, CardLook, presets
+from pocketmagpie.presets import CardBackground, CardLook
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render, render_inputs
-from pocketmagpie.state import FolderSettings, config, fingerprint, open_folder
+from pocketmagpie.state import FolderSettings, config, open_folder
 from pocketmagpie.tools import run_tool
 
 SMALL = {
@@ -75,11 +75,8 @@ def test_it_is_off_and_adds_nothing(renders):
     folder = open_folder(renders)
     pmag("signoff", "--no-end-card")
     inputs = render_inputs(folder, load_revision(folder))
-    without = presets(folder).model_dump(
-        exclude={"proxy", "graded_copy", "signoff", "magpie"}
-    )
     assert "signoff" not in inputs
-    assert inputs["presets"] == fingerprint(without)
+    assert inputs["presets"] == presets_print_without_additions(folder)
 
 
 def test_the_end_card_follows_an_unchanged_edit(renders):

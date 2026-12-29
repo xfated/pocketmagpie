@@ -4,9 +4,14 @@ The spec lives in Linear, in the [PocketMagpie spec](https://linear.app/xfated/d
 document and its numbered pages. For each issue, read section 1 and the
 sections the issue names. Each kind of work has a skill in `.claude/skills/` that runs in its own subagent.
 For an issue: `track-issue`, `write-issue-plan`, `build-issue`, then `review-logic` and
-`review-simplicity` until both find nothing, then `track-issue` again. What people see also needs
-both design reviews, and an effect starts with `propose-effect`. A new rule for one kind of work goes
+`review-simplicity` until they find nothing, then `track-issue` again. New, changed or removed tests also need
+`review-tests`, what people see needs both design reviews, and an effect starts with `propose-effect`. A new rule for one kind of work goes
 into its skill, not here.
+
+Work side by side: start everything that doesn't wait on something else in one message. That goes for issues, for parts
+of a build that touch different files (each in its own git worktree and branch, merged into the issue's branch before the
+reviews) and for all reviews of a round. Fix the findings of a round together. PocketMagpie's full tests run on GitHub
+after merges, never in a session.
 
 - Never add a spec, design doc or plan to the repo, and never
   open a PR that only changes the spec: edit the Linear page instead. `README.md` is
@@ -35,7 +40,7 @@ into its skill, not here.
   most 3 times the work and 3.5 times the memory of a plain clip. Fix a slow one instead of raising its limit in
   `scripts/effect_speed.py`: draw what stands still once, and only what is seen.
 - After changing a command, run `pmag docs --for-editor`, update the affected editor skills
-  and run the editor kit tests (once task 40 has added them).
+  and run `tests/test_docs.py` and `tests/test_editor*.py`.
 - Before the user sees a sample, a demo or a new effect, let the `structure-first-editor` subagent judge it, beside
   example edits when there are any, and fix what it finds.
 - `editor/` holds instructions for editor sessions only. Never put builder rules there.
