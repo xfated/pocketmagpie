@@ -75,8 +75,8 @@ ground, such as sky to sea, so check it there.
   colour, one leading colour or returning accent that is really in the clips, one kind of lettering, one way of moving, such as hard and
   square or long and gliding. Say what brings in the shots furthest from it. Shots needn't match exactly, they should flow: each picture's light and
   colour lead to the next, and a clear change is for the moment the idea changes.
-- **Light leads the eye** to what is brightest or most colourful. Letting the rest go darker and calmer frees a subject, often more truly than a
-  cut-out, unless the picture is meant to be bright and even. A true black and a true white, with detail in the dark, give body; a grey, milky dark
+- **Light leads the eye** to what is brightest or most colourful, so let the rest go darker and calmer, unless the picture is meant to be bright
+  and even. That frees a subject, often more truly than a cut-out. A true black and a true white, with detail in the dark, give body; a grey, milky dark
   looks like a phone clip. Push it past what real light could do, above all on skin and well-known things, and people see the grade, not the picture.
 - **One family of layers.** Two or three that return and grow look like one hand. A new trick each time looks like a demo.
 - **Loud needs quiet.** A layer that lands, a foot that strikes or a ground that changes does so on one of the `hits`, and a hit is only as
