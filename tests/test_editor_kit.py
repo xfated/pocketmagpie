@@ -21,6 +21,7 @@ from pocketmagpie.question_media import checked_draft
 from pocketmagpie.song import Beats
 from pocketmagpie.sound import make
 from pocketmagpie.sound.levels import Mix
+from pocketmagpie.state import Director
 from pocketmagpie.transitions.base import Then
 from pocketmagpie.windows import plan
 
@@ -70,6 +71,7 @@ def test_each_subagent_keeps_the_kit_limits(agent):
         "planner": "pitch",
         "editing-planner": "pitch",
         "movie-planner": "movie",
+        "ad-planner": "pitch",
         "movie-reviewer": "movie",
         "builder": "explore",
         "color-grader": "color-grader",
@@ -81,6 +83,18 @@ def test_each_subagent_keeps_the_kit_limits(agent):
 
 def kit_text(path):
     return " ".join((ROOT / "editor" / path).read_text().split())
+
+
+def test_every_place_that_picks_a_planner_knows_each_director():
+    skills = ("pitch", "explore", "one-pass")
+    paths = ["CLAUDE.md", *(f".claude/skills/{skill}/SKILL.md" for skill in skills)]
+    for director in set(Director) - {Director.story_first}:
+        assert f"--director {director}`" in kit_text(".claude/skills/brief/SKILL.md")
+        planner = f"{director.removesuffix('_first')}-planner"
+        assert (ROOT / f"editor/.claude/agents/{planner}.md").exists()
+        for path in paths:
+            assert f"`{director}`" in kit_text(path), (path, director)
+            assert f"`{planner}`" in kit_text(path), (path, planner)
 
 
 def test_the_queue_recipe_is_in_study_clips_and_the_driver_points_to_it():

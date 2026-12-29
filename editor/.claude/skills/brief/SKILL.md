@@ -27,11 +27,13 @@ already said:
 3. **Is there a video you'd like this to feel like?** And if there is, how closely to follow it.
 4. **Which director?** "Story first" tells a story with their best shots and a few big moments. "Editing first"
    runs one editing idea through the whole video, so that the edit itself impresses. "Short film or music video" (`movie`) makes something catchy of it:
-   one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. Suggest the one that suits
-   their words. Without an answer it is story first.
+   one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "Like a great ad" (`ad`) makes their trip or race look as big as
+   a great sports ad: one idea from their own clips, in strong, simple pictures, such as two moments side by side or one runner on a plain
+   background. Nothing is sold. Suggest the one that suits their words. Without an answer it is story first.
 
 Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with
-`--director story_first`, `--director editing_first` or `--director movie`. The first two have no default: ask again for every new project.
+`--director story_first`, `--director editing_first`, `--director movie` or `--director ad`. The first two have no default: ask again for every new project.
+When they pick `ad`, save in `--mood` what they said about words on screen: "a few words are fine" when they said nothing, or "no words on screen" when they want none.
 With `movie`, say that you will offer up to three stories once you have seen the clips, and agree on one before you build (the movie skill's story.md).
 The director of an earlier video stays saved, so always save it for a new one, also when it is story first. So does its story: empty it with `--story ""`.
 
@@ -101,6 +103,9 @@ Keep asking while an answer would change the pitch. Stop when it wouldn't.
 
 Write the brief in five to eight short lines, with the reference's parts to take, and ask
 "Is this right?" Change it until the user says yes.
+When the director is `ad`, also when they named it before any question, and they haven't said if they want words on screen,
+what you play back has the line
+"A few big words may come on screen. Say so if you'd rather have none."
 
 Once the user says yes, save it with one command (add `--no-one-pass` if the saved brief has
 `one_pass` true):

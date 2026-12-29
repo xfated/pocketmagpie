@@ -54,7 +54,7 @@ run `pmag vet --json` until `left` is 0.
      It has the open comments, the warnings, cuts, words and lettering that differ from
      the reference's (`reference_...`), a song change with nothing on it, a draft that its grading made
      darker (`darker`: lift the reel, or say why this video should be dark), actions cut short,
-     repeated footage (among `optional_notes` when the brief's `director` is `editing_first` or `movie`, who may
+     repeated footage (among `optional_notes` unless the brief's `director` is `story_first`: the others may
      bring a scene back on purpose), and sound effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
      have a reason for it, such as the plan's own choice;
