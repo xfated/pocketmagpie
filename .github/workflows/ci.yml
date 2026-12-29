@@ -44,7 +44,10 @@ jobs:
       - name: Run the pre-commit hooks on every file
         run: uv run --no-sync pre-commit run --all-files
 
+  # They take about 15 minutes, so no pull request waits for them. While they run on main, GitHub keeps
+  # only the newest waiting run, which covers every merge up to then.
   tests:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25 # Longer than time_budget() in tests/conftest.py, plus the setup steps.
     strategy:
@@ -92,16 +95,17 @@ jobs:
       - run: uv run --no-sync python -m scripts.effect_speed
 
   # The check that main requires. GitHub counts a skipped required check as passed, so this
-  # job always runs and fails unless every other job succeeded.
+  # job always runs and fails unless every other job meant for the event succeeded.
   test:
     needs: [checks, tests, effect-speed]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$CHECKS $TESTS $EFFECT_SPEED" = "success success $EXPECTED_EFFECT_SPEED"
+      - run: test "$CHECKS $TESTS $EFFECT_SPEED" = "success $EXPECTED_TESTS $EXPECTED_EFFECT_SPEED"
         env:
           CHECKS: ${{ needs.checks.result }}
           TESTS: ${{ needs.tests.result }}
           EFFECT_SPEED: ${{ needs.effect-speed.result }}
+          EXPECTED_TESTS: ${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
           EXPECTED_EFFECT_SPEED: ${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}

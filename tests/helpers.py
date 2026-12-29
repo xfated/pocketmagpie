@@ -23,10 +23,18 @@ from pocketmagpie.cutouts import (
 )
 from pocketmagpie.layers import text
 from pocketmagpie.looks import Look, record_looks
+from pocketmagpie.presets import FORMATS_NEWER_THAN_SAVED_DRAFTS, presets
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.scan import File, Video, library, scan
-from pocketmagpie.state import Config, Folder, config_path, folder_settings, open_folder
+from pocketmagpie.state import (
+    Config,
+    Folder,
+    config_path,
+    fingerprint,
+    folder_settings,
+    open_folder,
+)
 from pocketmagpie.tools import find_tool, run_tool
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
@@ -188,6 +196,20 @@ def every_page(*args):
         shown.append(result.stdout)
     assert max(map(len, shown)) < 30_000
     return [json.loads(page) for page in shown]
+
+
+def presets_print_without_additions(folder):
+    return fingerprint(
+        presets(folder).model_dump(
+            exclude={
+                "proxy": True,
+                "graded_copy": True,
+                "signoff": True,
+                "magpie": True,
+                "formats": FORMATS_NEWER_THAN_SAVED_DRAFTS,
+            }
+        )
+    )
 
 
 def fails(*args):

@@ -6,7 +6,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from helpers import fails, ffmpeg, pmag, song_and_lengths
+from helpers import (
+    fails,
+    ffmpeg,
+    pmag,
+    presets_print_without_additions,
+    song_and_lengths,
+)
 from typer.testing import CliRunner
 
 from pocketmagpie import effects, recipe_apply, vet
@@ -21,7 +27,7 @@ from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_inputs
 from pocketmagpie.scan import scan
 from pocketmagpie.sheets import review_pack
-from pocketmagpie.state import FolderSettings, UserError, fingerprint, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.tools import run_tool
 
 FPS = 30
@@ -389,10 +395,7 @@ def test_it_is_off_and_the_switch_leaves_a_video_without_one_as_it_is(folder):
     before = inputs(folder)
     pmag("magpie", "--hide")
     assert inputs(folder) == before
-    without = presets(folder).model_dump(
-        exclude={"proxy", "graded_copy", "signoff", "magpie"}
-    )
-    assert before["presets"] == fingerprint(without)
+    assert before["presets"] == presets_print_without_additions(folder)
 
 
 def test_the_switch_shows_it_and_leaves_it_out_without_a_rebuild(folder):

@@ -7,7 +7,12 @@
     "landscape_1080": { "aspect": "16:9", "long_edge": 1920, "fps": 30, "bitrate_mbps": 16, "max_upscale": 1.5 },
     "reels_vertical": { "aspect": "9:16", "long_edge": 1920, "fps": 30, "bitrate_mbps": 16, "max_upscale": 1.5 },
     "feed_portrait": { "aspect": "4:5", "long_edge": 1350, "fps": 30, "bitrate_mbps": 12, "max_upscale": 1.5 },
-    "square": { "aspect": "1:1", "long_edge": 1080, "fps": 30, "bitrate_mbps": 10, "max_upscale": 1.5 }
+    "square": { "aspect": "1:1", "long_edge": 1080, "fps": 30, "bitrate_mbps": 10, "max_upscale": 1.5 },
+    "portrait_3x4": { "aspect": "3:4", "long_edge": 1440, "fps": 30, "bitrate_mbps": 13, "max_upscale": 1.5 },
+    "portrait_2x3": { "aspect": "2:3", "long_edge": 1620, "fps": 30, "bitrate_mbps": 14, "max_upscale": 1.5 },
+    "landscape_3x2": { "aspect": "3:2", "long_edge": 1620, "fps": 30, "bitrate_mbps": 14, "max_upscale": 1.5 },
+    "landscape_4x3": { "aspect": "4:3", "long_edge": 1440, "fps": 30, "bitrate_mbps": 13, "max_upscale": 1.5 },
+    "cinema_21x9": { "aspect": "7:3", "long_edge": 2520, "fps": 30, "bitrate_mbps": 20, "max_upscale": 1.5 }
   },
   "copy": { "bits_per_pixel": 0.2, "jpeg_quality": 95 },
   "audio": { "bitrate_kbps": 256, "loudness_lufs": -14 },
