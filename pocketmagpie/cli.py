@@ -6552,6 +6552,8 @@ def add_a_song(
         say(
             f"{how} the sound {kept.name}. To use it: pmag build, with sounds: [{{...}}]"
         )
+        if not kept.new and (licence, credit, cleared) != (None, None, None):
+            say("What you said about its rights is saved.")
         return
     if kept.new:
         say(f"Kept {kept.name}. To use it: pmag song --kept {kept.name}")
@@ -7150,7 +7152,7 @@ def extract_sound(
         bool,
         typer.Option(
             "--from-song",
-            help="Cut from a kept song, such as its spoken part, of any length.",
+            help="Cut from a kept song, such as its spoken part, up to 10 minutes.",
         ),
     ] = False,
     as_json: Json = False,

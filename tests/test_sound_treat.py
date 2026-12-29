@@ -100,6 +100,7 @@ def test_what_is_known_of_a_sound_carries_over_and_the_original_stays(add):
         role="voice",
         url="https://example.com/a",
         clip="ref1",
+        song="memo",
         peak=0.5,
         lines=[Spoken(start=0, end=1, text="Next stop.")],
     )

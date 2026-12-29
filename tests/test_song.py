@@ -287,6 +287,8 @@ def test_adding_a_song_keeps_it_without_using_it(folder, counted):
     row = kept_songs()["tune"]
     assert (row["licence"], row["credit"], row["cleared"]) == ("own", "Me", False)
     assert not (folder.artifacts / "audio/song.flac").exists()
+    again = add_or_sound(CLICKS)
+    assert (again["name"], again["kept_as"], again["new"]) == ("tune", "song", False)
 
 
 @pytest.fixture
@@ -309,7 +311,9 @@ def add_or_sound(*args):
     return json.loads(result.stdout)
 
 
-def test_a_track_without_beats_is_kept_once_as_a_sound(folder, no_beats, tmp_path):
+def test_a_track_without_beats_is_kept_once_as_a_sound(
+    folder, no_beats, tmp_path, monkeypatch
+):
     talk = tone(tmp_path / "a/talk.wav", 300)
     first = add_or_sound(talk)
     assert first == {
@@ -342,10 +346,27 @@ def test_a_track_without_beats_is_kept_once_as_a_sound(folder, no_beats, tmp_pat
     assert rows["talk"]["length"] == pytest.approx(3, abs=0.05)
     assert kept_songs() == {}
 
+    rights = ["--licence", "own", "--credit", "Kai", "--not-cleared"]
+    said = CliRunner().invoke(app, ["songs", "add", str(talk), *rights, "--or-sound"])
+    assert "rights is saved" in said.output
+    add_or_sound(talk)
+    row = {row["name"]: row for row in library.list_sounds()}["talk"]
+    assert [row[key] for key in other_rights] == ["own", "Kai", False]
 
-def test_a_track_with_beats_is_kept_as_a_song(folder, counted):
-    assert add_or_sound(CLICKS)["kept_as"] == "song"
-    assert add_or_sound(CLICKS)["new"] is False
+    find_same_sound = songs.find_same_sound
+    first_look = iter([None])
+    monkeypatch.setattr(
+        songs,
+        "find_same_sound",
+        lambda sound_hash: next(first_look, find_same_sound(sound_hash)),
+    )
+    assert add_or_sound(talk) == first | {"new": False}
+    assert len(library.list_sounds()) == 3
+
+    library.sounds.folder.rename(tmp_path / "elsewhere")
+    library.sounds.folder.symlink_to(tmp_path / "elsewhere")
+    refused = CliRunner().invoke(app, ["songs", "add", str(talk), "--or-sound"])
+    assert "is a link" in refused.stderr
 
 
 def test_a_track_without_beats_is_refused_as_a_song_and_to_an_ai(
@@ -358,6 +379,12 @@ def test_a_track_without_beats_is_refused_as_a_song_and_to_an_ai(
     refused = CliRunner().invoke(app, ["songs", "add", talk, "--or-sound"])
     assert (refused.exit_code, "Only the user adds" in refused.stderr) == (1, True)
     assert kept_songs() == {}
+    assert library.list_sounds() == []
+
+    monkeypatch.delenv("PMAG_ACTOR")
+    monkeypatch.setattr(songs, "LONGEST_SOUND_TRACK_SECONDS", 2)
+    refused = CliRunner().invoke(app, ["songs", "add", talk, "--or-sound"])
+    assert (refused.exit_code, "fits in a sound" in refused.stderr) == (1, True)
     assert library.list_sounds() == []
 
 

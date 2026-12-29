@@ -22,7 +22,7 @@
   a reference's own sound. It is reference only: never for a posted video. Use its `closest`
   list or `make` to get a cleared sound that does the same job.
 - `pmag sounds extract <song> --from-song --start <s> --end <s> --name <name>` cuts a part of a
-  kept song, such as its spoken part, of any length. It may be posted only if the song may.
+  kept song, such as its spoken part, up to 10 minutes. It may be posted only if the song may.
 - The user adds a track that may be talk with `pmag songs add <file> --or-sound`: one without
   beats is kept as a sound, and `kept_as` says which it became (build-edit, `voiceover.md`).
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and

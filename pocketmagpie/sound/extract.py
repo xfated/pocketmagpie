@@ -21,6 +21,7 @@ from pocketmagpie.state import Folder, Seconds, UserError
 from pocketmagpie.tools import scratch_folder
 
 LONGEST_EXTRACT_SECONDS = 10
+LONGEST_SONG_PART_SECONDS = 10 * 60
 
 
 def extract_sound(
@@ -57,7 +58,7 @@ def extract_sound(
         cleared=False,
         cleanup=cleanup,
     )
-    answer = _cut_sound(path, name, record, cleanup)
+    answer = _cut_sound(path, name, record)
     row = answer["sound"]
     answer["closest"] = closest_cleared(row)
     if role in make.KINDS:
@@ -91,6 +92,11 @@ def extract_from_song(
             f"The part {start} to {end} s is not inside {song}, which is "
             f"{kept.length:.2f} s long. Fix: choose --start and --end inside it"
         )
+    if end - start > LONGEST_SONG_PART_SECONDS:
+        raise UserError(
+            f"The part is longer than {LONGEST_SONG_PART_SECONDS // 60} minutes. "
+            "Fix: choose a shorter part"
+        )
     record = SoundRecord(
         role=role,
         source="extracted",
@@ -103,14 +109,12 @@ def extract_from_song(
         cleared=_cleared_from(kept),
         cleanup=cleanup,
     )
-    return _cut_sound(path, name, record, cleanup)
+    return _cut_sound(path, name, record)
 
 
-def _cut_sound(
-    source: Path, name: str, record: SoundRecord, cleanup: Cleanup | None
-) -> dict[str, Any]:
-    start = record.start or 0
-    length = (record.end or 0) - start
+def _cut_sound(source: Path, name: str, record: SoundRecord) -> dict[str, Any]:
+    assert record.start is not None and record.end is not None
+    start, length, cleanup = record.start, record.end - record.start, record.cleanup
     before: dict[str, Any] = {}
 
     def write(target: Path) -> None:

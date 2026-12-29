@@ -38,9 +38,9 @@ A recording of someone talking can arrive where songs do.
 - **Why it is no song:** a mix stretches its parts to one beat. Speech has none, so people
   would hear it dragged or rushed. Placed over the song, it keeps its own speed.
 - **Take the spoken part** of a kept song with `pmag sounds extract <song> --from-song --start
-  <s> --end <s> --name <name>`, of any length. Cut in the pauses that the lyric times show. If
+  <s> --end <s> --name <name>`, up to 10 minutes. Cut in the pauses that the lyric times show. If
   music follows the speech, end before it, or two songs play at once.
-- **Place it** with `"voice": true` and the dip from `clip-sound.md` (attack 1.5, release 1.5,
-  lead 0.5). A quiet recording may not reach `threshold`, so look at `pmag sound-levels`.
+- **Place it** with `"voice": true` and the dip from `clip-sound.md`.
+  A quiet recording may not reach `threshold`, so look at `pmag sound-levels`.
 - Let what is said meet what is seen. Leave out the clips' own speech under it, as two voices
   at once are not understood.

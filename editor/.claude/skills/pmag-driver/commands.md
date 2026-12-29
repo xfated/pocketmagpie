@@ -742,7 +742,7 @@ Cut a moment from a reference's own sound, or with --from-song a part of a kept 
 - `--fade-in` (float): Seconds, up to half the sound.
 - `--fade-out` (float): Seconds, up to half the sound.
 - `--normalise, --no-normalise` (bool): Raise the peak to -1 dBFS.
-- `--from-song` (bool): Cut from a kept song, such as its spoken part, of any length.
+- `--from-song` (bool): Cut from a kept song, such as its spoken part, up to 10 minutes.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sounds make

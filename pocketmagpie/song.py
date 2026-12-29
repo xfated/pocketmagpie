@@ -55,6 +55,7 @@ BeatTimes = tuple[list[Seconds], list[Seconds]]
 RATE = 22050  # Samples per second that beat_this expects.
 PEAKS_PER_SECOND = 50
 LONGEST_SECONDS = 60 * 60
+FLAC_RATE = 48000
 # Chosen on one real song whose beats were 42 ms late against its hits.
 FARTHEST_HIT_OF_A_BEAT: Seconds = 0.08
 FEWEST_BEATS_WITH_A_HIT = 8
@@ -294,7 +295,8 @@ def to_flac(source: Path, output: Path) -> None:
     stereo = ["-af", "pan=stereo|c0=c0|c1=c0"] if track.channels == 1 else ["-ac", "2"]
     run_tool(
         *("ffmpeg", "-t", str(LONGEST_SECONDS), "-i", source),
-        *("-map", f"0:a:{track.number}", *stereo, "-ar", "48000", "-c:a", "flac"),
+        *("-map", f"0:a:{track.number}", *stereo),
+        *("-ar", str(FLAC_RATE), "-c:a", "flac"),
         output=output,
         folder=output.parent,
         timeout=60 + min(length, LONGEST_SECONDS),
