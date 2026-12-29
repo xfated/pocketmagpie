@@ -14,12 +14,12 @@ from contextlib import (
     suppress,
 )
 from contextvars import ContextVar, copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from threading import Event, Lock, Semaphore
+from threading import BoundedSemaphore, Event, Lock, Semaphore
 from typing import NamedTuple
 
 import numpy as np
@@ -1409,6 +1409,7 @@ PICTURES_A_MAKER = 4
 LOSSLESS = ("-c:v", "ffv1", "-g", "1")
 # On four cloud processors, the ffmpeg of a draft's shot kept 1.2 to 2 of them busy.
 PROCESSORS_A_SHOT = 2
+PROCESSORS_A_CELL = 1
 # On 101 to 109 opened films an ffmpeg took 1.7 to 1.8 GB, on 142 to 158 it took 2.7 GB.
 BYTES_A_FILM_OPENED = 10 * 1024**2
 
@@ -2400,6 +2401,9 @@ class Shoot:
     uses: list[effects.Use]
     layers: list[compose.Layer]
     readings: list[Reading]
+    cell_turns: BoundedSemaphore = field(
+        default_factory=lambda: BoundedSemaphore(processors_of_this_machine())
+    )
 
     def looks_back(self, frame: int) -> bool:
         return any(
@@ -2658,8 +2662,8 @@ class Shoot:
         frames: int,
         matte_of: Callable[[SoftObject], str] | None,
     ) -> list[str]:
-        chains = []
-        for number, each in enumerate(self.cut.collages):
+        showing = []
+        for each in self.cut.collages:
             whole = effects.Canvas(
                 *self.size,
                 self.style.fps,
@@ -2668,19 +2672,36 @@ class Shoot:
                 self.cache,
                 first,
                 frames,
-                f"collage{number}",
+                "collage",
             )
             if not effects.touches(whole):
                 continue
-            cells: list[str] = []
-            for place, cell in enumerate(each.cells):
-                on = whole._replace(
-                    start=cell.lands,
-                    end=collage.ends(each, cell),
-                    instance=f"collage{number}cell{place}",
+            places = [
+                (place, on)
+                for place, cell in enumerate(each.cells)
+                if effects.touches(
+                    on := whole._replace(start=cell.lands, end=collage.ends(each, cell))
                 )
-                if effects.touches(on):
-                    cells.append(self._laid_cell(on, each, place))
+            ]
+            showing.append((each, whole, places))
+        self._make_cells_at_once(
+            [
+                (each, each.cells[place])
+                for each, _, places in showing
+                for place, _ in places
+            ]
+        )
+        chains = []
+        collages_drawn = 0
+        for each, unnumbered, places in showing:
+            label = f"collage{collages_drawn}"
+            whole = unnumbered._replace(instance=label)
+            cells = [
+                self._laid_cell(
+                    on._replace(instance=f"{label}cell{number}"), each, place
+                )
+                for number, (place, on) in enumerate(places)
+            ]
             laid: list[str] = []
             if each.background:
                 background = collage.background_chain(
@@ -2688,13 +2709,12 @@ class Shoot:
                 )
                 laid.append(background)
             laid += cells
-            laid += self._opening(number, each, whole)
+            laid += self._opening(each, whole)
             if each.behind and laid:
-                on = whole._replace(
-                    instance=f"collage{number}behind", matte_of=matte_of
-                )
+                on = whole._replace(instance=f"{label}behind", matte_of=matte_of)
                 laid = [effects.behind_the_object(on, ",".join(laid), each.behind)]
             chains += laid
+            collages_drawn += bool(laid)
         return chains
 
     def room_in_collages(self) -> list[str]:
@@ -2738,14 +2758,27 @@ class Shoot:
         )
         return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
 
+    def _make_cells_at_once(
+        self, cells: Sequence[tuple[collage.Collage, collage.Cell]]
+    ) -> None:
+        def make(shown: collage.Collage, cell: collage.Cell) -> None:
+            with self.cell_turns:
+                self.cell(shown, cell)
+
+        threads = processors_of_this_machine() if budget_in_use.get() else 1
+        tools.run_at_once([partial(make, *each) for each in cells], threads)
+
     def _laid_cell(self, on: effects.Canvas, shown: collage.Collage, place: int) -> str:
         cell, fps = shown.cells[place], self.style.fps
         box = collage.cell_pixels(shown, cell, self.size)
         movie = self.cell(shown, cell)
+        is_picture = collage.is_one_picture(shown, cell, fps)
         if not collage.is_scaled(shown) and not cell.turn:
             drawn = collage.drawn_on_cell(on, shown, place, 1)
             edge = self._cell_edge(on, shown, place, (box.width, box.height), 1)
-            return collage.cell_chain(on, movie, box, on.instance, drawn, edge)
+            return collage.cell_chain(
+                on, movie, box, on.instance, drawn, edge, is_picture
+            )
         made = collage.made_pixels(shown, cell, self.size, fps)
         largest = collage.largest_scale(shown, cell, fps)
         drawn = collage.drawn_on_cell(on, shown, place, largest)
@@ -2763,6 +2796,7 @@ class Shoot:
             drawn,
             edge,
             cell.turn,
+            is_picture,
         )
 
     def _cell_edge(
@@ -2787,14 +2821,12 @@ class Shoot:
             )
         return cell_edge(on, cell, size, grown, seen)
 
-    def _opening(
-        self, number: int, shown: collage.Collage, whole: effects.Canvas
-    ) -> list[str]:
+    def _opening(self, shown: collage.Collage, whole: effects.Canvas) -> list[str]:
         if not shown.opens:
             return []
         fps = self.style.fps
         frames = collage.opening_frames(shown, fps)
-        on = whole._replace(start=frames.start / fps, instance=f"collage{number}opens")
+        on = whole._replace(start=frames.start / fps, instance=f"{whole.instance}opens")
         if not effects.touches(on):
             return []
         cell = shown.cells[shown.opens.cell - 1]
@@ -2809,8 +2841,13 @@ class Shoot:
         size = collage.even_size(box)
         part = self._cell_part(cell, size)
         from_original = self._cell_reads_original(file, part, box)
+        is_picture = collage.is_one_picture(shown, cell, fps)
         frames = frame_at(collage.ends(shown, cell), fps) - frame_at(cell.lands, fps)
-        return self._cell_segment(cell, part, size, size, (0, frames), from_original)
+        span = (0, 1 if is_picture else frames)
+        make = partial(_make_cell, ".mkv" if is_picture else ".mp4")
+        return self._cell_segment(
+            cell, part, size, size, span, from_original, is_picture, make
+        )
 
     def opened(
         self, shown: collage.Collage, cell: collage.Cell
@@ -2886,6 +2923,8 @@ class Shoot:
         made_size: tuple[int, int],
         span: tuple[int, int],
         from_original: bool,
+        is_picture: bool = False,
+        make: SegmentMaker | None = None,
     ) -> Path:
         file = self.files[cell.file]
         fps = self.style.fps
@@ -2913,10 +2952,15 @@ class Shoot:
         )
         frames = span[1]
         area = made_size[0] * made_size[1] / (self.size[0] * self.size[1])
+        encoding = (
+            [*LOSSLESS, "-pix_fmt", "yuv420p", "-threads", str(PROCESSORS_A_CELL)]
+            if is_picture
+            else self._encode(max(1.0, area))
+        )
         options = [
             *("-map", "0:V:0", "-an"),
             *("-vf", filters + compose.converted_and_fitted(made_size, surround)),
-            *self._encode(max(1.0, area)),
+            *encoding,
             *("-frames:v", str(frames)),
         ]
         later = compose.seek(playback, span, fps, cell.out - cell.in_)
@@ -2924,7 +2968,7 @@ class Shoot:
         timeout = 60 + 60 * frames / fps
         versions = {"collage": collage.VERSION}
         return _make_fed_segment(
-            self.folder, fed, options, versions, from_original, timeout
+            self.folder, fed, options, versions, from_original, timeout, make
         )
 
     def _proxy(self, file: File) -> collage.Proxy:
@@ -3660,6 +3704,20 @@ def _make_segment(
     return _play_into(folder, _segment_file(folder, made), sources, options, timeout)
 
 
+def _make_cell(
+    suffix: str,
+    make_what_it_reads: Callable[[], None],
+    folder: Folder,
+    made: str,
+    sources: list[tuple[Path, str, Speed]],
+    options: list[str],
+    timeout: float,
+) -> Path:
+    make_what_it_reads()
+    output = _segment_file(folder, made).with_suffix(suffix)
+    return _play_into(folder, output, sources, options, timeout, PROCESSORS_A_CELL)
+
+
 def _make_grey_still(
     make_what_it_reads: Callable[[], None],
     folder: Folder,
@@ -3679,10 +3737,11 @@ def _play_into(
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
+    processors: int = PROCESSORS_A_SHOT,
 ) -> Path:
     with made_by_one_thread(output) as is_made:
         if not is_made:
-            _play_scene_into(folder, output, sources, options, timeout)
+            _play_scene_into(folder, output, sources, options, timeout, processors)
     return output
 
 
@@ -3692,6 +3751,7 @@ def _play_scene_into(
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
+    processors: int,
 ) -> None:
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -3705,7 +3765,7 @@ def _play_scene_into(
     )
     with (
         _reading_shrunk_copies(folder, sources, options, timeout) as scene,
-        room_for(memory_needed(scene.sizes, scene.options), PROCESSORS_A_SHOT),
+        room_for(memory_needed(scene.sizes, scene.options), processors),
     ):
         _play(folder, make, scene.sources, scene.options)
 

@@ -414,8 +414,8 @@ def test_a_collage_across_two_parts_is_drawn_as_in_the_whole_shot(
     collage = {
         "from": 0.4,
         "to": 1.6,
-        "columns": 2,
-        "rows": 1,
+        "columns": 4,
+        "rows": 4,
         "cells": [cell("c002", 1, 0.4), cell("c001", 2, 0.9) | {"freeze": True}],
     }
     if behind:

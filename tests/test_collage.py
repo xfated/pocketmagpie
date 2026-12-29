@@ -1,17 +1,25 @@
 import json
 import shutil
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from contextvars import copy_context
+from itertools import count
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from helpers import a_video_file, ffmpeg, pmag, prepare_two_shots
+from helpers import a_video_file, ffmpeg, frames_in, pmag, prepare_two_shots
 from typer.testing import CliRunner
 
-from pocketmagpie import collage
+from pocketmagpie import collage, render, tools
 from pocketmagpie.cli import app
+from pocketmagpie.machine_budget import MachineBudget, budget_in_use
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.tools import run_tool
 
 COLOURS = {"a_red": "red", "b_blue": "blue", "c_green": "green"}
@@ -499,3 +507,187 @@ def test_build_reports_a_cell_box_for_each_format_shape(folder):
             }
         },
     ]
+
+
+def cell_pictures(folder):
+    return sorted((folder.state / "cache/segments").glob("*.mkv"))
+
+
+def test_only_a_small_frozen_cell_is_one_picture_and_keeps_it_when_its_time_changes(
+    folder,
+):
+    def small_and_large(lands):
+        small = cell(RED, freeze=True, column=1, row=1, lands=lands)
+        large = cell(BLUE, freeze=True, column=2, row=1, across=3, down=2, lands=0)
+        return edit(grid([small, large], columns=4, rows=3))
+
+    pmag("build", small_and_large(lands=0))
+    pmag("render", "--draft")
+    [picture] = cell_pictures(folder)
+    assert frames_in(picture) == 1
+    pmag("build", small_and_large(lands=0.4))
+    pmag("render", "--draft")
+    assert cell_pictures(folder) == [picture]
+
+
+def shown_as(cell_of, **more):
+    shown = collage.Collage.model_validate(
+        {"from": 0, "to": 1, "columns": 4, "rows": 4, **more, "cells": []}
+    )
+    values = {"shot": "a", "file": "f", "in": 0, "out": 1, "lands": 0, **cell_of}
+    return shown, collage.Cell.model_validate({"freeze": True, **values})
+
+
+@pytest.mark.parametrize(
+    ("cell_of", "more", "small"),
+    [
+        ({"box": {"width": 0.8, "height": 0.125}}, {}, True),
+        ({"box": {"width": 0.8, "height": 0.13}}, {}, False),
+        ({"box": {"width": 0.25, "height": 0.25}}, {"scale": 1.2}, True),
+        ({"box": {"width": 0.28, "height": 0.28}}, {"scale": 1.2}, False),
+        ({"column": 1, "row": 1, "down": 3}, {"columns": 5, "rows": 6}, True),
+        ({"column": 1, "row": 1, "across": 2, "down": 1}, {}, False),
+        ({"column": 1, "row": 1, "across": 1, "down": 2}, {}, False),
+        (
+            {"column": 1, "row": 1, "across": 4, "down": 4},
+            {"area": {"width": 0.1}},
+            True,
+        ),
+        (
+            {"column": 1, "row": 1, "across": 2, "down": 1},
+            {"area": {"height": 0.8}},
+            True,
+        ),
+        ({"column": 1, "row": 1, "freeze": False}, {}, False),
+    ],
+)
+def test_one_picture_is_for_a_frozen_cell_of_at_most_a_tenth_of_the_frame(
+    cell_of, more, small
+):
+    shown, shown_cell = shown_as(cell_of, **more)
+    assert collage.is_one_picture(shown, shown_cell, FPS) is small
+
+
+def shoot_making(cell_of):
+    turns = threading.BoundedSemaphore(render.processors_of_this_machine())
+    return SimpleNamespace(cell=cell_of, cell_turns=turns)
+
+
+@contextmanager
+def a_budget():
+    outer = budget_in_use.set(MachineBudget(10**12, 4))
+    try:
+        yield
+    finally:
+        budget_in_use.reset(outer)
+
+
+def most_cells_made_at_once(shoots):
+    running, most, guard = [0], [0], threading.Lock()
+
+    def cell_of(shown, number):
+        with guard:
+            running[0] += 1
+            most[0] = max(most[0], running[0])
+        time.sleep(0.05)
+        with guard:
+            running[0] -= 1
+
+    shoot = shoot_making(cell_of)
+    with ThreadPoolExecutor(shoots) as threads:
+        making = [
+            threads.submit(
+                copy_context().run,
+                render.Shoot._make_cells_at_once,
+                shoot,
+                [(None, n) for n in range(4)],
+            )
+            for _ in range(shoots)
+        ]
+        for each in making:
+            each.result()
+    return most[0]
+
+
+def test_the_shots_of_a_render_share_one_limit_for_cells(monkeypatch):
+    monkeypatch.setattr(render, "processors_of_this_machine", lambda: 2)
+    with a_budget():
+        assert most_cells_made_at_once(shoots=3) == 2
+
+
+def test_without_a_memory_budget_cells_are_made_one_at_a_time(monkeypatch):
+    monkeypatch.setattr(render, "processors_of_this_machine", lambda: 4)
+    assert most_cells_made_at_once(shoots=1) == 1
+
+
+def test_an_interrupt_in_one_cell_stops_the_others(monkeypatch):
+    both = threading.Barrier(2, timeout=20)
+    stopped = []
+
+    def cell_of(shown, number):
+        both.wait()
+        if number == 0:
+            raise KeyboardInterrupt
+        stopped.append(tools.stop.get().wait(10))
+
+    monkeypatch.setattr(render, "processors_of_this_machine", lambda: 2)
+    with a_budget(), pytest.raises(KeyboardInterrupt):
+        render.Shoot._make_cells_at_once(shoot_making(cell_of), [(None, 0), (None, 1)])
+    assert stopped == [True]
+    assert tools.stop.get() is None
+
+
+def test_after_a_cell_fails_the_waiting_ones_are_not_made(monkeypatch):
+    made = []
+
+    def cell_of(shown, number):
+        made.append(number)
+        if number == 0:
+            raise UserError("no")
+        time.sleep(0.5)
+
+    monkeypatch.setattr(render, "processors_of_this_machine", lambda: 1)
+    with a_budget(), pytest.raises(UserError):
+        shoot = shoot_making(cell_of)
+        render.Shoot._make_cells_at_once(shoot, [(None, n) for n in range(5)])
+    assert len(made) <= 2
+
+
+def test_the_cells_of_one_shot_are_made_at_once_on_one_processor_each(
+    folder, monkeypatch
+):
+    both = threading.Barrier(2, timeout=20)
+    made, room = render.Shoot.cell, render.room_for
+    calls, asked = count(), []
+
+    def together(shoot, shown, each):
+        if next(calls) < 2:
+            both.wait()
+        return made(shoot, shown, each)
+
+    def recording(need, processors=1):
+        asked.append(processors)
+        return room(need, processors)
+
+    monkeypatch.setattr(render, "processors_of_this_machine", lambda: 2)
+    monkeypatch.setattr(render.Shoot, "cell", together)
+    monkeypatch.setattr(render, "room_for", recording)
+    cells = [cell(RED, lands=0), cell(BLUE, lands=0, freeze=True)]
+    pmag("build", edit(grid(cells, to=0.5)))
+    pmag("render", "--draft")
+    assert asked.count(1) == 2
+
+
+def test_one_cell_that_fails_ends_the_draft_with_its_own_message(folder, monkeypatch):
+    made = render.Shoot.cell
+
+    def failing(shoot, shown, each):
+        if (each.column, each.row) == (2, 1):
+            raise UserError("the blue cell failed")
+        return made(shoot, shown, each)
+
+    pmag("build", edit(grid([cell(RED), cell(BLUE)])))
+    monkeypatch.setattr(render.Shoot, "cell", failing)
+    result = CliRunner().invoke(app, ["render", "--draft"])
+    assert result.exit_code != 0
+    assert "the blue cell failed" in result.stderr

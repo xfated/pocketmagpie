@@ -5,7 +5,13 @@ from typing import Any
 import numpy as np
 import pytest
 from contracts import checks
-from helpers import build_two_shots, ffmpeg, pmag, save_fake_cutouts
+from helpers import (
+    build_two_shots,
+    ffmpeg,
+    frames_in,
+    pmag,
+    save_fake_cutouts,
+)
 
 from pocketmagpie import cutouts, effects, keys, maps, render
 from pocketmagpie.cutouts import Of
@@ -13,7 +19,7 @@ from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import FolderSettings, open_folder
-from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.tools import ToolError
 
 FPS = 30
 LONG_EDGE = 128
@@ -50,16 +56,6 @@ def folder(tmp_path, trip):
 
 def segments(folder):
     return set((folder.state / "cache/segments").glob("*.mp4"))
-
-
-def frames_in(video):
-    raw = run_tool(
-        "ffprobe",
-        *("-v", "error", "-count_frames", "-select_streams", "v:0"),
-        *("-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"),
-        video,
-    )
-    return int(raw.split()[0])
 
 
 def reel(shorter_first_shot=0.0, *, then=None, effects_=(), collages=()):
@@ -108,6 +104,38 @@ def test_an_effect_added_first_on_one_shot_leaves_the_other_pieces(folder):
     later = [effect("flat", 0.7, 0.9, opacity=0.5), effect("vignette", 1.2, 1.5)]
     added = effect("pixelate", 0.1, 0.3)
     again = drawn_again(folder, reel(effects_=later), reel(effects_=[added, *later]))
+    assert again == [15]
+
+
+def cell(lands, until):
+    box = {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.25}
+    return {"clip": "c002", "in": 0, "lands": lands, "until": until, "box": box}
+
+
+def windows(start, end, *cells):
+    return {"from": start, "to": end, "cells": list(cells)}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (
+            [windows(0, 1.7, cell(1.2, 1.6))],
+            [windows(0, 1.7, cell(0, 0.4), cell(1.2, 1.6))],
+        ),
+        (
+            [windows(1.1, 1.7, cell(1.2, 1.6))],
+            [
+                {**windows(0, 1.7, cell(0, 0.4)), "background": None},
+                windows(1.1, 1.7, cell(1.2, 1.6)),
+            ],
+        ),
+    ],
+)
+def test_an_earlier_window_does_not_redraw_the_shot_with_a_later_one(
+    folder, before, after
+):
+    again = drawn_again(folder, reel(collages=before), reel(collages=after))
     assert again == [15]
 
 
