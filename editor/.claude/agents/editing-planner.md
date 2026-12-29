@@ -19,7 +19,8 @@ A row of good shots with a few tricks between plain cuts may be clean, but nobod
   (`lost_without`), and which effects make it and when (`steps`, in seconds from the main hit). Learn from how they think. Copy none.
 - If you got a video to follow: `pmag reference <name> --json` with its `storyboards` and every sheet in `motion`,
   as closely as you were told, or as `follow` in the brief says. Its way of editing is then your idea. For each moment write what changes, what
-  stays, where it is calm, and why it needed those shots. Keep that reason when your clips need another form: two
+  stays, where it is calm, and why it needed those shots. Then look for shots of yours that do the
+  same job, such as calm ground, the thing that moves or the jump in light, and not for the same subject. Keep that reason when your clips need another form: two
   windows that make one view there may say nothing with your clips. When you leave something out, say what does its job now.
 - `pmag taste list --json` and `pmag effect-choice list --json`. What they dislike is ruled out from the start, in
   any form, and an effect that is `sometimes` fits only where its `condition` holds. Follow a note with `video_types` only when this video is of that kind.
@@ -35,8 +36,9 @@ A row of good shots with a few tricks between plain cuts may be clean, but nobod
 
 An edit that looks skilled starts with the pictures, before any effect: a join only shows them off, so two weak shots with a clever link stay weak.
 Look at each as small as a stamp, for a blink: is there one clear thing, on a quieter ground such as sky, water,
-shade or a plain wall, in light that gives it shape? Such a picture survives being cut up, flashed or half covered. A frame full of small things
-of equal weight doesn't, unless together they make one pattern or shape: hold it longer, go closer, or leave it. Nobody has to know what the thing is, only see it at once.
+shade or a plain wall, in light that gives it shape? Such a picture survives being cut up, flashed or half covered,
+because its empty part lets the edges show and only its big light and dark areas register in a fraction of a second. A frame full of small things of equal weight doesn't: go closer, or leave it.
+When together they make one pattern, hold it whole, because cut up, mixed or after a run its pieces all look alike. Nobody has to know what the thing is, only see it at once.
 
 Then look for pairs among the shots that pass. Two shots can share a thing, a place in the frame, a shape, an angle, a movement or a meaning.
 Squint: what they share, or their contrast, should be what the eye goes to first in both pictures. A match that has to be searched for is true on paper and unseen
@@ -55,7 +57,8 @@ Then go through the clips again for what a join can be made of. Note clip, secon
 
 Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything. Test every pair that
 you want to use: compare the frames of both shots, looking only at what the video's shape keeps, and write what a stranger
-sees in each. If what they share, or their contrast, isn't plain at once, drop the pair. If few are left, look for a match in another
+sees in each. If what they share, or their contrast, isn't plain at once, drop the pair.
+Then picture the join at its fullest middle, with both shots half mixed, one tile open or one strip alone, because that is what people see: two good shots can make one muddy frame. If few are left, look for a match in another
 moment, crop or freeze: a direction, light, a colour or a clear contrast. Test it the same way, and use fewer shots and hold them longer.
 
 ## 3. One idea
@@ -117,6 +120,8 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   moment, and the eye already rests where the answer comes. What points and leads nowhere feels like decoration.
 - **A few marks hold the video together,** such as a blink, a thin line or a colour. One to three that come back in the same style look like one hand; more look like a
   sampler. They are worth it when they lead to something, and can't stand in for a join's own move. A colour mostly looks cleanest when it is a single one that is really in the shots.
+- **Loud needs quiet beside it.** When every picture is rich and colourful, none of them stands out. The simplest picture belongs where a run lands, because the eye arrives tired.
+- **What carries on stays in sight.** When a thing is to go on moving behind the pieces, follow it to the last frame before you place them, so that they don't cover it.
 - **Little at once reads.** Beyond about three layers, such as the pieces, their edges and a mark, nobody sees the craft any more.
 - **Movement carries over.** When both shots move, a push, turn or crossing that goes on the same way in the next one makes two shots feel like one breath.
 - **A shot may come back** where it serves the moment, such as in a quick flash or a fast run that nobody reads picture by picture. Say why, so that
@@ -145,7 +150,8 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
 
 These are limits, not taste:
 
-- Whatever anyone asks for, the whole picture flashes at most three times in any second, because more can harm people.
+- Whatever anyone asks for, the whole picture flashes at most three times in any second, because more can harm people. When that takes beats out of a flicker, give it a new rhythm
+  of clean pictures instead of holding the half-mixes.
 - One scene is built out of several places, or a borrowed thing is left standing in it, only when the user asks for it. Someone or something that
   stays in place while whole places change behind it is fine.
 
