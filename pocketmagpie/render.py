@@ -801,9 +801,7 @@ class _ReelPlan(NamedTuple):
         begun = {0: first}
         for start in grid:
             begins = self.begins_drawing_at(number, first + start)
-            if begins is not None and not self._is_read_by_an_ended_effect(
-                first + start
-            ):
+            if begins is not None:
                 begun[start] = begins
         return [
             _Piece(
@@ -854,14 +852,6 @@ class _ReelPlan(NamedTuple):
                 covered = effects.frames_between(use.from_, use.to, fps)
                 if any(covered.start < each < covered.stop for each in frames):
                     return True
-        return False
-
-    def _is_read_by_an_ended_effect(self, cut_point: int) -> bool:
-        fps = self.shoot.style.fps
-        for use in self.shoot.uses:
-            stop = effects.frames_between(use.from_, use.to, fps).stop
-            if stop <= cut_point < stop + effects.frames_read_after(use, fps):
-                return True
         return False
 
     def has_reversed_footage(self, number: int) -> bool:

@@ -787,16 +787,8 @@ def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
 
 
 def run_up_of(use: Use, fps: float) -> int | None:
-    return _frames_by_trait("run_up", use, fps)
-
-
-def frames_read_after(use: Use, fps: float) -> int:
-    return _frames_by_trait("reads_after", use, fps) or 0
-
-
-def _frames_by_trait(trait: str, use: Use, fps: float) -> int | None:
     tool = find(use.effect)
-    counted = tool.extra.get(trait)
+    counted = tool.extra.get("run_up")
     if not counted:
         return 0
     frames: int | None = counted(tool.settings.model_validate(use.settings), fps)
