@@ -1,1 +1,3 @@
 **Your own overlay clip**, a film burn, dust or light leak the user filmed or bought, on black, added to the folder as a clip and laid on `screen`, so its black does nothing. The inset fills its box, so a wide overlay on an upright reel is cropped at the sides, around its subject: `{"insets": [{"clip": "c030", "in": 0.0, "from": 20.0, "to": 21.5, "box": {"x": 0.5, "y": 0.5, "width": 1, "height": 1}, "blend": "screen"}]}`
+**Filmed snow, rain or sparks** on black go on in the same way. Look for flakes of a size that fits the shot, and leave it out where the ground is dry.
+**Filmed shadows** of leaves or blinds on white: `blend` `multiply`, so that the white does nothing.

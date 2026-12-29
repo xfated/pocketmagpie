@@ -16,7 +16,7 @@ A search that finds many answers with names by kind and the moods to narrow it b
   mood fights the picture's, and cheap when they look like an accident: badly drawn, squeezed in, a little off.
 - Where words sit is part of the picture. They can run along a road, a horizon or a roof edge, lie on or behind a thing, rest in empty sky, or
   stand in the middle. A place convinces when a viewer sees why the words are there: along a line, they share its angle and depth (`angle`,
-  `tilt_x`, `tilt_y`, `curve`) and stay with it while the camera moves. In the effects skill, **Words on the ground** lays words
+  `tilt_x`, `tilt_y`, `curve`) and stay with it while the camera moves. In the effects skill, **Words on a surface** lays words
   down, **Call-out** ties a name to a thing and **Title behind something** puts words behind one.
 - The eye catches a small miss at once: words nearly in the middle, or nearly on a line, look like a mistake, while words clearly
   elsewhere look chosen. So measure on a still once they have landed: the space on both sides of a centred line, or the gap and angle to the line they follow. A centred line that builds slowly, word by word, sits off the middle until its last word

@@ -569,8 +569,8 @@ def saved(*answers):
     "answers, now",
     [
         (
-            [("Landing", "disliked", {})],
-            {"effect": "Fade to black", "choice": "disliked"},
+            [("Trail camera at night", "disliked", {})],
+            {"effect": "Hidden camera", "choice": "disliked"},
         ),
         (
             [("Whip", "disliked", {}), ("Negative whip", "disliked", {})],
@@ -706,11 +706,15 @@ def test_each_older_name_leads_to_an_effect_that_there_is():
 
 
 def test_a_saved_part_keeps_its_own_name_when_an_older_effect_had_it(monkeypatch):
-    saved(("Landing", "disliked", {}))
-    part = {"name": "landing", "about": "It lands", "show": "pmag technique show"}
+    saved(("Trail camera at night", "disliked", {}))
+    part = {
+        "name": "trail camera at night",
+        "about": "It lands",
+        "show": "pmag technique show",
+    }
     monkeypatch.setattr(effect_recipes, "saved_rows", lambda: [part])
 
-    assert [row["effect"] for row in kept()] == ["Landing"]
+    assert [row["effect"] for row in kept()] == ["Trail camera at night"]
 
 
 def test_dislikes_for_other_kinds_of_video_are_not_made_one():
@@ -727,11 +731,11 @@ def test_dislikes_for_other_kinds_of_video_are_not_made_one():
 
 
 def test_an_answer_under_a_name_that_only_changed_takes_the_place_of_the_older_one():
-    saved(("Fade to black", "liked", {}))
-    choose("dislike", "Landing")
+    saved(("Hidden camera", "liked", {}))
+    choose("dislike", "Trail camera at night")
 
     assert [row["choice"] for row in kept()] == ["disliked"]
-    pmag("effect-choice", "forget", "Landing")
+    pmag("effect-choice", "forget", "Trail camera at night")
     assert kept() == []
 
 
@@ -762,10 +766,13 @@ def test_a_part_named_like_one_variant_leaves_that_variant_wanted(monkeypatch):
 
 
 def test_answers_that_differ_only_in_capitals_are_one():
-    saved(("fade to black", "liked", {"guide": "Do it"}), ("Landing", "disliked", {}))
+    saved(
+        ("hidden camera", "liked", {"guide": "Do it"}),
+        ("Trail camera at night", "disliked", {}),
+    )
 
     [black] = kept()
-    assert (black["effect"], black["choice"]) == ("Fade to black", "disliked")
+    assert (black["effect"], black["choice"]) == ("Hidden camera", "disliked")
 
 
 def test_the_printed_menu_says_which_variant_they_do_not_want():
