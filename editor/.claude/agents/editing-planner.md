@@ -96,15 +96,20 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   back to the frames and judge from each only the part that its piece will show, with what stands in front of it. A good shot can leave one of six strips empty, and a crop that
   suits a strip can spoil the whole shot.
 - **Light is part of the choice.** It carries a flow without a story: from bright to dark, from cool to warm, or a bright picture after a dark one that makes a hit open
-  up. Look for it in what was filmed, and let it help decide the order where the pairs leave that open. Neighbours in the same light and colours blur into one. Say for each shot what the
+  up. Look for it in what was filmed, and let it help decide the order where the pairs leave that open. Neighbours in the same light and colours blur into one, while bright beside dark, or wide beside close, hits even without an effect. Say for each shot what the
   eye goes to and whether its light stays as filmed, and name each join where light or colour should jump, because the grading evens out the others. A grade makes the choice visible: it quietens what surrounds the
   subject, lets lamps glow, deepens a sky that still has detail. Pushed further than the picture can bear, white things, skin and shadows take on a colour and edges glow, and people feel a filter.
   What moves in a held shot, such as water or passers-by, has to stay visible after it.
+- **Time goes to what lives.** A long hold is a gift for a shot with life in it or for the best trick. A still building between two tricks is where people leave, so
+  keep it short or give it something that moves.
 - **A plain cut is a rest.** Between held shots or in a very fast burst it lets the next built join stand out, so say which cuts are plain. Several in a
   row elsewhere feel as if the edit went to sleep. A whole picture that is only pushed, pulled or faded in just arrives,
   with little to watch, unless it carries on a movement or a shape that both shots have.
-- **A hook and a little context.** People decide in the first seconds whether to stay: something they want to see through to
-  its end holds them, best when it belongs to the idea. They care more once the pictures, the song's words or the user's words show what kind of
+- **An opening that stops the thumb.** Most people scroll past with the sound off, and decide within the first second. So the first picture is worth more care than any other: the clearest
+  shape or the strongest light of all the clips, with something already happening in it that one doesn't expect or can't explain yet, and wants to see through to its end. It is best as the idea itself, seen at its
+  boldest, because then the rest keeps what it promised. A calm view of the place wins people over later, once they have stopped. Imagine three openings that have nothing in common before
+  you take one, and look at the first frames as small stills between other people's videos: which one would you tap?
+- **A little context.** People care more once the pictures, the song's words or the user's words show what kind of
   day or journey this is. If a few words from the user would make it clearer, name
   them in your report as a question.
 - **A small riddle, then its answer.** When a piece of the next shot shows up first, one wonders for a
@@ -115,6 +120,8 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
 - **Movement carries over.** When both shots move, a push, turn or crossing that goes on the same way in the next one makes two shots feel like one breath.
 - **A shot may come back** where it serves the moment, such as in a quick flash or a fast run that nobody reads picture by picture. Say why, so that
   the builder knows it is meant.
+- **What moves an edge touches it.** When a train, a hand or a passer-by seems to bring the next picture, the edge sits on it in every frame, and it looks like magic. With a gap,
+  or in steps behind something that glides, it looks like a template.
 - **A jump breaks the spell.** What arrives early looks real when it has the size and place that it has in its own shot, and when that shot
   follows soon and shows why it was there. A thing from
   another place in a shot is a surprise for about a second; after that people see that it was pasted in, unless its own place takes over around it. A person or thing that stays exactly where it
@@ -130,7 +137,8 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   sounds that changes a little keeps the joins together. Silence is often better: where the song's own hit already does the job, where a
   sound would cover sung or spoken words, where the picture rests, and where you can't say what makes the noise.
 - **An action seen whole** satisfies; one that starts in the middle feels like a mistake.
-- **An ending that answers** the first picture, or completes the idea, and lands with the song makes the video feel finished. Many places at once in the last seconds only blur together.
+- **An ending that answers** the first picture, or completes the idea, and lands with the song makes the video feel finished. When the main device comes back a little bolder each time, its last use can
+  be the peak, on the song's last hits. Many places at once in the last seconds only blur together.
 - **Few moves made perfectly beat many rough ones,** and with too many joins no picture is left to enjoy. For the hardest, name an easier version of the same idea.
 
 These are limits, not taste:
@@ -149,7 +157,7 @@ Give times in seconds with at most two decimals, also for the shortest steps: se
 
 ## 5. Read it as a stranger
 
-- With the sound off, would they say "whoever edited this is good" within three seconds, and again later?
+- With the sound off, what exactly stops a stranger in the first second? And would they say "whoever edited this is good" within three seconds, and again later?
 - Seen as a row of small stills, is each picture clear at once, and does each differ from its neighbours in light, colour, size or shape, unless being alike is the point of the join?
 - Which stretch of two seconds or more could any app have made from the same shots? Change it, unless it is a rest or the plan says what the viewer gets from it.
 - For each join: what do the two shots share, and what would be lost without its effect? If nothing, change the pair, or make
