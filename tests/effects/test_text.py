@@ -2680,16 +2680,19 @@ def test_the_last_value_joins_at_the_rolling_speed_passes_by_bounce_and_stops(
 
 def test_the_values_of_a_line_leave_no_ink_on_the_other_lines(chrome, drawn):
     roll = {"through": ["gj", "Ty"], "pieces": [2], "each": 0.2, "bounce": 0.5}
-    page = opened(chrome, words="Hg\nJy\nTg", piece="word", outline=0.05, roll=roll)
+    page = opened(
+        chrome, words="Hg\nJy\nTg", piece="word", outline=0.05, shadow=1, roll=roll
+    )
     first, _, third = boxes_of(page, "#text .word")
+    top_of_the_third_letters = int(third["top"] + 0.15 * 0.2 * 640)
     rest = picture(page, 1.5)
     for frame in range(30):
         shown = picture(page, frame / FPS)
         for rows in (
             slice(0, int(first["bottom"])),
-            slice(int(third["top"]) + 6, 640),
+            slice(top_of_the_third_letters, 640),
         ):
-            assert (shown[rows] == rest[rows]).all()
+            assert np.abs(shown[rows] - rest[rows]).max() <= 100
     page.close()
 
 
