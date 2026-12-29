@@ -12,12 +12,9 @@ from pocketmagpie.state import Seconds, State, UserError
 
 DEFAULT_COUNT = 7
 MOST_VALUES = 30
-# A value that moves for fewer frames flickers instead of rolling.
 FEWEST_FRAMES_A_STEP = 1.5
-# The least land, in moving parts of a step, that joins the rolling without a jump in speed.
-# The bounced one also counts how far it passes its place.
-LEAST_SOFT_LANDING = 2
-LEAST_BOUNCED_LANDING = 3
+LEAST_SOFT_LANDING_IN_MOVING_STEPS = 2
+LEAST_BOUNCED_LANDING_IN_MOVING_STEPS = 3
 SLACK = 1e-6
 INVISIBLE = regex.compile(r"\p{Default_Ignorable_Code_Point}+")
 
@@ -39,10 +36,12 @@ ROLL_HELP = (
     "rest of each, as every value does. land: 0.05 to 3 s (0.4) for the piece's "
     "own value to take its place. bounce: 0 to 0.5 (0), how far it passes "
     "its place, as a part of the step between two values; with several lines keep it "
-    "at 0.1 or less. gap, times, order and delay count only the rolling pieces; the "
-    "others stand from delay. Not with number, curve, fonts, one_at_a_time, "
-    "reveal_in, in_time, trail, from_*, keyed spacing, tilt, depth, or a plate with "
-    "a list at piece word."
+    "at 0.1 or less. With rest, a rolling word's sentence is laid out anew for each "
+    "value that stands; with rest 0 it keeps the widest value's room until the "
+    "landing. Lines break as at rest, so pick size by the longest value. gap, times, "
+    "order and delay count only the rolling pieces; the others stand from delay. Not "
+    "with number, curve, fonts, one_at_a_time, reveal_in, in_time, trail, from_*, "
+    "keyed spacing, tilt, depth, or a plate with a list."
 )
 
 
@@ -228,7 +227,9 @@ def _refuse_a_landing_that_jumps(roll: Roll) -> None:
     if roll.rest > 0 or _steps_before_landing(roll) == 0:
         return
     least = _moving_seconds_a_step(roll) * (
-        LEAST_BOUNCED_LANDING * (1 + roll.bounce) if roll.bounce else LEAST_SOFT_LANDING
+        LEAST_BOUNCED_LANDING_IN_MOVING_STEPS * (1 + roll.bounce)
+        if roll.bounce
+        else LEAST_SOFT_LANDING_IN_MOVING_STEPS
     )
     if roll.land < least - SLACK:
         raise UserError(

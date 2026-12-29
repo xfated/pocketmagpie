@@ -189,11 +189,9 @@ def _refuse_clashing_roll(settings: dict[str, Any]) -> None:
         raise UserError(
             f"roll can't be used with {clashing}. Fix: leave {clashing} out, or leave roll out"
         )
-    listed = isinstance(roll.through, list)
-    if listed and settings["piece"] == "word" and settings["plate"] is not None:
+    if isinstance(roll.through, list) and settings["plate"] is not None:
         raise UserError(
-            "A plate would not fit the wider values of a list at piece word. "
-            "Fix: leave plate out, or use piece line or all"
+            "A plate would not fit the wider values of a list. Fix: leave plate out"
         )
     refuse_bad_roll(
         roll, settings["piece"], _piece_texts(settings["words"], settings["piece"])
@@ -448,7 +446,7 @@ def _arriving_time(settings: dict[str, Any]) -> Seconds:
 def _refuse_bad_timing(settings: dict[str, Any], fps: float, frames: int) -> None:
     roll = _roll_of(settings)
     if roll:
-        refuse_flicker(roll, fps)
+        refuse_flicker(roll, min(fps, settings["motion_fps"] or fps))
     pieces = _arriving_pieces(settings)
     arrivals = _starts(settings, pieces)
     arriving, out_time = _arriving_time(settings), settings["out_time"]

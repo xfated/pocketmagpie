@@ -51,12 +51,18 @@ ONE_BY_ONE = {"words": "GO GO", "piece": "word", "gap": 0.2}
 @pytest.mark.parametrize(
     ("setting", "says"),
     [
-        ({"grow": True, **ROLLING}, "grow can't be used with roll. Fix:"),
-        ({"grow": True, "gap": 0.1}, "grow can't be used with gap"),
-        ({"grow": True, "times": [0.1]}, "grow can't be used with times"),
-        ({"grow": True, "order": "random"}, "grow can't be used with order"),
-        ({"grow": True, "delay": 0.1}, "grow can't be used with delay"),
-        ({"grow": True, "motion_blur": 0.5}, "grow can't be used with motion_blur"),
+        (
+            {
+                "grow": True,
+                **ROLLING,
+                "gap": 0.1,
+                "times": [0.1],
+                "order": "random",
+                "delay": 0.1,
+                "motion_blur": 0.5,
+            },
+            "grow can't be used with gap, times, order, delay, motion_blur, roll. Fix:",
+        ),
         ({**ROLLING, "piece": "word"}, "needs piece letter"),
         ({**ROLLING, "times": [0.1]}, "rolls 4 pieces and times has 1"),
         ({**ONE_BY_ONE, "times": [0.1, 0.2]}, "times replaces gap"),
@@ -95,18 +101,21 @@ def pages_drawn(monkeypatch, library, **settings):
     return pages
 
 
-def test_a_text_matte_whose_words_arrive_one_by_one_draws_every_frame(
+def test_a_rolling_text_matte_hands_its_settings_and_values_to_the_page(
     library, monkeypatch
 ):
-    [(page, *_, frames)] = pages_drawn(monkeypatch, library, **ONE_BY_ONE)
-    assert (page["piece"], page["gap"], frames) == ("word", 0.2, 30)
-
-
-def test_a_rolling_text_matte_hands_its_values_to_the_page(library, monkeypatch):
-    [(page, *_, frames)] = pages_drawn(monkeypatch, library, **ROLLING)
-    assert page["rolling"] == [0, 1, 2, 3]
+    arriving = {"gap": 0.1, "delay": 0.1, "motion_blur": 0.5, "order": "backward"}
+    [first, second] = [
+        pages_drawn(monkeypatch, library, **ROLLING, **arriving, seed=seed)[0]
+        for seed in (1, 2)
+    ]
+    page, frames = first[0], first[-1]
+    assert {name: page[name] for name in arriving} == arriving
+    assert (page["rolling"], frames) == ([0, 1, 2, 3], 30)
     assert [len(values) for values in page["values"]] == [2, 2, 2, 2]
-    assert frames == 30
+    assert page["values"] != second[0]["values"]
+    with pytest.raises(UserError, match=r"need 1\.21 s"):
+        pages_drawn(monkeypatch, library, **ROLLING, gap=0.31)
 
 
 ONE_LETTER = (0.2, 0.15, 0.25, 0.6)
@@ -238,10 +247,17 @@ def test_a_text_matte_is_the_same_shape_on_every_frame(library, monkeypatch):
     assert (frames[0][:, :HALF] == 255).all() and (frames[0][:, HALF:] == 0).all()
 
 
+class Laid(Exception):
+    pass
+
+
 def test_grown_words_can_be_laid_out_letter_by_letter(library, monkeypatch):
-    stand_in_words(monkeypatch, ONE_LETTER)
-    [(page, *_)] = pages_drawn(monkeypatch, library, grow=True, piece="letter")
-    assert page["piece"] == "letter"
+    def laid(settings, *_):
+        raise Laid(settings["piece"])
+
+    monkeypatch.setattr(drawing, "page", laid)
+    with pytest.raises(Laid, match="letter"):
+        pages_drawn(monkeypatch, library, grow=True, piece="letter")
     assert mattes.check("text", {**LOVE, "grow": True, "piece": "letter"})["grow"]
 
 

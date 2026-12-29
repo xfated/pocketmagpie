@@ -52,8 +52,7 @@ function landingPlace(p, cameRolling) {
 const landingShare = (since, steps) => clamped((since - steps * rolled.each) / rolled.land);
 const comesRolling = (steps) => rolled.rest === 0 && steps > 0;
 
-/* How many steps the strip of values has moved. */
-function stripAt(seconds, steps) {
+function stepsMovedAt(seconds, steps) {
   const since = Math.max(seconds, 0);
   if (since >= steps * rolled.each) {
     return steps + 1 + landingPlace(landingShare(since, steps), comesRolling(steps));
@@ -95,32 +94,48 @@ function styleSlotsAsTheText() {
 }
 
 const lineOf = (piece) => piece.closest(".line");
-const sharesItsLine = (piece) => S.piece === "word" && lineOf(piece).querySelectorAll(".word").length > 1;
-const startsItsLine = (piece) => lineOf(piece).querySelector(".word") === piece;
-const roomBesideTheWord = pieces.some((piece, n) => rolling.includes(n) && sharesItsLine(piece));
-if (roomBesideTheWord) {
+function onOneRow(word, other) {
+  return Math.abs(boxInPlace(word).top - boxInPlace(other).top) < word.offsetHeight / 2;
+}
+
+const wordsOnItsRow = (piece) => [...lineOf(piece).querySelectorAll(".word")].filter((word) => onOneRow(word, piece));
+const sharesItsLine = (piece) => S.piece === "word" && wordsOnItsRow(piece).length > 1;
+const startsItsLine = (piece) => wordsOnItsRow(piece)[0] === piece;
+const roomIsOnTheRight = (piece) => (lineOf(piece).dir === "rtl") === startsItsLine(piece);
+const roomBesideTheWord = S.piece === "word"
+  && rolling.some((n) => lineOf(pieces[n]).querySelectorAll(".word").length > 1);
+
+function wordsThatStartAWrappedRow(line) {
+  const words = [...line.querySelectorAll(".word")];
+  return words.filter((word, n) => n > 0 && !onOneRow(word, words[n - 1]));
+}
+
+const heldBreaks = [];
+
+function holdTheLineBreaks() {
+  heldBreaks.splice(0).forEach((held) => held.remove());
+  rolling.forEach((n) => { pieces[n].style.margin = ""; });
+  text.style.whiteSpace = "";
+  where.style.maxWidth = S.wrap * W + "px";
+  where.style.minWidth = "";
+  const starts = lines.flatMap(wordsThatStartAWrappedRow);
+  if (starts.length > 0) { where.style.minWidth = where.getBoundingClientRect().width + "px"; }
+  for (const word of starts) {
+    heldBreaks.push(word.parentElement.insertBefore(document.createElement("br"), word));
+  }
   text.style.whiteSpace = "nowrap";
   where.style.maxWidth = "none";
 }
 
-function sideOfTheRoom(piece) {
-  const afterTheWord = lineOf(piece).dir === "rtl" ? "marginLeft" : "marginRight";
-  const beforeTheWord = lineOf(piece).dir === "rtl" ? "marginRight" : "marginLeft";
-  return startsItsLine(piece) ? beforeTheWord : afterTheWord;
-}
-
-/* The share of the slot's width to the left of the value's. */
-function alignmentOf(piece) {
+function shareOfRoomOnTheLeft(piece) {
   if (S.piece === "letter") { return 0.5; }
-  if (sharesItsLine(piece)) { return (lineOf(piece).dir === "rtl") === startsItsLine(piece) ? 0 : 1; }
+  if (sharesItsLine(piece)) { return roomIsOnTheRight(piece) ? 0 : 1; }
   return { left: 0, middle: 0.5, right: 1 }[S.align];
 }
 
-const whereBox = () => where.getBoundingClientRect();
-
 function boxAtRest(element) {
   const own = element.getBoundingClientRect();
-  const whole = whereBox();
+  const whole = where.getBoundingClientRect();
   return {
     left: own.left - whole.left, right: own.right - whole.left,
     top: own.top - whole.top, bottom: own.bottom - whole.top,
@@ -137,15 +152,29 @@ function rollOf(n, at, time) {
   const steps = values.length - (takesFirst ? 1 : 0);
   const since = time - startOf(n) - firstWaits;
   const landed = since >= steps * rolled.each + rolled.land - 1e-6;
-  return { n, piece, values, steps, since, landed, widest: Math.max(...widths) };
+  return { n, piece, values, widths, steps, since, landed, widest: Math.max(...widths) };
 }
 
-function makeRoom({ piece, since, steps, widest }) {
-  if (!sharesItsLine(piece)) { return; }
-  const side = sideOfTheRoom(piece);
-  piece.style[side] = "";
-  const extra = Math.max(0, widest - piece.getBoundingClientRect().width) * (1 - closingUp(since, steps));
-  piece.style[side] = extra > 0 ? extra + "px" : "";
+function widthThatFollows({ widths, since, steps }, own) {
+  const stops = [...(takesFirst ? [] : [widths[0]]), ...widths, own];
+  const strip = stepsMovedAt(since, steps);
+  const leaving = Math.min(Math.floor(strip), stops.length - 2);
+  const [from, to] = [stops[leaving], stops[leaving + 1]];
+  const opensFirst = to > from ? 0 : CLEAR_OF_THE_LINE;
+  const share = clamped((strip - leaving - opensFirst) / (1 - CLEAR_OF_THE_LINE));
+  return from + (to - from) * smoothstep(share);
+}
+
+function widthUntilItLands({ widest, since, steps }, own) {
+  return own + Math.max(0, widest - own) * (1 - closingUp(since, steps));
+}
+
+function makeRoom(roll) {
+  if (!sharesItsLine(roll.piece)) { return; }
+  const own = roll.piece.getBoundingClientRect().width;
+  const room = rolled.rest > 0 ? widthThatFollows(roll, own) : widthUntilItLands(roll, own);
+  const side = roomIsOnTheRight(roll.piece) ? "marginRight" : "marginLeft";
+  roll.piece.style[side] = room === own ? "" : room - own + "px";
 }
 
 function otherRows(box) {
@@ -163,8 +192,8 @@ function windowOf(box, step, rows, past) {
   return { top: rows.above ? Math.max(top, box.top) : top, bottom: rows.below ? Math.min(bottom, box.bottom) : bottom };
 }
 
-/* The last value's window opens until its outline, shadow and descenders are whole. Towards
-   another line it only opens once the value is nearly there, not to show over that line. */
+/* Towards another line the window only opens once the value is nearly there, not to show
+   over that line. */
 function openedWindow({ top, bottom }, rows, share, place, step) {
   const reach = rolled.soft * fontSize + inkRoom + shadowReach;
   const opening = (otherLine, side) => {
@@ -175,16 +204,16 @@ function openedWindow({ top, bottom }, rows, share, place, step) {
   return { top: top - opening(rows.above, -1), bottom: bottom + opening(rows.below, 1) };
 }
 
-function slotFor(edges, box, reach) {
+function slotFor(edges, box, halfWidth) {
   const slot = slots.appendChild(document.createElement("div"));
   const soft = rolled.soft * fontSize;
-  const left = (box.left + box.right) / 2 - reach;
+  const left = (box.left + box.right) / 2 - halfWidth;
   Object.assign(slot.style, {
     position: "absolute", left: left + "px", top: edges.top + "px",
-    width: 2 * reach + "px", height: edges.bottom - edges.top + "px",
+    width: 2 * halfWidth + "px", height: edges.bottom - edges.top + "px",
     maskImage: `linear-gradient(to bottom, transparent 0, black ${soft}px, black calc(100% - ${soft}px), transparent 100%)`,
   });
-  return { slot, left, top: edges.top, width: 2 * reach, height: edges.bottom - edges.top };
+  return { slot, left, top: edges.top, width: 2 * halfWidth, height: edges.bottom - edges.top };
 }
 
 function putInSlot({ slot, left, top }, value, box, share, down) {
@@ -196,8 +225,15 @@ function putInSlot({ slot, left, top }, value, box, share, down) {
 }
 
 function blurTheStrip(name, { slot, width, height }, movement) {
-  if (Math.abs(movement) < LEAST_BLURRED_MOVEMENT) { return; }
-  slot.style.filter = blurFilter(name, [0, deviationOf(movement)], { left: 0, right: width, height });
+  if (Math.hypot(...movement) < LEAST_BLURRED_MOVEMENT) { return; }
+  slot.style.filter = blurFilter(name, movement.map(deviationOf), { left: 0, right: width, height });
+}
+
+function movementOfTheStrip(n, since, steps, step) {
+  const open = S.motion_blur / FPS;
+  const rolledBy = (stepsMovedAt(since + open / 2, steps) - stepsMovedAt(since - open / 2, steps)) * step;
+  const [across, down] = movements[n] ? turned(...movements[n].keyed, -S.angle) : [0, 0];
+  return [across, downwards * rolledBy + down];
 }
 
 function drawRoll({ n, piece, values, steps, since, widest }, time) {
@@ -205,18 +241,17 @@ function drawRoll({ n, piece, values, steps, since, widest }, time) {
   const box = boxAtRest(piece);
   const step = box.height + rolled.space * fontSize;
   const rows = otherRows(box);
-  const strip = stripAt(since, steps);
+  const strip = stepsMovedAt(since, steps);
   const lead = takesFirst ? 0 : -1;
   const share = landingShare(since, steps);
   const lastPlace = strip - values.length + lead;
-  const reach = Math.max(widest, box.width) + 2 * fontSize + shadowReach;
-  const open = S.motion_blur / FPS;
-  const movement = open > 0 ? (stripAt(since + open / 2, steps) - stripAt(since - open / 2, steps)) * step : 0;
-  const passing = slotFor(windowOf(box, step, rows, 0), box, reach);
-  const landing = slotFor(openedWindow(windowOf(box, step, rows, rolled.bounce), rows, share, lastPlace, step), box, reach);
+  const halfWidth = Math.max(widest, box.width) + 2 * fontSize + shadowReach;
+  const movement = movementOfTheStrip(n, since, steps, step);
+  const passing = slotFor(windowOf(box, step, rows, 0), box, halfWidth);
+  const landing = slotFor(openedWindow(windowOf(box, step, rows, rolled.bounce), rows, share, lastPlace, step), box, halfWidth);
   const show = (into, value, place) => {
     if (Math.abs(place) * step >= step * (1 + rolled.bounce) + box.height) { return; }
-    putInSlot(into, value, box, alignmentOf(piece), downwards * place * step);
+    putInSlot(into, value, box, shareOfRoomOnTheLeft(piece), downwards * place * step);
   };
   values.forEach((value, at) => show(passing, value, strip - at + lead));
   const last = copyOf(piece);
@@ -240,6 +275,7 @@ drawAt = (seconds) => {
   styleSlotsAsTheText();
   slots.replaceChildren();
   atRest([where, ...pieces], () => {
+    if (roomBesideTheWord) { holdTheLineBreaks(); }
     const rolls = rolling.map((n, at) => rollOf(n, at, time));
     rolls.forEach(makeRoom);
     for (const roll of rolls.filter((one) => !one.landed)) {
