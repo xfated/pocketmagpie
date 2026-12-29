@@ -244,6 +244,7 @@ def _stepped(on: Canvas, steps: _Steps, smear: float, smooth: bool, label: str) 
     by_reel_frame=True,
     reads_earlier_frames=True,
     run_up=no_part_begins_inside,
+    reads_after=lambda settings, fps: PICTURES_OF_RUN_UP if settings.smooth else 0,
 )
 def step(
     on: Canvas,

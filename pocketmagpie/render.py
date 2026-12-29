@@ -794,7 +794,7 @@ class _ReelPlan(NamedTuple):
         begun = {0: first}
         for start in grid:
             begins = self.begins_drawing_at(number, first + start)
-            if begins is not None:
+            if begins is not None and not self._read_past(first + start):
                 begun[start] = begins
         return [
             _Piece(
@@ -836,6 +836,14 @@ class _ReelPlan(NamedTuple):
             elif covered.start < begins:
                 return None
         return max(shot_first, begins - self.warm_up_frames(number, begins))
+
+    def _read_past(self, cut_point: int) -> bool:
+        fps = self.shoot.style.fps
+        for use in self.shoot.uses:
+            stop = effects.frames_between(use.from_, use.to, fps).stop
+            if stop <= cut_point < stop + effects.frames_read_after(use, fps):
+                return True
+        return False
 
     def in_pieces(self, number: int) -> bool:
         first, shown, *_ = self.shot_span(number)
@@ -2255,9 +2263,7 @@ def _filters(
     run_up: int = 0,
     into_the_shot: int = 0,
 ) -> list[str]:
-    drop_run_up = (
-        f",trim=start_frame={run_up},setpts=PTS-STARTPTS" if run_up else ""
-    )
+    drop_run_up = f",trim=start_frame={run_up},setpts=PTS-STARTPTS" if run_up else ""
     filters, mask = _picture(
         folder,
         file,

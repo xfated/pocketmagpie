@@ -192,7 +192,17 @@ def test_an_effect_that_does_not_say_how_far_it_looks_back_is_found(
 
 
 ECHO = use("echo", gap=0.1, count=4)
+
+
+def smooth_step(first, stop):
+    return use("step", first / 30, stop / 30, rate=12, smear=1, smooth=True)
+
+
 JOINED_EFFECTS = {
+    **{
+        f"a smooth step on frames {first} to {stop}": [smooth_step(first, stop)]
+        for first, stop in ((4, 20), (4, 19), (4, 18), (20, 38), (21, 38), (22, 38))
+    },
     "two echoes": [ECHO, use("echo", join="lighten")],
     "an echo just after a step": [use("step", 0.2, 0.62, rate=6), use("echo", 0.6)],
     "a step drawn over an echo": [ECHO, use("step", 0.2, 0.62, rate=6)],

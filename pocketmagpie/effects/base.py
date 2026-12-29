@@ -795,6 +795,15 @@ def run_up_of(use: Use, fps: float) -> int | None:
     return frames
 
 
+def frames_read_after(use: Use, fps: float) -> int:
+    tool = find(use.effect)
+    reads_after = tool.extra.get("reads_after")
+    if not reads_after:
+        return 0
+    frames: int = reads_after(tool.settings.model_validate(use.settings), fps)
+    return frames
+
+
 def no_part_begins_inside(settings: BaseModel, fps: float) -> None:
     return None
 
