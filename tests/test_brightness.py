@@ -41,7 +41,9 @@ def test_only_grading_changes_the_light_of_a_reel(folder, monkeypatch):
     assert abs(covered.draft - plain.draft) > 0.05
 
 
-@pytest.mark.parametrize("graded", ["clip", "reel", "zone", "inset", "inset zone", "effect"])
+@pytest.mark.parametrize(
+    "graded", ["clip", "reel", "zone", "inset", "inset zone", "effect"]
+)
 def test_every_way_to_darken_a_reel_is_measured(folder, monkeypatch, graded):
     test_transitions.two_shots(folder, monkeypatch, CUT)
     dark = {"exposure": -1}
