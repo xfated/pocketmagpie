@@ -17,8 +17,7 @@ Read the plan, or the review findings you are given, and `CLAUDE.md` of the repo
 
 1. Write the test first and see it fail. Keep tests few and fast: one for each behaviour.
 2. Make the smallest change that passes. Put code in an existing file when it fits there.
-3. Run only the tests you wrote or changed. After a failure, run only what failed again. The full set runs later, on
-   the combined merges.
+3. Run only the tests you wrote or changed, and those that `CLAUDE.md` names for your change. After a failure, run only what failed again.
 4. Try it for real: run the command, or click through the page.
 5. After each step, commit and push, and comment on the issue what is done and what is next. A usage limit
    can stop you without warning.
