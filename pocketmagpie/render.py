@@ -846,6 +846,14 @@ class _ReelPlan(NamedTuple):
                 return None
         return max(shot_first, begins - self.warm_up_frames(number, begins))
 
+    def starts_for_still(self, number: int, piece: _Piece, frame: int) -> int | None:
+        shot_first = self.shot_span(number).first
+        if not self.shoot.looks_back(frame):
+            return max(shot_first, frame - self.warm_up_frames(number, frame))
+        if piece.whole_shot is None or self._read_past(frame):
+            return None
+        return self.begins_drawing_at(number, frame)
+
     def _read_past(self, cut_point: int) -> bool:
         fps = self.shoot.style.fps
         for use in self.shoot.uses:
@@ -1299,26 +1307,25 @@ def _stills_of_piece(
     if video:
         return {frame: Still(video, frame - piece.first) for frame in wanted}
     found = {}
+    starts = {
+        frame: reel_plan.starts_for_still(number, piece, frame) for frame in wanted
+    }
     from_the_start = [frame for frame in wanted if shoot.looks_back(frame)]
     if from_the_start:
         length = from_the_start[-1] - piece.first + 1
-        video = shoot.shot(number, *piece._replace(frames=length), make=make)
-        found = {f: Still(video, f - piece.first) for f in from_the_start}
+        as_long = len(from_the_start) * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
+        if length <= as_long or any(starts[each] is None for each in from_the_start):
+            video = shoot.shot(number, *piece._replace(frames=length), make=make)
+            found = {f: Still(video, f - piece.first) for f in from_the_start}
     for frame in wanted:
-        if frame not in found:
-            done = frame - piece.first
-            done_of_the_shot = frame - reel_plan.shot_span(number).first
-            warm_up = min(done_of_the_shot, reel_plan.warm_up_frames(number, frame))
-            skip = piece.skip + done - warm_up
+        begins = starts[frame]
+        if frame not in found and begins is not None:
+            early = frame - begins
+            skip = piece.skip + begins - piece.first
             video = shoot.shot(
-                number,
-                frame - warm_up,
-                warm_up + 1,
-                skip,
-                whole_shot=piece.whole_shot,
-                make=make,
+                number, begins, early + 1, skip, whole_shot=piece.whole_shot, make=make
             )
-            found[frame] = Still(video, warm_up)
+            found[frame] = Still(video, early)
     return found
 
 
