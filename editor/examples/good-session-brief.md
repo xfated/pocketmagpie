@@ -16,7 +16,7 @@ footage yet.
 >    or copy its cuts and transitions exactly?
 > 4. Which director? "Story first" tells the evening with a few big moments. "Editing first" builds it all
 >    on one editing idea. "Short film or music video" makes it catchy, with one visual idea that keeps
->    coming back. For a birthday I'd take story first.
+>    coming back. "Like a great ad" sells nothing and gives one idea of the evening big, layered pictures. For a birthday I'd take story first.
 
 **User:** Slow, warm, then it kicks in, like that wedding teaser I added, `teaser`. Its scenes too. Just
 one video, story first.

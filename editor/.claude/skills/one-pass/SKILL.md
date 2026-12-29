@@ -40,7 +40,7 @@ The story of a `movie` comes later and is a stop of its own.
 
 - Study the clips as always. When the video model is still watching, keep waiting for it as
   study-clips says.
-- Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first` or the `movie-planner` when it says `movie` (movie), match it to the tools and write it as one pitch (pitch,
+- Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first`, or the `ad-planner` when it says `ad`, or the `movie-planner` when it says `movie` (movie), match it to the tools and write it as one pitch (pitch,
   sections 1 to 3). Choose it with `pmag pitch choose <id>`.
 - Say in one line what the video is for and what its star is, and go on.
 

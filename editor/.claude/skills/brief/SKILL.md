@@ -27,11 +27,13 @@ already said:
 3. **Is there a video you'd like this to feel like?** And if there is, how closely to follow it.
 4. **Which director?** "Story first" tells a story with their best shots and a few big moments. "Editing first"
    runs one editing idea through the whole video, so that the edit itself impresses. "Short film or music video" (`movie`) makes something catchy of it:
-   one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. Suggest the one that suits
+   one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "Like a great ad" (`ad`) sells nothing: it takes one idea from their clips and gives it the feel of
+   a great sports or phone ad, with pictures built in layers, such as a person in front of big words or two moments side by side, all in one look. Suggest the one that suits
    their words. Without an answer it is story first.
 
 Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with
-`--director story_first`, `--director editing_first` or `--director movie`. The first two have no default: ask again for every new project.
+`--director story_first`, `--director editing_first`, `--director movie` or `--director ad`. The first two have no default: ask again for every new project.
+With `ad`, ask in the same message if a few words may stand on the screen, unless they said so, and save the answer in `--mood`, such as "strong and clean, a few words are fine".
 With `movie`, say that you will offer up to three stories once you have seen the clips, and agree on one before you build (the movie skill's story.md).
 The director of an earlier video stays saved, so always save it for a new one, also when it is story first. So does its story: empty it with `--story ""`.
 

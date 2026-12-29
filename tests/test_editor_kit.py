@@ -70,6 +70,7 @@ def test_each_subagent_keeps_the_kit_limits(agent):
         "planner": "pitch",
         "editing-planner": "pitch",
         "movie-planner": "movie",
+        "ad-planner": "pitch",
         "movie-reviewer": "movie",
         "builder": "explore",
         "color-grader": "color-grader",
