@@ -6,16 +6,20 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
+import numpy as np
 import pytest
-from helpers import build_two_shots
+from helpers import build_two_shots, pmag, save_fake_cutouts
 from test_health import LINUX_FILES, MAC_SYSCTL, Look
 from test_render import folder, trip  # noqa: F401
+from typer.testing import CliRunner
 
 from pocketmagpie import (
     cutout_checks,
     cutouts,
+    effects,
     health,
     machine_budget,
     render,
@@ -23,14 +27,17 @@ from pocketmagpie import (
     tools,
 )
 from pocketmagpie.assemble import load_revision
-from pocketmagpie.layers import cached_layer, one_opencv_thread
+from pocketmagpie.cli import app
+from pocketmagpie.layers import cached_layer, one_opencv_thread, text
 from pocketmagpie.machine_budget import (
     MachineBudget,
     NotStarted,
     budget_in_use,
     budget_of_this_machine,
 )
-from pocketmagpie.state import HealthSettings, is_locked, open_folder
+from pocketmagpie.proxies import clips, ready_proxy
+from pocketmagpie.scan import read_video
+from pocketmagpie.state import HealthSettings, UserError, is_locked, open_folder
 
 GIB = 1024**3
 SOON_SECONDS = 5
@@ -568,3 +575,123 @@ def test_a_model_that_waits_for_memory_ends_after_a_failure(
             HealthSettings(check_seconds=1, give_up_seconds=2),
             refuse_if_ending=machine_budget.refuse_if_the_render_ends,
         )
+
+
+def titled(words, **more):
+    look = {"words": words, "font": "Anton", "size": 0.09, "colour": "white"}
+    settings = look | more
+    return {"effect": "text", "from": 0, "to": 0.5, "settings": settings}
+
+
+def test_two_titles_of_one_shot_are_drawn_at_once(
+    folder,  # noqa: F811
+    monkeypatch,
+    drawn,
+):
+    monkeypatch.setattr("os.cpu_count", lambda: 8)
+    monkeypatch.setattr(health, "total_memory", lambda: 64 * GIB)
+    both = threading.Barrier(2, timeout=SOON_SECONDS)
+    draw = text._render
+
+    def together(*given):
+        both.wait()
+        return draw(*given)
+
+    monkeypatch.setattr(text, "_render", together)
+    build_two_shots(folder, monkeypatch, effects=[titled("one"), titled("two")])
+    pmag("render", "--draft")
+    assert len(drawn) == 2
+
+
+def test_no_layer_that_needs_a_cut_out_is_made_ahead(tmp_path, drawn):
+    asked = []
+    at = {"at": [0.5, 0.5]}
+    uses = [
+        {"effect": "trace", "settings": {"around": at}},
+        {"effect": "magpie", "settings": {}},
+        {"effect": "erase", "settings": {"object": at}},
+        titled("one", object=at),
+    ]
+    canvas = effects.Canvas(
+        *(180, 320, 30, 0, 0.5, tmp_path / "cache", 0, 15, "effect0"),
+        matte_of=asked.append,
+        objects=asked.append,
+        scenery=asked.append,
+        plate_of=lambda *_: asked.append("plate"),
+    )
+    canvases = [
+        (effects.Use.model_validate({"from": 0, "to": 0.5} | use), canvas)
+        for use in uses
+    ]
+    shoot = SimpleNamespace(layer_turns=threading.BoundedSemaphore(1))
+
+    render.Shoot._make_layers_ahead(shoot, [], canvases)
+
+    assert asked == []
+    [title] = (tmp_path / "cache").glob("*.mov")
+    assert title.name.startswith("text-")
+
+
+def proxy_of(trip_folder, clip):
+    [file] = [each for each in clips(trip_folder) if each.clip == clip]
+    return read_video(ready_proxy(trip_folder, file))
+
+
+def test_cut_outs_are_asked_for_by_the_shots_thread_in_the_order_of_the_reel(
+    folder,  # noqa: F811
+    monkeypatch,
+    longer_cut_out_gone,
+):
+    monkeypatch.setattr("os.cpu_count", lambda: 8)
+    monkeypatch.setattr(health, "total_memory", lambda: 64 * GIB)
+    asked, drawing = [], set()
+    draw = render.Shoot._drawn
+
+    def noted(*given, **more):
+        drawing.add(threading.current_thread())
+        return draw(*given, **more)
+
+    def cut_out(folder, clip, start, end, target, *_):
+        asked.append((clip, threading.current_thread()))
+        proxy = proxy_of(folder, clip)
+        shape = proxy.height, proxy.width
+        found = np.zeros(shape, bool)
+        found[shape[0] // 3 : -shape[0] // 3, shape[1] // 3 : -shape[1] // 3] = True
+        save_fake_cutouts(
+            folder, clip, start, end, target.of, target.at, shape, lambda _: found
+        )
+
+    monkeypatch.setattr(render.Shoot, "_drawn", noted)
+    monkeypatch.setattr(cutouts, "clip_cutouts", cut_out)
+    at = {"at": [0.5, 0.5]}
+    window = {"clip": "c002", "in": 0, "lands": 0, "object": at}
+    window["box"] = {"x": 0.5, "y": 0.25, "width": 0.4, "height": 0.3}
+    collage = {"from": 0, "to": 0.5, "behind": at, "cells": [window]}
+    traced = {"effect": "trace", "from": 0.6, "to": 1.0, "settings": {"around": at}}
+    build_two_shots(folder, monkeypatch, collages=[collage], effects=[traced])
+
+    pmag("draft")
+
+    assert [clip for clip, _ in asked] == ["c002", "c001", "c002"]
+    assert {thread for _, thread in asked} <= drawing
+
+
+def test_a_title_that_fails_is_tried_once_and_ends_the_draft_with_its_message(
+    folder,  # noqa: F811
+    monkeypatch,
+    drawn,
+):
+    tried = []
+
+    def failing(*_):
+        tried.append(1)
+        raise UserError("the title could not be drawn")
+
+    monkeypatch.setattr(text, "_render", failing)
+    build_two_shots(folder, monkeypatch, effects=[titled("one")])
+
+    result = CliRunner().invoke(app, ["render", "--draft"])
+
+    assert result.exit_code != 0
+    assert "the title could not be drawn" in result.stderr
+    assert len(tried) == 1

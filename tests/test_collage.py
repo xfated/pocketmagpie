@@ -570,7 +570,17 @@ def test_one_picture_is_for_a_frozen_cell_of_at_most_a_tenth_of_the_frame(
 
 def shoot_making(cell_of):
     turns = threading.BoundedSemaphore(render.processors_of_this_machine())
-    return SimpleNamespace(cell=cell_of, cell_turns=turns)
+    return SimpleNamespace(
+        layer_turns=turns,
+        _laid_cell=lambda on, shown, place: cell_of(shown, place),
+    )
+
+
+def make_ahead(shoot, cells):
+    shown = SimpleNamespace(cells=[SimpleNamespace(object=None)] * cells)
+    places = [(number, None) for number in range(cells)]
+    showing = [render._ShowingCollage(shown, None, places)]
+    render.Shoot._make_layers_ahead(shoot, showing, [])
 
 
 @contextmanager
@@ -596,12 +606,7 @@ def most_cells_made_at_once(shoots):
     shoot = shoot_making(cell_of)
     with ThreadPoolExecutor(shoots) as threads:
         making = [
-            threads.submit(
-                copy_context().run,
-                render.Shoot._make_cells_at_once,
-                shoot,
-                [(None, n) for n in range(4)],
-            )
+            threads.submit(copy_context().run, make_ahead, shoot, 4)
             for _ in range(shoots)
         ]
         for each in making:
@@ -632,7 +637,7 @@ def test_an_interrupt_in_one_cell_stops_the_others(monkeypatch):
 
     monkeypatch.setattr(render, "processors_of_this_machine", lambda: 2)
     with a_budget(), pytest.raises(KeyboardInterrupt):
-        render.Shoot._make_cells_at_once(shoot_making(cell_of), [(None, 0), (None, 1)])
+        make_ahead(shoot_making(cell_of), 2)
     assert stopped == [True]
     assert tools.stop.get() is None
 
@@ -648,8 +653,7 @@ def test_after_a_cell_fails_the_waiting_ones_are_not_made(monkeypatch):
 
     monkeypatch.setattr(render, "processors_of_this_machine", lambda: 1)
     with a_budget(), pytest.raises(UserError):
-        shoot = shoot_making(cell_of)
-        render.Shoot._make_cells_at_once(shoot, [(None, n) for n in range(5)])
+        make_ahead(shoot_making(cell_of), 5)
     assert len(made) <= 2
 
 

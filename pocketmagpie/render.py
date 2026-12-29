@@ -20,7 +20,7 @@ from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from threading import BoundedSemaphore, Event, Lock, Semaphore
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 import numpy as np
 from numpy.typing import NDArray
@@ -2377,6 +2377,30 @@ def instance_names(uses: list[effects.Use]) -> list[str]:
     return names
 
 
+class _ShowingCollage(NamedTuple):
+    shown: collage.Collage
+    whole: effects.Canvas
+    places: list[tuple[int, effects.Canvas]]
+
+
+class _NeedsTheShot(Exception): ...
+
+
+def _refuse_the_shot(*_: object) -> NoReturn:
+    raise _NeedsTheShot
+
+
+# Cut-outs are made one by one in the order of the reel, so a layer that needs one is left
+# to the shot's own thread.
+def _without_the_shot(canvas: effects.Canvas) -> effects.Canvas:
+    return canvas._replace(
+        matte_of=None,
+        objects=_refuse_the_shot,
+        scenery=_refuse_the_shot,
+        plate_of=_refuse_the_shot,
+    )
+
+
 @dataclass
 class Shoot:
     folder: Folder
@@ -2392,7 +2416,7 @@ class Shoot:
     uses: list[effects.Use]
     layers: list[compose.Layer]
     readings: list[Reading]
-    cell_turns: BoundedSemaphore = field(
+    layer_turns: BoundedSemaphore = field(
         default_factory=lambda: BoundedSemaphore(processors_of_this_machine())
     )
 
@@ -2569,10 +2593,10 @@ class Shoot:
         fps = self.style.fps
         piece = range(first, first + frames)
         uses = [use for use in self.uses if _shows_in(use, piece, fps)]
-        gathered = self._collages(first, frames, matte_of)
+        showing = self._collages_showing(first, frames)
         if whole_shot is None:
             whole_shot_from = None
-            begins_at = first if gathered else piece_begins_at(first, fps, uses)
+            begins_at = first if showing else piece_begins_at(first, fps, uses)
         else:
             whole_shot_from = self._shot_begins_at(whole_shot)
             begins_at = whole_shot_from + first - whole_shot.start
@@ -2596,6 +2620,8 @@ class Shoot:
                 whole_shot_from,
             )
             canvases.append((moved, canvas))
+        self._make_layers_ahead(showing, canvases)
+        gathered = self._laid_collages(showing, matte_of)
         under_insets, over_all = (
             [
                 effects.filters(use, canvas)
@@ -2625,12 +2651,7 @@ class Shoot:
             shot.start, fps, [use for use in self.uses if _shows_in(use, shot, fps)]
         )
 
-    def _collages(
-        self,
-        first: int,
-        frames: int,
-        matte_of: Callable[[SoftObject], str] | None,
-    ) -> list[str]:
+    def _collages_showing(self, first: int, frames: int) -> list[_ShowingCollage]:
         showing = []
         for each in self.cut.collages:
             whole = effects.Canvas(
@@ -2652,14 +2673,16 @@ class Shoot:
                     on := whole._replace(start=cell.lands, end=collage.ends(each, cell))
                 )
             ]
-            showing.append((each, whole, places))
-        self._make_cells_at_once(
-            [
-                (each, each.cells[place])
-                for each, _, places in showing
-                for place, _ in places
-            ]
-        )
+            opening = self._opening_canvas(each, whole)
+            if places or each.background or opening:
+                showing.append(_ShowingCollage(each, whole, places))
+        return showing
+
+    def _laid_collages(
+        self,
+        showing: Sequence[_ShowingCollage],
+        matte_of: Callable[[SoftObject], str] | None,
+    ) -> list[str]:
         chains = []
         collages_drawn = 0
         for each, unnumbered, places in showing:
@@ -2727,15 +2750,29 @@ class Shoot:
         )
         return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
 
-    def _make_cells_at_once(
-        self, cells: Sequence[tuple[collage.Collage, collage.Cell]]
+    def _make_layers_ahead(
+        self,
+        showing: Sequence[_ShowingCollage],
+        canvases: Sequence[tuple[effects.Use, effects.Canvas]],
     ) -> None:
-        def make(shown: collage.Collage, cell: collage.Cell) -> None:
-            with self.cell_turns:
-                self.cell(shown, cell)
+        layers: list[Callable[[], object]] = [
+            partial(effects.filters, use, _without_the_shot(canvas))
+            for use, canvas in canvases
+        ]
+        layers += [
+            partial(self.cell, each, each.cells[place])
+            if each.cells[place].object
+            else partial(self._laid_cell, on, each, place)
+            for each, _, places in showing
+            for place, on in places
+        ]
+
+        def make(layer: Callable[[], object]) -> None:
+            with self.layer_turns, suppress(_NeedsTheShot):
+                layer()
 
         threads = processors_of_this_machine() if budget_in_use.get() else 1
-        tools.run_at_once([partial(make, *each) for each in cells], threads)
+        tools.run_at_once([partial(make, each) for each in layers], threads)
 
     def _laid_cell(self, on: effects.Canvas, shown: collage.Collage, place: int) -> str:
         cell, fps = shown.cells[place], self.style.fps
@@ -2790,14 +2827,22 @@ class Shoot:
             )
         return cell_edge(on, cell, size, grown, seen)
 
-    def _opening(self, shown: collage.Collage, whole: effects.Canvas) -> list[str]:
+    def _opening_canvas(
+        self, shown: collage.Collage, whole: effects.Canvas
+    ) -> effects.Canvas | None:
         if not shown.opens:
-            return []
+            return None
         fps = self.style.fps
-        frames = collage.opening_frames(shown, fps)
-        on = whole._replace(start=frames.start / fps, instance=f"{whole.instance}opens")
-        if not effects.touches(on):
+        start = collage.opening_frames(shown, fps).start / fps
+        on = whole._replace(start=start, instance=f"{whole.instance}opens")
+        return on if effects.touches(on) else None
+
+    def _opening(self, shown: collage.Collage, whole: effects.Canvas) -> list[str]:
+        on = self._opening_canvas(shown, whole)
+        if not on:
             return []
+        assert shown.opens
+        frames = collage.opening_frames(shown, self.style.fps)
         cell = shown.cells[shown.opens.cell - 1]
         made, grown = self.opened(shown, cell)
         rest = frames.start - 1
