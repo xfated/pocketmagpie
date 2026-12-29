@@ -33,7 +33,7 @@ def test_a_text_matte_refuses_a_font_that_is_not_installed(monkeypatch):
     "pace", [{"way": "close"}, {"from": 0.2}, {"to": 0.5}, {"ease": "cubic-in"}]
 )
 def test_a_text_matte_refuses_pacing_because_it_is_a_fixed_shape(drawn, pace):
-    with pytest.raises(ValueError, match="fixed shape without grow.*pace"):
+    with pytest.raises(ValueError, match="Only grow gives the text matte a pace.*pace"):
         mattes.check("text", {**LOVE, **pace})
 
 
@@ -41,6 +41,81 @@ def test_a_text_matte_that_grows_takes_the_pace_and_saves_grow_only_when_on(draw
     assert "grow" not in mattes.check("text", {**LOVE, "grow": False})
     saved = mattes.check("text", {**LOVE, "grow": True, "way": "close", "to": 0.5})
     assert (saved["grow"], saved["way"], saved["to"]) == (True, "close", 0.5)
+
+
+DIGITS = {"through": "digits", "count": 2, "each": 0.07, "land": 0.14}
+ROLLING = {"words": "2026", "piece": "letter", "roll": DIGITS}
+ONE_BY_ONE = {"words": "GO GO", "piece": "word", "gap": 0.2}
+
+
+@pytest.mark.parametrize(
+    ("setting", "says"),
+    [
+        (
+            {
+                "grow": True,
+                **ROLLING,
+                "gap": 0.1,
+                "times": [0.1],
+                "order": "random",
+                "delay": 0.1,
+                "motion_blur": 0.5,
+            },
+            "grow can't be used with gap, times, order, delay, motion_blur, roll. Fix:",
+        ),
+        ({**ROLLING, "piece": "word"}, "needs piece letter"),
+        ({**ROLLING, "times": [0.1]}, "rolls 4 pieces and times has 1"),
+        ({**ONE_BY_ONE, "times": [0.1, 0.2]}, "times replaces gap"),
+    ],
+)
+def test_text_matte_settings_that_do_not_go_together_are_refused(drawn, setting, says):
+    with pytest.raises(ValueError, match=says):
+        mattes.check("text", {**LOVE, **setting})
+
+
+def test_a_text_matte_saves_the_settings_of_arriving_pieces_only_when_used(drawn):
+    still = mattes.check("text", {**LOVE, "piece": "all", "gap": 0, "seed": 0})
+    assert set(still) == {
+        *LOVE,
+        "x",
+        "y",
+        "angle",
+        "spacing",
+        "wrap",
+        "align",
+        "margin",
+    }
+    assert set(mattes.check("text", {**LOVE, **ONE_BY_ONE})) == {*still, "piece", "gap"}
+    assert mattes.check("text", {**LOVE, **ROLLING})["roll"]["through"] == "digits"
+
+
+def pages_drawn(monkeypatch, library, **settings):
+    pages = []
+    real = drawing.page
+    monkeypatch.setattr(
+        drawing, "page", lambda *given: pages.append(given) or real(*given)
+    )
+    tool = mattes.find("text")
+    on = Window(EDGE, EDGE, 30, 30, library)
+    tool.make(on, **dict(tool.settings.model_validate({**LOVE, **settings})))
+    return pages
+
+
+def test_a_rolling_text_matte_hands_its_settings_and_values_to_the_page(
+    library, monkeypatch
+):
+    arriving = {"gap": 0.1, "delay": 0.1, "motion_blur": 0.5, "order": "backward"}
+    [first, second] = [
+        pages_drawn(monkeypatch, library, **ROLLING, **arriving, seed=seed)[0]
+        for seed in (1, 2)
+    ]
+    page, frames = first[0], first[-1]
+    assert {name: page[name] for name in arriving} == arriving
+    assert (page["rolling"], frames) == ([0, 1, 2, 3], 30)
+    assert [len(values) for values in page["values"]] == [2, 2, 2, 2]
+    assert page["values"] != second[0]["values"]
+    with pytest.raises(UserError, match=r"need 1\.21 s"):
+        pages_drawn(monkeypatch, library, **ROLLING, gap=0.31)
 
 
 ONE_LETTER = (0.2, 0.15, 0.25, 0.6)
@@ -170,6 +245,20 @@ def test_a_text_matte_is_the_same_shape_on_every_frame(library, monkeypatch):
     frames = checks.decode(["-filter_complex", graph])[..., 0]
     assert (frames == frames[0]).all()
     assert (frames[0][:, :HALF] == 255).all() and (frames[0][:, HALF:] == 0).all()
+
+
+class Laid(Exception):
+    pass
+
+
+def test_grown_words_can_be_laid_out_letter_by_letter(library, monkeypatch):
+    def laid(settings, *_):
+        raise Laid(settings["piece"])
+
+    monkeypatch.setattr(drawing, "page", laid)
+    with pytest.raises(Laid, match="letter"):
+        pages_drawn(monkeypatch, library, grow=True, piece="letter")
+    assert mattes.check("text", {**LOVE, "grow": True, "piece": "letter"})["grow"]
 
 
 @pytest.mark.parametrize(

@@ -46,6 +46,8 @@ SKIPPED_KEY_CHANGES = SKIPPED_SETTINGS | {
     ("flicker", "scratches"),
     ("mirror", "turn"),
 }
+# A roll is refused with a tilt or keyed spacing: tests/effects/test_text.py refuses them.
+REFUSED_WITH_A_ROLL = {"tilt_x", "tilt_y", "spacing"}
 # An echo has no older copy until its gap has passed, so its keys start later.
 FRAMES_BEFORE_A_CHANGE_SHOWS = {"echo": 3}
 SMALL_SHARE, LARGE_SHARE = 0.25, 0.6
@@ -316,6 +318,7 @@ def check_keyed_constant_equals_the_plain_value(
         name: span
         for name, span in keyed_numbers(tool).items()
         if (tool.settings.__name__, name) not in SKIPPED_SETTINGS
+        and not ("roll" in example and name in REFUSED_WITH_A_ROLL)
     }
     middles = {name: sum(span) / 2 for name, span in ranges.items()}
     changes = []
