@@ -31,7 +31,8 @@ The story of a `movie` comes later and is a stop of its own.
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
   Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
   their message doesn't support, with `""` (`--paths 0 --director story_first --story ""`).
-- Send one message with the brief and each thing you assumed, and go on in the same turn.
+- Send one message with the brief and each thing you assumed, and go on in the same turn. When the director is `ad`, it also has the
+  line about big words, on the same condition (brief, section 4).
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done. When you ask about the song, offer 3 (suggest-songs).
 - Follow a reference as closely as their words say (brief, section 2; `--follow`, follow-reference).
@@ -42,7 +43,7 @@ The story of a `movie` comes later and is a stop of its own.
 
 - Study the clips as always. When the video model is still watching, keep waiting for it as
   study-clips says.
-- Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first` or the `movie-planner` when it says `movie` (movie), match it to the tools and write it as one pitch (pitch,
+- Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first`, or the `ad-planner` when it says `ad`, or the `movie-planner` when it says `movie` (movie), match it to the tools and write it as one pitch (pitch,
   sections 1 to 3). Choose it with `pmag pitch choose <id>`.
 - Say in one line what the video is for and what its star is, and go on.
 
