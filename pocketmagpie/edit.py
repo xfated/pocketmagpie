@@ -663,6 +663,7 @@ def _printed_collage(
                     "round": cell.round,
                     "soft": cell.soft,
                     "object": cell.object,
+                    "turn": cell.turn,
                 }
                 for cell in shown.cells
             ],

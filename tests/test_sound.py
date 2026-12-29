@@ -1189,3 +1189,44 @@ def test_a_clip_is_heard_on_the_track_beside_spatial_audio(tmp_path, others, tai
     graph = voices.filters(1.5 + tail, 0)
     ffmpeg(*voices.inputs, *graph, "-map", voices.output(0), heard)
     assert loudest_hertz(heard) == pytest.approx(PLAIN_HERTZ, abs=2)
+
+
+def heard_at(video: str, hertz: int, start: float, end: float) -> float:
+    raw = run_tool(
+        "ffmpeg", "-i", Path(video), "-ac", "1", "-ar", str(RATE), "-f", "f32le"
+    )
+    heard = np.frombuffer(raw, np.float32)[int(start * RATE) : int(end * RATE)]
+    angle = 2 * np.pi * hertz * np.arange(len(heard)) / RATE
+    return float(2 * abs(np.sum(heard * np.exp(-1j * angle))) / len(heard))
+
+
+def test_a_muffled_song_loses_its_highs_while_the_clip_stays_clear(
+    folder, home, monkeypatch
+):
+    low, high = 200, 3000
+    keys = [{"at": 0.3, "value": 1}, {"at": 0.7, "value": 0, "ease": "hold"}]
+    build_two_shots(folder, monkeypatch)
+    two_tones = f"aevalsrc=0.2*sin(2*PI*{low}*t)+0.2*sin(2*PI*{high}*t):d=3"
+    song = folder.artifacts / "audio/song.flac"
+    ffmpeg("-y", "-f", "lavfi", "-i", two_tones, "-ac", "2", "-ar", 44100, song)
+    pmag("set", "song.fade_out=0")
+    clips = [
+        {"clip": "c001", "in": 1, "until": 0.5},
+        {"clip": "c002", "in": 0.5, "until": 1.1},
+    ]
+    pmag("build", json.dumps({"clips": clips, "mix": {"song_muffled": keys}}))
+
+    video = pmag("render", "--draft")["files"][0]
+
+    assert heard_at(video, high, 0.05, 0.6) < 0.01 * heard_at(video, high, 0.8, 1.05)
+    assert heard_at(video, low, 0.05, 0.6) == pytest.approx(
+        heard_at(video, low, 0.8, 1.05), rel=0.1
+    )
+    assert pmag("status")["sounds"] == ["song muffled: keyed above 500 Hz"]
+    cut = load_revision(folder)
+    reel = render.draft_reel(folder, cut)
+    muffled = [
+        "acrossover" in ",".join(voice.chain)
+        for voice in mix.voices(cut, reel, []).each
+    ]
+    assert muffled == [True]

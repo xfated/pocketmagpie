@@ -173,3 +173,84 @@ def test_a_cell_stays_white_for_its_hold_after_it_was_last_covered(
     covered, hold, lit, library
 ):
     assert top_left_cell_over_time(covered, hold, library) == lit
+
+
+def lit(frame):
+    return frame > 127
+
+
+def test_an_eye_is_a_lens_as_wide_as_the_frame_whose_height_grows(library):
+    frames = drawn("shape", library, shape="eye")
+    early, later = lit(frames[2]), lit(frames[4])
+    for frame in (early, later):
+        heights = frame.sum(axis=0)
+        assert heights[1] > 0 and heights[-2] > 0
+        assert heights[EDGE // 2] > heights[1]
+        assert np.array_equal(frame, frame[::-1])
+    assert later[:, EDGE // 2].sum() > early[:, EDGE // 2].sum()
+
+
+def rays_from_the_middle(frame):
+    angles = np.radians(np.arange(360))
+    radii = np.arange(1, EDGE // 2)
+    x = (EDGE / 2 + np.outer(np.sin(angles), radii)).astype(int)
+    y = (EDGE / 2 - np.outer(np.cos(angles), radii)).astype(int)
+    return lit(frame)[y, x].sum(axis=1)
+
+
+@pytest.mark.parametrize(("turn", "tip"), [(0, 0), (36, 36), (90, 18)])
+def test_a_star_has_five_points_one_up_before_it_is_turned(turn, tip, library):
+    reach = rays_from_the_middle(drawn("shape", library, shape="star", turn=turn)[2])
+    tips, notches = reach[tip::72], reach[(tip + 36) % 72 :: 72]
+    assert tips.min() > 1.7 * notches.max()
+
+
+def test_a_heart_has_a_notch_above_and_a_point_below(library):
+    frame = lit(drawn("shape", library, shape="heart")[4])
+    rows, columns = np.nonzero(frame)
+    middle = EDGE // 2
+    assert frame[:, middle - 6].argmax() < frame[:, middle].argmax()
+    lowest = columns[rows == rows.max()]
+    assert np.ptp(lowest) <= 2 and abs(lowest.mean() - middle) <= 2
+    assert frame[rows.min() + 2].sum() > frame[rows.max() - 2].sum()
+
+
+@pytest.mark.parametrize("shape", ["box", "eye", "star", "heart"])
+def test_a_turned_shape_off_the_middle_starts_black_and_ends_white(shape, library):
+    frames = drawn("shape", library, shape=shape, turn=33, x=0.1, y=0.85)
+    assert frames[0].max() == 0
+    assert frames[-1].min() == 255
+    assert not lit(frames[-3]).all()
+
+
+@pytest.mark.parametrize(
+    ("angle", "open_first", "shut_last"),
+    [(0, (8, 40), (8, 24)), (270, (8, 24), (8, 40))],
+)
+def test_a_wipe_round_a_point_turns_like_a_hand_from_the_top(
+    angle, open_first, shut_last, library
+):
+    frames = drawn("wipe", library, around=[0.5, 0.5], angle=angle)
+    assert frames[0].max() == 0
+    assert frames[-1].min() == 255
+    quarter = lit(frames[WINDOW_FRAMES // 4])
+    assert quarter[open_first] and not quarter[shut_last]
+
+
+def test_bands_open_each_from_its_own_middle(library):
+    frames = drawn("band", library, count=4)
+    half = lit(frames[WINDOW_FRAMES // 2])[:, 0]
+    runs = np.diff(np.concatenate(([0], half.astype(int), [0])))
+    starts, stops = np.nonzero(runs == 1)[0], np.nonzero(runs == -1)[0]
+    assert (starts + stops) / 2 == pytest.approx((np.arange(4) + 0.5) * EDGE / 4, abs=1)
+    assert frames[0].max() == 0
+    assert frames[-1].min() == 255
+
+
+def test_many_bands_take_no_point_and_keep_their_count_when_saved():
+    with pytest.raises(ValueError, match="x and y.*Fix"):
+        mattes.check("band", {"count": 3, "x": 0.2})
+    assert mattes.check("band", {"count": 16})["count"] == 16
+    assert "count" not in mattes.check("band", {})
+    assert "turn" not in mattes.check("shape", {})
+    assert "around" not in mattes.check("wipe", {})

@@ -108,8 +108,8 @@
   "Sticker from the footage": ["Sticker or photo card", "a thing out of a clip as the picture"],
   "Video inside a word": ["Video inside a word", ""],
   "Word opens into the next shot": ["Video inside a word", "it opens into the next shot"],
-  "Fisheye": ["Lens bulge", "steady"],
-  "Bulge on a hit": ["Lens bulge", "on a hit"],
+  "Fisheye": ["Lens bend", "steady"],
+  "Bulge on a hit": ["Lens bend", "on a hit"],
   "Glitch hit": ["Glitch hit", ""],
   "Tracking hit": ["Glitch hit", "tape"],
   "Motion blur": ["Speed streaks", "the whole picture, dying away"],
@@ -183,5 +183,8 @@
   "Title reveal": ["Title reveal", ""],
   "Picture in picture": ["Picture in picture", ""],
   "Soft glow": ["Soft glow", ""],
-  "Flash": ["Flash", ""]
+  "Flash": ["Flash", ""],
+  "Lens bulge": ["Lens bend", "bulging"],
+  "Lens bend": ["Lens bend", ""],
+  "Shape opens": ["Shape opens", ""]
 }

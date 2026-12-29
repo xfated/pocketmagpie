@@ -91,9 +91,9 @@ transition or a matte, and `pmag moves <name> --json` those of a move. What `sha
 names is explained in the list, `pmag effects` or `pmag transitions`.
 
 - **Transitions:** cut, dip, burn, dive, drops, front_page, lift, lights, mix, outlines, over, paper_layers, pass_light,
-  planet, push, reveal (a matte), open_along_lines, silk, slide, strips, tear, through, tide, wall, zoom.
-- **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar or a door), gate (round
-  corners), noise (ink, a brush), shape (circle or box), text (letters), tiles, wipe (an edge). For an
+  planet, push, reveal (a matte), open_along_lines, silk, slide, strips, tear, through, tide, turn_over, wall, zoom.
+- **Mattes**, for a reveal, an inset or an effect's `mask`: band (a bar, a door or blinds), gate (round
+  corners), noise (ink, a brush), shape (circle, box, star, heart, eye), text (letters), tiles, wipe (an edge or a clock hand). For an
   inset only: string (a line that something pulls), subject (a real object) and tones (the bright,
   dark or one-coloured parts of its picture, such as all but the sky).
 - **What stands before a sky:** for a mountain, building or trees before an even, clear sky, try tones by
@@ -137,6 +137,7 @@ The whole view moves away or in.
 - **Whip**: a push with heavy blur, straight or slanted, also with negative frames in the middle. From a shot that moves or looks one way, into one that moves the same way
 - **Zoom through**: into a point and out of it in the next shot, or away from it, also turning, once or on and on through several shots. From an opening, a sign, a detail or something round, into a new place
 - **Over the top**: the view climbs, hangs for a moment and drops into the next shot. For two shots with sky at the top, such as a hill and then the sea
+- **Turn over**: the picture turns in space and the next shot is on its other side: as a card, as the next face of a cube, or behind two doors that swing open
 - **Slide over**: the next shot slides over this one, which holds still. Leaves an edge that a line can carry on
 
 ### Transitions: light
@@ -160,7 +161,7 @@ One picture melts or focuses into the other.
 
 ### Transitions: an opening
 The next shot opens inside this one and grows. Many are an inset of the next clip, then a cut to that clip at the clip time the inset reached, so nobody sees the cut.
-- **Shape opens**: the next shot opens in a shape that grows: a circle from a point, a strip or a bar, to the whole frame or to a window that stays. From a sun, a wheel, a door, a gap or a line, or out of black
+- **Shape opens**: the next shot opens in a shape that grows: a circle, a star, a heart, an eye or a box from a point, a strip, a bar, blinds or a clock hand, to the whole frame or to a window that stays. From a sun, a wheel, a door, a gap or a line, or out of black
 - **Fly through something**: the next shot opens inside a thing or an opening of this one and the view flies in, or back out into a thing of the next shot. From a balloon, window, screen, arch, eye or clock face
 - **Open along lines**: light runs out along real lines of a held shot, such as seams or spokes, the areas between them open onto the next shot and the lines fly off
 - **Ink reveal**: the next shot spreads like ink from a point, or opens quickly as a soft cloud. From water, smoke or a dark spot
@@ -249,7 +250,7 @@ A line can travel: end one where the next thing starts.
 - **Map zoom**: from a country, one even zoom down to a place in it. Into the first shot of that place
 
 ### Many clips at once
-- **Clip windows**: small clips of the trip land round one person or thing in a long shot, leaving it room or filling the frame. Also with soft edges, in the shape of what they show, or behind the subject
+- **Clip windows**: small clips of the trip land round one person or thing in a long shot, leaving it room or filling the frame, or fall onto a pile like printed photos. Also with soft edges, in the shape of what they show, or behind the subject
 - **Grid build**: short shots land one after another in a grid or a row, on the beats, also under a title. Later a cell can change its clip while the others stay
 - **Burst of cuts**: cuts on the song's own hits, then a hold. In succession: plain cuts, with a **Whip** or a **Flash** between some
 - **Double exposure**: a second clip shows in the dark parts of the first. From a clear dark shape
@@ -260,7 +261,7 @@ A line can travel: end one where the next thing starts.
 ### On a hit
 **Flash** and **Glitch hit** belong here too.
 - **Punch on a hit**: the view jumps on a beat and settles: a quick zoom, a burst of light with a negative before it, or a shake
-- **Lens bulge**: the picture bulges like a wide lens, all the time or swelling on a hit
+- **Lens bend**: the picture bends as if seen through a lens or water: it bulges, ripples outwards from a point or swirls round it, all the time or on a hit, also over a cut
 - **Speed streaks**: the picture streaks along one line, as a shot lands or all round something that stays sharp. Makes a slow move look fast
 - **Speed ramp**: one shot runs fast, slows down on its best moment, and runs fast again, or a long clip runs very fast all the way. On a jump, a run or a splash, or for clouds, streets and drives
 - **Vignette closing in**: like an iris on the last beat of a section. Leaves a dark frame
@@ -287,7 +288,7 @@ A line can travel: end one where the next thing starts.
 - **Stepped motion**: the picture moves in a few steps a second, sharp, blurred or as smooth streaks
 - **Tilt-shift**: a wide view looks like a model
 - **Lens fringe**: red and blue part slightly at the edges
-- **Mirror**: one half reflected over the other
+- **Mirror**: the picture reflected in itself: one half over the other, four ways, or many wedges round a point like a kaleidoscope
 - **Print dots**: the shot printed in dots, one ink on paper or its own colors. For large, plain shapes
 - **Film bars close in**: cinema bars slide in, over everything or behind a subject that stays in front. They can open again in a later shot
 - **Rounded frame**: the shot whole with round corners and a narrow margin
@@ -312,6 +313,6 @@ For tutorials and demos: read the tutorial skill first.
 - **Drawn screens**: a chat, a folder or a timeline, drawn when there is no recording
 
 ### Sound
-- **Drop-out before a hit**: the song falls away and returns on the downbeat
+- **Drop-out before a hit**: the song goes quiet, sounds as if under water or slows to a stop, and returns on the downbeat
 - **Sound of the place**: a recording such as surf, wind, rain or a street under the song while the place is on screen, also with a darker picture for bad weather
 - **Announcer**: a chime, then a voice as in the hall of a station, an airport or a show
