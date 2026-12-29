@@ -3252,7 +3252,8 @@ class Shoot:
                 soft=clip.soft,
                 run_up=run_up,
                 into_the_shot=first - whole_shot.start if whole_shot else 0,
-                through_rgb=bool(whole_shot) and self._goes_through_rgb(whole_shot),
+                through_rgb=whole_shot is not None
+                and self._goes_through_rgb(whole_shot),
             ),
             *self._encode(),
             *(without_a_sharp_start(self.bitrate) if after_a_join else []),
