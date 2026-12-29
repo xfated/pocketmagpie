@@ -270,7 +270,7 @@ def test_the_brief_keeps_the_director_that_was_chosen(folder, director):
 
 
 def test_the_brief_keeps_the_story_the_owner_agreed_to(folder):
-    longest = "The long way home. ".ljust(1000, "a")
+    longest = "The long way home. ".ljust(2000, "a")
     assert brief_json()["story"] == ""
     assert brief_json("set", "--story", longest)["story"] == longest
     assert pmag("brief", "set", "--story", longest + "a").exit_code == 1

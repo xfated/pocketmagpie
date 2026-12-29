@@ -18,7 +18,9 @@ A row of good shots with a few tricks between plain cuts may be clean, but nobod
   the shot it is made from, why it works. A part may say it itself: what its two shots share (`shares`), what is lost without it
   (`lost_without`), and which effects make it and when (`steps`, in seconds from the main hit). Learn from how they think. Copy none.
 - If you got a video to follow: `pmag reference <name> --json` with its `storyboards` and every sheet in `motion`,
-  as closely as you were told, or as `follow` in the brief says. Its way of editing is then your idea.
+  as closely as you were told, or as `follow` in the brief says. Its way of editing is then your idea. For each moment write what changes, what
+  stays, where it is calm, and why it needed those shots. Keep that reason when your clips need another form: two
+  windows that make one view there may say nothing with your clips. When you leave something out, say what does its job now.
 - `pmag taste list --json` and `pmag effect-choice list --json`. What they dislike is ruled out from the start, in
   any form, and an effect that is `sometimes` fits only where its `condition` holds. Follow a note with `video_types` only when this video is of that kind.
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has
@@ -31,36 +33,41 @@ A row of good shots with a few tricks between plain cuts may be clean, but nobod
 
 ## 2. Look for shots that belong together
 
-An edit that looks skilled starts before any effect: two shots share something, and the join only makes that visible. So look
-for pairs first, all through the clips. Two shots can share a thing, a place in the frame, a shape, an angle, a movement or a meaning.
-Write each pair down: both clips, the seconds, where in the frame it is, and what they share.
+An edit that looks skilled starts with the pictures, before any effect: a join only shows them off, so two weak shots with a clever link stay weak.
+Look at each as small as a stamp, for a blink: is there one clear thing, on a quieter ground such as sky, water,
+shade or a plain wall, in light that gives it shape? Such a picture survives being cut up, flashed or half covered. A frame full of small things
+of equal weight doesn't, unless together they make one pattern or shape: hold it longer, go closer, or leave it. Nobody has to know what the thing is, only see it at once.
+
+Then look for pairs among the shots that pass. Two shots can share a thing, a place in the frame, a shape, an angle, a movement or a meaning.
+Squint: what they share, or their contrast, should be what the eye goes to first in both pictures. A match that has to be searched for is true on paper and unseen
+on screen. Write each pair down: both clips, the seconds, where in the frame it is, and what they share.
 
 Then go through the clips again for what a join can be made of. Note clip, seconds and what it has:
 
 - parts with clear edges, or the same thing many times: windows, storeys, carriages, sails, boats, animals, steps;
-- something that can stay in place while the rest changes: a person from behind, a hand, a post, a tower;
+- something that can stay in place while the rest changes: a person from behind, a hand, a post, a tower. Its stillness shows best with life behind or around it, such as a
+  train or passers-by;
 - real lines that divide the picture, and openings to look through;
 - a movement that can start something: a hand, a turn, a flame, a door, a passer-by;
-- a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen;
+- a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen. Slow drift shows only when you compare the first frame with the last;
 - what can't be cut into pieces: a close face, or leaves, grass, a crowd or rough water that fill the picture. They can carry
   a hold, or a move of the whole picture.
 
 Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything. Test every pair that
 you want to use: compare the frames of both shots, looking only at what the video's shape keeps, and write what a stranger
-sees in each. If what they share, or their contrast, isn't plain at once, drop the pair. If few are left, make a match by the
-moment, the crop or a freeze: a direction, light, a colour, a place in the frame, or a clear contrast. Test it the same way, and
-use fewer shots and hold them longer.
+sees in each. If what they share, or their contrast, isn't plain at once, drop the pair. If few are left, look for a match in another
+moment, crop or freeze: a direction, light, a colour or a clear contrast. Test it the same way, and use fewer shots and hold them longer.
 
 ## 3. One idea
 
-An idea is found in the clips, not laid over them. What was filmed often has a flow already: from morning to night, from far to near, from one
+An idea is found in the clips, not laid over them. What was filmed often has a flow already: from morning to night, from one light to another, from far to near, from one
 movement into the next. A story or a theme that the clips have to act out feels fake, and people feel it before they can say why. When the clips
-tell no story, pictures that lead into each other are enough.
+tell no story, pictures that lead into each other in one of these ways are enough. Things alone show a place, and
+people make it someone's day. How near they come follows the video: faces and feelings when it is about them, small or from behind when it is about the place.
 
 Write three ideas in one line each, all made from your pairs: how does one place turn into the next, all
 the way through, and which flow of the clips does that follow? They differ in what happens
-at the joins, not only in the clips. The first idea is usually that one thing stays while the world around it changes:
-don't take it for that reason alone.
+at the joins, not only in the clips.
 
 Only then read what is ready with `pmag effects-menu --video-type <the kind of this video> --json`, every page: moves that work, each with what is seen. Which of them,
 alone or together, make your ideas, or a better one? Open the `recipe` of those you consider, at most eight, to see what they need
@@ -69,7 +76,7 @@ from a shot. Then go back to the parts whose
 A ready move serves the idea. Don't make an idea smaller to fit one.
 
 An idea is a family of moves that belong together, not one move repeated and not a sample of many: from one join to the next, change more than what is
-in the picture, such as which way it goes, what the pieces are, in which order they land, or what stays. Take the one that these clips carry best and that this song can play. Say why. It should be possible to
+in the picture, such as which way it goes, what the pieces are, in which order they land, or what stays. One thing that stays while the world around it changes is usually the first idea: don't take it for that reason alone. Take the one that these clips carry best and that this song can play. Say why. It should be possible to
 say it in one sentence, and to do it differently every time. Then choose the pairs that suit it, put them in the order in which they flow, and leave out
 beautiful shots that don't belong.
 
@@ -84,6 +91,15 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
 - **A built join shows what its two shots share.** It convinces when it is made from something that is really in the
   shot, such as its own lights, edges and passers-by, and when a stranger sees what it is: a grid's lines, a window's edge, the torn rim of
   paper. A move that isn't in the menu is fine when you can say what it is put together from.
+- **Pieces say something together.** Strips, tiles and windows that are seen at the same time either add up to one view or make a clear row of different
+  ones, each with its own thing and colour. Edges that follow the shot's own lines look made for it; edges that cross a busy pattern, such as a lattice, get lost in it. Once you know the pieces, go
+  back to the frames and judge from each only the part that its piece will show, with what stands in front of it. A good shot can leave one of six strips empty, and a crop that
+  suits a strip can spoil the whole shot.
+- **Light is part of the choice.** It carries a flow without a story: from bright to dark, from cool to warm, or a bright picture after a dark one that makes a hit open
+  up. Look for it in what was filmed, and let it help decide the order where the pairs leave that open. Neighbours in the same light and colours blur into one. Say for each shot what the
+  eye goes to and whether its light stays as filmed, and name each join where light or colour should jump, because the grading evens out the others. A grade makes the choice visible: it quietens what surrounds the
+  subject, lets lamps glow, deepens a sky that still has detail. Pushed further than the picture can bear, white things, skin and shadows take on a colour and edges glow, and people feel a filter.
+  What moves in a held shot, such as water or passers-by, has to stay visible after it.
 - **A plain cut is a rest.** Between held shots or in a very fast burst it lets the next built join stand out, so say which cuts are plain. Several in a
   row elsewhere feel as if the edit went to sleep. A whole picture that is only pushed, pulled or faded in just arrives,
   with little to watch, unless it carries on a movement or a shape that both shots have.
@@ -93,12 +109,9 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   them in your report as a question.
 - **A small riddle, then its answer.** When a piece of the next shot shows up first, one wonders for a
   moment, and the eye already rests where the answer comes. What points and leads nowhere feels like decoration.
-- **A few marks hold the video together,** such as a blink, a thin line or a colour. One to three that come back in another size and place, but in
-  the same style, are recognised and look like one hand; more look like a sampler. They
-  can lie on the whole picture, a part of it or a single thing, and are worth it when they lead to something. A mark can't stand in for a join's own move. A colour as
-  a mark mostly looks cleanest when it is a single one that is really in the shots, because the eye knows where to go.
+- **A few marks hold the video together,** such as a blink, a thin line or a colour. One to three that come back in the same style look like one hand; more look like a
+  sampler. They are worth it when they lead to something, and can't stand in for a join's own move. A colour mostly looks cleanest when it is a single one that is really in the shots.
 - **Little at once reads.** Beyond about three layers, such as the pieces, their edges and a mark, nobody sees the craft any more.
-  The rest is better one after another.
 - **Movement carries over.** When both shots move, a push, turn or crossing that goes on the same way in the next one makes two shots feel like one breath.
 - **A shot may come back** where it serves the moment, such as in a quick flash or a fast run that nobody reads picture by picture. Say why, so that
   the builder knows it is meant.
@@ -106,10 +119,11 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   follows soon and shows why it was there. A thing from
   another place in a shot is a surprise for about a second; after that people see that it was pasted in, unless its own place takes over around it. A person or thing that stays exactly where it
   was in the frame while whole places change behind it works for longer.
-  People look at feet, light and shadow first: whatever stands in another place looks real when it is whole, with its feet inside the frame and on that ground, with that place's light,
-  sharpness and shadow. Write in the plan how each is matched, or why one is left out.
-- **The song plays it.** A short run of small steps announces, the hit lands, and a calm longer than the run lets it sink in. Pieces with their own times, taken from the `hits` or a steady run between
-  them, feel played and not animated, most of all when the last one lands on a strong hit. A place has to be known before it is fun to disturb it.
+  Whatever stands in another place looks real when it is whole, with its feet inside the frame and on that ground, with that place's light, sharpness and shadow.
+  Write in the plan how each is matched, or why one is left out.
+- **The song plays it.** A short run of small steps announces, the hit lands, and a calm longer than the run, on a still and simple picture, lets it sink in. Pieces with their own times, taken from the `hits` or a steady run between
+  them, feel played and not animated, most of all when the last one lands on a strong hit. A place has to be known before it is fun to disturb it. A fast swap between two shots can go on longer when they are alike in brightness and different in shape,
+  because then it doesn't flash.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
   A sound tied to what is seen makes a move feel solid: a small, dry tick as each piece lands, a rush that is loudest where the
   move is fastest and fades as it stops, the thing's own noise, such as water or a flame. A sound bigger than its move feels cheap, and a family of
@@ -131,11 +145,12 @@ list of every join: its time, the moves that make it, what in the shots it is ma
 if time is short, and this line: "When a join comes out rough or too like another, build another version of the idea there
 or change the shot, not a plain cut. Never keep a broken one."
 
-Give times with at most two decimals.
+Give times in seconds with at most two decimals, also for the shortest steps: seconds of the video for when something happens, seconds of the clip for what a piece shows.
 
 ## 5. Read it as a stranger
 
 - With the sound off, would they say "whoever edited this is good" within three seconds, and again later?
+- Seen as a row of small stills, is each picture clear at once, and does each differ from its neighbours in light, colour, size or shape, unless being alike is the point of the join?
 - Which stretch of two seconds or more could any app have made from the same shots? Change it, unless it is a rest or the plan says what the viewer gets from it.
 - For each join: what do the two shots share, and what would be lost without its effect? If nothing, change the pair, or make
   the join from something else in the shots.

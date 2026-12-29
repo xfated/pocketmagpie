@@ -50,6 +50,7 @@ The form, the look and the material are the film, not a finish that is added to 
 
 ## See what there is
 
+- `.claude/skills/movie/craft.md`: what film and music video editors teach, with the reasons.
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read
   the picture (`file`) of every clip. It also gives the brief, whose `story` is what this film tells (without one, stop and report that no story is agreed yet), the `length`, and the song in seconds of the video: `beats`,
   the `hits` that are really heard, `changes`, how loud each bar is, and `lyrics`. `left_out` lists the clips that aren't shown:
@@ -125,7 +126,7 @@ replace it.
 Then read the plan as a stranger with a thumb over the screen: what stops me in the first two seconds, where would I leave, where would I say "how did they do that?", and what would I tell a friend about it? Change what fails. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
 
 - Run only `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`,
-  `pmag effect-choice list` and `pmag plan save`. Read only the pictures they name.
+  `pmag effect-choice list` and `pmag plan save`. Read only the pictures they name and `craft.md`.
 - Keep to the brief: its length, its people, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, its goal, the film in one sentence, any part of the agreed story that no clip shows, its form with the number of pictures, and the two or three moments you care most about. If the song has
