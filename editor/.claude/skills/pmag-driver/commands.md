@@ -652,7 +652,7 @@ Manage the model weights.
 
 Download the model weights and the parts that draw text once, so that everything else works offline.
 
-- `<what>` (str): One of beat, cutouts, cutouts-large, sounds, subjects, text, voice, watch, whisper. Left out: everything that is pinned, without voice and cutouts-large.
+- `<what>` (str): One of beat, cutouts, cutouts-large, sounds, stems, subjects, text, voice, watch, whisper. Left out: everything that is pinned, without voice, stems and cutouts-large.
 
 ### pmag luts
 
@@ -870,6 +870,19 @@ Find where to go from one part of a kept song to another part, or to another son
 - `--most` (int range, default 8): Most places listed.
 - `--json` (bool): Print a short JSON result.
 
+### pmag songs over
+
+Find where the band of one kept song fits under the voice of another, by their chords. It only reads and ranks: lay them with `pmag songs mix`. It takes two songs (a cut or joined copy counts as the songs it was made from), an open project and the models of `pmag models fetch stems`. The first time it splits both whole songs, about 40 seconds for two of 3.5 minutes on 4 processors, and keeps their notes in the project. places are the best first, each starting in or within 2 beats after a pause of the voice: start and end (seconds of the voice song), beats (how many of `mix` it lasts), lead_in (beats to hear before start, so that the voice comes in from the pause) and voice_in (that second of the voice song), tail and voice_out (the same after end; null when no pause lies within 2 beats after it), semitones to move the band by, fit (-2 to 2) and worst_bar, sung (share of the bars with a voice) and band (for each stretch of the band song, at_beat from the first beat of the place, start and end). The band jumps at most at every second bar. When no place reaches the setting checks.mix_least_fit, fits is false and why_not says why: blend whole songs instead.
+
+- `<voice>` (str, required): The song whose voice is heard.
+- `<band>` (str, required): The song whose band plays under it.
+- `--bars` (int range, default 8): Bars of the voice, an even number.
+- `--semitones` (int range): Move the band by this much. Left out: whatever fits best.
+- `--voice` (str): START-END in seconds: voice bars only in there.
+- `--band` (str): START-END in seconds: band bars only in there.
+- `--most` (int range, default 5): Most places listed.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag songs join
 
 Join parts of kept songs on the beat into a new kept song. The songs used stay as they are. Each join moves to the nearest beat, and another song is stretched to the tempo of the first part with its pitch kept. The new song is only as cleared as its parts. It is not put in the project: use `pmag song --kept <name>`. joined[].at of --json says where each part starts in it.
@@ -882,7 +895,7 @@ Join parts of kept songs on the beat into a new kept song. The songs used stay a
 
 ### pmag songs mix
 
-Lay parts of kept songs on one beat grid into a new kept song. Parts may overlap and may come in any order. The songs used stay as they are. The plan is one JSON object, at most 40 layers, and an unknown field is refused: {"tempo": 128, "layers": [{"song": "one", "start": 5.5, "end": 20.5, "at_beat": 0}, {"song": "two", "start": 8, "end": 23, "at_beat": 32, "lead_in": 2, "fade_in": 2, "gain_db": -3}]} tempo, in bpm, may be left out: the middle (geometric mean) of the songs' tempos. Half and double tempo count as the same. A part more than 25 % away is refused. song is a kept song. start and end are seconds in that song, and both move to the nearest beat. at_beat is the whole beat of the mix, from 0, on which start lands. lead_in and tail are beats heard before start and after end, as far as the song has them. fade_in and fade_out are lengths in beats, from the first and to the last sound heard; no edge is shorter than 0.01 s, so none clicks. semitones moves the pitch, up to 6 either way. gain_db, -24 to 6, is added after every song is brought to the loudness of the first layer's song. The layers are added up as they are, and a limiter holds the peaks. The mix starts at its earliest sound, and it is silent where no layer plays. --json gives name, joined (each layer, with at: the second of the mix on which its start lands), tempo (of the grid), checks and warnings. checks has one entry per layer: tempo_change (percent), semitones, beats_off (the median seconds between the beats heard in the mix and the grid, in the worst 8 beats of the layer from at_beat on, against half beats where twice as many are heard; 8 beats with fewer than 4 heard don't count, and null when none has 4), beats_off_at (the second of the mix where those 8 beats start; a passage without a clear beat can cause it too), cut_words (words of the saved lyrics that the first or last sound heard falls inside) and sung_over (songs whose words are sung at the same time, with the seconds). The last two are null without lyrics that time each word: run pmag songs lyrics first. warnings never refuse anything. The new song is only as cleared as its parts. It is not put in the project: use `pmag song --kept <name>`.
+Lay parts of kept songs on one beat grid into a new kept song. Parts may overlap and may come in any order. The songs used stay as they are. The plan is one JSON object, at most 40 layers, and an unknown field is refused: {"tempo": 128, "layers": [{"song": "one", "start": 5.5, "end": 20.5, "at_beat": 0}, {"song": "two", "start": 8, "end": 23, "at_beat": 32, "lead_in": 2, "fade_in": 2, "gain_db": -3}]} tempo, in bpm, may be left out: the middle (geometric mean) of the songs' tempos. Half and double tempo count as the same. A part more than 25 % away is refused. song is a kept song. start and end are seconds in that song, and both move to the nearest beat. at_beat is the whole beat of the mix, from 0, on which start lands. lead_in and tail are beats heard before start and after end, as far as the song has them. fade_in and fade_out are lengths in beats, from the first and to the last sound heard; no edge is shorter than 0.01 s, so none clicks. semitones moves the pitch, up to 6 either way. gain_db, -24 to 6, is added after every song is brought to the loudness of the first layer's song. The layers are added up as they are, and a limiter holds the peaks. The mix starts at its earliest sound, and it is silent where no layer plays. --json gives name, joined (each layer, with at: the second of the mix on which its start lands), tempo (of the grid), checks and warnings. checks has one entry per layer: stem, tempo_change (percent), semitones, beats_off (the median seconds between the beats heard in the mix and the grid, in the worst 8 beats of the layer from at_beat on, against half beats where twice as many are heard; 8 beats with fewer than 4 heard don't count, and null when none has 4), beats_off_at (the second of the mix where those 8 beats start; a passage without a clear beat can cause it too), cut_words (words of the saved lyrics that the first or last sound heard falls inside) and sung_over (songs whose words are sung at the same time, with the seconds). The last two are null without lyrics that time each word: run pmag songs lyrics first. A layer of a stem without a voice has none of both. warnings never refuse anything. A layer may also name a stem, to play only that part of its song: voice, music (the song without its voice), drums, bass, rest (without voice, drums and bass) or music_without_drums. Stems need two or more songs in the plan (a cut or joined copy counts as the songs it was made from), an open project and the models of `pmag models fetch stems`. A new stretch takes about 3 to 5 seconds to split for each second of voice or band on 4 processors, and is kept in the project. A band stem under another song's voice takes the level of the band that voice had, with gain_db on top. warnings also names a voice layer that starts or ends while its voice is singing. To lay one song's voice over another's band, run `pmag songs over` first; songs-and-sounds.md in the editor kit (pmag-driver skill) has the plan to give. The new song is only as cleared as its parts. It is not put in the project: use `pmag song --kept <name>`.
 
 - `<plan>` (str, required): The whole plan of the mix.
 - `--name` (str): Letters, digits and _. <first>_mix, if left out.
@@ -908,7 +921,7 @@ Save what the sound classifier hears in the first two minutes of a song. It is d
 
 ### pmag songs lyrics
 
-Save the timed lyrics of a kept song, line by line and with the start of each word, heard by the speech model. They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words.
+Save the timed lyrics of a kept song, line by line and with the start of each word, heard by the speech model. They run on the whole mix, also when its voice was split off for a mix, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words.
 
 - `<name>` (str, required): A song from pmag songs.
 - `--language` (str): A language code such as en, or auto. The captions setting, if left out.

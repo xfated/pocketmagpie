@@ -1664,7 +1664,8 @@ class CheckSettings(State):
         default=2,
         ge=0,
         description="The most semitones that pmag songs mix may move a part before it "
-        "warns. Not measured yet.",
+        "warns. Layers of the stems music_without_drums, bass and rest are not warned "
+        "about: a band moved by 5 was liked. Not otherwise measured.",
     )
     mix_beats_off: Seconds = Field(
         default=0.04,
@@ -1672,6 +1673,14 @@ class CheckSettings(State):
         description="How far the beats heard in a mix may be from its grid, as the median "
         "of the worst 8 beats of a layer, before pmag songs mix warns. Beats are only "
         "good to 0.02 s. Not measured on real mixes yet.",
+    )
+    mix_least_fit: float = Field(
+        default=0.6,
+        ge=-2,
+        le=2,
+        description="The least fit, -2 to 2, of a place that pmag songs over lists. From "
+        "three mixes of one pair of songs: 0.72 twice was liked, 0.45 was not. pmag "
+        "songs mix never refuses for it.",
     )
     mix_two_voices: Seconds = Field(
         default=0.5,

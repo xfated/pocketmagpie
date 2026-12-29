@@ -55,6 +55,7 @@ from pocketmagpie import (
     scene_sharpness,
     scopes,
     screens,
+    song_stems,
     standout,
     subjects,
     techniques,
@@ -6659,6 +6660,64 @@ def _print_places(found: dict[str, Any], semitones: int) -> None:
     )
 
 
+@songs_group.command("over")
+def songs_over(
+    voice: Annotated[str, typer.Argument(help="The song whose voice is heard.")],
+    band: Annotated[str, typer.Argument(help="The song whose band plays under it.")],
+    bars: Annotated[
+        int, typer.Option(min=2, max=32, help="Bars of the voice, an even number.")
+    ] = 8,
+    semitones: Annotated[
+        int | None,
+        typer.Option(
+            min=-MOST_SEMITONES,
+            max=MOST_SEMITONES,
+            help="Move the band by this much. Left out: whatever fits best.",
+        ),
+    ] = None,
+    voice_span: Annotated[
+        str | None,
+        typer.Option("--voice", help="START-END in seconds: voice bars only in there."),
+    ] = None,
+    band_span: Annotated[
+        str | None,
+        typer.Option("--band", help="START-END in seconds: band bars only in there."),
+    ] = None,
+    most: Annotated[int, typer.Option(min=1, max=50, help="Most places listed.")] = 5,
+    as_json: Json = False,
+) -> None:
+    """Find where the band of one kept song fits under the voice of another, by their chords. It only reads and ranks: lay them with `pmag songs mix`. It takes two songs (a cut or joined copy counts as the songs it was made from), an open project and the models of `pmag models fetch stems`. The first time it splits both whole songs, about 40 seconds for two of 3.5 minutes on 4 processors, and keeps their notes in the project. places are the best first, each starting in or within 2 beats after a pause of the voice: start and end (seconds of the voice song), beats (how many of `mix` it lasts), lead_in (beats to hear before start, so that the voice comes in from the pause) and voice_in (that second of the voice song), tail and voice_out (the same after end; null when no pause lies within 2 beats after it), semitones to move the band by, fit (-2 to 2) and worst_bar, sung (share of the bars with a voice) and band (for each stretch of the band song, at_beat from the first beat of the place, start and end). The band jumps at most at every second bar. When no place reaches the setting checks.mix_least_fit, fits is false and why_not says why: blend whole songs instead."""
+    if bars % 2:
+        raise typer.BadParameter("--bars takes an even number")
+    folder = _open_folder_or_none()
+    found = song_library.over_songs(
+        voice,
+        band,
+        bars=bars,
+        semitones=semitones,
+        voice_span=_read_span(voice_span) if voice_span else None,
+        band_span=_read_span(band_span) if band_span else None,
+        most=most,
+        least_fit=_check_settings().mix_least_fit,
+        folder=folder,
+        health=folder_settings(folder).health if folder else HealthSettings(),
+    )
+    if as_json:
+        _print_json(found)
+        return
+    if not found["fits"]:
+        say(printable(found["why_not"]))
+    for place in found["places"]:
+        stretches = ", ".join(
+            f"{part['start']:g}-{part['end']:g} at beat {part['at_beat']}"
+            for part in place["band"]
+        )
+        say(
+            f"voice {place['start']:g}-{place['end']:g} s  "
+            f"{place['semitones']:+d} semitones  fit {place['fit']:g}  band {stretches}"
+        )
+
+
 @songs_group.command("join")
 def join_songs(
     parts: Annotated[
@@ -6724,7 +6783,7 @@ def mix_songs(
 
     --json gives name, joined (each layer, with at: the second of the mix on which its
     start lands), tempo (of the grid), checks and warnings. checks has one entry per
-    layer: tempo_change (percent), semitones, beats_off (the median seconds between the
+    layer: stem, tempo_change (percent), semitones, beats_off (the median seconds between the
     beats heard in the mix and the grid, in the worst 8 beats of the layer from
     at_beat on, against half beats where twice as many are heard; 8 beats with fewer
     than 4 heard don't count, and null when none has 4), beats_off_at
@@ -6732,11 +6791,30 @@ def mix_songs(
     cause it too), cut_words (words of the saved lyrics that the first or last
     sound heard falls inside) and sung_over (songs whose words are sung at the same
     time, with the seconds). The last two are null without lyrics that time each word:
-    run pmag songs lyrics first. warnings never refuse anything.
+    run pmag songs lyrics first. A layer of a stem without a voice has none of both.
+    warnings never refuse anything.
+
+    A layer may also name a stem, to play only that part of its song: voice, music (the
+    song without its voice), drums, bass, rest (without voice, drums and bass) or
+    music_without_drums. Stems need two or more songs in the plan (a cut or joined copy
+    counts as the songs it was made from), an open project and the models of `pmag models fetch stems`.
+    A new stretch takes about 3 to 5 seconds to split for each second of voice or band on
+    4 processors, and is kept in the project. A band stem under another song's voice
+    takes the level of the band that voice had, with gain_db on top. warnings also names a
+    voice layer that starts or ends while its voice is singing. To lay one song's voice
+    over another's band, run `pmag songs over` first; songs-and-sounds.md in the editor
+    kit (pmag-driver skill) has the plan to give.
 
     The new song is only as cleared as its parts. It is not put in the project: use
     `pmag song --kept <name>`."""
-    mixed = song_library.mix_songs(plan, new_name=name, limits=_check_settings())
+    folder = _open_folder_or_none()
+    mixed = song_library.mix_songs(
+        plan,
+        new_name=name,
+        limits=_check_settings(),
+        folder=folder,
+        health=folder_settings(folder).health if folder else HealthSettings(),
+    )
     facts = _blend_facts(mixed.kept) | {
         "tempo": mixed.tempo,
         "checks": mixed.checks,
@@ -7337,7 +7415,7 @@ def lyrics_of_a_song(
     ] = False,
     as_json: Json = False,
 ) -> None:
-    """Save the timed lyrics of a kept song, line by line and with the start of each word, heard by the speech model. They run on the whole mix, because there is no vocal separator yet, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
+    """Save the timed lyrics of a kept song, line by line and with the start of each word, heard by the speech model. They run on the whole mix, also when its voice was split off for a mix, and can be wrong: quote them as heard, never as fact. It is done once per language; `pmag recommend` then matches the words."""
     found = lyrics_of_song(name, language, again=again)
     if as_json:
         _print_json({"name": name, "lyrics": found.model_dump(), "on": LYRICS_ON})
@@ -9375,6 +9453,7 @@ FETCHABLE = (
     "cutouts",
     "cutouts-large",
     "sounds",
+    "stems",
     "subjects",
     "text",
     "voice",
@@ -9396,7 +9475,7 @@ def fetch(
         str | None,
         typer.Argument(
             help=f"One of {', '.join(FETCHABLE)}. Left out: everything that is pinned, "
-            "without voice and cutouts-large."
+            "without voice, stems and cutouts-large."
         ),
     ] = None,
 ) -> None:
@@ -9418,6 +9497,10 @@ def fetch(
     if what == "voice":
         voiceover.fetch_model()
         say("The voice model is ready.")
+        return
+    if what == "stems":
+        song_stems.fetch_models()
+        say("The models that split songs are ready.")
         return
     if what == "cutouts-large":
         sam.fetch_model(model="large")

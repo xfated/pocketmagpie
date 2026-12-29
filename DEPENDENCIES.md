@@ -26,6 +26,8 @@ are covered by the automatic checks below.
 | Silero VAD 5 (ONNX weights, `onnx-community/silero-vad`) | Tells whether a clip has a voice, together with YAMNet, so that `pmag captions` skips the clips without one. Runs in the app with its onnxruntime, with no new package. Downloaded only by `pmag models fetch` and checked against a pinned SHA-256. Not on a Mac | Silero team (model), onnx-community (ONNX weights) | MIT | Machine learning |
 | D-FINE small (COCO weights, `ustc-community/dfine-small-coco`) | Finds people and things where there is no Apple Vision; SAM 2.1 cuts them out. It runs in the SAM 2.1 program, with no new package. Not fetched on a Mac | D-FINE's authors at USTC | Apache 2.0 | Machine learning |
 | BiRefNet (ONNX weights, `onnx-community/BiRefNet-ONNX`) | Finds what stands out where there is no Apple Vision, on a computer with the memory for it (about 8 GB at its peak); SAM 2.1 follows it. Runs in `pocketmagpie/engines/standout_onnx.py`, a separate program in the app's own environment, with the app's onnxruntime, numpy and OpenCV and no new package, and with no network. Not fetched on a Mac | Peng Zheng and co-authors (BiRefNet), onnx-community (ONNX weights) | MIT | Machine learning |
+| Mel-Band RoFormer "Kim" (weights) | Splits the voice off a song, in `pocketmagpie/engines/stems_torch.py`, a separate program in the app's own environment, with the app's torch and numpy and no new package, and with no network. Fetched only by `pmag models fetch stems` | Kimberley Jensen; the network was written after `melband-roformer-infer` (OpenMIRLab, MIT) | MIT | Machine learning |
+| Spleeter 4 stems (weights) | Splits the drums and bass off a song, in the same program. Fetched only by `pmag models fetch stems` | Deezer | MIT | Machine learning |
 | Qwen3-VL-4B-Instruct (GGUF weights) | Watches clips on Linux, run by llama.cpp | Qwen (Alibaba) | Apache 2.0 | Machine learning |
 | Natural Earth v5.1.2 (countries, states and provinces, towns, lakes) | The data of the maps. Downloaded only by `pmag maps fetch` and checked against pinned SHA-256 hashes; never in the repo | Natural Earth | Public domain: no permission or credit is needed | Survey data |
 | Google Fonts set (the files listed in `pocketmagpie/fonts.json`) | Fonts for text. Downloaded only by `pmag fetch-fonts` from `fonts.gstatic.com` and checked against pinned sizes and SHA-256 hashes; never in the repo, never installed on the Mac | Google Fonts and each font's designers | SIL OFL 1.1 or Apache 2.0: free in posted videos, no credit | Type design |
@@ -85,6 +87,12 @@ The voice program is the same: its packages are locked in
 `pocketmagpie/engines/say_onnx.py.lock` and installed into
 `~/.pocketmagpie/engines/say_onnx`, and its weights are downloaded only by
 `pmag models fetch voice`, at the revision and file hashes in `say_models.json`.
+
+The weights that split songs are downloaded only by `pmag models fetch stems`, into
+`~/.pocketmagpie/models/stems`. Kim's come from `KimberleyJSN/melbandroformer` on Hugging
+Face, at the revision and file hash in `stems_models.json`, and are loaded as weights only.
+Spleeter's come from Deezer's release `v1.4.0` on GitHub: the archive and the one file kept
+from it are each checked against a SHA-256 pinned in `pocketmagpie/song_stems.py`.
 
 HyperFrames and what it brings in are locked in `pocketmagpie/engines/text/package-lock.json`,
 with a hash for each package. To update it: change the version in `package.json` there and

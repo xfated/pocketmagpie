@@ -44,6 +44,7 @@ class JoinedPart(State):
     tempo_change: float
     gain_db: float
     at: Seconds
+    stem: str | None = None
 
 
 class AskedPart(NamedTuple):
@@ -309,9 +310,11 @@ def plan_join(
     return Plan(pieces, fades, parts)
 
 
-def piece_filters(piece: Piece) -> list[str]:
-    start = piece.start - piece.run_before * piece.stretch
-    end = piece.end + piece.run_after * piece.stretch
+def piece_filters(
+    piece: Piece, *, file_start: Seconds = 0, keeps_voice_shape: bool = False
+) -> list[str]:
+    start = piece.start - piece.run_before * piece.stretch - file_start
+    end = piece.end + piece.run_after * piece.stretch - file_start
     filters = [
         f"aformat=sample_fmts=fltp:sample_rates={JOIN_RATE}:channel_layouts=stereo",
         f"atrim=start={max(start, 0):.6f}:end={end:.6f}",
@@ -319,7 +322,12 @@ def piece_filters(piece: Piece) -> list[str]:
     ]
     pitch = 2 ** (piece.asked.semitones / 12)
     if piece.stretch != 1 or pitch != 1:
-        filters.append(f"rubberband=tempo={piece.stretch:.8f}:pitch={pitch:.8f}")
+        # As in the mixes of split songs that a listener approved.
+        shaped = ":formant=preserved:pitchq=quality:transients=mixed"
+        filters.append(
+            f"rubberband=tempo={piece.stretch:.8f}:pitch={pitch:.8f}"
+            f"{shaped if keeps_voice_shape and pitch != 1 else ''}"
+        )
     if piece.gain_db:
         filters.append(f"volume={piece.gain_db:.3f}dB")
     return [*filters, "apad", f"atrim=end_sample={piece.samples}"]

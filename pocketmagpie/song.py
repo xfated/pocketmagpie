@@ -44,6 +44,12 @@ from pocketmagpie.tools import run_tool
 
 Band = Literal["low", "mid", "high"]
 Samples = NDArray[np.float32]
+
+
+def mean_power(samples: np.ndarray) -> float:
+    return float(np.mean(np.square(samples, dtype=np.float64))) if len(samples) else 0
+
+
 BeatTimes = tuple[list[Seconds], list[Seconds]]
 
 RATE = 22050  # Samples per second that beat_this expects.
