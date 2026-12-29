@@ -38,7 +38,8 @@ An edit that looks skilled starts with the pictures, before any effect: a join o
 Look at each as small as a stamp, for a blink: is there one clear thing, on a quieter ground such as sky, water,
 shade or a plain wall, in light that gives it shape? Such a picture survives being cut up, flashed or half covered,
 because its empty part lets the edges show and only its big light and dark areas register in a fraction of a second. A frame full of small things of equal weight doesn't: go closer, or leave it.
-When together they make one pattern, hold it whole, because cut up, mixed or after a run its pieces all look alike. Nobody has to know what the thing is, only see it at once.
+When together they make one pattern, it is strongest whole and with time to be seen.
+Pieces cut anywhere out of it all look alike, so divide it only along its own lines, such as a row of windows or a carriage, and where each piece still shows something clear. Nobody has to know what the thing is, only see it at once.
 
 Then look for pairs among the shots that pass. Two shots can share a thing, a place in the frame, a shape, an angle, a movement or a meaning.
 Squint: what they share, or their contrast, should be what the eye goes to first in both pictures. A match that has to be searched for is true on paper and unseen
@@ -51,14 +52,15 @@ Then go through the clips again for what a join can be made of. Note clip, secon
   train or passers-by;
 - real lines that divide the picture, and openings to look through;
 - a movement that can start something: a hand, a turn, a flame, a door, a passer-by;
-- a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen. A picture that arrives in pieces can rest until the last one lands, and start to move when it is whole. Slow drift shows only when you compare the first frame with the last;
+- a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen. A picture that arrives in pieces can rest until the last one lands, and start to move when it is whole.
+  Slow drift shows only when you compare the first frame with the last;
 - what can't be cut into pieces: a close face, or leaves, grass, a crowd or rough water that fill the picture. They can carry
   a hold, or a move of the whole picture.
 
 Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything. Test every pair that
 you want to use: compare the frames of both shots, looking only at what the video's shape keeps, and write what a stranger
 sees in each. If what they share, or their contrast, isn't plain at once, drop the pair.
-Then picture the join at its fullest middle, with both shots half mixed, one tile open or one strip alone, because that is what people see: two good shots can make one muddy frame. If few are left, look for a match in another
+If few are left, look for a match in another
 moment, crop or freeze: a direction, light, a colour or a clear contrast. Test it the same way, and use fewer shots and hold them longer.
 
 ## 3. One idea
@@ -82,6 +84,8 @@ An idea is a family of moves that belong together, not one move repeated and not
 in the picture, such as which way it goes, what the pieces are, in which order they land, or what stays. One thing that stays while the world around it changes is usually the first idea: don't take it for that reason alone. Take the one that these clips carry best and that this song can play. Say why. It should be possible to
 say it in one sentence, and to do it differently every time. Then choose the pairs that suit it, put them in the order in which they flow, and leave out
 beautiful shots that don't belong.
+Picture each join at its fullest middle, with both shots half mixed, one tile open or one strip alone, because that is what people see: two good shots can make one muddy frame.
+When they do, change the move, the crop or the moment first, and the pair only if that doesn't help.
 
 ## 4. The plan
 
@@ -101,8 +105,8 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
 - **Light is part of the choice.** It carries a flow without a story: from bright to dark, from cool to warm, or a bright picture after a dark one that makes a hit open
   up. Look for it in what was filmed, and let it help decide the order where the pairs leave that open. Neighbours in the same light and colours blur into one, while a
   jump in light, or wide beside close, hits even without an effect. Say for each shot what the
-  eye goes to and whether its light stays as filmed, and name each join where light or colour should jump, because the grading evens out the others: shots from many places feel like one video
-  when their darks, their warmth and the strength of their colours agree. A grade makes the choice visible: it quietens what surrounds the
+  eye goes to and whether its light stays as filmed, and name each join where light or colour should jump and
+  each stretch where it should slowly change, because the grading evens out the rest. Shots from many places feel like one video when their darks and the strength of their colours are alike. A grade makes the choice visible: it quietens what surrounds the
   subject, lets lamps glow, deepens a sky that still has detail. Pushed further than the picture can bear, white things, skin and shadows take on a colour and edges glow, and people feel a filter.
   What moves in a held shot, such as water or passers-by, has to stay visible after it.
 - **Time goes to what lives.** Give the long holds to shots with life in them and to the best trick. People leave at a still building that neither lets a hit sink in nor
@@ -110,11 +114,10 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
 - **A plain cut is a rest.** Between held shots or in a very fast burst it lets the next built join stand out, so say which cuts are plain. Several in a
   row elsewhere feel as if the edit went to sleep. A whole picture that is only pushed, pulled or faded in just arrives,
   with little to watch, unless it carries on a movement or a shape that both shots have.
-- **An opening that stops the thumb.** Many people meet a video with the sound off and decide almost at once whether to stay, so the first picture is worth more care than any
-  other: the clearest shape or the strongest light of all the clips, with something already happening that one can't explain yet and wants to see through to its end.
-  It is best as the idea itself, striking at once, because then the rest keeps what it promised, and one bolder turn stays for later. A calm view of the place wins people over
-  once they have stopped. Imagine three openings that show the idea in quite different ways before you take one. See their first frames as small stills between other people's
-  videos: which would you tap, and what in its first second would keep you there?
+- **An opening that stops the thumb.** Many people meet a video with the sound off and leave almost at once, so the first picture is worth the most care: the clearest shape or
+  the strongest light of all the clips, with something already happening that one can't explain yet and wants to see through to its end. It is best as the idea itself, because then
+  the rest keeps what it promised, with one bolder turn saved for later. A calm view of the place wins people over only once they have stopped. Imagine three openings that show the
+  idea in quite different ways, and see their first frames as small stills between other people's videos: which would you tap?
 - **A little context.** People care more once the pictures, the song's words or the user's words show what kind of day or journey this is. If a few words from the
   user would make it clearer, name them in your report as a question.
 - **A small riddle, then its answer.** When a piece of the next shot shows up first, one wonders for a
@@ -123,6 +126,7 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   sampler. They are worth it when they lead to something, and can't stand in for a join's own move. A colour mostly looks cleanest when it is a single one that is really in the shots.
 - **Loud needs quiet beside it.** When every picture is rich and colourful, none of them stands out. The simplest picture belongs where a run lands, because the eye arrives tired.
 - **What carries on stays in sight.** When a thing is to go on moving behind the pieces, follow it to the last frame before you place them, so that they don't cover it.
+- **One thing moves on still ground.** When rings turn against each other, or a thing turns over a ground that moves as well, the eye finds no subject and people get dizzy on a phone.
 - **Little at once reads.** Beyond about three layers, such as the pieces, their edges and a mark, nobody sees the craft any more.
 - **Movement carries over.** When both shots move, a push, turn or crossing that goes on the same way in the next one makes two shots feel like one breath.
 - **A shot may come back** where it serves the moment, such as in a quick flash or a fast run that nobody reads picture by picture. Say why, so that
@@ -136,8 +140,8 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   Whatever stands in another place looks real when it is whole, with its feet inside the frame and on that ground, with that place's light, sharpness and shadow.
   Write in the plan how each is matched, or why one is left out.
 - **The song plays it.** A short run of small steps announces, the hit lands, and a calm longer than the run, on a still and simple picture, lets it sink in. Pieces with their own times, taken from the `hits` or a steady run between
-  them, feel played and not animated, most of all when the last one lands on a strong hit. After the opening, a place has to be known before it is fun to disturb it. A fast swap between two shots can go on longer when they are alike in brightness and different in shape,
-  because then it doesn't flash.
+  them, feel played and not animated, most of all when the last one lands on a strong hit. After the opening, a place has to be known before it is fun to disturb it. A fast swap between two shots is easier on the eyes and can go on longer when they differ in shape or colour,
+  while their light and dark areas lie in about the same places.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
   A sound tied to what is seen makes a move feel solid: a small, dry tick as each piece lands, a rush that is loudest where the
   move is fastest and fades as it stops, the thing's own noise, such as water or a flame. A sound bigger than its move feels cheap, and a family of
@@ -151,8 +155,8 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
 
 These are limits, not taste:
 
-- Whatever anyone asks for, the whole picture flashes at most three times in any second, because more can harm people. When that takes beats out of a flicker, give it a new rhythm
-  of clean pictures instead of holding the half-mixes.
+- Whatever anyone asks for, at most three flashes in any second, and no fast red ones, because more can harm people. A flash is a quarter of the picture or more that jumps to much
+  brighter or darker and back, also when plain cuts do it. When that costs a flicker some of its beats, give the clean pictures that are left a slower rhythm, rather than holding frames that mix two shots.
 - One scene is built out of several places, or a borrowed thing is left standing in it, only when the user asks for it. Someone or something that
   stays in place while whole places change behind it is fine.
 
