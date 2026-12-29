@@ -66,7 +66,7 @@ from pocketmagpie.collage_room import room_warnings
 from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.cutouts import Unjudged, cutout_inputs, made_in_turn, note_unjudged
 from pocketmagpie.effects import magpie
-from pocketmagpie.effects.base import DIFFERENCE_VERSION
+from pocketmagpie.effects.base import DIFFERENCE_VERSION, HELD_PICTURE, STATED_SIZE
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
@@ -1432,7 +1432,10 @@ BYTES_A_FILM_OPENED = 10 * 1024**2
 # and a frozen window 4 MiB. At 640x640 they took 7.3 and 11 MiB, at 1280x1280 27 and 41.
 BYTES_A_PICTURE_OPENED = 6 * 1024**2
 BYTES_A_PICTURE_PIXEL = 35
-CUT_TO_SIZE = re.compile(r"crop=(\d+):(\d+):0:0")
+# A turned or zoomed window is padded to a larger canvas and turned there. A frozen one of
+# 1800x115 at 45 degrees took 71 MiB, of 420x420 13.6, and 120 of 80x1150 took 3885.
+BYTES_A_PADDED_PIXEL = 50
+PADDED_SIZE = re.compile(r"pad=w=(\d+):h=(\d+)")
 
 
 def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:
@@ -1450,6 +1453,7 @@ def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) ->
         + BYTES_A_MADE_PIXEL * made
         + BYTES_AN_AVERAGED_PIXEL * averaged * read
         + BYTES_AN_ENLARGED_PIXEL * enlarged
+        + BYTES_A_PADDED_PIXEL * _pixels_named(PADDED_SIZE, filters)
         + sum(
             _bytes_to_open(chain)
             for text in filters
@@ -1460,8 +1464,8 @@ def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) ->
 
 
 def _bytes_to_open(chain: str) -> int:
-    pixels = _pixels_named(CUT_TO_SIZE, [chain])
-    if "loop=loop=-1:size=1" in chain and pixels:
+    pixels = _pixels_named(STATED_SIZE, [chain])
+    if HELD_PICTURE in chain and pixels:
         return max(BYTES_A_PICTURE_OPENED, BYTES_A_PICTURE_PIXEL * pixels)
     return BYTES_A_FILM_OPENED * chain.count("movie=")
 

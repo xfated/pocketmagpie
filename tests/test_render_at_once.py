@@ -17,6 +17,8 @@ from test_render import folder, trip  # noqa: F401
 from typer.testing import CliRunner
 
 from pocketmagpie import (
+    cell_edges,
+    collage,
     cutout_checks,
     cutouts,
     effects,
@@ -180,30 +182,52 @@ def test_a_ffmpeg_needs_more_for_larger_clips_and_for_making_pictures():
     assert plain < render.memory_needed([(3840, 2160)], slowed) < made
 
 
-def test_a_ffmpeg_needs_more_for_each_film_it_opens():
+def test_a_ffmpeg_needs_less_for_a_small_picture_than_for_a_film_or_a_large_one(
+    tmp_path,
+):
     clip = [(1280, 1280)]
-    opened = ";".join(f"movie=film{number}[x{number}]" for number in range(150))
-    windows = render.memory_needed(clip, [opened])
-
-    assert windows - render.memory_needed(clip, []) > GIB
-
-
-def test_a_ffmpeg_needs_less_for_a_small_picture_than_for_a_film_or_a_large_one():
-    clip = [(1280, 1280)]
-
-    def opened(after_movie):
-        chains = (f"movie=film{n},{after_movie}[x{n}]" for n in range(150))
-        return render.memory_needed(clip, [";".join(chains)])
-
-    held = "loop=loop=-1:size=1,settb=AVTB"
-    film = opened("crop=328:264:0:0")
-    small, large = (
-        opened(f"crop={wide}:{high}:0:0,{held}")
-        for wide, high in ((328, 264), (1280, 1280))
+    on = effects.Canvas(1280, 1280, 30, 0, 0.5, tmp_path, 0, 15, "cell")
+    soft = collage.Cell.model_validate(
+        {"shot": "s", "file": "f", "in": 0, "out": 1, "lands": 0, "soft": 0.02}
     )
-    assert render.memory_needed(clip, []) + 150 * 4 * MIB < small < film
-    assert large > render.memory_needed(clip, []) + 150 * 41 * MIB
-    assert opened(held) == film
+
+    def opened(chain):
+        return render.memory_needed(clip, [";".join([chain] * 150)])
+
+    def window(size, held):
+        box = collage.Pixels(0, 0, *size)
+        return collage.cell_chain(on, tmp_path / "made.mov", box, "w", is_picture=held)
+
+    film = opened(window((328, 264), held=False))
+    assert film > render.memory_needed(clip, []) + GIB
+    for drawn in (
+        lambda size: window(size, held=True),
+        lambda size: cell_edges.cell_edge(on, soft, size, 1, None),
+    ):
+        small, large = (opened(drawn(size)) for size in ((328, 264), (1280, 1280)))
+        assert render.memory_needed(clip, []) + 150 * 4 * MIB < small < film
+        assert large > render.memory_needed(clip, []) + 150 * 41 * MIB
+    assert opened("movie=film,loop=loop=-1:size=1") == film
+    edge = cell_edges.cell_edge(on, soft, (420, 420), 1, None)
+    for made, zoomed, measured in (
+        ((1800, 115), 1, 71),
+        ((420, 420), 1, 13.6),
+        ((440, 470), 1.4, 10.9),
+    ):
+        turned = collage.moving_chain(
+            on,
+            tmp_path / "made.mov",
+            collage.Pixels(0, 0, *made),
+            (round(made[0] * zoomed), round(made[1] * zoomed)),
+            zoomed,
+            (0.5, 0.5),
+            "w",
+            edge=edge,
+            turn=45 if zoomed == 1 else 0,
+            is_picture=True,
+        )
+        needed = render.memory_needed(clip, [turned])
+        assert needed > render.memory_needed(clip, []) + measured * MIB
 
 
 def test_a_ffmpeg_needs_more_for_a_picture_drawn_larger_than_its_clip():
@@ -706,10 +730,10 @@ def test_after_a_title_fails_the_waiting_ones_are_not_drawn(
     tried = []
 
     def failing(*_):
-        tried.append(1)
         raise UserError("the title could not be drawn")
 
-    monkeypatch.setattr(text, "_render", failing)
+    monkeypatch.setattr(text, "_render", lambda *_: tried.append(1))
+    monkeypatch.setattr(text, "_check", failing)
     words = ["one", "two", "three", "four", "five", "six"]
     build_two_shots(folder, monkeypatch, effects=[titled(each) for each in words])
 

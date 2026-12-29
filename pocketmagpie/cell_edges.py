@@ -15,6 +15,7 @@ from pocketmagpie.effects.base import (
     looped_still,
     on_reel_time,
     shown_frames,
+    stating_its_size_for_the_memory_count,
 )
 from pocketmagpie.effects.gate import MASK_VERSION, Window, gate_mask
 from pocketmagpie.framing import Box
@@ -76,7 +77,8 @@ def _soft_edge(on: Canvas, cell: Cell, size: Size, fade: float) -> str:
         on.cache,
     )
     width, height = size
-    held = f"crop={width}:{height}:0:0,{looped_still(on.fps)},format=gray"
+    sized = stating_its_size_for_the_memory_count(width, height)
+    held = f"{sized},{looped_still(on.fps)},format=gray"
     return f"{colour.movie_filter(made)},{held}"
 
 
