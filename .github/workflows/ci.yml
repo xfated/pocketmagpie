@@ -103,7 +103,7 @@ jobs:
       # pytest ends with 5 when no test is left.
       - run: uv run --no-sync python -m pytest -q -p scripts.record_uses -n auto --timeout=60 --durations=10 || [ $? = 5 -a -s "$PMAG_SKIP_TESTS" ]
         env:
-          PMAG_TEST_PART: ${{ matrix.part }}/6
+          PMAG_TEST_PART: ${{ matrix.part }}/${{ strategy.job-total }}
           PMAG_SKIP_TESTS: ${{ runner.temp }}/skipped-tests
           PMAG_TEST_USES: ${{ runner.temp }}/recorded
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -114,33 +114,38 @@ jobs:
           overwrite: true
           retention-days: 1
 
-  # GitHub's cache, not an artifact: a pull request can't write main's cache.
+  # GitHub's cache, not an artifact: a pull request can't write main's cache. When the daily run fails, an
+  # empty file is saved: it makes every later run run all tests, until one passes, so that a fault which
+  # only the daily run found keeps main red.
   save-uses:
     needs: [last-uses, tests]
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || github.event_name == 'schedule' && needs.tests.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Forget what each test used
+        if: needs.tests.result == 'failure'
+        run: touch "$RUNNER_TEMP/uses.json"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.tests.result == 'success'
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          version: "0.13.13" # DEPENDENCIES.md says how to update it.
-          checksum: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
+          fetch-depth: 0 # The change is compared with the last green commit.
       - name: Fetch what each test used at the last green commit
-        # A part that ran all tests while the others left some out would leave tests in no part.
-        if: needs.last-uses.outputs.key != ''
+        if: needs.tests.result == 'success' && needs.last-uses.outputs.key != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/uses.json
           key: ${{ needs.last-uses.outputs.key }}
           fail-on-cache-miss: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.tests.result == 'success'
         with:
           pattern: recorded-*
           path: ${{ runner.temp }}/recorded
-      - run: uv run --no-project python -m scripts.affected_tests join "$RUNNER_TEMP/uses.json" "$RUNNER_TEMP/recorded"
+      - name: Join them with what the tests that ran used
+        if: needs.tests.result == 'success'
+        run: python3 -m scripts.affected_tests join "$RUNNER_TEMP/uses.json" "$RUNNER_TEMP/recorded"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/uses.json

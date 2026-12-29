@@ -112,7 +112,7 @@ effect and the `text` matte, so that finished videos are drawn again.
 - When uv updates the lock file, it ignores releases less than 7 days old. It never runs a package's own build code.
 - CI uses a fixed version of uv. Homebrew has no waiting period, so read what an upgrade
   changes before accepting it.
-- CI fails on a package with a known vulnerability. It also runs weekly.
+- CI fails on a package with a known vulnerability. It also runs daily.
 - Tests fail on any deprecation warning.
 
 To update the packages of the video, cut-out or voice model: set `exclude-newer` in the script's header to a date at least 7 days ago, run

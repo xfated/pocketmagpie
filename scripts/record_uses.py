@@ -1,11 +1,9 @@
 import functools
-import json
 import os
-import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from types import CodeType
+from types import CodeType, FrameType
 from typing import Any
 
 import pytest
@@ -47,14 +45,26 @@ def note_function(code: CodeType, _offset: int) -> object:
     return sys.monitoring.DISABLE
 
 
+# Python and pytest read the code they import. A change to it shows in the functions that ran.
+def opened_by_importer() -> bool:
+    frame: FrameType | None = sys._getframe(2)
+    while frame and "pathlib" in frame.f_code.co_filename:
+        frame = frame.f_back
+    if not frame:
+        return False
+    named = frame.f_code.co_filename
+    return named.startswith("<frozen importlib") or named.endswith("rewrite.py")
+
+
 def note_file(event: str, args: tuple[Any, ...]) -> None:
     if not in_progress:
         return
     if event == "open" and (path := in_repo(args[0])):
-        if not path.endswith((".py", ".pyc")):
+        if not opened_by_importer():
             note(f"file {path}")
     elif event in ("os.listdir", "os.scandir"):
-        if path := in_repo("." if args[0] is None else args[0]):
+        path = in_repo("." if args[0] is None else args[0])
+        if path and not opened_by_importer():
             note(f"folder {path}")
     elif event == "subprocess.Popen":
         note_program(args[1])
@@ -68,11 +78,7 @@ def note_program(command: Any) -> None:
     if program.startswith(("python", "pmag", "uv")):
         note("another python")
     for word in words:
-        if (
-            len(str(word)) < 500
-            and (path := in_repo(word))
-            and os.path.isfile(REPO / path)
-        ):
+        if (path := in_repo(word)) and os.path.isfile(REPO / path):
             note(f"beside {path}")
 
 
@@ -158,22 +164,14 @@ def pytest_unconfigure() -> None:
 def pytest_sessionfinish() -> None:
     if not of_tests:
         return
-    numbers: dict[str, int] = {}
+    # Imported here: before the recording starts, its functions would be missed.
+    from scripts.affected_tests import Recorded, Saved
 
-    def numbered(uses: set[str]) -> list[int]:
-        return sorted(numbers.setdefault(use, len(numbers)) for use in uses)
-
-    saved = {
-        "tests": {
-            test: {**found, "uses": numbered(found["uses"])}
-            for test, found in of_tests.items()
-        },
-        "fixtures": {name: numbered(uses) for name, uses in of_fixtures.items()},
-        "at_import": numbered(while_importing),
-    }
-    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True)
+    saved = Saved(
+        {test: Recorded(**found) for test, found in of_tests.items()},
+        of_fixtures,
+        while_importing,
+    )
     folder = Path(os.environ["PMAG_TEST_USES"])
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / f"{commit.strip()}-{os.getpid()}.json").write_text(
-        json.dumps({**saved, "names": [*numbers]})
-    )
+    saved.write(folder / f"{os.getpid()}.json")

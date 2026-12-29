@@ -44,8 +44,8 @@ def changed(base: str) -> Iterator[tuple[Path, str]]:
     }
     for folder in FOLDERS:
         for file in sorted(Path(folder).rglob("*.py")):
-            for name, source in functions(file.read_text()):
-                if (name, source) not in old:
+            for name, text in functions(file.read_text()):
+                if (name, text) not in old:
                     yield file, name
 
 

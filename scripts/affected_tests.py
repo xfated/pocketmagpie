@@ -21,8 +21,15 @@ EVERY_TEST = (
     "scripts/record_uses.py",
     "scripts/affected_tests.py",
 )
-NEVER_EVERY_TEST = re.compile(r"(\.claude|docs)/|LICENSE$|[^/]*\.md$")
-ALWAYS_RUN = re.compile(r"tests/test_(docs|help|cli|hygiene|security|editor\w*)\.py::")
+# Quick tests that read the whole program or go through a whole registry. A new or changed
+# entry of one changes what they check, and no recording of an earlier run shows that.
+ALWAYS_RUN = re.compile(
+    r"tests/(test_(docs|help|cli|hygiene|security|effect_speed|editor\w*)\.py::"
+    r"|contracts/test_\w+\.py::test_\w+_(is_listed_and_described|are_valid_and_)"
+    r"|test_factory\.py::test_each_kind_finds"
+    r"|test_samples\.py::test_no_name_is_both"
+    r"|test_claude_skill\.py::test_every_command)"
+)
 BARE_STATEMENT = "<statement>"
 
 Refers = str | tuple[str, str]
@@ -82,18 +89,14 @@ def defined(statement: ast.stmt) -> set[str]:
     return names or {BARE_STATEMENT}
 
 
-def add_class(
-    module: Module, lines: list[str], node: ast.ClassDef, outer: str = ""
-) -> None:
-    name = outer or node.name
+def add_class(module: Module, lines: list[str], node: ast.ClassDef) -> None:
     header = [*node.decorator_list, *node.bases, *node.keywords]
     text = node.name + "".join(map(ast.dump, header))
-    module.names.setdefault(name, Unit()).add(text, header)
+    unit = module.names.setdefault(node.name, Unit())
+    unit.add(text, header)
     for item in node.body:
-        if isinstance(item, ast.ClassDef):
-            add_class(module, lines, item, name)
-        elif not isinstance(item, Function):
-            module.names[name].add(source(lines, item), [item])
+        if not isinstance(item, Function):
+            unit.add(source(lines, item), [item])
 
 
 @cache
@@ -149,14 +152,15 @@ def module_name(path: str) -> str:
 
 
 Place = tuple[str, str]
+Referrer = tuple[str, bool, str]
 
 
 class Index:
     def __init__(self, tree: dict[str, Module]) -> None:
-        self.here: defaultdict[tuple[str, Refers], list[tuple[str, bool, str]]]
-        self.here = defaultdict(list)
-        self.anywhere: defaultdict[Refers, list[tuple[str, bool, str]]]
-        self.anywhere = defaultdict(list)
+        self.referrers_in_file: defaultdict[tuple[str, Refers], list[Referrer]]
+        self.referrers_in_file = defaultdict(list)
+        self.referrers_anywhere: defaultdict[Refers, list[Referrer]]
+        self.referrers_anywhere = defaultdict(list)
         self.importers: defaultdict[Place, list[Place]] = defaultdict(list)
         self.reexporters: defaultdict[Place, list[Place]] = defaultdict(list)
         self.aliases: defaultdict[str, list[Place]] = defaultdict(list)
@@ -165,8 +169,12 @@ class Index:
             for is_function, units in ((True, module.functions), (False, module.names)):
                 for name, unit in units.items():
                     for refers in unit.refers:
-                        self.here[path, refers].append((path, is_function, name))
-                        self.anywhere[refers].append((path, is_function, name))
+                        self.referrers_in_file[path, refers].append(
+                            (path, is_function, name)
+                        )
+                        self.referrers_anywhere[refers].append(
+                            (path, is_function, name)
+                        )
                     if not is_function:
                         self.kept_attributes |= unit.refers
             for alias, (origin, original) in module.imports.items():
@@ -182,14 +190,14 @@ class Index:
             found += [place for place in again if place not in found]
         return found
 
-    def referrers(self, path: str, name: str) -> set[tuple[str, bool, str]]:
+    def referrers(self, path: str, name: str) -> set[Referrer]:
         module = module_name(path)
-        found = {*self.here.get((path, name), [])}
-        found.update(self.anywhere.get((module, name), []))
+        found = {*self.referrers_in_file.get((path, name), [])}
+        found.update(self.referrers_anywhere.get((module, name), []))
         for other, alias in self.aliases.get(module, []):
-            found.update(self.here.get((other, (alias, name)), []))
+            found.update(self.referrers_in_file.get((other, (alias, name)), []))
         for other, alias in self.importers.get((module, name), []):
-            found.update(self.here.get((other, alias), []))
+            found.update(self.referrers_in_file.get((other, alias), []))
         return {each for each in found if (each[0], each[2]) != (path, name)}
 
     def kept_at_module_level(self, path: str, function: str) -> bool:
@@ -246,8 +254,8 @@ def changed_names(
     kept: deque[Place] = deque()
     gone: set[str] = set()
 
-    def keep_class(path: str, name: str) -> None:
-        changed.functions |= methods_of(old[path], path, name)
+    def keep_name(path: str, name: str) -> None:
+        changed.functions |= methods_of(old.get(path, Module()), path, name)
         kept.append((path, name))
 
     for path in paths:
@@ -258,27 +266,25 @@ def changed_names(
                 continue
             function = f"{path}::{name}"
             changed.functions.add(function)
-            owner = name.rpartition(".")[0].split(".")[0]
+            owner = name.rpartition(".")[0]
             if not now:
                 gone.add(name.rpartition(".")[2])
             if not was:
                 if owner in before.names:
-                    keep_class(path, owner)
+                    keep_name(path, owner)
             elif function in at_import or index.kept_at_module_level(path, name):
                 kept.append((path, name.split(".")[0]))
-        for name, unit in before.names.items():
+        statements = before.names.get(BARE_STATEMENT), after.names.get(BARE_STATEMENT)
+        if statements[0] != statements[1]:
+            kept.append((path, BARE_STATEMENT))
+        for name in before.names.keys() - {BARE_STATEMENT}:
             later = after.names.get(name)
-            if later and later.text == unit.text:
+            if later and later.text == before.names[name].text:
                 continue
-            if not later and name != BARE_STATEMENT:
+            if not later:
                 gone.add(name)
-            if name == BARE_STATEMENT:
-                changed.whole_files.add(path)
-            else:
-                keep_class(path, name)
-                changed.functions.add(f"{path}::{name}")
-        if BARE_STATEMENT in after.names and BARE_STATEMENT not in before.names:
-            changed.whole_files.add(path)
+            keep_name(path, name)
+            changed.functions.add(f"{path}::{name}")
 
     for path, module in old.items():
         for name, unit in module.functions.items():
@@ -294,8 +300,13 @@ def changed_names(
         if (path, name) in seen:
             continue
         seen.add((path, name))
+        if name == BARE_STATEMENT:
+            changed.whole_files.add(path)
+            continue
         kept.extend(index.known_as(path, name))
         for other, is_function, referrer in index.referrers(path, name):
+            if referrer == BARE_STATEMENT and f"{path}::{name}" in at_import:
+                raise EveryTest(f"{path}::{name} changed, which a module calls")
             if not is_function:
                 kept.append((other, referrer))
                 continue
@@ -323,7 +334,7 @@ def compare(commit: str, head: str, at_import: set[str]) -> Changed:
     for path in sorted(paths):
         if path in EVERY_TEST or Path(path).name == "conftest.py":
             raise EveryTest(f"{path} changed")
-        if f"file {path}" in at_import and not NEVER_EVERY_TEST.match(path):
+        if f"file {path}" in at_import and not path.endswith(".py"):
             raise EveryTest(f"{path} changed, which is read at import")
         changed.folders_around.update(
             folder
@@ -334,6 +345,8 @@ def compare(commit: str, head: str, at_import: set[str]) -> Changed:
         if path.endswith(".py") or (path in before) == (path in after):
             continue
         for folder in folders_of(path):
+            if f"folder {folder}" in at_import:
+                raise EveryTest(f"{path} came or went in a folder listed at import")
             changed.listed_folders.add(folder)
             if folder in kept_folders:
                 break
@@ -405,8 +418,8 @@ class Saved:
         of_templates: dict[str, set[str]] = {}
         all_of = {}
         for test, found in self.tests.items():
-            file, _, function = test.split("[")[0].partition("::")
-            uses = found.uses | {f"{file}::{function.replace('::', '.')}"}
+            uses = found.uses | {test.split("[")[0]}
+            file = test.partition("::")[0]
             for fixture in found.shared:
                 uses |= self.fixtures.get(fixture, set())
             if found.template:
@@ -418,8 +431,8 @@ class Saved:
             yield test, uses
 
 
-def unaffected(saved: Saved, head: str = "HEAD") -> list[str]:
-    changed = compare(saved.commit, head, saved.at_import)
+def unaffected(saved: Saved) -> list[str]:
+    changed = compare(saved.commit, "HEAD", saved.at_import)
     return [
         test
         for test, uses in saved.everything_used()
@@ -427,27 +440,37 @@ def unaffected(saved: Saved, head: str = "HEAD") -> list[str]:
     ]
 
 
-def skip(uses: Path) -> None:
+def read_unaffected(uses: Path) -> tuple[Saved, list[str]] | None:
     try:
         saved = Saved.read(uses)
-        tests = unaffected(saved)
+        return saved, unaffected(saved)
     except (
         EveryTest,
         OSError,
         ValueError,
         KeyError,
+        TypeError,
+        IndexError,
         SyntaxError,
         subprocess.CalledProcessError,
     ) as why:
         print(f"All tests run: {why!r}", file=sys.stderr)
-        return
-    print(f"Skips {len(tests)} of {len(saved.tests)} recorded tests.", file=sys.stderr)
-    for test in tests:
-        print(test)
+        return None
+
+
+def skip(uses: Path) -> None:
+    if found := read_unaffected(uses):
+        saved, tests = found
+        print(
+            f"Skips {len(tests)} of {len(saved.tests)} recorded tests.", file=sys.stderr
+        )
+        for test in tests:
+            print(test)
 
 
 def join(uses: Path, folder: Path) -> None:
-    joined = Saved.read(uses) if uses.exists() else Saved()
+    joined, skipped = read_unaffected(uses) or (Saved(), [])
+    joined.tests = {test: joined.tests[test] for test in skipped}
     new = Saved()
     for file in sorted(folder.rglob("*.json")):
         part = Saved.read(file)
