@@ -32,8 +32,8 @@ A row of good shots with a few tricks between plain cuts may be clean, but nobod
   is shows where it builds, drops and rests. Read its `lyrics` so that nothing goes against them. They go on screen only when the
   user asks.
 - Before you plan that a clip is heard, run `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words. Its `seen` says whether that sound is
-  right: true is safe, false is probably another sound, so don't build on it, and null means nobody checked, so look at stills for what makes it (a car ride is often heard as a
-  train or rain). `wind_noise` is wind on the microphone.
+  right: true is safe, false is probably another sound, so don't build on it, and null means it isn't known: look at stills for what makes it (a car ride is often heard as a train
+  or rain). Voices, laughter and applause can come from people out of view, so there an empty picture proves nothing. `wind_noise` is wind on the microphone.
 - Plan a spoken line only when you know its words: from a clip, the user's own recording or, where there is one, a generated voice, which says only what they wrote or approved. A
   line that is missing is a question in your report, and the video works without it.
 

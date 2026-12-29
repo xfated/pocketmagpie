@@ -64,8 +64,8 @@ The form, the look and the material are the film, not a finish that is added to 
   done. Note pairs: the same person, place, shape, gesture or direction at another distance, time or light.
 - Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything.
 - Before you plan that a clip is heard, run `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words. Its `seen` says whether that sound is
-  right: true is safe, false is probably another sound, so don't build on it, and null means nobody checked, so look at stills for what makes it (a car ride is often heard as a
-  train or rain). `wind_noise` is wind on the microphone.
+  right: true is safe, false is probably another sound, so don't build on it, and null means it isn't known: look at stills for what makes it (a car ride is often heard as a train
+  or rain). Voices, laughter and applause can come from people out of view, so there an empty picture proves nothing. `wind_noise` is wind on the microphone.
 - Plan a spoken line only when you know its words: from a clip, the user's own recording or, where there is one, a generated voice, which says only what they wrote or approved. A
   line that is missing is a question in your report, and the video works without it.
 - If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or
