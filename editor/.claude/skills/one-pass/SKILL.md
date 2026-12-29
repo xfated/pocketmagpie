@@ -29,7 +29,8 @@ The story of a `movie` comes later and is a stop of its own.
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
   Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
   their message doesn't support, with `""` (`--paths 0 --director story_first --story ""`).
-- Send one message with the brief and each thing you assumed, and go on in the same turn.
+- Send one message with the brief and each thing you assumed, and go on in the same turn. When the director is `ad`, it also has the
+  line "A few big words may come on screen. Say so if you'd rather have none."
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done. When you ask about the song, offer 3 (suggest-songs).
 - Follow a reference as closely as their words say (brief, section 2; `--follow`, follow-reference).

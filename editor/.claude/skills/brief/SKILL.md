@@ -29,8 +29,7 @@ already said:
    runs one editing idea through the whole video, so that the edit itself impresses. "Short film or music video" (`movie`) makes something catchy of it:
    one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "Like a great ad" (`ad`) makes their trip or race look as big as
    a great sports ad: one idea from their own clips, in strong, simple pictures, such as two moments side by side or one runner on a plain
-   background. Nothing is sold. It can put a few big words on screen: tell me if you'd rather have none. Suggest the one that suits
-   their words. Without an answer it is story first.
+   background. Nothing is sold. Suggest the one that suits their words. Without an answer it is story first.
 
 Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with
 `--director story_first`, `--director editing_first`, `--director movie` or `--director ad`. The first two have no default: ask again for every new project.
@@ -104,6 +103,8 @@ Keep asking while an answer would change the pitch. Stop when it wouldn't.
 
 Write the brief in five to eight short lines, with the reference's parts to take, and ask
 "Is this right?" Change it until the user says yes.
+When the director is `ad`, also when they named it before any question, what you play back has the line
+"A few big words may come on screen. Say so if you'd rather have none."
 
 Once the user says yes, save it with one command (add `--no-one-pass` if the saved brief has
 `one_pass` true):

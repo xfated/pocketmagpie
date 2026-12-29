@@ -86,11 +86,15 @@ def kit_text(path):
 
 
 def test_every_place_that_picks_a_planner_knows_each_director():
-    skills = ("brief", "pitch", "explore", "one-pass")
+    skills = ("pitch", "explore", "one-pass")
     paths = ["CLAUDE.md", *(f".claude/skills/{skill}/SKILL.md" for skill in skills)]
-    for path in paths:
-        for director in set(Director) - {Director.story_first}:
-            assert re.search(f"[` ]{director}`", kit_text(path)), (path, director)
+    for director in set(Director) - {Director.story_first}:
+        assert f"--director {director}`" in kit_text(".claude/skills/brief/SKILL.md")
+        planner = f"{director.removesuffix('_first')}-planner"
+        assert (ROOT / f"editor/.claude/agents/{planner}.md").exists()
+        for path in paths:
+            assert f"`{director}`" in kit_text(path), (path, director)
+            assert f"`{planner}`" in kit_text(path), (path, planner)
 
 
 def test_the_queue_recipe_is_in_study_clips_and_the_driver_points_to_it():
