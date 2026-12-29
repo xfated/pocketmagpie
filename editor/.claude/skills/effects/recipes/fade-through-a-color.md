@@ -1,0 +1,8 @@
+**Fade through a color**, the picture goes to black, white or another color, and the next one comes out of it, or the video ends there.
+**Choose for this video:** which color, evenly or with the lamps last, how long, how long the color stays, at a cut or at the end.
+**Over a cut**, the shot goes to black and the next one comes out of it: `{"then": {"transition": "dip", "length": 0.9, "settings": {"colour": "black", "hold": 0.1}}}`. From 0.4 s, a blink between two quick shots, to 2 s, time that has gone by. A dark color of the two shots is softer than black.
+**Suits:** a new day, another place, a chapter. **Not:** between shots of one action, where it reads as an end.
+**The light goes out, the lamps last**, the light of this shot dies away, and the next one lights up out of the dark. It changes the light itself, so a lamp, a window or a flame goes last and comes first: `{"then": {"transition": "lights", "length": 0.6}}`. Put the cut on a beat. `colour` tints the dark, such as `#101840` for night.
+**Suits:** from day into dusk, night or a dim room. Best when a light comes on in the next shot: start it just before a flame, a lamp or a sign lights up. **Needs:** something bright in the next shot. **Not:** two bright day shots, where it only looks like a fade.
+**Look for:** the darkest frames on the beat, and no empty black that lasts over 0.2 s.
+**At the end**, a two-second fade out to black, with the song keyed down: `{"effects": [{"effect": "fade", "from": 56.0, "to": 58.0, "settings": {"way": "out", "colour": "black"}}], "mix": {"song_volume": [{"at": 56.0, "value": 0}, {"at": 58.0, "value": -30, "ease": "cubic-in"}]}}`
