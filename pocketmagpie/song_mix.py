@@ -9,7 +9,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from pydantic import Field, ValidationError
 
-from pocketmagpie.song import LONGEST_SECONDS, mean_power
+from pocketmagpie.song import LONGEST_SECONDS, RATE, mean_power
 from pocketmagpie.song_join import (
     BEAT_ROUNDING_SECONDS,
     JOIN_RATE,
@@ -47,6 +47,8 @@ COUNTED_BEATS_AT_A_TIME = 8
 MOST_STRAY_BEATS = 0.25
 MOST_TEMPO_STEP = 0.1
 CHECKED_BEATS = 8
+LEVEL_BEATS = 8
+QUIETEST_POWER_SHARE = 1e-6
 FEWEST_CHECKED_BEATS = 4
 SPLIT_EDGE_SECONDS = 0.1
 CUT_VOICE_UNDER_DB = 15
@@ -348,7 +350,7 @@ def _bands_under_voices(mix: Mix) -> list[BandUnderVoice]:
         for voice in voices:
             song = mix.layers[voice].asked.song
             seconds = _shared_mix_seconds(layer, mix.layers[voice])
-            if song != layer.asked.song and seconds > 0:
+            if song != layer.asked.song and seconds > mix.beat / 2:
                 shared[song] = shared.get(song, 0) + seconds
         if not shared:
             continue
@@ -360,7 +362,7 @@ def _bands_under_voices(mix: Mix) -> list[BandUnderVoice]:
             for voice in voices
             if mix.layers[voice].asked.song == under
             and voice not in group.voices
-            and _shared_mix_seconds(layer, mix.layers[voice]) > 0
+            and _shared_mix_seconds(layer, mix.layers[voice]) > mix.beat / 2
         )
     return [
         group
@@ -552,6 +554,28 @@ def _sung_over(
         return None
     shared = {name: _shared_seconds(mine, spans) for name, spans in beside.items()}
     return {name: round(seconds, 2) for name, seconds in shared.items() if seconds}
+
+
+def mix_levels(mix: Mix, samples: np.ndarray) -> list[dict[str, float]]:
+    whole = mean_power(samples)
+    length = len(samples) / RATE
+    window = LEVEL_BEATS * mix.beat
+    levels = []
+    for number in range(math.ceil((length - mix.origin) / window)):
+        at = mix.origin + number * window
+        starts, ends = max(at, 0), min(at + window - SHORTEST_FADE_SECONDS, length)
+        if ends - starts < mix.beat:
+            continue
+        part = samples[round(starts * RATE) : round(ends * RATE)]
+        power = max(mean_power(part), whole * QUIETEST_POWER_SHARE)
+        levels.append(
+            {
+                "at_beat": number * LEVEL_BEATS,
+                "at": round(starts, 2),
+                "level_db": round(10 * math.log10(power / whole), 1),
+            }
+        )
+    return levels
 
 
 def _layer_name(number: int, mix: Mix) -> str:

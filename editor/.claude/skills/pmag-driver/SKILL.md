@@ -69,6 +69,7 @@ A folder can hold several videos from the same clips, one workflow each. Read
 | One idea for the video | pitch |
 | Let the user pick by looking or listening: fonts, looks, transitions, songs, or any question worth showing (`pmag ask`) | ask |
 | Which song would suit the video, or there is no song yet | suggest-songs |
+| Several songs in one video: a mashup, a medley or a blend | music-mixer |
 | Make the chosen idea | build-edit |
 | Colour and light: the shots of an edit, one photo or clip, or every photo and video of a folder | color-grader |
 | Check a draft before the user sees it (`pmag draft`) | judge-draft |

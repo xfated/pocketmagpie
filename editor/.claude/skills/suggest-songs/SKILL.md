@@ -42,8 +42,7 @@ Give 3 to 5 songs, your first choice first, and say why it is first. For each on
 
 You have not heard these songs. Say what you read and what you know, and call the rest a guess.
 Quote at most one short line of lyrics, and only when a result shows it. If two songs could
-follow each other, suggest the pair: after both are kept, `pmag songs match` finds the bars
-where one can go into the other.
+follow each other, suggest the pair: after both are kept, the music-mixer skill makes one track of them.
 
 ## 4. Get the song
 

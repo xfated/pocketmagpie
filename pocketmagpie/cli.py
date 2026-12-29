@@ -6772,29 +6772,31 @@ def mix_songs(
     "gain_db": -3}]}
 
     tempo, in bpm, may be left out: the middle (geometric mean) of the songs' tempos.
-    Half and double tempo count as the same. A part more than 25 % away is refused.
-    song is a kept song. start and end are seconds in that song, and both move to the
-    nearest beat. at_beat is the whole beat of the mix, from 0, on which start lands.
-    lead_in and tail are beats heard before start and after end, as far as the song has
-    them. fade_in and fade_out are lengths in beats, from the first and to the last
-    sound heard; no edge is shorter than 0.01 s, so none clicks. semitones moves the
-    pitch, up to 6 either way. gain_db, -24 to 6, is added after every song is brought
-    to the loudness of the first layer's song. The layers are added up as they are, and
-    a limiter holds the peaks. The mix starts at its earliest sound, and it is silent
-    where no layer plays.
+    Half and double tempo count as the same. A part more than 25 % away is refused. song
+    is a kept song. start and end are seconds in that song, at least 4 beats apart, and
+    both move to the nearest beat. at_beat is the whole beat of the mix, from 0, on
+    which start lands. lead_in and tail are beats heard before start and after end, as
+    far as the song has them. fade_in and fade_out are lengths in beats, from the first
+    and to the last sound heard; no edge is shorter than 0.01 s, so none clicks.
+    semitones moves the pitch, up to 6 either way. gain_db, -24 to 6, is added after
+    every song is brought to the loudness of the first layer's song. The layers are
+    added up as they are, and a limiter holds the peaks. The mix starts at its earliest
+    sound, and it is silent where no layer plays.
 
     --json gives name, joined (each layer, with at: the second of the mix on which its
-    start lands), tempo (of the grid), checks and warnings. checks has one entry per
-    layer: stem, tempo_change (percent), semitones, beats_off (the median seconds between the
-    beats heard in the mix and the grid, in the worst 8 beats of the layer from
-    at_beat on, against half beats where twice as many are heard; 8 beats with fewer
-    than 4 heard don't count, and null when none has 4), beats_off_at
-    (the second of the mix where those 8 beats start; a passage without a clear beat can
-    cause it too), cut_words (words of the saved lyrics that the first or last
-    sound heard falls inside) and sung_over (songs whose words are sung at the same
-    time, with the seconds). The last two are null without lyrics that time each word:
-    run pmag songs lyrics first. A layer of a stem without a voice has none of both.
-    warnings never refuse anything.
+    start lands), tempo (of the grid), levels, checks and warnings. levels has one entry
+    for each 8 beats from beat 0: at_beat, at (the second of the mix) and level_db (the
+    loudness of those 8 beats compared with the whole mix). checks has one entry per
+    layer: stem, tempo_change (percent), semitones, beats_off (the median seconds
+    between the beats heard in the mix and the grid, in the worst 8 beats of the layer
+    from at_beat on, against half beats where twice as many are heard; 8 beats with
+    fewer than 4 heard don't count, and null when none has 4), beats_off_at (the second
+    of the mix where those 8 beats start; a passage without a clear beat can cause it
+    too), cut_words (words of the saved lyrics that the first or last sound heard falls
+    inside) and sung_over (songs whose words are sung at the same time, with the
+    seconds). The last two are null without lyrics that time each word: run pmag songs
+    lyrics first. A layer of a stem without a voice has none of both. warnings never
+    refuse anything.
 
     A layer may also name a stem, to play only that part of its song: voice, music (the
     song without its voice), drums, bass, rest (without voice, drums and bass) or
@@ -6819,6 +6821,7 @@ def mix_songs(
     )
     facts = _blend_facts(mixed.kept) | {
         "tempo": mixed.tempo,
+        "levels": mixed.levels,
         "checks": mixed.checks,
         "warnings": mixed.warnings,
     }

@@ -71,6 +71,7 @@ from pocketmagpie.song_mix import (
     input_args,
     mix_checks,
     mix_filter,
+    mix_levels,
     plan_mix,
     read_mix,
     wanted_stems,
@@ -566,6 +567,7 @@ def join_songs(
 class Mixed(NamedTuple):
     kept: Kept
     tempo: float
+    levels: list[dict[str, float]]
     checks: list[dict[str, Any]]
     warnings: list[str]
 
@@ -636,7 +638,8 @@ def mix_songs(
         )
     words = {name: _timed_words(record.lyrics) for name, record in records.items()}
     checks, warnings = mix_checks(mix, read_kept(made.path).beats, words, limits)
-    return Mixed(made, round(60 / mix.beat, 2), checks, warnings)
+    levels = mix_levels(mix, decode_song(made.path))
+    return Mixed(made, round(60 / mix.beat, 2), levels, checks, warnings)
 
 
 def over_songs(
