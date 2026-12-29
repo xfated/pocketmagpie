@@ -103,7 +103,8 @@ Keep asking while an answer would change the pitch. Stop when it wouldn't.
 
 Write the brief in five to eight short lines, with the reference's parts to take, and ask
 "Is this right?" Change it until the user says yes.
-When the director is `ad`, also when they named it before any question, what you play back has the line
+When the director is `ad`, also when they named it before any question, and they haven't said if they want words on screen,
+what you play back has the line
 "A few big words may come on screen. Say so if you'd rather have none."
 
 Once the user says yes, save it with one command (add `--no-one-pass` if the saved brief has
