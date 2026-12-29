@@ -6,7 +6,7 @@ import tempfile
 import wave
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor, wait
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed, wait
 from contextlib import (
     AbstractContextManager,
     contextmanager,
@@ -1320,6 +1320,7 @@ PICTURES_A_MAKER = 4
 LOSSLESS = ("-c:v", "ffv1", "-g", "1")
 # On four cloud processors, the ffmpeg of a draft's shot kept 1.2 to 2 of them busy.
 PROCESSORS_A_SHOT = 2
+PROCESSORS_A_CELL = 1
 
 
 def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:
@@ -2486,7 +2487,7 @@ class Shoot:
         frames: int,
         matte_of: Callable[[SoftObject], str] | None,
     ) -> list[str]:
-        chains = []
+        showing = []
         for number, each in enumerate(self.cut.collages):
             whole = effects.Canvas(
                 *self.size,
@@ -2500,15 +2501,32 @@ class Shoot:
             )
             if not effects.touches(whole):
                 continue
-            cells: list[str] = []
-            for place, cell in enumerate(each.cells):
-                on = whole._replace(
-                    start=cell.lands,
-                    end=collage.ends(each, cell),
-                    instance=f"collage{number}cell{place}",
+            places = [
+                (place, on)
+                for place, cell in enumerate(each.cells)
+                if effects.touches(
+                    on := whole._replace(
+                        start=cell.lands,
+                        end=collage.ends(each, cell),
+                        instance=f"collage{number}cell{place}",
+                    )
                 )
-                if effects.touches(on):
-                    cells.append(self._laid_cell(on, each, place))
+            ]
+            showing.append((number, each, whole, places))
+        movies = iter(
+            self._make_cells_at_once(
+                [
+                    (each, each.cells[place])
+                    for _, each, _, places in showing
+                    for place, _ in places
+                ]
+            )
+        )
+        chains = []
+        for number, each, whole, places in showing:
+            cells = [
+                self._laid_cell(on, each, place, next(movies)) for place, on in places
+            ]
             laid: list[str] = []
             if each.background:
                 background = collage.background_chain(
@@ -2566,14 +2584,41 @@ class Shoot:
         )
         return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
 
-    def _laid_cell(self, on: effects.Canvas, shown: collage.Collage, place: int) -> str:
+    def _make_cells_at_once(
+        self, cells: Sequence[tuple[collage.Collage, collage.Cell]]
+    ) -> list[Path]:
+        stopped = tools.stop.get() or Event()
+        outer_stop = tools.stop.set(stopped)
+        try:
+            with ThreadPoolExecutor(processors_of_this_machine()) as threads:
+                making = [
+                    threads.submit(copy_context().run, self.cell, shown, cell)
+                    for shown, cell in cells
+                ]
+                try:
+                    for each in as_completed(making):
+                        each.result()
+                except BaseException as error:
+                    if not isinstance(error, Exception):
+                        stopped.set()
+                    threads.shutdown(cancel_futures=True)
+                    raise
+        finally:
+            tools.stop.reset(outer_stop)
+        return [each.result() for each in making]
+
+    def _laid_cell(
+        self, on: effects.Canvas, shown: collage.Collage, place: int, movie: Path
+    ) -> str:
         cell, fps = shown.cells[place], self.style.fps
         box = collage.cell_pixels(shown, cell, self.size)
-        movie = self.cell(shown, cell)
+        is_picture = collage.is_one_picture(shown, cell, fps)
         if not collage.is_scaled(shown) and not cell.turn:
             drawn = collage.drawn_on_cell(on, shown, place, 1)
             edge = self._cell_edge(on, shown, place, (box.width, box.height), 1)
-            return collage.cell_chain(on, movie, box, on.instance, drawn, edge)
+            return collage.cell_chain(
+                on, movie, box, on.instance, drawn, edge, is_picture
+            )
         made = collage.made_pixels(shown, cell, self.size, fps)
         largest = collage.largest_scale(shown, cell, fps)
         drawn = collage.drawn_on_cell(on, shown, place, largest)
@@ -2591,6 +2636,7 @@ class Shoot:
             drawn,
             edge,
             cell.turn,
+            is_picture,
         )
 
     def _cell_edge(
@@ -2637,8 +2683,13 @@ class Shoot:
         size = collage.even_size(box)
         part = self._cell_part(cell, size)
         from_original = self._cell_reads_original(file, part, box)
+        is_picture = collage.is_one_picture(shown, cell, fps)
         frames = frame_at(collage.ends(shown, cell), fps) - frame_at(cell.lands, fps)
-        return self._cell_segment(cell, part, size, size, (0, frames), from_original)
+        span = (0, 1 if is_picture else frames)
+        make = partial(_make_cell, ".mkv" if is_picture else ".mp4")
+        return self._cell_segment(
+            cell, part, size, size, span, from_original, is_picture, make
+        )
 
     def opened(
         self, shown: collage.Collage, cell: collage.Cell
@@ -2714,6 +2765,8 @@ class Shoot:
         made_size: tuple[int, int],
         span: tuple[int, int],
         from_original: bool,
+        is_picture: bool = False,
+        make: SegmentMaker | None = None,
     ) -> Path:
         file = self.files[cell.file]
         fps = self.style.fps
@@ -2741,10 +2794,15 @@ class Shoot:
         )
         frames = span[1]
         area = made_size[0] * made_size[1] / (self.size[0] * self.size[1])
+        encoding = (
+            [*LOSSLESS, "-pix_fmt", "yuv420p", "-threads", str(PROCESSORS_A_CELL)]
+            if is_picture
+            else self._encode(max(1.0, area))
+        )
         options = [
             *("-map", "0:V:0", "-an"),
             *("-vf", filters + compose.converted_and_fitted(made_size, surround)),
-            *self._encode(max(1.0, area)),
+            *encoding,
             *("-frames:v", str(frames)),
         ]
         later = compose.seek(playback, span, fps, cell.out - cell.in_)
@@ -2752,7 +2810,7 @@ class Shoot:
         timeout = 60 + 60 * frames / fps
         versions = {"collage": collage.VERSION}
         return _make_fed_segment(
-            self.folder, fed, options, versions, from_original, timeout
+            self.folder, fed, options, versions, from_original, timeout, make
         )
 
     def _proxy(self, file: File) -> collage.Proxy:
@@ -3478,6 +3536,20 @@ def _make_segment(
     return _play_into(folder, _segment_file(folder, made), sources, options, timeout)
 
 
+def _make_cell(
+    suffix: str,
+    make_what_it_reads: Callable[[], None],
+    folder: Folder,
+    made: str,
+    sources: list[tuple[Path, str, Speed]],
+    options: list[str],
+    timeout: float,
+) -> Path:
+    make_what_it_reads()
+    output = _segment_file(folder, made).with_suffix(suffix)
+    return _play_into(folder, output, sources, options, timeout, PROCESSORS_A_CELL)
+
+
 def _make_grey_still(
     make_what_it_reads: Callable[[], None],
     folder: Folder,
@@ -3497,10 +3569,11 @@ def _play_into(
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
+    processors: int = PROCESSORS_A_SHOT,
 ) -> Path:
     with made_by_one_thread(output) as is_made:
         if not is_made:
-            _play_scene_into(folder, output, sources, options, timeout)
+            _play_scene_into(folder, output, sources, options, timeout, processors)
     return output
 
 
@@ -3510,6 +3583,7 @@ def _play_scene_into(
     sources: list[tuple[Path, str, Speed]],
     options: list[str],
     timeout: float,
+    processors: int,
 ) -> None:
     refuse_links(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -3523,7 +3597,7 @@ def _play_scene_into(
     )
     with (
         _reading_shrunk_copies(folder, sources, options, timeout) as scene,
-        room_for(memory_needed(scene.sizes, scene.options), PROCESSORS_A_SHOT),
+        room_for(memory_needed(scene.sizes, scene.options), processors),
     ):
         _play(folder, make, scene.sources, scene.options)
 

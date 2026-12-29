@@ -22,6 +22,7 @@ from pocketmagpie.effects.base import (
     enabled_while_covered,
     flat_colour,
     just_before_each_frame,
+    looped_still,
     on_reel_time,
     shown_frames,
 )
@@ -53,6 +54,10 @@ LONGEST_CELL_EDGE_TO_ENCODE = 4096
 VERSION = 2
 SCALE = Keyed(0.1, 4)
 MIDDLE = (0.5, 0.5)
+# A film's encoder loses detail that one lossless picture keeps. On noisy 12 megapixel photos
+# in 1280 px drafts, frames differed from the film's by 57.8 dB with windows of a quarter of
+# the frame, by 54.9 with a half and by 50.7 with the whole. At least 55 counts as the same.
+LARGEST_PICTURE_OF_THE_FRAME = 0.25
 # Clear pixels round a moving cell, for `perspective` to blend its edges with.
 CLEAR_EDGE = 2
 
@@ -305,6 +310,19 @@ def made_pixels(
     )
 
 
+def _share_of_the_frame(collage: Collage, cell: Cell) -> float:
+    if cell.box:
+        return cell.box.width * cell.box.height
+    across = collage.area.width * cell.across / collage.columns
+    return across * collage.area.height * cell.down / collage.rows
+
+
+def is_one_picture(collage: Collage, cell: Cell, fps: float) -> bool:
+    largest = largest_scale(collage, cell, fps)
+    share = _share_of_the_frame(collage, cell) * largest**2
+    return cell.freeze and share <= LARGEST_PICTURE_OF_THE_FRAME + ROUNDING_NOISE
+
+
 def too_big_to_make(made: Pixels, frame: tuple[int, int]) -> bool:
     return any(
         edge > MOST_OF_THE_FRAME * of or edge > max(LONGEST_CELL_EDGE_TO_ENCODE, of)
@@ -390,11 +408,12 @@ def cell_chain(
     label: str,
     drawn: Sequence[str] = (),
     edge: str = "",
+    is_picture: bool = False,
 ) -> str:
     shown = shown_frames(on)
     source = ",".join(
         [
-            *_movie(on, made, (box.width, box.height)),
+            *_movie(on, made, (box.width, box.height), is_picture),
             on_reel_time(on, shown),
             *drawn,
             cut_to(edge, label),
@@ -410,12 +429,17 @@ def trimmed_to_shown(on: Canvas) -> str:
     return f"trim=start_frame={start}:end_frame={stop}"
 
 
-def _movie(on: Canvas, made: Path, size: tuple[int, int]) -> list[str]:
-    return [
+def _movie(
+    on: Canvas, made: Path, size: tuple[int, int], is_picture: bool
+) -> list[str]:
+    converted = [
         f"{colour.movie_filter(made)},{colour.FROM_709},{RGB}",
         f"crop={size[0]}:{size[1]}:0:0",
-        trimmed_to_shown(on),
     ]
+    if not is_picture:
+        return [*converted, trimmed_to_shown(on)]
+    held = f"trim=end_frame={len(shown_frames(on))}"
+    return [*converted, looped_still(on.fps), held]
 
 
 def turned_bounds(width: float, height: float, turn: float) -> tuple[float, float]:
@@ -512,6 +536,7 @@ def moving_chain(
     drawn: Sequence[str] = (),
     edge: str = "",
     turn: float = 0,
+    is_picture: bool = False,
 ) -> str:
     shown, fps = shown_frames(on), on.fps
     margins = _clear_margins(made_size, turn)
@@ -546,7 +571,7 @@ def moving_chain(
     )
     source = ",".join(
         [
-            *_movie(on, made, made_size),
+            *_movie(on, made, made_size, is_picture),
             on_reel_time(on, shown),
             *drawn,
             cut_to(edge, label),

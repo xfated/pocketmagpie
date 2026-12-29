@@ -1,5 +1,6 @@
 import json
 import shutil
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -7,11 +8,11 @@ import pytest
 from helpers import a_video_file, ffmpeg, pmag, prepare_two_shots
 from typer.testing import CliRunner
 
-from pocketmagpie import collage
+from pocketmagpie import collage, render
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
-from pocketmagpie.state import FolderSettings, open_folder
+from pocketmagpie.state import FolderSettings, UserError, open_folder
 from pocketmagpie.tools import run_tool
 
 COLOURS = {"a_red": "red", "b_blue": "blue", "c_green": "green"}
@@ -499,3 +500,70 @@ def test_build_reports_a_cell_box_for_each_format_shape(folder):
             }
         },
     ]
+
+
+def cell_pictures(folder):
+    return sorted((folder.state / "cache/segments").glob("*.mkv"))
+
+
+def frame_count(video):
+    counted = run_tool(
+        "ffprobe",
+        *("-count_frames", "-select_streams", "v"),
+        *("-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", video),
+    )
+    return int(counted)
+
+
+def test_a_frozen_cell_is_one_picture_and_keeps_it_when_its_time_changes(folder):
+    pmag("build", edit(grid([cell(RED, freeze=True)])))
+    pmag("render", "--draft")
+    [picture] = cell_pictures(folder)
+    assert frame_count(picture) == 1
+    pmag("build", edit(grid([cell(RED, freeze=True, lands=0.4)])))
+    pmag("render", "--draft")
+    assert cell_pictures(folder) == [picture]
+
+
+@pytest.mark.parametrize(
+    ("more", "kept_as"),
+    [
+        ({"columns": 2, "rows": 2, "gap": 0}, ".mkv"),
+        ({"columns": 1, "rows": 2}, ".mp4"),
+        ({"columns": 2, "rows": 2, "gap": 0, "scale": 1.2}, ".mp4"),
+    ],
+    ids=["a_quarter", "a_half", "a_quarter_scaled_past_it"],
+)
+def test_only_a_small_frozen_cell_is_kept_as_one_picture(folder, more, kept_as):
+    pmag("build", edit(grid([cell(RED, freeze=True)], **more)))
+    pmag("render", "--draft")
+    assert bool(cell_pictures(folder)) == (kept_as == ".mkv")
+
+
+def test_cells_are_made_at_the_same_time(folder, monkeypatch):
+    both = threading.Barrier(2, timeout=20)
+    made = render.Shoot.cell
+
+    def together(shoot, shown, each):
+        both.wait()
+        return made(shoot, shown, each)
+
+    monkeypatch.setattr(render, "processors_of_this_machine", lambda: 2)
+    monkeypatch.setattr(render.Shoot, "cell", together)
+    pmag("build", edit(grid([cell(RED, lands=0), cell(BLUE, lands=0)])))
+    pmag("render", "--draft")
+
+
+def test_one_cell_that_fails_ends_the_draft_with_its_own_message(folder, monkeypatch):
+    made = render.Shoot.cell
+
+    def failing(shoot, shown, each):
+        if (each.column, each.row) == (2, 1):
+            raise UserError("the blue cell failed")
+        return made(shoot, shown, each)
+
+    pmag("build", edit(grid([cell(RED), cell(BLUE)])))
+    monkeypatch.setattr(render.Shoot, "cell", failing)
+    result = CliRunner().invoke(app, ["render", "--draft"])
+    assert result.exit_code != 0
+    assert "the blue cell failed" in result.stderr
