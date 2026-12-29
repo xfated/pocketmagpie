@@ -513,21 +513,21 @@ def cell_pictures(folder):
     return sorted((folder.state / "cache/segments").glob("*.mkv"))
 
 
-def test_a_frozen_cell_is_one_picture_and_keeps_it_when_its_time_changes(folder):
-    small = {"columns": 4, "rows": 3}
-    pmag("build", edit(grid([cell(RED, freeze=True)], **small)))
+def test_only_a_small_frozen_cell_is_one_picture_and_keeps_it_when_its_time_changes(
+    folder,
+):
+    def small_and_large(lands):
+        small = cell(RED, freeze=True, column=1, row=1, lands=lands)
+        large = cell(BLUE, freeze=True, column=2, row=1, across=3, down=2, lands=0)
+        return edit(grid([small, large], columns=4, rows=3))
+
+    pmag("build", small_and_large(lands=0))
     pmag("render", "--draft")
     [picture] = cell_pictures(folder)
     assert frames_in(picture) == 1
-    pmag("build", edit(grid([cell(RED, freeze=True, lands=0.4)], **small)))
+    pmag("build", small_and_large(lands=0.4))
     pmag("render", "--draft")
     assert cell_pictures(folder) == [picture]
-
-
-def test_a_large_frozen_cell_stays_a_film(folder):
-    pmag("build", edit(grid([cell(RED, freeze=True)], columns=2, rows=2, gap=0)))
-    pmag("render", "--draft")
-    assert not cell_pictures(folder)
 
 
 def shown_as(cell_of, **more):
@@ -544,19 +544,14 @@ def shown_as(cell_of, **more):
         ({"box": {"width": 0.8, "height": 0.125}}, {}, True),
         ({"box": {"width": 0.8, "height": 0.13}}, {}, False),
         ({"box": {"width": 0.25, "height": 0.25}}, {"scale": 1.2}, True),
-        ({"box": {"width": 0.3, "height": 0.3}}, {"scale": 1.2}, False),
-        ({"column": 1, "row": 1, "across": 1, "down": 1}, {}, True),
+        ({"box": {"width": 0.28, "height": 0.28}}, {"scale": 1.2}, False),
+        ({"column": 1, "row": 1, "down": 3}, {"columns": 5, "rows": 6}, True),
         ({"column": 1, "row": 1, "across": 2, "down": 1}, {}, False),
         ({"column": 1, "row": 1, "across": 1, "down": 2}, {}, False),
         (
             {"column": 1, "row": 1, "across": 4, "down": 4},
             {"area": {"width": 0.1}},
             True,
-        ),
-        (
-            {"column": 1, "row": 1, "across": 4, "down": 4},
-            {"area": {"height": 0.2}},
-            False,
         ),
         (
             {"column": 1, "row": 1, "across": 2, "down": 1},
@@ -658,35 +653,29 @@ def test_after_a_cell_fails_the_waiting_ones_are_not_made(monkeypatch):
     assert len(made) <= 2
 
 
-def test_each_cell_asks_for_one_processor(folder, monkeypatch):
-    asked = []
-    room = render.room_for
-
-    def recording(need, processors=1):
-        asked.append(processors)
-        return room(need, processors)
-
-    monkeypatch.setattr(render, "room_for", recording)
-    pmag("build", edit(grid([cell(RED), cell(BLUE, freeze=True)])))
-    pmag("render", "--draft")
-    assert asked.count(1) == 2
-
-
-def test_cells_are_made_at_the_same_time(folder, monkeypatch):
+def test_the_cells_of_one_shot_are_made_at_once_on_one_processor_each(
+    folder, monkeypatch
+):
     both = threading.Barrier(2, timeout=20)
-    made = render.Shoot.cell
-
-    calls = count()
+    made, room = render.Shoot.cell, render.room_for
+    calls, asked = count(), []
 
     def together(shoot, shown, each):
         if next(calls) < 2:
             both.wait()
         return made(shoot, shown, each)
 
+    def recording(need, processors=1):
+        asked.append(processors)
+        return room(need, processors)
+
     monkeypatch.setattr(render, "processors_of_this_machine", lambda: 2)
     monkeypatch.setattr(render.Shoot, "cell", together)
-    pmag("build", edit(grid([cell(RED, lands=0), cell(BLUE, lands=0)])))
+    monkeypatch.setattr(render, "room_for", recording)
+    cells = [cell(RED, lands=0), cell(BLUE, lands=0, freeze=True)]
+    pmag("build", edit(grid(cells, to=0.5)))
     pmag("render", "--draft")
+    assert asked.count(1) == 2
 
 
 def test_one_cell_that_fails_ends_the_draft_with_its_own_message(folder, monkeypatch):

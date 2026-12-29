@@ -125,7 +125,10 @@ def windows(start, end, *cells):
         ),
         (
             [windows(1.1, 1.7, cell(1.2, 1.6))],
-            [windows(0, 0.4, cell(0, 0.4)), windows(1.1, 1.7, cell(1.2, 1.6))],
+            [
+                {**windows(0, 1.7, cell(0, 0.4)), "background": None},
+                windows(1.1, 1.7, cell(1.2, 1.6)),
+            ],
         ),
     ],
 )

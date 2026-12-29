@@ -166,4 +166,6 @@ def assert_same_windows(folder, edit: str, patch, into: Path) -> None:
     films = drawn(folder.root, into / "films", edit, patch, draw_as=as_films)
     pictures = drawn(folder.root, into / "pictures", edit, patch)
     assert_every_window_compared(films)
+    alike = np.array_equal(films.brightness, pictures.brightness)
+    assert not alike, "both were drawn the same way, or no window can be seen"
     assert_as_close(films, pictures)
