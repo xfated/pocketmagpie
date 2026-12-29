@@ -656,10 +656,13 @@ def pixels_of_still(folder, frame):
     return pictures([still.video]).reshape(frames_in(still.video), -1)[still.frame]
 
 
-def test_a_grainy_picture_under_an_echo_in_a_short_shot_is_exactly_the_shots(
-    folder, monkeypatch
+@pytest.mark.parametrize(
+    "part_frames", [WHOLE, FRAMES_OF_A_PART], ids=["short shot", "shot in parts"]
+)
+def test_a_grainy_picture_under_an_echo_is_exactly_the_shots(
+    folder, monkeypatch, part_frames
 ):
-    cut_into(monkeypatch, WHOLE)
+    cut_into(monkeypatch, part_frames)
     build(folder, monkeypatch, uses=[use("echo"), use("grain", amount=0.5)])
     drawn_from_the_start = pixels_of_still(folder, LATE)
 

@@ -682,7 +682,7 @@ def test_after_a_title_fails_the_waiting_ones_are_not_drawn(
     monkeypatch,
     drawn,
 ):
-    monkeypatch.setattr("os.cpu_count", lambda: 4)
+    monkeypatch.setattr("os.cpu_count", lambda: 2)
     monkeypatch.setattr(health, "total_memory", lambda: 64 * GIB)
     tried = []
 
@@ -698,4 +698,4 @@ def test_after_a_title_fails_the_waiting_ones_are_not_drawn(
 
     assert result.exit_code != 0
     assert "the title could not be drawn" in result.stderr
-    assert len(tried) <= 2
+    assert len(tried) == 1

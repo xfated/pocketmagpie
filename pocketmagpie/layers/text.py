@@ -162,7 +162,7 @@ def _draw_page(
             shutil.copyfile(file, work / file.name)
         with room_for(BYTES_AN_ENGINE_RENDER, PROCESSORS_AN_ENGINE_RENDER):
             _render(work, frame_rate(fps), cache / "engine")
-        _check(work / "layer.mov", n)
+            _check(work / "layer.mov", n)
         (work / "layer.mov").replace(output)
 
 

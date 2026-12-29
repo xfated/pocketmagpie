@@ -802,9 +802,7 @@ class _ReelPlan(NamedTuple):
         begun = {0: first}
         for start in grid:
             begins = self.begins_drawing_at(number, first + start)
-            if begins is not None and not self._is_read_by_an_ended_effect(
-                first + start
-            ):
+            if begins is not None:
                 begun[start] = begins
         return [
             _Piece(
@@ -844,15 +842,19 @@ class _ReelPlan(NamedTuple):
                 run_up = effects.run_up_of(use, fps) or 0
                 begins = max(shot_first, begins - run_up)
         begins = max(shot_first, begins - self.warm_up_frames(number, begins))
-        if self._is_inside_an_effect_drawn_whole(begins, frame):
+        if self._is_inside_an_effect_drawn_whole(
+            begins, frame
+        ) or self._is_read_by_an_ended_effect(frame):
             return None
         return begins
 
-    def starts_for_still(self, number: int, piece: _Piece, frame: int) -> int | None:
+    def begins_drawing_still_at(
+        self, number: int, piece: _Piece, frame: int
+    ) -> int | None:
         shot_first = self.shot_span(number).first
         if not self.shoot.looks_back(frame):
             return max(shot_first, frame - self.warm_up_frames(number, frame))
-        if piece.whole_shot is None or self._is_read_by_an_ended_effect(frame):
+        if piece.whole_shot is None:
             return None
         return self.begins_drawing_at(number, frame)
 
@@ -1322,19 +1324,20 @@ def _stills_of_piece(
     if video:
         return {frame: Still(video, frame - piece.first) for frame in wanted}
     found = {}
-    starts = {
-        frame: reel_plan.starts_for_still(number, piece, frame) for frame in wanted
+    begins_at = {
+        frame: reel_plan.begins_drawing_still_at(number, piece, frame)
+        for frame in wanted
     }
     looking_back = [frame for frame in wanted if shoot.looks_back(frame)]
     if looking_back:
         length = looking_back[-1] - piece.first + 1
         if _is_as_quick_as_stills(length, len(looking_back)) or any(
-            starts[each] is None for each in looking_back
+            begins_at[each] is None for each in looking_back
         ):
             video = shoot.shot(number, *piece._replace(frames=length), make=make)
             found = {f: Still(video, f - piece.first) for f in looking_back}
     for frame in wanted:
-        begins = starts[frame]
+        begins = begins_at[frame]
         if frame not in found and begins is not None:
             early = frame - begins
             skip = piece.skip + begins - piece.first
@@ -2677,21 +2680,10 @@ class Shoot:
 
     def _goes_through_rgb(self, shot: range) -> bool:
         fps = self.style.fps
-
-        def shows(start: float, end: float) -> bool:
-            return bool(effects.overlap(effects.frames_between(start, end, fps), shot))
-
         return (
             bool(compose.placed(self.layers, shot.start, len(shot)))
             or any(_shows_in(use, shot, fps) for use in self.uses)
-            or any(
-                shows(each.from_, each.to)
-                and bool(
-                    each.background
-                    or any(shows(c.lands, collage.ends(each, c)) for c in each.cells)
-                )
-                for each in self.cut.collages
-            )
+            or bool(self._collages_showing(shot.start, len(shot)))
         )
 
     def _collages_showing(self, first: int, frames: int) -> list[_ShowingCollage]:
