@@ -122,9 +122,17 @@ def is_docstring(statement: ast.stmt) -> bool:
     return isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant)
 
 
-@cache
-def content(blob: str) -> str:
-    return git("cat-file", "blob", blob)
+# One git for all files: a start of git for each took 30 s for the whole program.
+def contents(blobs: list[str]) -> Iterator[str]:
+    command = ["git", "cat-file", "--batch"]
+    asked = "".join(f"{blob}\n" for blob in blobs).encode()
+    answer = subprocess.run(command, input=asked, capture_output=True, check=True)
+    rest = answer.stdout
+    for _ in blobs:
+        header, _, rest = rest.partition(b"\n")
+        size = int(header.split()[2])
+        yield rest[:size].decode()
+        rest = rest[size + 1 :]
 
 
 def files_at(commit: str) -> dict[str, str]:
@@ -331,11 +339,9 @@ def compare(commit: str, head: str, at_import: set[str]) -> Changed:
                 break
 
     def parsed(files: dict[str, str], wanted: Iterable[str]) -> dict[str, Module]:
-        return {
-            path: parse(content(files[path]))
-            for path in wanted
-            if path.endswith(".py") and path in files
-        }
+        python = [path for path in wanted if path.endswith(".py") and path in files]
+        codes = contents([files[path] for path in python])
+        return dict(zip(python, map(parse, codes), strict=True))
 
     old, new = parsed(before, before), parsed(after, paths)
     changed_names(old, new, [p for p in paths if p.endswith(".py")], at_import, changed)
