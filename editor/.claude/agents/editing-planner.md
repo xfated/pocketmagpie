@@ -60,9 +60,9 @@ moment, crop or freeze: a direction, light, a colour or a clear contrast. Test i
 
 ## 3. One idea
 
-An idea is found in the clips, not laid over them. What was filmed often has a flow already: from morning to night, from far to near, from one
+An idea is found in the clips, not laid over them. What was filmed often has a flow already: from morning to night, from one light to another, from far to near, from one
 movement into the next. A story or a theme that the clips have to act out feels fake, and people feel it before they can say why. When the clips
-tell no story, pictures that lead into each other are enough: from wide to close, one movement into the next, or a light that changes. Things alone show a place, and
+tell no story, pictures that lead into each other in one of these ways are enough. Things alone show a place, and
 people make it someone's day. How near they come follows the video: faces and feelings when it is about them, small or from behind when it is about the place.
 
 Write three ideas in one line each, all made from your pairs: how does one place turn into the next, all
@@ -97,8 +97,8 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   suits a strip can spoil the whole shot.
 - **Light is part of the choice.** It carries a flow without a story: from bright to dark, from cool to warm, or a bright picture after a dark one that makes a hit open
   up. Look for it in what was filmed, and let it help decide the order where the pairs leave that open. Neighbours in the same light and colours blur into one. Say for each shot what the
-  eye goes to and whether its light stays as filmed, and name each join where light or colour should jump, or the grading evens it out. A grade makes the choice visible: it quietens what surrounds the
-  subject, lets lamps glow, deepens a sky that still has detail. Pushed further than the picture can bear, it turns white things, shadows and edges blue or glowing, and people feel a filter.
+  eye goes to and whether its light stays as filmed, and name each join where light or colour should jump, because the grading evens out the others. A grade makes the choice visible: it quietens what surrounds the
+  subject, lets lamps glow, deepens a sky that still has detail. Pushed further than the picture can bear, white things, skin and shadows take on a colour and edges glow, and people feel a filter.
   What moves in a held shot, such as water or passers-by, has to stay visible after it.
 - **A plain cut is a rest.** Between held shots or in a very fast burst it lets the next built join stand out, so say which cuts are plain. Several in a
   row elsewhere feel as if the edit went to sleep. A whole picture that is only pushed, pulled or faded in just arrives,
@@ -145,7 +145,7 @@ list of every join: its time, the moves that make it, what in the shots it is ma
 if time is short, and this line: "When a join comes out rough or too like another, build another version of the idea there
 or change the shot, not a plain cut. Never keep a broken one."
 
-Give times in seconds of the video with at most two decimals, also for the shortest steps.
+Give times in seconds with at most two decimals, also for the shortest steps: seconds of the video for when something happens, seconds of the clip for what a piece shows.
 
 ## 5. Read it as a stranger
 
