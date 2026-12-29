@@ -137,13 +137,13 @@ Other things you can ask for:
 
 Claude plans each video in one of three ways. Say which you want, or Claude asks:
 
-| | Story first | Editing first | Movie |
+| | Story first | Editing first | Short film or music video |
 |---|---|---|---|
-| Starts from | your best shots and what happened | one editing idea, such as places that arrive piece by piece | something you wonder about, and the picture that answers it |
-| Then | tells a story, with a few big moments and clean cuts between | picks only the shots that suit the idea | makes you wait for it, with long looks beside quick glimpses |
-| Joins | mostly clean cuts | nearly all special, each one different, in time with the song | mostly clean cuts between shots that belong together, and a few bold moments, each for a reason |
-| Good for | memories, people, real moments | showing off a trip with an edit that people watch twice | a trip or a day that should feel like a short film, a movie or a music video |
-| Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people | something that shows up twice, such as a person or a place. A song with a quiet part helps |
+| Starts from | your best shots and what happened | one editing idea, such as places that arrive piece by piece | one visual idea that keeps coming back and grows |
+| Then | tells a story, with a few big moments and clean cuts between | picks only the shots that suit the idea | sets rushes of quick glimpses against long looks, all in one look of its own |
+| Joins | mostly clean cuts | nearly all special, each one different, in time with the song | many quick cuts tied together by one material, such as burning light or handwriting, and a few bold moments |
+| Good for | memories, people, real moments | showing off a trip with an edit that people watch twice | a catchy video that people watch to the end, even without sound |
+| Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people | many different clips. A song with quiet parts and a lift helps |
 
 Story first is what you get when you don't choose. "Editing first" learns most from videos you like, so
 add one or two.

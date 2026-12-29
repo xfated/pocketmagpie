@@ -1,15 +1,15 @@
 ---
 name: movie
-description: The way from plan to finished draft for a video in the style of a short film, a movie or a music video. Use as soon as the brief's `director` is `movie`, beside the pitch, build-edit and judge-draft skills.
+description: The way from plan to finished draft for a short film or a music video. Use as soon as the brief's `director` is `movie`, beside the pitch, build-edit and judge-draft skills.
 ---
 
-# The movie flow
+# The short film and music video flow
 
-The other skills still say how to do each step. This one says what changes when the brief's `director` is `movie`.
+The other skills still say how to do each step. This one says what changes when the brief's `director` is `movie`: a short film or a music video that has to be engaging and catchy.
 
 ## 1. Plan
 
-- Read the form in the `movie-planner`'s plan first: its rushes and rests, how many pictures each holds, its look and its material. When it could be drawn as a
+- Read the visual idea that returns first: you can describe it in one sentence, and it grows each time. Then the form in the `movie-planner`'s plan: its rushes and rests, how many pictures each holds, its look and its material. When it could be drawn as a
   row of about equal shots, or when most of its joins are cuts between two rests, have the plan made again before anything is built, unless
   the request or the example wants such a film and the plan says what else carries most of its length.
 - Then read what opens and what answers. When the plan has both and you can't see them in the clips, have it made again too.

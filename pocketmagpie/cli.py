@@ -7691,8 +7691,8 @@ def set_brief_(
         typer.Option(
             help="Who plans the video: `story_first` tells a story with the best shots and "
             "a few big moments, `editing_first` runs one editing idea through the "
-            "whole video and picks the shots that suit it, `movie` makes a short film, "
-            "a movie or a music video of it.",
+            "whole video and picks the shots that suit it, `movie` makes a catchy "
+            "short film or music video of it.",
         ),
     ] = None,
     paths: Annotated[
