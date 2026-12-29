@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from helpers import ffmpeg
 from pydantic import TypeAdapter, ValidationError
 from test_song_join import write_wav
 from typer.testing import CliRunner
@@ -16,6 +17,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.project import ProjectSettings, SongSettings
 from pocketmagpie.scan import scan
 from pocketmagpie.song import Waveform
+from pocketmagpie.sound import library
 from pocketmagpie.state import UserError, open_folder
 from pocketmagpie.tools import find_tool, run_tool
 
@@ -184,7 +186,7 @@ def test_a_song_without_beats_is_refused(monkeypatch):
     monkeypatch.setattr(
         "beat_this.inference.Audio2Beats", lambda path: lambda samples, rate: nothing
     )
-    with pytest.raises(UserError, match="No beats"):
+    with pytest.raises(song.NoBeats, match="sounds extract <kept song> --from-song"):
         song.find_beats(np.zeros(song.RATE, np.float32))
     with pytest.raises(UserError, match="shorter than a second"):
         song.find_beats(np.zeros(10, np.float32))
@@ -280,10 +282,79 @@ def test_adding_a_song_keeps_it_without_using_it(folder, counted):
         "name": "tune",
         "file": "~/.pocketmagpie/songs/tune.flac",
         "new": True,
+        "kept_as": "song",
     }
     row = kept_songs()["tune"]
     assert (row["licence"], row["credit"], row["cleared"]) == ("own", "Me", False)
     assert not (folder.artifacts / "audio/song.flac").exists()
+
+
+@pytest.fixture
+def no_beats(monkeypatch):
+    runs = []
+
+    def find_none(samples):
+        runs.append(1)
+        raise song.NoBeats("No beats were found.")
+
+    monkeypatch.setattr(song, "find_beats", find_none)
+    return runs
+
+
+def add_or_sound(*args):
+    result = CliRunner().invoke(
+        app, ["songs", "add", *map(str, args), "--or-sound", "--json"]
+    )
+    assert result.exit_code == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def test_a_track_without_beats_is_kept_once_as_a_sound(folder, no_beats, tmp_path):
+    talk = tone(tmp_path / "a/talk.wav", 300)
+    first = add_or_sound(talk)
+    assert first == {
+        "name": "talk",
+        "file": "~/.pocketmagpie/sounds/talk.wav",
+        "new": True,
+        "kept_as": "sound",
+    }
+    assert add_or_sound(talk) == first | {"new": False}
+    assert no_beats == [1]
+    other = tone(tmp_path / "b/talk.wav", 500)
+    assert add_or_sound(other, "--cleared", "--credit", "Me")["name"] == "talk_2"
+    screen = tmp_path / "Screen.mov"
+    video = ["-i", CLICKS.parent / "two_scenes.mp4", "-f", "lavfi", "-i", "sine=d=3"]
+    ffmpeg(*video, *("-map", "0:v", "-map", "1:a", "-shortest"), screen)
+    assert add_or_sound(screen)["name"] == "screen"
+    taken = ["songs", "add", str(tone(tmp_path / "c/new.wav", 700)), "--name", "talk"]
+    refused = CliRunner().invoke(app, [*taken, "--or-sound"])
+    assert (refused.exit_code, "already used" in refused.stderr) == (1, True)
+
+    rows = {row["name"]: row for row in library.list_sounds()}
+    assert sorted(rows) == ["screen", "talk", "talk_2"]
+    assert (rows["talk"]["source"], rows["talk"]["cleared"]) == ("added", None)
+    assert (rows["talk"]["licence"], rows["talk"]["credit"]) == (None, None)
+    assert (rows["talk_2"]["cleared"], rows["talk_2"]["credit"]) == (True, "Me")
+    assert rows["talk"]["length"] == pytest.approx(3, abs=0.05)
+    assert kept_songs() == {}
+
+
+def test_a_track_with_beats_is_kept_as_a_song(folder, counted):
+    assert add_or_sound(CLICKS)["kept_as"] == "song"
+    assert add_or_sound(CLICKS)["new"] is False
+
+
+def test_a_track_without_beats_is_refused_as_a_song_and_to_an_ai(
+    folder, no_beats, tmp_path, monkeypatch
+):
+    talk = str(tone(tmp_path / "talk.wav"))
+    refused = CliRunner().invoke(app, ["songs", "add", talk])
+    assert (refused.exit_code, "No beats" in refused.stderr) == (1, True)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    refused = CliRunner().invoke(app, ["songs", "add", talk, "--or-sound"])
+    assert (refused.exit_code, "Only the user adds" in refused.stderr) == (1, True)
+    assert kept_songs() == {}
+    assert library.list_sounds() == []
 
 
 def test_the_next_song_does_not_replace_a_kept_one_and_kept_comes_back(

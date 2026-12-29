@@ -12,7 +12,7 @@ import pytest
 from helpers import ffmpeg, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import machines
+from pocketmagpie import machines, song, songs
 from pocketmagpie.cli import app
 from pocketmagpie.sound import extract, kit, library, online, recordings
 from pocketmagpie.sound.facts import RATE, decode
@@ -707,6 +707,59 @@ def test_extract_refuses_what_it_can_not_cut(folder, tmp_path, monkeypatch):
     monkeypatch.setattr(extract, "LONGEST_EXTRACT_SECONDS", 1)
     assert "longer than" in refused_extract("my_reel", "--start", "0", "--end", "2")
     assert "no reference" in refused_extract("nope", "--start", "0", "--end", "1")
+
+
+def kept_song(tmp_path, monkeypatch, name, **rights):
+    grid = [n / 2 for n in range(40)]
+    monkeypatch.setattr(song, "find_beats", lambda samples: (grid, grid[::4]))
+    source = tmp_path / f"{name}.wav"
+    ffmpeg("-f", "lavfi", "-i", "sine=d=20", source)
+    songs.keep(source, name, **rights)
+
+
+def from_song(name, *, start="2", end="14", as_name="said"):
+    part = ("--start", start, "--end", end, "--name", as_name)
+    return pmag("sounds", "extract", name, "--from-song", *part)
+
+
+def test_an_ai_cuts_a_long_part_of_a_kept_song_with_the_rights_of_the_song(
+    folder, tmp_path, monkeypatch
+):
+    kept_song(tmp_path, monkeypatch, "memo", licence="own", credit="Me")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    found = from_song("memo")
+    row = found["sound"]
+    assert set(found) == {"sound"}
+    assert (row["source"], row["song"], row["cleared"]) == ("extracted", "memo", None)
+    assert (row["licence"], row["credit"], row["clip"]) == ("own", "Me", None)
+    assert row["length"] == pytest.approx(12, abs=0.05)
+    assert pmag("sounds", "list")["sounds"][0]["song"] == "memo"
+    assert "reference only" not in CliRunner().invoke(app, ["sounds", "list"]).output
+    assert library.sound_notes(["said"]) == ([], ["Me"])
+
+
+@pytest.mark.parametrize(
+    ("owner_said", "cleared"), [(None, False), (False, False), (True, True)]
+)
+def test_a_part_of_a_song_from_a_reference_is_cleared_only_by_the_owner(
+    folder, tmp_path, monkeypatch, owner_said, cleared
+):
+    kept_song(tmp_path, monkeypatch, "memo", cleared=owner_said)
+    songs.edit_song(
+        "memo", lambda record: record.model_copy(update={"from_reference": "reel"})
+    )
+    row = from_song("memo")["sound"]
+    assert (row["cleared"], row["clip"]) == (cleared, "reel")
+
+
+def test_extract_refuses_what_is_not_in_a_kept_song(folder, tmp_path, monkeypatch):
+    kept_song(tmp_path, monkeypatch, "memo")
+    part = ("--from-song", "--start", "0")
+    assert "not inside" in refused_extract("memo", *part, "--end", "30")
+    assert "no song called" in refused_extract("nope", *part, "--end", "1")
+    songs.songs.folder.rename(tmp_path / "elsewhere")
+    songs.songs.folder.symlink_to(tmp_path / "elsewhere")
+    assert "is a link" in refused_extract("memo", *part, "--end", "1")
 
 
 def test_freesound_licences_given_as_addresses_are_read_and_an_unreadable_answer_is_a_note(

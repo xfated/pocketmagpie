@@ -85,7 +85,9 @@ class SoundRecord(Described):
     clip: str | None = None
     start: Seconds | None = None
     end: Seconds | None = None
-    cleared: bool = True
+    cleared: bool | None = True
+    song: str | None = Field(default=None, exclude_if=lambda song: song is None)
+    sound_hash: str | None = Field(default=None, exclude_if=lambda found: found is None)
     cleanup: Cleanup | None = None
     peak: Seconds | None = None
     lines: list[Spoken] | None = Field(default=None, exclude_if=lambda lines: not lines)
@@ -165,6 +167,13 @@ def check_free_name(name: str) -> None:
         )
     if sounds.path(name):
         raise UserError(f"The name {name} is already used. Fix: choose another --name")
+
+
+def find_same_sound(sound_hash: str) -> tuple[str, Path] | None:
+    for name, path, _ in sounds.entries():
+        if read_record(path).sound_hash == sound_hash:
+            return name, path
+    return None
 
 
 def to_wav(
@@ -273,6 +282,7 @@ def sound_row(name: str, path: Path, length: Seconds) -> dict[str, Any]:
             "credit": record.credit,
             "url": record.url,
             "clip": record.clip,
+            "song": record.song,
             "tags": record.tags,
             "description": record.description,
             "heard": record.heard,
@@ -324,7 +334,7 @@ def sound_notes(names: Iterable[str]) -> tuple[list[str], list[str]]:
         if path is None:
             continue
         record = read_record(path)
-        if not record.cleared:
+        if record.cleared is False:
             source = f" (cut from reference {record.clip})" if record.clip else ""
             warnings.append(
                 f"{name} is reference only{source}: fine for drafts, not for "

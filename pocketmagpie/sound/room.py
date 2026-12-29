@@ -42,6 +42,7 @@ CARRIED_OVER = {
     "lines",
     "url",
     "clip",
+    "song",
 }
 
 

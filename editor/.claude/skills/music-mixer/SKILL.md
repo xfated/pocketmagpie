@@ -12,6 +12,8 @@ Arrange as if you were writing a new song out of parts of others. This page says
 The numbers show the scale of things, and the songs in front of you decide. The commands and the layers they
 take are in pmag-driver's `songs-and-sounds.md`: read it too.
 
+A track that is only talk is laid over the finished mix, not mixed into it: see build-edit's `voiceover.md`.
+
 You can't hear. What stands in for ears: the words with their times, the `changes` of each song, how alike two
 places are, the checks on the finished mix, and the user, who can listen.
 

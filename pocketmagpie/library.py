@@ -126,9 +126,31 @@ class Library[Facts]:
     def check_free(self, name: str) -> None:
         self.check_name(name)
         if self.path(name):
-            raise UserError(
-                f"The name {name} is already used. Fix: choose another --name"
-            )
+            self._refuse(name)
+
+    def _refuse(self, name: str) -> None:
+        raise UserError(f"The name {name} is already used. Fix: choose another --name")
+
+    def _taken(self, name: str) -> bool:
+        return self.path(name) is not None or (self.folder / f"{name}.json").exists()
+
+    def refuse_taken(self, name: str) -> None:
+        if self._taken(name):
+            self._refuse(name)
+
+    def free_name(self, wanted: str | None, source: Path) -> str:
+        if wanted is not None:
+            self.refuse_taken(wanted)
+            return wanted
+        base = self.default_name(source)
+        if not re.search("[a-z0-9]", base):
+            base = self.kind
+        name, number = base, 1
+        while self._taken(name):
+            number += 1
+            ending = f"_{number}"
+            name = base[: MOST_NAME_LENGTH - len(ending)] + ending
+        return name
 
     def add(self, source: Path, name: str | None) -> Path:
         refuse_claude_import(self.folder_name)

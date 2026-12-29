@@ -445,6 +445,10 @@ def later_by(seconds: Seconds, times: list[Seconds]) -> list[Seconds]:
     return [max(0.0, round(time + seconds, 3)) for time in times]
 
 
+class NoBeats(UserError):
+    pass
+
+
 def find_beats(samples: Samples) -> BeatTimes:
     # Imported here because loading torch would slow down every other command.
     from beat_this.inference import Audio2Beats
@@ -455,7 +459,11 @@ def find_beats(samples: Samples) -> BeatTimes:
         raise UserError("The song is shorter than a second. Fix: choose another song.")
     beats, downbeats = Audio2Beats(str(beat_model()))(samples, RATE)
     if not len(beats) or not len(downbeats):
-        raise UserError("No beats were found in the song. Fix: choose another song.")
+        raise NoBeats(
+            "No beats were found. Fix: choose another song. Speech goes over a song as "
+            "a sound: pmag sounds extract <kept song> --from-song, or pmag sounds add "
+            "<file>"
+        )
     return [round(float(b), 3) for b in beats], [round(float(d), 3) for d in downbeats]
 
 
