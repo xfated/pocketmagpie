@@ -222,10 +222,11 @@ function slotFor(edges, box, halfWidth) {
   return { slot, left, top: edges.top, width: 2 * halfWidth, height: edges.bottom - edges.top };
 }
 
+const spacingAfterALetter = S.spacing * fontSize;
+
 function narrowingToTheSlot(valueWidth, slotWidth) {
-  const spacing = S.spacing * fontSize;
   return canRoll && valueWidth > slotWidth
-    ? ` scaleX(${(slotWidth - spacing) / (valueWidth - spacing)})`
+    ? ` scaleX(${(slotWidth - spacingAfterALetter) / (valueWidth - spacingAfterALetter)})`
     : "";
 }
 
@@ -234,7 +235,7 @@ function putInSlot({ slot, left, top }, value, box, share, down) {
   const own = value.getBoundingClientRect();
   value.style.left = box.left + (box.width - own.width) * share - left + "px";
   value.style.top = box.top + (box.height - own.height) / 2 - top + "px";
-  value.style.transformOrigin = `calc(50% - ${S.spacing * fontSize / 2}px)`;
+  value.style.transformOrigin = `calc(50% - ${spacingAfterALetter / 2}px)`;
   value.style.transform = `translate(0px, ${down}px)` + narrowingToTheSlot(own.width, box.width);
 }
 
