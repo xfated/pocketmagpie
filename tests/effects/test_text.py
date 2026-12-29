@@ -119,6 +119,8 @@ def test_the_time_check_counts_the_roll_of_the_rolling_pieces_only(tmp_path, dra
     make(on, roll=swap)
     with pytest.raises(UserError, match=r"need 1\.08 s"):
         make(on, roll={**swap, "start": "empty"})
+    with pytest.raises(UserError, match=r"need 1\.30 s"):
+        make(on, roll={**swap, "through": ["a", "b"], "each": 0.2, "rest": 0.5})
     assert len(drawn) == 2
 
 
@@ -2472,6 +2474,16 @@ def test_rolling_slots_start_a_gap_apart_and_the_rest_stands_from_delay(
     column = slice(int(zero["left"]) + 3, int(zero["right"]) - 3)
     assert (early[:, column] == later[:, column]).all()
     assert inked_columns(picture(page, 0.8), zero)
+    page.close()
+
+
+def test_every_value_stands_as_long_as_the_first(chrome, drawn):
+    roll = {"through": ["3", "2"], "each": 0.2, "rest": 0.6, "start": "first"}
+    page = opened(chrome, words="1", size=0.2, roll=roll)
+    for arrives in (0, 0.2):
+        stands = picture(page, arrives + 0.001)
+        assert (picture(page, arrives + 0.119) == stands).all()
+        assert (picture(page, arrives + 0.17) != stands).any()
     page.close()
 
 

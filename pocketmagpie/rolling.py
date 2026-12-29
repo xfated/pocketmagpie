@@ -35,8 +35,9 @@ ROLL_HELP = (
     "space: 0 to 1 of size (0.25) between two values, which also sets the slot's "
     "height. soft: 0 to 0.5 of size (0.15), how softly the slot's top and bottom "
     "edges fade. start: empty (default) or first, what the slot holds before its "
-    "turn: nothing, or the first value, from delay. land: 0.05 to 3 s (0.4) for the "
-    "piece's own value to take its place. bounce: 0 to 0.5 (0), how far it passes "
+    "turn: nothing, or the first value, from delay, which then also stands for "
+    "rest of each, as every value does. land: 0.05 to 3 s (0.4) for the piece's "
+    "own value to take its place. bounce: 0 to 0.5 (0), how far it passes "
     "its place, as a part of the step between two values; with several lines keep it "
     "at 0.1 or less. gap, times, order and delay count only the rolling pieces; the "
     "others stand from delay. Not with number, curve, fonts, one_at_a_time, "
@@ -114,8 +115,16 @@ def _steps_before_landing(roll: Roll) -> int:
     return _values_passed(roll) - (1 if roll.start == "first" else 0)
 
 
+def _seconds_the_first_value_waits(roll: Roll) -> Seconds:
+    return roll.rest * roll.each if roll.start == "first" else 0
+
+
 def rolling_seconds(roll: Roll) -> Seconds:
-    return _steps_before_landing(roll) * roll.each + roll.land
+    return (
+        _seconds_the_first_value_waits(roll)
+        + _steps_before_landing(roll) * roll.each
+        + roll.land
+    )
 
 
 def _shows_something(text: str) -> bool:

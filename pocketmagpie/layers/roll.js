@@ -1,6 +1,7 @@
 const rolled = S.roll;
 const takesFirst = rolled.start === "first";
 const movingSeconds = rolled.each * (1 - rolled.rest);
+const firstWaits = takesFirst ? rolled.rest * rolled.each : 0;
 const downwards = rolled.way === "down" ? 1 : -1;
 const RISE_PART = 0.4;
 /* In steps from the line: by then a value that leaves is above or below the letters of the
@@ -134,7 +135,7 @@ function rollOf(n, at, time) {
   const widths = values.map((value) => value.getBoundingClientRect().width);
   values.forEach((value) => value.remove());
   const steps = values.length - (takesFirst ? 1 : 0);
-  const since = time - startOf(n);
+  const since = time - startOf(n) - firstWaits;
   const landed = since >= steps * rolled.each + rolled.land - 1e-6;
   return { n, piece, values, steps, since, landed, widest: Math.max(...widths) };
 }
