@@ -34,8 +34,12 @@ def use_kinds():
     return KINDS
 
 
-def made():
+def helper():
     return 4
+
+
+def made():
+    return helper()
 
 
 MADE = made()
@@ -55,14 +59,25 @@ class Box:
 
 def use_box():
     return Box()
+
+
+HOOK = Box.load
+
+
+def use_hook():
+    return HOOK
 """
+FILES_CLI = (
+    "from pocketmagpie.render import LIMIT as most\n\n\ndef show():\n    return most\n"
+)
 FILES = {
     "pocketmagpie/render.py": RENDER,
-    "pocketmagpie/cli.py": "from pocketmagpie.render import LIMIT as most\n\n\n"
-    "def show():\n    return most\n",
+    "pocketmagpie/cli.py": FILES_CLI,
     "pocketmagpie/again.py": "from pocketmagpie.render import table\n",
     "pocketmagpie/far.py": "from pocketmagpie.again import table as far\n\n\n"
     "def use_far():\n    return far\n",
+    "pocketmagpie/attribute.py": "from pocketmagpie import render as r\n\n\n"
+    "def use_attribute():\n    return r.LIMIT\n",
     "pocketmagpie/boot.py": "print(1)\n\n\ndef boot():\n    pass\n",
     "pocketmagpie/engines/run.mjs": "1",
     "pocketmagpie/engines/lib/helper.js": "1",
@@ -74,13 +89,16 @@ FILES = {
     "tests/conftest.py": "",
     "tests/test_a.py": "def test_skipped():\n    pass\n\n\n"
     "def test_patch(monkeypatch, render):\n"
-    '    monkeypatch.setattr(render, "_render", None)\n',
+    '    monkeypatch.setattr(render, "_render", None)\n'
+    '    monkeypatch.setattr(render, "LIMIT", 0)\n',
 }
 RAN = {
     "draw": {"pocketmagpie/render.py::draw", "pocketmagpie/render.py::_render"},
     "kinds": {"pocketmagpie/render.py::use_kinds.<locals>.inner"},
     "made": {"pocketmagpie/render.py::use_made"},
     "load": {"pocketmagpie/render.py::Box.load"},
+    "hook": {"pocketmagpie/render.py::use_hook"},
+    "attribute": {"pocketmagpie/attribute.py::use_attribute"},
     "box": {"pocketmagpie/render.py::use_box"},
     "cli": {"pocketmagpie/cli.py::show"},
     "far": {"pocketmagpie/far.py::use_far"},
@@ -101,18 +119,24 @@ def edited(old, new):
 CASES = [
     ({"README.md": "b"}, set()),
     (edited("return _render()", "return _render() + 1"), {"draw", "python"}),
-    (edited("LIMIT = 1", "LIMIT = 2"), {"draw", "cli", "python"}),
+    (edited("LIMIT = 1", "LIMIT = 2"), {"draw", "cli", "attribute", "python"}),
+    (edited("LIMIT = 1\n", ""), {"draw", "cli", "attribute", "patch", "python"}),
+    ({"pocketmagpie/cli.py": FILES_CLI + "\nprint(2)\n"}, {"cli", "python"}),
     (edited("return 3", "return 5"), {"kinds", "far", "python"}),
     (edited("return 4", "return 5"), {"made", "python"}),
-    (edited("size = 1", "size = 2"), {"load", "box", "python"}),
+    (edited("return helper()", "return helper() + 1"), {"made", "python"}),
+    (edited("size = 1", "size = 2"), {"load", "box", "hook", "python"}),
     (
         edited(
             "def use_box",
             "    def more(self):\n        pass\n\n\ndef use_box",
         ),
-        {"load", "box", "python"},
+        {"load", "box", "hook", "python"},
     ),
-    (edited("@staticmethod", "@classmethod"), {"load", "python"}),
+    (
+        edited("@staticmethod", "@classmethod"),
+        {"load", "box", "hook", "python"},
+    ),
     (edited("_render", "_paint"), {"draw", "patch", "python"}),
     (
         {"pocketmagpie/boot.py": "print(2)\n\n\ndef boot():\n    pass\n"},
@@ -180,7 +204,12 @@ def recorded():
     return Saved(
         tests,
         {"box": {"file editor/skill.md"}},
-        {"pocketmagpie/render.py::made", "file data/at_import.txt", "file README.md"},
+        {
+            "pocketmagpie/render.py::made",
+            "pocketmagpie/render.py::helper",
+            "file data/at_import.txt",
+            "file README.md",
+        },
     )
 
 
