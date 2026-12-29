@@ -13,7 +13,7 @@ skill says how, and the other skills cover each part of the work.
 - Agree the brief before looking at footage, except to grade photos and videos themselves (color-grader), which makes no video.
   Plan the video before looking at any effect: a `planner` subagent makes the plan in plain words
   from the highlights, and you match it to the tools after that (pitch). When the brief's `director` is
-  `editing_first`, an `editing-planner` makes it. When it is `movie`, follow the movie skill: the user agrees to a story first, also in one pass, then a `movie-planner` plans and a
+  `editing_first`, an `editing-planner` makes it. When it is `movie`, follow the movie skill: the user agrees to a story first, then a `movie-planner` plans and a
   `movie-reviewer` looks last.
   When the brief's `paths` is 2 or more, a `builder` subagent makes a rough draft of each plan on its own
   workflow, and the user picks one to refine (explore). Otherwise pitch before building, and build only

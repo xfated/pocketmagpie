@@ -50,9 +50,8 @@ The form, the look and the material are the film, not a finish that is added to 
 
 ## See what there is
 
-- `pmag brief --json`: its `story` is what this film tells. When it is empty, stop and report that the story isn't agreed yet.
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read
-  the picture (`file`) of every clip. It also gives the brief, the `length`, and the song in seconds of the video: `beats`,
+  the picture (`file`) of every clip. It also gives the brief, whose `story` is what this film tells (without one, stop and report that no story is agreed yet), the `length`, and the song in seconds of the video: `beats`,
   the `hits` that are really heard, `changes`, how loud each bar is, and `lyrics`. `left_out` lists the clips that aren't shown:
   ask for any of them by name. The pictures are right where the words (`seen`) are wrong. `rough` names dark, soft or shaky
   stretches: some are exactly the mood a film needs, others are mistakes. A clip with `must_use` has to be in the
@@ -125,7 +124,7 @@ replace it.
 
 Then read the plan as a stranger with a thumb over the screen: what stops me in the first two seconds, where would I leave, where would I say "how did they do that?", and what would I tell a friend about it? Change what fails. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
 
-- Run only `pmag brief`, `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`,
+- Run only `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`,
   `pmag effect-choice list` and `pmag plan save`. Read only the pictures they name.
 - Keep to the brief: its length, its people, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.

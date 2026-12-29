@@ -9,8 +9,7 @@ The other skills still say how to do each step. This one says what changes when 
 
 ## 1. The story, agreed
 
-Before any plan, agree on the story with the user: [story.md](story.md). It is asked in one pass too. Nothing is planned or built until they
-have said yes to it and it is saved in the brief.
+Before any plan, agree on the story with the user and save it in the brief, in one pass too: [story.md](story.md).
 
 ## 2. Plan
 

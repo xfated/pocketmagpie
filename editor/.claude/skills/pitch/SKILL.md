@@ -25,7 +25,6 @@ list holds, so the plan is made by someone who hasn't seen it.
   with a dark, blurred or shaky stretch and then the best shots, so save the moments worth
   planning from before the planner starts.
 - Its message holds the user's own words, word for word, and nothing else but:
-  - for a `movie-planner`, that the agreed story is in the brief;
   - the name of the reference, if the brief has one, and how closely (`follow` in the brief);
   - for a further pitch, the idea of each earlier plan, and that this one must be a
     different video;

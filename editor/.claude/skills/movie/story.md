@@ -2,7 +2,7 @@
 
 A short film or a music video tells something, and people feel at once when a story was laid over clips that don't
 carry it. So you propose stories, the user shapes one with you, and nothing is planned or built before you both want the same one.
-This holds in one pass too, and when they ask for everything at once: this one question is always asked.
+Ask it in one pass too, or when they want everything at once.
 
 ## 1. See what their clips can tell
 
@@ -43,10 +43,13 @@ story you chose, and ask for that one yes.
 pmag brief set --director movie --story "The long way home. Two friends set out before sunrise, lose the road, and find the sea." --json
 ```
 
-The title comes first, then the story in the words they agreed to, at most 1,000 characters. Without it, `pmag plan save`, `pmag pitch add`
+The title comes first, then the story in the words they agreed to: one paragraph without line breaks, at most 1,000 characters, and no
+name of a place. Without it, `pmag plan save`, `pmag pitch add`
 and every edit are refused. The planner reads it in the brief.
 
 - When the story itself changes later, show the new text and get a new yes before the next draft, then save it the same way. While they
   think it over, take the old one out with `--story ""`. How a scene is cut, a new look or another order isn't a new story.
-- With several paths, all of them tell this story in different ways. If they want a different story for some, agree on each of them first, and
-  save the right one before its planner starts and on its workflow (`pmag --workflow <id> brief set --story "..."`).
+- For a new video, take out the story of the last one first (`--story ""`), so that nothing is planned on a yes they gave for another.
+- When a video was made before it had a story here, write down the one it tells and ask for a yes to that.
+- With several paths, all of them tell this story in different ways. If they want a different story for some, agree on each first, and
+  save the right one before its planner starts.

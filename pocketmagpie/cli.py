@@ -120,6 +120,7 @@ from pocketmagpie.notes import (
     clip_notes,
     owner_notes,
     remove_note,
+    require_agreed_story,
     set_brief,
     set_note,
 )
@@ -1983,6 +1984,7 @@ def assemble(
     folder = announced_folder()
     if dry_run:
         return _print_steps_to_run(["assemble"], as_json)
+    require_agreed_story(folder)
     cut = cut_reel(folder, alternatives=alternatives)
     length = sum(clip.length for clip in cut.clips)
     if as_json:

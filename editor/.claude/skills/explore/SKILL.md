@@ -29,6 +29,8 @@ waiting for an answer.
   `workflow.id` is what goes after `--workflow`.
 - Where the paths follow the inspiration video differently, save it on each workflow:
   `pmag --workflow <id> brief set --follow <feel, scenes or exactly>`.
+- Where the paths tell different stories (the movie skill's story.md), save each on its own workflow too, also the one you are on:
+  `pmag --workflow <id> brief set --story "..."`.
 - Start one `builder` for each path, all in one message, so that they work side by side. Each message
   holds the workflow's id, the plan's id and the user's own words, and nothing about the other
   paths. When there is little memory, start them one after the other.

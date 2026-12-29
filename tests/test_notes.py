@@ -278,6 +278,14 @@ def test_the_brief_keeps_the_story_the_owner_agreed_to(folder):
     assert brief_json("set", "--story", "")["story"] == ""
 
 
+def test_a_change_of_director_asks_for_a_story_anew(folder):
+    agreed = "The road home. Two friends find the sea."
+    both = brief_json("set", "--director", "movie", "--story", agreed)
+    assert both["story"] == agreed
+    assert brief_json("set", "--director", "movie")["story"] == agreed
+    assert brief_json("set", "--director", "story_first")["story"] == ""
+
+
 def test_how_closely_to_follow_belongs_to_one_reference(folder):
     set_brief(folder, {"reference": "reel"})
     assert brief_json("set", "--follow", "scenes")["follow"] == "scenes"

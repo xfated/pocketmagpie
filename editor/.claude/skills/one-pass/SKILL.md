@@ -8,7 +8,7 @@ description: How to direct a whole video alone and improve it until it holds. Us
 The user gives a brief, a vibe and a song, and sees nothing until the video is good. Their
 request is the yes to the brief and to your choice of pitch. The other skills still say how to
 do each step; this one says what changes. One thing stays theirs: when the brief's `director` is `movie`, they agree to the story before you
-plan or build (the movie skill's story.md). Say so in your first message, and stop there until they have.
+plan or build (the movie skill's story.md). Say so in your first message, go on to study the clips, then offer the stories and wait for their yes.
 
 - Where another skill asks the user to choose, choose yourself and say so when you show the
   video. Make no variants.
@@ -19,6 +19,8 @@ plan or build (the movie skill's story.md). Say so in your first message, and st
   or joining a song, lyrics on screen (unless a reference has them, below), a sound download, clip readers, a final, cleaning.
 
 ## 1. The brief, with one stop at most
+
+The story of a `movie` comes later and is a stop of its own.
 
 - Ask the starter questions (brief, section 1) that their message doesn't answer, once, together
   with anything below that you must ask. Someone who asked for one video has answered the second.
@@ -39,7 +41,7 @@ plan or build (the movie skill's story.md). Say so in your first message, and st
 - Study the clips as always. When the video model is still watching, keep waiting for it as
   study-clips says.
 - Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first` or the `movie-planner` when it says `movie` (movie), match it to the tools and write it as one pitch (pitch,
-  sections 1 to 3). With `movie`, the story is agreed first. Choose it with `pmag pitch choose <id>`.
+  sections 1 to 3). Choose it with `pmag pitch choose <id>`.
 - Say in one line what the video is for and what its star is, and go on.
 
 ## 3. Build, then improve it in rounds

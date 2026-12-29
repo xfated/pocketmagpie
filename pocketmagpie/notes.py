@@ -212,14 +212,16 @@ def set_brief(folder: Folder, changes: dict[str, str | int | list[str]]) -> Brie
         saved = brief(folder)
         if checked.get("reference", saved.reference) != saved.reference:
             checked.setdefault("follow", None)
+        if checked.get("director", saved.director) != saved.director:
+            checked.setdefault("story", "")
         made = saved.model_copy(update=checked | stamp)
         made.save(folder.artifacts / "brief.json")
     return made
 
 
 def require_agreed_story(folder: Folder) -> None:
-    agreed = brief(folder)
-    if agreed.director is Director.movie and not agreed.story:
+    saved = brief(folder)
+    if saved.director is Director.movie and not saved.story:
         raise UserError(
             "A short film or music video is planned and built only once its story is "
             "agreed. Fix: propose stories (the movie skill's story.md), and after the "

@@ -30,7 +30,6 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key
 from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moves import Use as Moved
-from pocketmagpie.notes import require_agreed_story
 from pocketmagpie.presets import presets
 from pocketmagpie.project import (
     Pacing,
@@ -401,7 +400,6 @@ def add_revision(
     insets: list[Inset] | None = None,
     collages: list[Collage] | None = None,
 ) -> Revision:
-    require_agreed_story(folder)
     settings = project_settings(folder)
     if insets is None:
         insets = old.insets if old else []
