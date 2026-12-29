@@ -7709,7 +7709,7 @@ def show_brief(context: typer.Context, as_json: Json = False) -> None:
 
 def _print_brief(found: Brief, as_json: bool) -> None:
     if as_json:
-        _print_json(found.model_dump(mode="json", exclude={"actor"}))
+        _print_every_row(found.model_dump(mode="json", exclude={"actor"}))
     elif found.at is None:
         say("No brief yet. Agree one with the owner, then save it with pmag brief set.")
     else:
