@@ -17,7 +17,7 @@ You didn't write this change. Read the whole diff against `main` and the files r
 
 Look for:
 
-- code, settings, files and tests that nothing needs yet
+- code, settings and files that nothing needs yet
 - something new that the repo or a package we have already does
 - names that don't say what a thing is or does. `door.ts` is too vague
 - a long function, a clever line or a deep nest with a plainer form

@@ -15,7 +15,8 @@ model: sonnet
 
 Read the plan, or the review findings you are given, and `CLAUDE.md` of the repo. Work on the issue's branch.
 
-1. Write the test first and see it fail. Keep tests few and fast: one for each behaviour.
+1. Write the test first and see it fail. Search the tests we have before: add a case to one that is close. Write a new one only
+   for a fault that none would catch, and let it cover many cases.
 2. Make the smallest change that passes. Put code in an existing file when it fits there.
 3. Run only the tests you wrote or changed, and those that `CLAUDE.md` names for your change. After a failure, run only what failed again.
 4. Try it for real: run the command, or click through the page.
