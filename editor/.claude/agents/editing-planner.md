@@ -130,7 +130,7 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   Whatever stands in another place looks real when it is whole, with its feet inside the frame and on that ground, with that place's light, sharpness and shadow.
   Write in the plan how each is matched, or why one is left out.
 - **The song plays it.** A short run of small steps announces, the hit lands, and a calm longer than the run, on a still and simple picture, lets it sink in. Pieces with their own times, taken from the `hits` or a steady run between
-  them, feel played and not animated, most of all when the last one lands on a strong hit. A place has to be known before it is fun to disturb it. A fast swap between two shots can go on longer when they are alike in brightness and different in shape,
+  them, feel played and not animated, most of all when the last one lands on a strong hit. After the opening, a place has to be known before it is fun to disturb it. A fast swap between two shots can go on longer when they are alike in brightness and different in shape,
   because then it doesn't flash.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
   A sound tied to what is seen makes a move feel solid: a small, dry tick as each piece lands, a rush that is loudest where the
