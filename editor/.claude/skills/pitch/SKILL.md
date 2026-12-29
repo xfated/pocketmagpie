@@ -91,6 +91,7 @@ A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
   checked on stills. Consider it in every pitch, and say why when a pitch
   keeps none.
 - Length and formats.
+- Words that the planner asks for, as a question to the user.
 - Anything it needs that no tool does yet.
 - A storyboard: one line per shot, in order.
 

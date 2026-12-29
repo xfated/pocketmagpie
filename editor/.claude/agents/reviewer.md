@@ -24,8 +24,9 @@ starts with `pmag --workflow <id>`.
    move. Look for faults of four kinds:
    - **Clean**: rough or flickering edges, holes and leftovers in a cut-out, something pasted on that
      doesn't share the light or sharpness of its scene, a doubled or see-through object, a body cut off
-     flat, stray lines or flat patches of colour, words that can't be read, bars, stretched
-     edges, a face or subject cut off.
+     flat, stray lines or flat patches of colour, words that can't be read, words
+     that have landed off the middle or the line they are meant to sit on, a centred line whose words come so slowly, one by
+     one, that it reads as off the middle, bars, stretched edges, a face or subject cut off.
    - **Smooth**: movement that stops, jumps, turns back or changes speed for no reason, a join where
      the eye has to search for the subject, a landing off the beat (`cuts`).
    - **Coherent**: a shot that doesn't follow from the one before, a move whose point a stranger
