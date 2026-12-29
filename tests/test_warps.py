@@ -329,6 +329,9 @@ def test_ripples_move_the_reflection_and_not_the_land(tmp_path):
         ("outlines", {}),
         ("pass_light", {}),
         ("dive", {}),
+        ("turn_over", {}),
+        ("turn_over", {"form": "cube"}),
+        ("turn_over", {"form": "doors"}),
     ],
 )
 def test_the_next_shot_settles_without_a_jump(tmp_path, name, settings):
@@ -339,10 +342,78 @@ def test_the_next_shot_settles_without_a_jump(tmp_path, name, settings):
 
 
 @pytest.mark.parametrize(
-    "name", ["drops", "planet", "silk", "tide", "outlines", "pass_light", "dive"]
+    "name",
+    ["drops", "planet", "silk", "tide", "outlines", "pass_light", "dive", "turn_over"],
 )
 def test_a_draft_and_a_final_look_alike(tmp_path, name):
     small = shown(tmp_path, name, STRIPES, ROWS)[8]
     large = joined(tmp_path, name, STRIPES, ROWS, frame=(270, 480), frames=FRAMES)[8]
     shrunk = large.reshape(160, 3, 90, 3, 3).mean(axis=(1, 3))
     assert np.abs(shrunk - small).mean() < 8
+
+
+FORMS = ["card", "cube", "doors"]
+GREEN = flat("0x20c020")
+
+
+def turned(tmp_path, before=RED, after=BLUE, **settings):
+    return shown(tmp_path, "turn_over", before, after, frames=13, **settings)
+
+
+@pytest.mark.parametrize("way", ["left", "right", "up", "down"])
+@pytest.mark.parametrize("form", FORMS)
+def test_a_turn_starts_and_ends_on_the_plain_shots(tmp_path, form, way):
+    settings = {"form": form, "way": way, "perspective": 0.3, "background": "#20c020"}
+    frames = turned(tmp_path, STRIPES, ROWS, **settings)
+    before = shown(tmp_path, "cut", STRIPES, STRIPES, frames=13)
+    after = shown(tmp_path, "cut", ROWS, ROWS, frames=13)
+    assert np.abs(frames[0] - before[0]).max() == 0
+    assert np.abs(frames[-1] - after[-1]).max() == 0
+
+
+def red_is_left_of_blue(frame):
+    red = (frame[..., 0] > 80) & (frame[..., 2] < 60)
+    blue = (frame[..., 2] > 80) & (frame[..., 0] < 60)
+    return np.nonzero(red)[1].mean() < np.nonzero(blue)[1].mean()
+
+
+@pytest.mark.parametrize("way", ["left", "up"])
+@pytest.mark.parametrize("form", FORMS)
+def test_the_next_shot_is_never_seen_in_mirrored_writing(tmp_path, form, way):
+    frames = turned(tmp_path, GREEN, STRIPES, form=form, way=way)
+    for frame in (frames[8], frames[10]):
+        assert red_is_left_of_blue(frame)
+
+
+@pytest.mark.parametrize(
+    ("way", "edge"), [("left", "right"), ("right", "left"), ("up", "low")]
+)
+def test_the_next_face_of_the_cube_comes_round_from_the_far_side(tmp_path, way, edge):
+    frame = turned(tmp_path, form="cube", way=way)[5]
+    height, width = frame.shape[:2]
+    sides = {
+        "left": frame[height // 2, 3],
+        "right": frame[height // 2, width - 4],
+        "low": frame[height * 4 // 5, width // 2],
+    }
+    assert [name for name, pixel in sides.items() if pixel[2] > pixel[0]] == [edge]
+
+
+def test_a_card_edge_on_shows_only_the_background(tmp_path):
+    frame = turned(tmp_path, background="#20c020")[6]
+    assert np.abs(frame - frame[0, 0]).max() == 0
+    assert frame[0, 0][1] > 150
+
+
+def test_a_face_darkens_as_it_turns_away_by_the_shade(tmp_path):
+    def middle(shade):
+        return turned(tmp_path, shade=shade)[5][80, 45, 0]
+
+    assert middle(1) < 0.4 * middle(0)
+
+
+def test_the_doors_open_from_the_middle_onto_the_next_shot(tmp_path):
+    frame = turned(tmp_path, form="doors")[5]
+    assert frame[80, 45][2] > 150
+    assert frame[80, 2][0] > 100
+    assert frame[80, -3][0] > 100

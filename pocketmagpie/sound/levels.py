@@ -8,6 +8,8 @@ from pocketmagpie.state import Seconds, State
 
 SONG_LEVEL = Keyed(-60, 6)
 SongLevel = Annotated[Annotated[float, Field(strict=True)] | list[Key], SONG_LEVEL]
+MUFFLED = Keyed(0, 1)
+Muffled = Annotated[Annotated[float, Field(strict=True)] | list[Key], MUFFLED]
 
 
 class Duck(State):
@@ -20,6 +22,17 @@ class Duck(State):
     )
 
 
+MUFFLED_ABOVE_HERTZ = 500
+
+
 class Mix(State):
     song_volume: SongLevel = 0
     duck: Duck | None = None
+    song_muffled: Muffled = Field(default=0, exclude_if=lambda amount: amount == 0)
+    muffled_above: float = Field(
+        default=MUFFLED_ABOVE_HERTZ,
+        ge=200,
+        le=2000,
+        strict=True,
+        exclude_if=lambda hertz: hertz == MUFFLED_ABOVE_HERTZ,
+    )

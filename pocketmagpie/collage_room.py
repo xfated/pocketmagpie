@@ -10,6 +10,7 @@ from pocketmagpie.collage import (
     cell_pixels,
     ends,
     scale_of,
+    turned_bounds,
 )
 from pocketmagpie.keys import on_frames
 from pocketmagpie.state import and_joined, frame_at
@@ -76,6 +77,7 @@ def _most_covered(
     scale_on = on_frames(scale_of(shown, cell), fps, SCALE)
     height, width = solid.shape[1:]
     left, top, wide, high = cell_pixels(shown, cell, (width, height))
+    across, down = turned_bounds(wide, high, cell.turn)
     middle_x, middle_y = shown.around[0] * width, shown.around[1] * height
 
     def part(low: float, length: float, middle: float, scale: float) -> slice:
@@ -86,7 +88,7 @@ def _most_covered(
     for matte, frame in zip(solid, frames, strict=True):
         if frame in on_screen and (whole := matte.sum()):
             scale = scale_on(frame)
-            rows = part(top, high, middle_y, scale)
-            columns = part(left, wide, middle_x, scale)
+            rows = part(top - (down - high) / 2, down, middle_y, scale)
+            columns = part(left - (across - wide) / 2, across, middle_x, scale)
             most = max(most, matte[rows, columns].sum() / whole)
     return most

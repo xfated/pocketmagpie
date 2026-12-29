@@ -33,6 +33,7 @@ RESAMPLED_EDGE_SHARE = 0.06
 # A key on the flicker strength, dust or scratches can land on a frame where the wobble is
 # near zero, the dust is clean or the scratches are thinner than a pixel, so only the check that a key changes the picture skips them:
 # tests/effects/test_flicker.py keys them over many frames.
+# A mirror turns only its wedges, so tests/effects/test_mirror.py keys the turn.
 # A text number is refused unless the words name it: tests/effects/test_text.py keys it.
 SKIPPED_SETTINGS = {
     ("overlay", "rotation"),
@@ -43,6 +44,7 @@ SKIPPED_KEY_CHANGES = SKIPPED_SETTINGS | {
     ("flicker", "strength"),
     ("flicker", "dust"),
     ("flicker", "scratches"),
+    ("mirror", "turn"),
 }
 # An echo has no older copy until its gap has passed, so its keys start later.
 FRAMES_BEFORE_A_CHANGE_SHOWS = {"echo": 3}

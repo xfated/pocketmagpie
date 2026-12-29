@@ -1,0 +1,7 @@
+**Turn over**, the picture turns in space and the next shot is on its other side: as a card, as the next face of a cube, or behind two doors that swing open.
+**Choose for this video:** card, cube or doors, the way it turns, what shows behind it, how near it comes, how dark it gets as it turns away.
+**A card** that flips, for two sides of one thing: before and after, day and night, the plan and the place: `{"then": {"transition": "turn_over", "length": 0.6, "settings": {"form": "card", "way": "left"}}, "sounds": [{"sound": "swish", "at": "16b", "align": "peak", "volume": -12}]}`
+**A cube**, one face leaving as the next arrives, so that both are seen at once. Several in a row, all the same way, make a tour through places: `{"then": {"transition": "turn_over", "length": 0.7, "settings": {"form": "cube", "way": "left"}}}`
+**Doors**, this shot splits in the middle and swings open onto the next, for an arrival or a reveal. Best when something in the shot parts there, such as a gate, a curtain or a street: `{"then": {"transition": "turn_over", "length": 0.9, "settings": {"form": "doors", "shade": 0.6}}, "sounds": [{"sound": "whoomp", "at": "16b", "align": "peak", "volume": -12}]}`
+**Suits:** bold, simple shots with their subject in the middle. **Not:** two dark or alike shots, whose turn can't be seen, or more than one form in a video.
+**Look for:** `background` close to the dark of both shots, so that no loud color shows round the turn.

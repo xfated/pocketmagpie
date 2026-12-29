@@ -84,6 +84,7 @@ def two_shots(folder, monkeypatch, first, second=None):
         "over",
         "lights",
         "lift",
+        "turn_over",
     ],
 )
 def test_a_warped_transition_keeps_every_frame_of_the_reel(folder, monkeypatch, name):

@@ -2137,8 +2137,11 @@ def build(
     All four are seconds or beats ("2 beats"), and need `sound`. Build refuses more than
     the clip's footage or the reel has there; a later edit that leaves too little cuts
     them short with a warning in the draft. `mix` is
-    {song_volume, duck}: song_volume is the song's level in dB (-60 to 6), a number or
-    keys in reel time, and duck is {threshold, ratio, attack, release, lead} that lowers the
+    {song_volume, song_muffled, muffled_above, duck}: song_volume is the song's level in dB
+    (-60 to 6), a number or keys in reel time. song_muffled (0 to 1, a number or keys in reel
+    time, default 0) takes the highs out of the song alone, as under water or behind a door:
+    at 1 everything above muffled_above (200 to 2000 Hz, default 500) is gone, and between 0
+    and 1 the two are mixed. duck is {threshold, ratio, attack, release, lead} that lowers the
     song while shots with sound or placed voices are loud, from `lead` seconds (0 to 2) before. Left out, `mix` is kept as it was, and `{}`
     clears it. A sound is {sound,
     at, align, volume, fade_in, fade_out, length, pan, voice}, from `pmag sounds`. `voice` true marks speech: the song is ducked under it and `pmag captions` writes its words. `align` peak
@@ -2280,7 +2283,7 @@ def build(
     sequence, together, spacing, cells, scale, grows, around, behind, highlight, opens}.
     Each cell is {clip,
     in, column, row, across, down, box, lands, until, speed, freeze, crops, picked,
-    border, flash, round, soft, object}, filled around its clip's subject. At most 48 cells are on screen at
+    border, flash, round, soft, object, turn}, filled around its clip's subject. At most 48 cells are on screen at
     once and 120 are in one collage. Cells are drawn in the order of the list, so a
     later one covers an earlier one.
     In the grid of `columns` and `rows` (1 and 1) a cell gives both column and row, or
@@ -2291,6 +2294,9 @@ def build(
     and y from -1 to 2, width and height over 0 to 2. Boxes may overlap and reach outside
     the frame. One without `lands` lands in the order of cells, `together` at a time,
     `spacing` seconds apart from `from`; `order` is for the grid.
+    A cell with `box` can have `turn`, -45 to 45 degrees clockwise (0): its picture,
+    border and round corners turn together about its middle, and it may show outside its
+    box. Refused on a cell of the grid, with `picked` and on the cell that `opens`.
     `until` (a reel time or beat, after `lands` and not after `to`) ends a cell before the
     collage does, and its clip is needed only that far. So a window that changes its clip
     is several cells with the same box, next to each other in the list, each ending where

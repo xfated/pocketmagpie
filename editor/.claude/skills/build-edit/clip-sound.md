@@ -26,7 +26,7 @@
   roar, leave that shot's sound out.
   `wind` alone can be worth keeping. `wind` in the same seconds as `wind_noise` is the
   microphone.
-- `mix` is `{"song_volume": ..., "duck": {...}}`. `song_volume` is the song's level in dB
+- `mix` is `{"song_volume": ..., "song_muffled": ..., "duck": {...}}`. `song_volume` is the song's level in dB
   (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
   for a line of speech. `duck` is `{"threshold", "ratio", "attack", "release", "lead"}`
   and lowers the song by itself while the clips' own sound, or a placed sound with
@@ -38,3 +38,7 @@
   if the song gets too quiet. Attack 0.05 with release 0.5 and no lead sounded abrupt.
   `attack` 1.5, `release` 1.5 and `lead` 0.5 sounded great under one voice, so start near
   them. Where no line has to be heard clearly, a steady lower `song_volume` is enough.
+- `song_muffled` (0 to 1, a number or keys in reel time) is the song as heard under water or
+  behind a door: at 1 nothing above `muffled_above` (200 to 2000 Hz, default 500) is left. The
+  clips' sound and the sound effects stay clear:
+  `"mix": {"song_muffled": [{"at": 9.0, "value": 1}, {"at": 9.4, "value": 0}]}`

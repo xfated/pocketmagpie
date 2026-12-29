@@ -122,6 +122,7 @@ class CellObject(PointedObject):
 
 
 Fade = Annotated[float, Field(ge=0, le=0.3)]
+CellTurn = Annotated[float, Field(ge=-45, le=45)]
 
 
 class Cell(State):
@@ -147,6 +148,7 @@ class Cell(State):
     round: Rounding = Field(default=0, exclude_if=_square)
     soft: Fade = Field(default=0, exclude_if=lambda soft: soft == 0)
     object: CellObject | None = Field(default=None, exclude_if=_unset)
+    turn: CellTurn = Field(default=0, exclude_if=lambda turn: turn == 0)
 
 
 class Highlight(State):
@@ -416,12 +418,27 @@ def _movie(on: Canvas, made: Path, size: tuple[int, int]) -> list[str]:
     ]
 
 
+def turned_bounds(width: float, height: float, turn: float) -> tuple[float, float]:
+    cos, sin = math.cos(math.radians(turn)), abs(math.sin(math.radians(turn)))
+    return width * cos + height * sin, width * sin + height * cos
+
+
+def _clear_margins(made_size: tuple[int, int], turn: float) -> list[int]:
+    turned = turned_bounds(*made_size, turn)
+    return [
+        CLEAR_EDGE + max(0, math.ceil((bound - made) / 2))
+        for bound, made in zip(turned, made_size, strict=True)
+    ]
+
+
 class _MovingAxis(NamedTuple):
     scaled_length: str
     overlay_at: str
     source_per_canvas_pixel: str
     first_source_pixel: str
     source_across_canvas: str
+    middle_on_canvas: str
+    middle_of_source: str
 
 
 def _whole_expression(length: str) -> str:
@@ -429,7 +446,7 @@ def _whole_expression(length: str) -> str:
 
 
 def _moving_axis(
-    start_at: int, length: int, middle: float, room: int, scale_now: str
+    start_at: int, length: int, middle: float, room: int, margin: int, scale_now: str
 ) -> _MovingAxis:
     from_middle = start_at - middle
     there = f"{middle}+({from_middle})*{scale_now}"
@@ -438,17 +455,19 @@ def _moving_axis(
         # `scale` works out a first size at time 0, before any picture, and `pad` checks
         # its canvas against it (ffmpeg 6.1 and 9.1).
         scaled_length=_whole_expression(
-            f"min({room - 2 * CLEAR_EDGE},{length}*{scale_now})"
+            f"min({room - 2 * margin},{length}*{scale_now})"
         ),
-        overlay_at=f"floor({there})-{CLEAR_EDGE}",
+        overlay_at=f"floor({there})-{margin}",
         source_per_canvas_pixel=(
             f"{_whole_expression(f'{length}*ld(1)')}/({length}*ld(1))"
         ),
         # `perspective` takes the source of the first pixel's middle, not its edge.
         first_source_pixel=(
-            f"{CLEAR_EDGE}-0.5+(0.5-{CLEAR_EDGE}-({exact}-floor({exact})))*ld(2)"
+            f"{margin}-0.5+(0.5-{margin}-({exact}-floor({exact})))*ld(2)"
         ),
         source_across_canvas=f"{room}*ld(2)",
+        middle_on_canvas=f"{margin}+({exact}-floor({exact}))+{length}*ld(1)/2",
+        middle_of_source=(f"{margin}+{_whole_expression(f'{length}*ld(1)')}/2"),
     )
 
 
@@ -458,6 +477,26 @@ def _perspective_corners(axes: Sequence[_MovingAxis], scale_now: str) -> str:
         for name, far, axis in zip("xy", lower_right, axes, strict=True):
             stored = f"st(1,{scale_now});st(2,{axis.source_per_canvas_pixel})"
             there = f"{axis.first_source_pixel}+{far}*{axis.source_across_canvas}"
+            corners.append(f"{name}{number}='{stored};{there}'")
+    return ":".join(corners)
+
+
+def _turned_corners(
+    axes: Sequence[_MovingAxis], scale_now: str, turn: float, canvas: Sequence[int]
+) -> str:
+    cos, sin = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    across, down = axes
+    corners = []
+    for number, (right, lower) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
+        from_middle_x = f"({right * canvas[0]}+0.5-({across.middle_on_canvas}))"
+        from_middle_y = f"({lower * canvas[1]}+0.5-({down.middle_on_canvas}))"
+        unturned = (
+            f"({from_middle_x}*{cos:.9f}+{from_middle_y}*{sin:.9f})",
+            f"({from_middle_y}*{cos:.9f}-{from_middle_x}*{sin:.9f})",
+        )
+        for name, axis, away in zip("xy", axes, unturned, strict=True):
+            stored = f"st(1,{scale_now});st(2,{axis.source_per_canvas_pixel})"
+            there = f"{axis.middle_of_source}-0.5+{away}*ld(2)"
             corners.append(f"{name}{number}='{stored};{there}'")
     return ":".join(corners)
 
@@ -472,9 +511,14 @@ def moving_chain(
     label: str,
     drawn: Sequence[str] = (),
     edge: str = "",
+    turn: float = 0,
 ) -> str:
     shown, fps = shown_frames(on), on.fps
-    canvas = [even_up(edge + 2 * CLEAR_EDGE + 1) for edge in made_size]
+    margins = _clear_margins(made_size, turn)
+    canvas = [
+        even_up(length + 2 * margin + 1)
+        for length, margin in zip(made_size, margins, strict=True)
+    ]
 
     def scaled(time: str) -> str:
         return f"({expression(scale, fps, SCALE, variable=time)})"
@@ -484,12 +528,22 @@ def moving_chain(
     seen_by_perspective = scaled(f"((in-1+{shown.start})/{fps})")
     seen_by_others = scaled(f"(round(t*{fps})/{fps})")
     across, down = (
-        _moving_axis(start_at, length, share * frame, room, seen_by_others)
-        for start_at, length, share, frame, room in zip(
-            box[:2], box[2:], around, (on.width, on.height), canvas, strict=True
+        _moving_axis(start_at, length, share * frame, room, margin, seen_by_others)
+        for start_at, length, share, frame, room, margin in zip(
+            box[:2],
+            box[2:],
+            around,
+            (on.width, on.height),
+            canvas,
+            margins,
+            strict=True,
         )
     )
-    corners = _perspective_corners((across, down), seen_by_perspective)
+    corners = (
+        _turned_corners((across, down), seen_by_perspective, turn, canvas)
+        if turn
+        else _perspective_corners((across, down), seen_by_perspective)
+    )
     source = ",".join(
         [
             *_movie(on, made, made_size),
@@ -502,7 +556,7 @@ def moving_chain(
             ),
             "format=gbrap",
             (
-                f"pad=w={canvas[0]}:h={canvas[1]}:x={CLEAR_EDGE}:y={CLEAR_EDGE}"
+                f"pad=w={canvas[0]}:h={canvas[1]}:x={margins[0]}:y={margins[1]}"
                 ":color=black@0:eval=frame"
             ),
             "premultiply=inplace=1",
@@ -784,6 +838,27 @@ class Celled(State):
         "check-cutout called good; a render without one prints the command. Refused "
         "with border, picked or a cell that opens.",
     )
+    turn: CellTurn = Field(
+        default=0,
+        description="Degrees, clockwise, that a cell with a box is turned: its "
+        "picture, border and round corners together, about its middle, so it may show "
+        "outside its box. Refused on a cell of the grid, with picked and on a cell "
+        "that opens.",
+    )
+
+    @model_validator(mode="after")
+    def _turns_only_a_free_box(self) -> "Celled":
+        if self.turn and not self.box:
+            raise ValueError(
+                "turn is refused on a cell of the grid. Fix: give it a box, or leave "
+                "out turn"
+            )
+        if self.turn and self.picked:
+            raise ValueError(
+                "turn is refused with picked, whose outline is not turned. Fix: leave "
+                "out turn or picked"
+            )
+        return self
 
     @model_validator(mode="after")
     def _shaped_edge_has_no_square_lines(self) -> "Celled":
@@ -1055,6 +1130,13 @@ def _opening_problems(
                 "can't have. Fix: leave them out, or open another cell"
             )
         ]
+    if cell.turn:
+        return [
+            (
+                f"opens: cell {opens.cell} has turn, and a cell that opens grows "
+                "upright. Fix: leave out its turn, or open another cell"
+            )
+        ]
     if shape := _shaped_by(cell):
         return [
             (
@@ -1258,6 +1340,7 @@ def _cell(
             "flash": each.flash,
             "round": each.round,
             "soft": each.soft,
+            "turn": each.turn,
             "object": each.object,
             "across": each.across,
             "down": each.down,

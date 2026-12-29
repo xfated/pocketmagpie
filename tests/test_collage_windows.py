@@ -502,3 +502,88 @@ def test_the_printed_edit_keeps_shapes_growth_and_what_stays_in_front(folder):
     assert shown["behind"] == {"at": [0.5, 0.5]}
     assert shown["cells"][0]["object"] == {"at": [0.4, 0.6], "grow": 0.1}
     assert pmag("build", json.dumps(printed))["revision"] == first["revision"]
+
+
+def lit(frames, number):
+    return frames[number].mean(axis=-1) / 255
+
+
+def lean_of_the_long_side(frame):
+    rows, columns = np.nonzero(frame > 0.5)
+    across, down = columns - columns.mean(), rows - rows.mean()
+    twice = np.arctan2(2 * (across * down).mean(), (across**2 - down**2).mean())
+    return np.degrees(twice / 2)
+
+
+@pytest.mark.parametrize("turn", [20, -45])
+def test_a_turned_cell_turns_about_its_middle_and_outside_its_box(folder, turn):
+    cells = [window(WHITE, box(0.5, 0.5, 0.6, 0.1), turn=turn)]
+    shown = lit(built_draft(cells), 5)
+    rows, columns = np.nonzero(shown > 0.5)
+    assert rows.mean() == pytest.approx(HEIGHT / 2 - 0.5, abs=0.5)
+    assert columns.mean() == pytest.approx(WIDTH / 2 - 0.5, abs=0.5)
+    assert lean_of_the_long_side(shown) == pytest.approx(turn, abs=1)
+    assert shown.sum() == pytest.approx(108 * 32, rel=0.02)
+    assert rows.max() - rows.min() > 1.5 * 32
+    assert ((shown > 0.1) & (shown < 0.9)).sum() > 100
+
+
+def test_a_turned_cells_border_and_round_corners_turn_with_it(folder):
+    cells = [window(RED, turn=30, border={"width": 0.025})]
+    frames = built_draft(cells)
+    cos, sin = np.cos(np.radians(30)), np.sin(np.radians(30))
+
+    def at(u, v):
+        x, y = 90 + u * cos - v * sin, 160 + u * sin + v * cos
+        return colour_at(frames, 5, int(x), int(y))
+
+    assert [at(u, 0) for u in (-49, -41, 0, 41, 49)] == [
+        "black",
+        "white",
+        "red",
+        "white",
+        "black",
+    ]
+    assert [at(0, v) for v in (-36, 0, 36)] == ["white", "red", "white"]
+    rounded = built_draft([window(RED, turn=30, round=1)])
+    corner = int(90 + 42 * cos - 37 * sin), int(160 + 42 * sin + 37 * cos)
+    assert colour_at(rounded, 5, *corner) == "black"
+
+
+def test_a_turned_cell_that_scales_keeps_its_middle_and_its_lean(folder):
+    cells = [window(WHITE, box(0.5, 0.5, 0.4, 0.1), turn=20)]
+    scale = [{"at": 0, "value": 0.6}, {"at": 29 / FPS, "value": 1.6}]
+    frames = built_draft(cells, scale=scale)
+    for number in (0, 15, 29):
+        size = 0.6 + number / 29
+        shown = lit(frames, number)
+        assert shown.sum() == pytest.approx(72 * 32 * size**2, rel=0.03)
+        assert lean_of_the_long_side(shown) == pytest.approx(20, abs=1)
+
+
+def test_the_printed_edit_keeps_a_turn(folder):
+    first = pmag("build", edit([window(RED, turn=-12.5)]))
+    printed = pmag("build")
+    assert printed["collages"][0]["cells"][0]["turn"] == -12.5
+    assert pmag("build", json.dumps(printed))["revision"] == first["revision"]
+
+
+@pytest.mark.parametrize(
+    ("cells", "more", "says"),
+    [
+        ([window(RED, turn=46)], {}, "less than or equal to 45"),
+        (
+            [{"clip": RED, "in": 0, "turn": 5}],
+            {},
+            "turn is refused on a cell of the grid",
+        ),
+        ([window(RED, turn=5, picked=True)], {}, "turn is refused with picked"),
+        (
+            [window(RED, turn=5)],
+            {"opens": {"cell": 1, "from": 0.5}},
+            "cell 1 has turn",
+        ),
+    ],
+)
+def test_a_turn_that_cant_be_shown_is_refused(folder, cells, more, says):
+    assert says in fails("build", edit(cells, **more))
