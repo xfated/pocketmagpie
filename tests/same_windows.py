@@ -1,16 +1,16 @@
 import shutil
 from collections.abc import Iterator
-from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
-from helpers import picture_size, pmag
+from helpers import pmag
 from numpy.typing import NDArray
 
 from pocketmagpie import collage, render
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.keys import on_frames
+from pocketmagpie.scan import read_video
 from pocketmagpie.state import frame_at, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -60,8 +60,8 @@ def drawn(root: Path, into: Path, edit: str, patch, *, draw_as=None) -> Drawing:
         folder = open_folder(copy)
         pmag("build", edit)
         [video] = pmag("render", "--draft")["files"]
-        width, height = map(int, picture_size(video).split("x"))
-        fps = _frame_rate(Path(video))
+        read = read_video(Path(video))
+        width, height, fps = read.width, read.height, read.nominal_fps
         raw = run_tool(
             "ffmpeg",
             *("-i", Path(video), "-fps_mode", "passthrough"),
@@ -75,15 +75,6 @@ def drawn(root: Path, into: Path, edit: str, patch, *, draw_as=None) -> Drawing:
         list(_windows(cut, (width, height), len(frames), fps)),
         sum(len(each.cells) for each in cut.collages),
     )
-
-
-def _frame_rate(video: Path) -> float:
-    stated = run_tool(
-        "ffprobe",
-        *("-select_streams", "v", "-show_entries", "stream=r_frame_rate"),
-        *("-of", "csv=p=0", video),
-    )
-    return float(Fraction(stated.decode().strip().rstrip(",")))
 
 
 def _windows(cut, size, frames: int, fps: float) -> Iterator[Window]:
@@ -132,22 +123,26 @@ def _brightness_of(drawing: Drawing, window: Window) -> NDArray[np.uint8]:
     return frame[window.top : window.bottom, window.left : window.right]
 
 
-def assert_as_close(main: Drawing, new: Drawing) -> None:
-    assert main.brightness.shape == new.brightness.shape, "the frame count changed"
+def assert_as_close(expected: Drawing, drawing: Drawing) -> None:
+    assert expected.brightness.shape == drawing.brightness.shape, (
+        "the frame count changed"
+    )
     worst: dict[str, tuple[float, str]] = {}
 
     def keep(kind: str, found: float, where: str) -> None:
         if kind not in worst or found < worst[kind][0]:
             worst[kind] = found, where
 
-    for window in main.windows:
+    for window in expected.windows:
         where = f"{window.name}, frame {window.frame}"
-        found = decibels(_brightness_of(main, window), _brightness_of(new, window))
+        found = decibels(
+            _brightness_of(expected, window), _brightness_of(drawing, window)
+        )
         keep("window brightness", found, where)
-        found = decibels(_colour_of(main, window), _colour_of(new, window))
+        found = decibels(_colour_of(expected, window), _colour_of(drawing, window))
         keep("window colour", found, where)
-    for number in range(len(main.brightness)):
-        found = decibels(main.brightness[number], new.brightness[number])
+    for number in range(len(expected.brightness)):
+        found = decibels(expected.brightness[number], drawing.brightness[number])
         keep("frame", found, f"frame {number}")
     limits = {
         "window brightness": WINDOW_AT_LEAST_DB,
@@ -168,7 +163,7 @@ def assert_every_window_compared(drawing: Drawing) -> None:
 
 
 def assert_same_windows(folder, edit: str, patch, into: Path) -> None:
-    main = drawn(folder.root, into / "main", edit, patch, draw_as=as_films)
-    new = drawn(folder.root, into / "new", edit, patch)
-    assert_every_window_compared(main)
-    assert_as_close(main, new)
+    films = drawn(folder.root, into / "films", edit, patch, draw_as=as_films)
+    pictures = drawn(folder.root, into / "pictures", edit, patch)
+    assert_every_window_compared(films)
+    assert_as_close(films, pictures)

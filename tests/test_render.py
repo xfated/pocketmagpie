@@ -17,7 +17,6 @@ from helpers import (
     cut,
     ffmpeg,
     make_trip,
-    picture_size,
     pmag,
     song_and_lengths,
 )
@@ -873,6 +872,15 @@ def formats_folder(tmp_path, monkeypatch, small_trip):
     )
     pmag("song", CLICKS)
     return folder
+
+
+def picture_size(path):
+    probe = ["-show_entries", "stream=width,height", "-of", "csv=p=0:s=x"]
+    return (
+        run_tool("ffprobe", "-select_streams", "v:0", *probe, Path(path))
+        .decode()
+        .strip()
+    )
 
 
 def test_sizes_are_shown_before_rendering(formats_folder):

@@ -189,11 +189,13 @@ FAULTS = {
 @pytest.mark.parametrize("fault", FAULTS)
 def test_a_planted_fault_is_caught(folder, monkeypatch, tmp_path, fault):
     whole = [window(BARS, 0.3, 0.3, lands=0.5), window(ZOOM, 0.7, 0.7)]
-    main = drawn(folder.root, tmp_path / "main", edit(collage_of(*whole)), monkeypatch)
+    whole_drawing = drawn(
+        folder.root, tmp_path / "whole", edit(collage_of(*whole)), monkeypatch
+    )
     faulty = edit(collage_of(*FAULTS[fault]))
-    new = drawn(folder.root, tmp_path / "new", faulty, monkeypatch)
+    faulty_drawing = drawn(folder.root, tmp_path / "faulty", faulty, monkeypatch)
     with pytest.raises(AssertionError, match="window brightness"):
-        assert_as_close(main, new)
+        assert_as_close(whole_drawing, faulty_drawing)
 
 
 NOISY_PHOTOS = 10
