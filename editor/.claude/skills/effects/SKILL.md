@@ -140,7 +140,7 @@ The whole view moves away or in.
 - **Slide over**: the next shot slides over this one, which holds still. Leaves an edge that a line can carry on
 
 ### Transitions: light
-A flash, a glow or the dark covers the change. **Flash**, **Lens flare**, **Light sweep**, **Lights one by one** and **Flying light** also work inside one shot.
+A flash, a glow, the dark or noise covers the change. **Flash**, **Glitch hit**, **Lens flare**, **Light sweep**, **Lights one by one** and **Flying light** also work inside one shot.
 - **Flash**: white, a color or the negative over the whole picture, a half, one thing, a box or tiles for a moment, once or several times. Over a cut or inside a shot, on a hit, also with a build and a deep hit as in a trailer
 - **Bloom to white**: the bright parts of the shot blow out until the cut, or the next shot starts white-hot and settles. From or into sky, snow, windows or a bright day
 - **Lens flare**: a light crosses the picture, and can hide a cut as it swells. From a sun or a lamp, or into a move the same way
@@ -150,6 +150,7 @@ A flash, a glow or the dark covers the change. **Flash**, **Lens flare**, **Ligh
 - **Passing the light**: this shot's light turns into the next one's, then it melts in. For time going by, with layouts that agree
 - **Lights one by one**: separate things glare and settle, or go dark, one after another on the beats, also until all is dark and the next shot comes on
 - **Flying light**: a light leaves something, flies in an arc and lands as the next subject, as words or as a picture. From a clear outline, a lamp or the sun
+- **Glitch hit**: the picture breaks for a moment on a hit, as strips with a color split or as a torn band of tape noise, or is lost in noise over a cut
 
 ### Transitions: a blend
 One picture melts or focuses into the other.
@@ -257,10 +258,9 @@ A line can travel: end one where the next thing starts.
 - **Your own overlay clip**: a film burn, light leak, snow or shadows the user filmed, laid over the shot
 
 ### On a hit
-**Flash** belongs here too.
+**Flash** and **Glitch hit** belong here too.
 - **Punch on a hit**: the view jumps on a beat and settles: a quick zoom, a burst of light with a negative before it, or a shake
 - **Lens bulge**: the picture bulges like a wide lens, all the time or swelling on a hit
-- **Glitch hit**: the picture breaks for a moment on a hit, as strips with a color split or as a torn band of tape noise, or is lost in noise over a cut
 - **Speed streaks**: the picture streaks along one line, as a shot lands or all round something that stays sharp. Makes a slow move look fast
 - **Speed ramp**: one shot runs fast, slows down on its best moment, and runs fast again, or a long clip runs very fast all the way. On a jump, a run or a splash, or for clouds, streets and drives
 - **Vignette closing in**: like an iris on the last beat of a section. Leaves a dark frame

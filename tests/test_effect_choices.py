@@ -709,7 +709,7 @@ def test_a_saved_part_keeps_its_own_name_when_an_older_effect_had_it(monkeypatch
     saved(("Trail camera at night", "disliked", {}))
     part = {
         "name": "trail camera at night",
-        "about": "It lands",
+        "about": "A night in the woods",
         "show": "pmag technique show",
     }
     monkeypatch.setattr(effect_recipes, "saved_rows", lambda: [part])
@@ -737,6 +737,14 @@ def test_an_answer_under_a_name_that_only_changed_takes_the_place_of_the_older_o
     assert [row["choice"] for row in kept()] == ["disliked"]
     pmag("effect-choice", "forget", "Trail camera at night")
     assert kept() == []
+
+
+def test_a_dislike_from_before_an_effect_grew_leaves_its_new_ways():
+    saved(("Luma fade", "disliked", {}))
+
+    [blend] = kept()
+    assert (blend["effect"], blend["choice"]) == ("Blend", "sometimes")
+    assert blend["condition"] == "Not: the bright parts first"
 
 
 def test_a_guide_stays_when_answers_are_read_as_one():
@@ -771,8 +779,8 @@ def test_answers_that_differ_only_in_capitals_are_one():
         ("Trail camera at night", "disliked", {}),
     )
 
-    [black] = kept()
-    assert (black["effect"], black["choice"]) == ("Hidden camera", "disliked")
+    [camera] = kept()
+    assert (camera["effect"], camera["choice"]) == ("Hidden camera", "disliked")
 
 
 def test_the_printed_menu_says_which_variant_they_do_not_want():

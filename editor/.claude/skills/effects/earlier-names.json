@@ -174,5 +174,9 @@
   "Fade to black": ["Fade through a color", "at the end"],
   "Luma fade": ["Blend", "the bright parts first"],
   "Words on the ground": ["Words on a surface", "on the ground"],
-  "Stutter on the beat": ["Replay", "a stutter on the beat"]
+  "Stutter on the beat": ["Replay", "a stutter on the beat"],
+  "Blend": ["Blend", ""],
+  "Replay": ["Replay", ""],
+  "Words on a surface": ["Words on a surface", ""],
+  "Fade through a color": ["Fade through a color", ""]
 }
