@@ -8270,8 +8270,10 @@ Effects = Annotated[
 ]
 Condition = Annotated[
     str,
-    typer.Option(help="When or how they like it, such as 'Never on people' or "
-        "'Slow, with soft edges'."),
+    typer.Option(
+        help="When or how they like it, such as 'Never on people' or "
+        "'Slow, with soft edges'."
+    ),
 ]
 OwnName = Annotated[
     bool,
