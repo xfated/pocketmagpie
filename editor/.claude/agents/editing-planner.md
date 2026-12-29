@@ -78,9 +78,8 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
   isn't in the menu is fine when you can say what it is put together from. A plain cut fits between held shots, where the calm
   lets the next built join stand out, or in a very fast burst. Say which. Several in a
-  row outside a burst mean that a join is missing. When a whole picture is only
-  pushed, pulled or faded in, there is little to watch: the next one just arrives. It comes alive when it carries on a movement or a shape
-  that both shots have.
+  row outside a burst mean that a join is missing. A whole picture that is only pushed, pulled or faded in just arrives,
+  with little to watch, unless it carries on a movement or a shape that both shots have.
 - **It opens with a hook and a little context.** People decide in the first seconds whether to stay, so let something
   happen there that one wants to see through to its end, and that already belongs to the idea. A little context makes them care: by the end of the opening a stranger
   knows what kind of day or journey this is, from the pictures, the words of the song or
@@ -90,8 +89,8 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   moment, and the eye already rests where the answer comes. What only points and leads nowhere is decoration: leave it out.
 - **A few marks hold the video together:** one to three that suit the idea, such as a blink, a thin line or a colour. They
   come back at some of the joins, on the whole picture, on a part of it or on a single thing, and lead to something each
-  time. Their size and place change, their style doesn't, and they never replace the join's own move. With a colour as
-  the mark, one that is really in the shots mostly looks cleaner than several, because the eye knows where to go. The whole picture
+  time. Their size and place change, their style doesn't, and they never replace the join's own move. A colour as
+  a mark mostly looks cleanest when it is a single one that is really in the shots, because the eye knows where to go. The whole picture
   flashes at most three times in any second.
 - **Little happens at once.** Three layers at most, such as the pieces, their edges and a mark. Let the rest follow one after another.
 - **Where both shots move, movement goes on across the join:** what pushes in, turns or crosses in one shot carries on the same way in the next.

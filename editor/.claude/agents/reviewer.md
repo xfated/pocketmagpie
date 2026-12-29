@@ -25,7 +25,8 @@ starts with `pmag --workflow <id>`.
    - **Clean**: rough or flickering edges, holes and leftovers in a cut-out, something pasted on that
      doesn't share the light or sharpness of its scene, a doubled or see-through object, a body cut off
      flat, stray lines or flat patches of colour, words that can't be read, words that
-     nearly sit where they are meant to (the middle, or a line or thing in the picture) and so look like a mistake, bars, stretched edges, a face or subject cut off.
+     miss the place they are meant for (the middle, or a line or thing in the picture), even by a little, or slide off it as
+     the camera moves, a centred line that builds so slowly that it looks off the middle, bars, stretched edges, a face or subject cut off.
    - **Smooth**: movement that stops, jumps, turns back or changes speed for no reason, a join where
      the eye has to search for the subject, a landing off the beat (`cuts`).
    - **Coherent**: a shot that doesn't follow from the one before, a move whose point a stranger
