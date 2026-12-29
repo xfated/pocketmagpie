@@ -54,7 +54,7 @@ run `pmag vet --json` until `left` is 0.
      It has the open comments, the warnings, cuts, words and lettering that differ from
      the reference's (`reference_...`), a song change with nothing on it, a draft that its grading made
      darker (`darker`: lift the reel, or say why this video should be dark), actions cut short,
-     repeated footage (among `optional_notes` when the brief's `director` is `editing_first` or `movie`, who may
+     repeated footage (among `optional_notes` unless the brief's `director` is `story_first`: the others may
      bring a scene back on purpose), and sound effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
      `pmag sound-levels --json` measures every effect again with no render). Fix each one or
      have a reason for it, such as the plan's own choice;
@@ -131,7 +131,7 @@ run `pmag vet --json` until `left` is 0.
 - Every kept comment in the pack still holds in this draft, and so do the taste notes
   (`pmag taste --json`). Follow a note with `video_types` only when this video is of that kind.
   The draft has no effect that they dislike for this kind of video (`pmag effect-choice --json`),
-  and one that is `sometimes` stands only where its `condition` holds.
+  and one that is `sometimes` stands only as its `condition` says.
   When the user says they like or don't want one effect, keep it as the taste skill says.
 - It follows the reference, if there is one, as closely as the brief's `follow` says. With `exactly`:
   every point of follow-reference, "After every render", and no cut or caption off its time without a reason.
@@ -141,9 +141,11 @@ run `pmag vet --json` until `left` is 0.
   said and no more often than its `budget`. Every sound goes with something seen (effects).
 - Every cut and the landing of every transition sits on the song: read `off_by` of all `cuts` (in a
   fast burst `off_hit` will do too), and fix what is more than a frame off without a reason in the plan.
-- Each change in `song_parts` is seen as well as heard, unless the plan holds a shot through it.
+- Each change in `song_parts` is seen as well as heard, unless the plan holds a shot through it or has
+  the song silent there.
 - The ending gives closure: the last picture makes the video feel complete, is sharp, holds long
-  enough to be taken in, and ends with the song instead of being cut off by it.
+  enough to be taken in, and ends with the song instead of being cut off by it, unless the plan lets the
+  song stop sooner.
 - Each shot follows from the one before, as its `link` in the pitch says when it has one.
 - Every `cut_short` entry: let the shot run to the action's end, or end it before the
   action starts. Leave one only for a reason you can tell the user, such as their ask for
@@ -155,10 +157,13 @@ run `pmag vet --json` until `left` is 0.
   and times are hints. A part told wrongly on clear frames is the model's mistake; a part that
   shows another moment than the pitch's, or cuts it off, is the edit's. A story the model
   can't tell is no fault of the draft.
-- Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
-  (`mix`), unless the user agreed to drop it. You can't listen: ask the user how it sounds.
-  A sound that `to_fix` doesn't name is only neither lost nor far too loud. Whether it
-  feels right is the user's call.
+- Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered (`mix`), unless the
+  user agreed to drop it. You can't listen: ask the user how it sounds. A sound that `to_fix` doesn't name
+  is only neither lost nor far too loud. Whether it feels right is the user's call.
+- No strangers out of view talk over a heard shot, most of all where the song is low or silent
+  (`pmag sound-timeline <clip> --min-confidence 0.1 --json`; what helps is in build-edit, `clip-sound.md`).
+  Voices that belong to the moment can stay.
+- Where the plan has silence, `mix` has it too, and no sound effect fills it.
 - Every J and L cut (`sound_before`, `sound_after` in `pmag build --json`): the song is low
   while the sound is heard without its picture, no line in `pmag captions` starts or
   ends exactly where that sound does (it is probably cut off), and no other shot's speech is

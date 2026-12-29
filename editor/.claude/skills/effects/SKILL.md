@@ -12,7 +12,7 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 
 ## How to choose
 
-- The plan's goal comes first: what the video is for, and its star. Run the effects menu once (`menu.md`), unless an `editing-planner` made the plan:
+- The plan's goal comes first: what the video is for, and its star. Run the effects menu once (`menu.md`), unless an `editing-planner` or `ad-planner` made the plan:
   something on it may make the star bigger.
 - Then go through the plan one move at a time: what turns into what, and what carries the eye? What the
   lists below say an effect is for is a use that worked, not a limit.
@@ -229,7 +229,7 @@ and neon turn only with `depth` 0.
 How words arrive or change. One for a title, if it helps. A change of colour can't be seen on clear glass or hollow letters, and it covers a gradient. **Flying light** can write words too.
 - **Words on the beats**: words arrive one after another on their times, and stay or make place for the next
 - **Letters swing in**: deep letters turn into place, the whole word or one letter after another
-- **Title reveal**: words are wiped on, rise line by line from behind an edge, are typed letter by letter, or roll up like credits
+- **Title reveal**: words are wiped on, rise line by line from behind an edge, are typed letter by letter, roll through numbers or names into place, or run past like credits
 - **Words that change color**: words land in one color and jump to another, all at once or one by one
 - **Font flicker**: a held word swaps through fonts
 - **Counter**: a number, a clock or a day counts up, also with the name of the part over it

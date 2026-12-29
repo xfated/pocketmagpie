@@ -53,15 +53,6 @@ def blob(left, width=8):
     return matte
 
 
-def overlap(matte, expected):
-    size = matte.shape[1], matte.shape[0]
-    wanted = cv2.resize(
-        expected.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST
-    )
-    found, wanted = matte > 127, wanted > 0
-    return (found & wanted).sum() / (found | wanted).sum()
-
-
 def kept_lefts(kept):
     return [
         None if each is None else int(np.flatnonzero(unpack(each, SHAPE).any(0))[0])
@@ -858,7 +849,13 @@ def test_parts_follow_the_picture_once_and_alike_on_any_number_of_threads(
             )
         assert len(written) == 1
         for number in range(20):
-            assert overlap(found[0].matte(number), blob(number)) > 0.8, number
+            matte = found[0].matte(number) > 127
+            wanted = cv2.resize(
+                blob(number).astype(np.uint8),
+                matte.shape[::-1],
+                interpolation=cv2.INTER_NEAREST,
+            )
+            assert cutouts.overlap(matte, wanted > 0) > 0.8, number
         followed.append([found[0].matte(number).tobytes() for number in range(20)])
 
     assert followed[0] == followed[1]

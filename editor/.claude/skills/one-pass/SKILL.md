@@ -15,8 +15,10 @@ plan or build (the movie skill's story.md). Say so in your first message, go on 
 - With 2 or more `paths`, the explore skill takes the place of section 2 and of the first draft, and
   the user picks. Section 3 then refines the pick.
 - Without the video model, study the clips from frames.
-- What only their yes allows stays undone, and goes in the last message if it matters: cutting
-  or joining a song, lyrics on screen (unless a reference has them, below), a sound download, clip readers, a final, cleaning.
+- What only their yes allows stays undone, and goes in the last message if it matters: cutting or
+  joining a song (turning it down, also to silence, is yours to choose), a generated voice with
+  words that they didn't write, lyrics on screen (unless a reference has them, below), a sound
+  download, clip readers, a final, cleaning.
 
 ## 1. The brief, with one stop at most
 
@@ -29,7 +31,8 @@ The story of a `movie` comes later and is a stop of its own.
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
   Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
   their message doesn't support, with `""` (`--paths 0 --director story_first --story ""`).
-- Send one message with the brief and each thing you assumed, and go on in the same turn.
+- Send one message with the brief and each thing you assumed, and go on in the same turn. When the director is `ad`, it also has the
+  line about big words, on the same condition (brief, section 4).
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done. When you ask about the song, offer 3 (suggest-songs).
 - Follow a reference as closely as their words say (brief, section 2; `--follow`, follow-reference).
@@ -40,7 +43,7 @@ The story of a `movie` comes later and is a stop of its own.
 
 - Study the clips as always. When the video model is still watching, keep waiting for it as
   study-clips says.
-- Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first` or the `movie-planner` when it says `movie` (movie), match it to the tools and write it as one pitch (pitch,
+- Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first`, or the `ad-planner` when it says `ad`, or the `movie-planner` when it says `movie` (movie), match it to the tools and write it as one pitch (pitch,
   sections 1 to 3). Choose it with `pmag pitch choose <id>`.
 - Say in one line what the video is for and what its star is, and go on.
 
@@ -85,10 +88,10 @@ There is no fixed number of rounds here. Between rounds send at most one line.
 ## 4. Show it
 
 One message, in this order: that the draft is ready and what to look at first, what you fixed
-on the way, your choices (the idea, the look and which shots needed a grade of their own, the transitions, what you left out), the planner's question about words if it
-had one, what still isn't right
-and why, and what you can't judge, such as how it sounds. After it, if `pmag signoff --json`
-says `answered` is false, ask about the end card once, as pmag-driver says.
+on the way, your choices (the idea, the look and which shots needed a grade of their own, the
+transitions, what you left out), the planner's question about words, on screen or spoken, if it had
+one, what still isn't right and why, and what you can't judge, such as how it sounds. After it, if
+`pmag signoff --json` says `answered` is false, ask about the end card once, as pmag-driver says.
 
 Then run `pmag brief set --no-one-pass`: the permission was for this video, and another pass needs
 a new request. Comments go through fix-comments, so that the next pass starts ahead of this one.

@@ -18,6 +18,7 @@ from pocketmagpie import effects, render
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cutouts import Of
 from pocketmagpie.framing import TrackPoint
+from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.tools import run_tool
@@ -215,7 +216,10 @@ JOINED_EFFECTS = {
         f"a smooth step on frames {first} to {stop}": [smooth_step(first, stop)]
         for first, stop in ((4, 20), (20, 38))
     },
-    "two echoes": [ECHO, use("echo", join="lighten")],
+    "two echoes, the first drawn listed last": [
+        use("echo", 0.2, 1.6, gap=0.1, count=4),
+        use("echo", 0, 19 / 30, gap=0.1, count=4, under_insets=True),
+    ],
     "an echo just after a step": [use("step", 0.2, 0.62, rate=3), use("echo", 0.6)],
     "a step drawn over an echo": [ECHO, use("step", 0.2, 0.62, rate=6)],
     "an echo under the insets": [ECHO | {"settings": {"under_insets": True}}],
@@ -371,16 +375,49 @@ def test_joins_are_on_keyframes_and_only_later_parts_hold_back_their_start(
     assert [limits in each for each in later] == [True, True]
 
 
-@pytest.mark.parametrize(
-    "drawn", [{}, {"freeze": True, "paint": {}}], ids=["plain", "painted"]
-)
+LONG_INSETS = {
+    "plain": {},
+    "painted": {"freeze": True, "paint": {}},
+    "much larger at the end": {
+        "box": BOX
+        | {
+            "width": 1,
+            "height": 0.8,
+            "scale": [{"at": 0, "value": 0.6}, {"at": 10, "value": 6}],
+        }
+    },
+}
+
+
+@pytest.mark.parametrize("name", LONG_INSETS)
 def test_a_keyed_inset_late_in_a_long_shot_is_drawn_in_parts_as_in_the_whole_shot(
-    folder, monkeypatch, drawn
+    folder, monkeypatch, name
 ):
     long = add_a_long_clip(folder)
     cut_into(monkeypatch, 100)
     inset = {"clip": long, "in": 0.1, "from": 0, "to": 10.9, "box": KEYED_BOX}
-    inset |= drawn | {"shadow": {"opacity": 0.9}}
+    inset |= LONG_INSETS[name] | {"shadow": {"opacity": 0.9}}
+    shot = {"clip": long, "until": 11.0}
+    build(folder, monkeypatch, shot, square=False, insets=[inset])
+
+    assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
+
+
+def at_the_film_rate(folder):
+    path = folder.state / "folder.json"
+    saved = json.loads(path.read_text())
+    reels = presets(folder).formats["reels_vertical"].model_dump(exclude_none=True)
+    saved["presets"]["formats"] = {"reels_vertical": reels | {"fps": 30000 / 1001}}
+    path.write_text(json.dumps(saved))
+
+
+def test_a_moving_shadow_stays_in_step_at_a_film_rate(folder, monkeypatch):
+    long = add_a_long_clip(folder)
+    cut_into(monkeypatch, 120)
+    inset = {"clip": long, "in": 0.1, "from": 0, "to": 10.5, "box": BOX}
+    inset |= {"matte": {"matte": "tones", "settings": {"light": [0.45, 1]}}}
+    inset |= {"shadow": {"opacity": 0.9}}
+    at_the_film_rate(folder)
     shot = {"clip": long, "until": 11.0}
     build(folder, monkeypatch, shot, square=False, insets=[inset])
 
@@ -519,6 +556,7 @@ ON_ONE_PART = {
                 "columns": 1,
                 "rows": 1,
                 "cells": [cell("c002", 1, 1.4)],
+                "background": None,
             }
         ]
     },

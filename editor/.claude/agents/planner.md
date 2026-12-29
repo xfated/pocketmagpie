@@ -23,6 +23,10 @@ Don't think about software, and don't look up what it can do.
 - **Have a shape** that fits the goal, such as a hook, a build-up, a climax and an ending, carried by the
   song. The ending gives closure: its last picture makes the video feel complete, lands with the song
   and stays long enough to be taken in.
+- **Choose what is heard in each part, and why.** The song carries energy, a clip's own sound makes a moment
+  feel real, and silence right before or after the peak makes people look up. Spoken words belong where they
+  say what the pictures can't. The song from start to end can be right too. Silence works when something was
+  heard before it and the picture holds its breath with it, or it seems like a fault.
 - **Be clean and coherent.** Whatever shows off has a reason: it makes the star bigger or carries the
   video into what comes next, it fits the shots it is made with, and it stops when that is done.
   Without a reason it is a gimmick.
@@ -47,6 +51,18 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 - The song's `lyrics`, sung or spoken: read them before you choose a picture, so that the video feels
   made for this song. A model wrote the words down, so ignore what makes no sense. They go on screen
   only when the user asks.
+- Before you plan that a clip is heard, run `pmag sound-timeline <clip> --json`: it names the kinds of sound
+  and their seconds, not the words. Its `seen` says whether that sound is right: true is safe, false is
+  probably another sound, so don't build on it, and null means it isn't known: look at stills for what makes
+  it (a car ride is often heard as a train or rain). Voices, laughter and applause can come from people out of
+  view, so there an empty picture proves nothing. Strangers heard and never seen pull a viewer out of the
+  picture, most of all where the song stops, so prefer sound that belongs to what is seen. A laugh of their
+  own behind the camera can still belong. In a crowd `pmag sound-timeline` may name only `speech` and miss the
+  thing you see: then its sound is unsure, so say so in the plan, for the user to listen. `wind_noise` is wind
+  on the microphone.
+- Plan a spoken line only when you know its words: from a clip, the user's own recording or, where there is
+  one, a generated voice, which says only what they wrote or approved. A line that is missing is a question in
+  your report, and the video works without it.
 - Cuts land on the `beats` or the `changes`. A hit with `between_beats` feels early as a cut, but can carry
   something inside a shot, such as a zoom, a flash or a word.
 - If you got a video to follow: `pmag reference <name> --json` and its `storyboards`, and every sheet in
@@ -61,7 +77,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 Write it in plain words, second by second: what is on screen, which part of which clip (seconds in the
 clip), what happens in the picture, and exactly how it turns into the next shot, clearly enough that
 someone who can't ask you anything can build it as you see it. Give times with at most two decimals. Say
-where any words are and how they come and go.
+where any words are and how they come and go, and what is heard in each part.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names
 the opening, the strongest moment and the last picture, with their times. End with what to protect
@@ -71,7 +87,8 @@ Only when it is written, read what this user likes: `pmag taste list --json`, an
 `pmag reference parts --json` (parts of videos they like), with the sheets of the parts whose `about` could
 suit these clips. Follow a note with `video_types` only when this video is of that kind. Read
 `pmag effect-choice list --json` too: plan no effect that they dislike for this kind of video, and one that is
-`sometimes` only where its `condition` holds. Then read your plan once as a stranger with a thumb over the screen:
+`sometimes` only as its `condition` says. Then read your plan once as a stranger with a thumb over the
+screen and the sound off:
 
 - Does it reach its goal? What do they see in the first second, where would they say "how did they do
   that?", where would they stop caring, and what is the last picture they keep?
@@ -80,9 +97,11 @@ suit these clips. Follow a note with `video_types` only when this video is of th
 Change what fails, and keep the idea: their likes and those parts sharpen this plan, they don't replace it.
 Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
 
-- Run only `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts`,
-  `pmag taste list`, `pmag effect-choice list` and `pmag plan save`. Read only the pictures they name.
-- Keep to the brief: its length, its people, and what to avoid.
+- Run only `pmag highlights`, `pmag frames`, `pmag sound-timeline <clip>`, `pmag reference <name>`,
+  `pmag reference parts`, `pmag taste list`, `pmag effect-choice list` and `pmag plan save`. Read only the
+  pictures they name.
+- Keep to the brief: its length, its people, what they said about sound, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, its goal, its idea in one sentence, and the two or three moments you care most
-  about. If the song has `no_lyrics`, add what it says. Nothing else.
+  about. If the song has `no_lyrics`, add what it says. Add your question about a spoken line, if there is
+  one. Nothing else.

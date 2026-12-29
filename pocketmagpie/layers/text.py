@@ -16,6 +16,7 @@ from pocketmagpie.tools import frame_rate, required_tools, run_program, run_tool
 
 PAGE = Path(__file__).with_name("text.html")
 TILT_PAGE = Path(__file__).with_name("tilt.js")
+ROLL_PAGE = Path(__file__).with_name("roll.js")
 TILTING = (
     "tilt_x",
     "tilt_y",
@@ -98,17 +99,20 @@ def set_font_files(fonts: list[str]) -> list[Path]:
     return [file for font in fonts if (file := font_set.file_of(font))]
 
 
-def _without_unused_tilt(settings: dict[str, Any]) -> tuple[dict[str, Any], str]:
+def _with_the_script_it_needs(
+    settings: dict[str, Any],
+) -> tuple[dict[str, Any], str]:
     if any(settings.get(name) for name in TILTING):
         return settings, TILT_PAGE.read_text()
     unused = {*TILTING, "perspective", "depth_colour"}
-    return {k: v for k, v in settings.items() if k not in unused}, ""
+    used = {k: v for k, v in settings.items() if k not in unused}
+    return used, ROLL_PAGE.read_text() if settings.get("roll") else ""
 
 
 def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) -> str:
     fonts = _fonts_of(settings)
     families = [f"pmag-text-{index}" for index in range(len(fonts))]
-    settings, tilting = _without_unused_tilt(settings)
+    settings, script = _with_the_script_it_needs(settings)
     values = {
         "FONTFACES": "\n".join(
             font_face(family, font)
@@ -120,7 +124,7 @@ def page(settings: dict[str, Any], width: int, height: int, fps: float, n: int) 
         "DURATION": f"{n / fps:.6f}",
         "LAST": f"{(n - 1) / fps:.6f}",
         "SETTINGS": script_safe({**settings, "families": families}),
-        "TILT": tilting,
+        "TILT": script,
     }
     return filled_template(PAGE.read_text(), values)
 

@@ -18,7 +18,7 @@ list holds, so the plan is made by someone who hasn't seen it.
   it with `pmag set song.start=<s> length=<s>`: the planner gets beats, changes and words in seconds
   of the video.
 - Start one `planner` subagent for each pitch, or one `editing-planner` when the brief's `director` is
-  `editing_first`, or one `movie-planner` when it is `movie` (read the movie skill first: the user agrees to a story before the planner starts). What this kit says about the planner holds for all three. It reads `pmag highlights --json`: a picture of
+  `editing_first`, or one `ad-planner` when it is `ad`, or one `movie-planner` when it is `movie` (read the movie skill first: the user agrees to a story before the planner starts). What this kit says about the planner holds for all of them. It reads `pmag highlights --json`: a picture of
   each clip, the notes and moments, what the video model saw, the song and the brief. It leaves
   out the clips the user unticked (pmag-driver, **Ticks**). With many clips it keeps the ticked
   ones, then those with a saved moment, then, after `pmag analyse`, up to `highlights.rough_clips`
@@ -39,9 +39,9 @@ list holds, so the plan is made by someone who hasn't seen it.
 Read the plan with `pmag plan show <id> --json`. The planner has already refined it with the taste
 notes. Read them too (`pmag taste --json`), only to choose what the plan leaves open and to avoid what
 the user dislikes. Follow a note with `video_types` only when this video is of that kind. The effects
-they like, like only sometimes (where the `condition` holds) or don't want are in
+they like, like only sometimes (as the `condition` says) or don't want are in
 `pmag effect-choice --json`; one with a `guide` is made anew for this video. Then open the
-effects skill and run its menu (`menu.md`). A plan of the `editing-planner` has already chosen its moves by
+effects skill and run its menu (`menu.md`). A plan of the `editing-planner` or the `ad-planner` has already chosen its moves by
 name: skip the menu, and open the recipe of each. Go
 through the plan move by move. For each one write
 down what makes it: an effect, a recipe, or several together. Cut-outs, drawn shapes, mattes, split
@@ -85,11 +85,11 @@ A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
 - Motifs, only where the plan brings a technique back: each with its sound, if one belongs, and
   where it returns, and one accent colour (`motifs` and `accent`). One that is a saved technique
   (`pmag technique list --json`) names it in `technique`.
-- Natural sound: which shots keep their own sound, in the shot's `sound`. Take it
-  from the brief, the notes, the moments tagged `sound` and
-  `pmag sound-timeline --all --json`, using only kinds that were seen, or unchecked ones you
-  checked on stills. Consider it in every pitch, and say why when a pitch
-  keeps none.
+- What is heard, as the plan has it. `song` says which part of the song plays, and the seconds of the
+  reel where it steps back, falls silent or stops. A placed voice goes in `shape`, with its time.
+- Natural sound: which shots keep their own sound, in the shot's `sound`. Where the plan and the brief leave
+  it open, take it from the notes, the moments tagged `sound` and `pmag sound-timeline --all --json`, using
+  only kinds that were seen, or unchecked ones you checked on stills. Say why when a pitch keeps none.
 - Length and formats.
 - Words that the planner asks for, as a question to the user.
 - Anything it needs that no tool does yet.

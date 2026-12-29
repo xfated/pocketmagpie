@@ -16,7 +16,7 @@ How many paths there are is the user's choice for each project, and is asked wit
 
 - The brief is confirmed, the clips are studied, and the song, length and format are set. When its `director` is `movie`, the user has agreed to
   the story too (the movie skill's story.md).
-- Start one `planner`, or `editing-planner` when the brief's `director` is `editing_first`, or `movie-planner` when it is `movie`, for each path, one after the other (pitch, section 1). Each path can follow an
+- Start one `planner`, or `editing-planner` when the brief's `director` is `editing_first`, or `ad-planner` when it is `ad`, or `movie-planner` when it is `movie`, for each path, one after the other (pitch, section 1). Each path can follow an
   inspiration video more or less closely: tell the planner how closely its own does.
 
 Send the user the ideas in one message, a name and one sentence each, and go on without
@@ -41,9 +41,10 @@ waiting for an answer.
 First run `pmag --workflow <id> brief set --paths 1` for each of these workflows, the one you are on too:
 opened later, each is a video of its own to refine, not a project to explore again.
 
-Show all the drafts in one message: the name of each workflow, its idea in a sentence, what its draft
-does best, what is still rough, and its planner's question about words, if it had one. Say that they are rough drafts, that the page's workflow menu opens
-each one, and which you would pick and why. Then stop, also in one pass: the pick is theirs.
+Show all the drafts in one message: the name of each workflow, its idea in a sentence, what its draft does
+best, what is still rough, and its planner's question about words, on screen or spoken, if it had one. Say
+that they are rough drafts, that the page's workflow menu opens each one, and which you would pick and why.
+Then stop, also in one pass: the pick is theirs.
 
 - They pick one: `pmag workflow switch <id>`, and go on in section 4. When the `note` of the switch
   says that this conversation stays on its workflow, put `--workflow <id>` in every command from
