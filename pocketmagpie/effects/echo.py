@@ -33,6 +33,10 @@ def _held_within_the_limit(gap: float, info: ValidationInfo) -> float:
     return gap
 
 
+def _delay(number: int, gap: float, fps: float) -> int:
+    return max(1, round(number * gap * fps))
+
+
 def _delayed_copy(label: str, first_shown: int, delay: int) -> str:
     repeated = f"loop=loop={delay}:size=1"
     if not first_shown:
@@ -79,6 +83,7 @@ def _faded(join: Join, share: float) -> str:
     ],
     over_its_span=True,
     reads_earlier_frames=True,
+    run_up=lambda settings, fps: _delay(settings.count, settings.gap, fps),
 )
 def echo(
     on: Canvas,
@@ -119,7 +124,7 @@ def echo(
     names = "".join(f"[{label}_c{number}]" for number in range(count + 1))
     branches = [f"[{label}_c0]{in_step}[{label}_t0]"]
     for number in range(1, count + 1):
-        delay = max(1, round(number * gap * on.fps))
+        delay = _delay(number, gap, on.fps)
         branches.append(
             f"[{label}_c{number}]{_delayed_copy(f'{label}{number}', first_shown, delay)},{in_step}"
             f"{_faded(join, decay**number)}[{label}_t{number}]"

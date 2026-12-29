@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import (
     AfterValidator,
+    BaseModel,
     Discriminator,
     Field,
     GetJsonSchemaHandler,
@@ -231,6 +232,7 @@ class Canvas(NamedTuple):
     objects: Callable[[PointedObject | ZoneOutline], ObjectInShot] | None = None
     scenery: "Callable[[Patch | None], Scenery] | None" = None
     plate_of: Callable[[SoftObject, Stretch | None, range], str] | None = None
+    whole_shot_from: int | None = None
 
     @property
     def shot(self) -> range:
@@ -784,6 +786,19 @@ def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
     return range(frame_at(start, fps), frame_at(end, fps))
 
 
+def run_up_of(use: Use, fps: float) -> int | None:
+    tool = find(use.effect)
+    counted = tool.extra.get("run_up")
+    if not counted:
+        return 0
+    frames: int | None = counted(tool.settings.model_validate(use.settings), fps)
+    return frames
+
+
+def no_part_begins_inside(settings: BaseModel, fps: float) -> None:
+    return None
+
+
 def needs_reel_time(use: Use) -> bool:
     traits = find(use.effect).extra
     return bool(traits.get("needs_reel_time") or traits.get("by_reel_frame"))
@@ -878,6 +893,13 @@ def looped_still(fps: float) -> str:
 
 def on_reel_time(on: Canvas, shown: range) -> str:
     return f"{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
+
+
+def timed_as_in_the_whole_shot(chain: str, frames_before: int, fps: float) -> str:
+    if not frames_before:
+        return chain
+    frames = f"round({frames_before}/{fps}/TB)"
+    return f"setpts=PTS+{frames},{chain},setpts=PTS-{frames}"
 
 
 def only_on_frames(on: Canvas, frames: range, name: str, chain: str) -> str:
