@@ -61,7 +61,6 @@ def sung(chords, seconds_each, silent_first=0):
 
 
 def at_tempo(chords, tempo, faster):
-    """Each chord lasts two beats of the faster song."""
     return twice(chords) if tempo == faster else list(chords)
 
 

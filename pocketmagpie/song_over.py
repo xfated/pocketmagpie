@@ -189,8 +189,6 @@ def _all_notes(
 
 
 def bar_fits(voice: SongNotes, band: SongNotes, semitones: int) -> np.ndarray:
-    """For each voice bar and band bar, -2 to 2: the band's likeness to the voice's own
-    band, plus its likeness to the voice's notes."""
     moved = np.roll(np.array(band.music).reshape(-1, NOTES), semitones, axis=1)
     halves = (
         np.array(voice.music).reshape(-1, NOTES) @ moved.T

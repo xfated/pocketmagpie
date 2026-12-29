@@ -36,8 +36,6 @@ DRUM_PITCHES = (4000, 30000)
 
 
 class SplitByPitch:
-    """The voice is what sounds from 1,200 to 2,500 Hz, and the drums what is above 4,000."""
-
     voice_pitches = VOICE_PITCHES
 
     def __init__(self):
