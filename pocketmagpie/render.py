@@ -802,7 +802,9 @@ class _ReelPlan(NamedTuple):
         begun = {0: first}
         for start in grid:
             begins = self.begins_drawing_at(number, first + start)
-            if begins is not None and not self._read_past(first + start):
+            if begins is not None and not self._is_read_by_an_ended_effect(
+                first + start
+            ):
                 begun[start] = begins
         return [
             _Piece(
@@ -838,24 +840,32 @@ class _ReelPlan(NamedTuple):
         begins = frame
         for use in reversed(in_drawing_order):
             covered = effects.frames_between(use.from_, use.to, fps)
-            if not effects.overlap(covered, range(begins, frame + 1)):
-                continue
-            run_up = effects.run_up_of(use, fps)
-            if run_up is not None:
+            if effects.overlap(covered, range(begins, frame + 1)):
+                run_up = effects.run_up_of(use, fps) or 0
                 begins = max(shot_first, begins - run_up)
-            elif covered.start < begins:
-                return None
-        return max(shot_first, begins - self.warm_up_frames(number, begins))
+        begins = max(shot_first, begins - self.warm_up_frames(number, begins))
+        if self._is_inside_an_effect_drawn_whole(begins, frame):
+            return None
+        return begins
 
     def starts_for_still(self, number: int, piece: _Piece, frame: int) -> int | None:
         shot_first = self.shot_span(number).first
         if not self.shoot.looks_back(frame):
             return max(shot_first, frame - self.warm_up_frames(number, frame))
-        if piece.whole_shot is None or self._read_past(frame):
+        if piece.whole_shot is None or self._is_read_by_an_ended_effect(frame):
             return None
         return self.begins_drawing_at(number, frame)
 
-    def _read_past(self, cut_point: int) -> bool:
+    def _is_inside_an_effect_drawn_whole(self, *frames: int) -> bool:
+        fps = self.shoot.style.fps
+        for use in self.shoot.uses:
+            if effects.run_up_of(use, fps) is None:
+                covered = effects.frames_between(use.from_, use.to, fps)
+                if any(covered.start < each < covered.stop for each in frames):
+                    return True
+        return False
+
+    def _is_read_by_an_ended_effect(self, cut_point: int) -> bool:
         fps = self.shoot.style.fps
         for use in self.shoot.uses:
             stop = effects.frames_between(use.from_, use.to, fps).stop
@@ -1683,8 +1693,7 @@ def _inset_slowed_as_it_is_drawn(
     layers: list[compose.Layer], first: int, frames: int
 ) -> bool:
     return any(
-        on.layer.playback.making_run_up and not on.layer.between
-        for on in compose.placed(layers, first, frames)
+        on.layer.playback.making_run_up for on in compose.placed(layers, first, frames)
     )
 
 
@@ -2297,6 +2306,7 @@ def _filters(
     soft: float | list[Key] = 0,
     run_up: int = 0,
     into_the_shot: int = 0,
+    through_rgb: bool = False,
 ) -> list[str]:
     drop_run_up = f",trim=start_frame={run_up},setpts=PTS-STARTPTS" if run_up else ""
     filters, mask = _picture(
@@ -2319,8 +2329,6 @@ def _filters(
     )
     stop_at_the_last_frame = f",trim=end_frame={span[1]}" if span[1] else ""
     if scene and scene.over:
-        # The insets' places and keys are read at the whole shot's times, so that a part
-        # draws them where the whole shot would.
         to_the_shots_time = f",setpts=PTS+{into_the_shot}" if into_the_shot else ""
         to_the_parts_time = "setpts=PTS-STARTPTS" if into_the_shot else "null"
         begins_at = drawn.begins_at - into_the_shot
@@ -2340,10 +2348,10 @@ def _filters(
         last = f"[{label}]{tail}{drop_run_up},{OUT}[v]"
         graph = ";".join([base, *stages, last])
         return ["-map", "[v]", "-an", "-filter_complex", graph]
-    if drawn.every:
+    if drawn.every or through_rgb:
         around = compose.fitted(size, surround, mask=mask)
-        filters += f"{around}{stop_at_the_last_frame},{RGB},"
-        filters += f"{timed(drawn.begins_at, drawn.every)}{drop_run_up},{OUT}"
+        chains = f",{timed(drawn.begins_at, drawn.every)}" if drawn.every else ""
+        filters += f"{around}{stop_at_the_last_frame},{RGB}{chains}{drop_run_up},{OUT}"
     else:
         filters += compose.converted_and_fitted(size, surround, mask)
         filters += stop_at_the_last_frame
@@ -2609,9 +2617,15 @@ class Shoot:
         showing = self._collages_showing(first, frames)
         if whole_shot is None:
             whole_shot_from = None
-            begins_at = first if showing else piece_begins_at(first, fps, uses)
+            begins_at = self._begins_at(piece, bool(showing))
         else:
-            whole_shot_from = self._shot_begins_at(whole_shot)
+            has_collage = any(
+                effects.overlap(
+                    effects.frames_between(each.from_, each.to, fps), whole_shot
+                )
+                for each in self.cut.collages
+            )
+            whole_shot_from = self._begins_at(whole_shot, has_collage)
             begins_at = whole_shot_from + first - whole_shot.start
         canvases = []
         for number, use in enumerate(uses):
@@ -2651,17 +2665,33 @@ class Shoot:
         drawn = Drawn(under_insets, [*gathered, *over_all], begins_at)
         return drawn, versions | effects.matte_versions(uses)
 
-    def _shot_begins_at(self, shot: range) -> int:
+    def _begins_at(self, shown: range, has_collage: bool) -> int:
         # A part counts its time as the whole shot would, or keys and expressions round
         # differently and an edge can land a pixel away.
+        if has_collage:
+            return shown.start
         fps = self.style.fps
-        if any(
-            effects.overlap(effects.frames_between(each.from_, each.to, fps), shot)
-            for each in self.cut.collages
-        ):
-            return shot.start
         return piece_begins_at(
-            shot.start, fps, [use for use in self.uses if _shows_in(use, shot, fps)]
+            shown.start, fps, [use for use in self.uses if _shows_in(use, shown, fps)]
+        )
+
+    def _goes_through_rgb(self, shot: range) -> bool:
+        fps = self.style.fps
+
+        def shows(start: float, end: float) -> bool:
+            return bool(effects.overlap(effects.frames_between(start, end, fps), shot))
+
+        return (
+            bool(compose.placed(self.layers, shot.start, len(shot)))
+            or any(_shows_in(use, shot, fps) for use in self.uses)
+            or any(
+                shows(each.from_, each.to)
+                and bool(
+                    each.background
+                    or any(shows(c.lands, collage.ends(each, c)) for c in each.cells)
+                )
+                for each in self.cut.collages
+            )
         )
 
     def _collages_showing(self, first: int, frames: int) -> list[_ShowingCollage]:
@@ -3316,6 +3346,8 @@ class Shoot:
                 soft=clip.soft,
                 run_up=run_up,
                 into_the_shot=first - whole_shot.start if whole_shot else 0,
+                through_rgb=whole_shot is not None
+                and self._goes_through_rgb(whole_shot),
             ),
             *self._encode(),
             *(without_a_sharp_start(self.bitrate) if after_a_join else []),

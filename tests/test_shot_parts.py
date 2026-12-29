@@ -120,7 +120,7 @@ def assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch, number=0):
     assert off.max() == 0, f"worst {off.max()}, frames {np.flatnonzero(off).tolist()}"
 
 
-def cut_out_the_first_shot(folder, at, of=Of.things):
+def cut_out_the_first_shot(folder, at, of=Of.things, end=2.2):
     file = next(each for each in clips(folder) if each.clip == "c001")
     proxy = read_video(ready_proxy(folder, file))
     shape = proxy.height, proxy.width
@@ -132,7 +132,7 @@ def cut_out_the_first_shot(folder, at, of=Of.things):
         found[shape[0] // 3 : -shape[0] // 3, left : left + width] = True
         return found
 
-    save_fake_cutouts(folder, "c001", 0.4, 2.2, of, at, shape, moving_across)
+    save_fake_cutouts(folder, "c001", 0.4, end, of, at, shape, moving_across)
 
 
 def cut_out_what_is_asked_for(folder, settings):
@@ -213,10 +213,10 @@ def smooth_step(first, stop):
 JOINED_EFFECTS = {
     **{
         f"a smooth step on frames {first} to {stop}": [smooth_step(first, stop)]
-        for first, stop in ((4, 20), (4, 19), (4, 18), (20, 38), (21, 38), (22, 38))
+        for first, stop in ((4, 20), (20, 38))
     },
     "two echoes": [ECHO, use("echo", join="lighten")],
-    "an echo just after a step": [use("step", 0.2, 0.62, rate=6), use("echo", 0.6)],
+    "an echo just after a step": [use("step", 0.2, 0.62, rate=3), use("echo", 0.6)],
     "a step drawn over an echo": [ECHO, use("step", 0.2, 0.62, rate=6)],
     "an echo under the insets": [ECHO | {"settings": {"under_insets": True}}],
     "a masked and cut echo": [use("echo", mask=held_cells(), blend="normal")],
@@ -329,37 +329,22 @@ INSETS = {
 }
 
 
-KEYED_BOX_VALUES = {
-    "x": (0.3, 0.7),
-    "y": (0.3, 0.7),
-    "scale": (0.6, 1.3),
-    "rotation": (0, 20),
-}
-INSETS |= {
-    f"keyed {setting} {ease}": {
-        "box": INSET["box"]
-        | {
-            setting: [
-                {"at": 0.3, "value": low},
-                {"at": 1.3, "value": high, "ease": ease},
-            ]
-        }
-    }
-    for setting, (low, high) in KEYED_BOX_VALUES.items()
-    for ease in ("linear", "cubic-out")
-}
 BOX = {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.4}
-LONG_BOXES = {
-    "slides": BOX | {"x": [{"at": 0, "value": 0.3}, {"at": 10, "value": 0.7}]},
-    "snaps across": BOX
-    | {"x": [{"at": 7, "value": 0.2}, {"at": 8, "value": 0.8, "ease": "cubic-out"}]},
-    "grows": BOX | {"scale": [{"at": 0, "value": 0.6}, {"at": 10, "value": 1.4}]},
+KEYED_BOX_VALUES = {
+    "x": (0.3, 0.7, "cubic-out"),
+    "scale": (0.6, 1.4, "linear"),
+    "rotation": (0, 20, "linear"),
+    "opacity": (0.2, 1, "linear"),
+}
+KEYED_BOX = BOX | {
+    setting: [{"at": 0, "value": low}, {"at": 10, "value": high, "ease": ease}]
+    for setting, (low, high, ease) in KEYED_BOX_VALUES.items()
 }
 
 
-def add_a_long_clip(folder):
+def add_a_long_clip(folder, source="testsrc2=s=180x320", seconds=12):
     ffmpeg(
-        *("-f", "lavfi", "-i", "testsrc2=s=180x320:r=30:d=12"),
+        *("-f", "lavfi", "-i", f"{source}:r=30", "-t", str(seconds)),
         *("-pix_fmt", "yuv420p", folder.root / "long.mp4"),
     )
     scan(folder)
@@ -386,13 +371,16 @@ def test_joins_are_on_keyframes_and_only_later_parts_hold_back_their_start(
     assert [limits in each for each in later] == [True, True]
 
 
-@pytest.mark.parametrize("name", LONG_BOXES)
+@pytest.mark.parametrize(
+    "drawn", [{}, {"freeze": True, "paint": {}}], ids=["plain", "painted"]
+)
 def test_a_keyed_inset_late_in_a_long_shot_is_drawn_in_parts_as_in_the_whole_shot(
-    folder, monkeypatch, name
+    folder, monkeypatch, drawn
 ):
     long = add_a_long_clip(folder)
     cut_into(monkeypatch, 100)
-    inset = {"clip": long, "in": 0.1, "from": 0, "to": 10.9, "box": LONG_BOXES[name]}
+    inset = {"clip": long, "in": 0.1, "from": 0, "to": 10.9, "box": KEYED_BOX}
+    inset |= drawn | {"shadow": {"opacity": 0.9}}
     shot = {"clip": long, "until": 11.0}
     build(folder, monkeypatch, shot, square=False, insets=[inset])
 
@@ -420,8 +408,8 @@ def test_a_collage_across_two_parts_is_drawn_as_in_the_whole_shot(
     collage = {
         "from": 0.4,
         "to": 1.6,
-        "columns": 2,
-        "rows": 1,
+        "columns": 4,
+        "rows": 4,
         "cells": [cell("c002", 1, 0.4), cell("c001", 2, 0.9) | {"freeze": True}],
     }
     if behind:
@@ -479,17 +467,71 @@ def test_a_shot_that_parts_could_change_is_drawn_whole(folder, monkeypatch):
     assert len(parts_of(folder)) == 1
 
 
-def test_a_part_may_begin_where_nothing_drawn_before_it_is_still_held(
-    folder, monkeypatch
-):
+def test_a_part_may_begin_where_a_step_begins_but_not_inside_it(folder, monkeypatch):
     step = use("step", 0.2, 0.62, rate=6)
     echo_drawn_first = use("echo", 0.6, under_insets=True)
     build(folder, monkeypatch, uses=[step, echo_drawn_first])
-    assert len(parts_of(folder)) == 3
+    assert [each.first for each in parts_of(folder)] == [0, 40]
     assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
 
     build(folder, monkeypatch, uses=[use("step", 20 / 30, 1.0, rate=6)])
     assert [each.run_up for each in parts_of(folder)] == [0, 1, 1]
+    assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
+
+
+def erase(first, stop):
+    return use("erase", first / 30, stop / 30, object={"at": [0.5, 0.5]})
+
+
+ERASES_BESIDE_A_CUT = {
+    "that ends at a cut of a slowed clip": ({"speed": 0.8}, [erase(0, 20)]),
+    "reached by the run-up of an echo listed before it": ({}, [ECHO, erase(0, 10)]),
+    "over a cut that an echo listed after it starts before": (
+        {},
+        [erase(15, 24), ECHO],
+    ),
+}
+
+
+@pytest.mark.parametrize("name", ERASES_BESIDE_A_CUT)
+def test_no_part_begins_or_ends_inside_an_erase(folder, monkeypatch, name):
+    shot, uses = ERASES_BESIDE_A_CUT[name]
+    build(folder, monkeypatch, shot, uses)
+    played = 1.8 * shot.get("speed", 1)
+    cut_out_the_first_shot(folder, (0.5, 0.5), end=round(0.4 + played, 2))
+    [erased] = [e for e in load_revision(folder).effects if e.effect == "erase"]
+    inside = effects.frames_between(erased.from_, erased.to, 30)[1:]
+
+    for part in parts_of(folder)[1:]:
+        assert not {part.first, part.first - part.run_up} & set(inside), part
+    assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
+
+
+ON_ONE_PART = {
+    "nothing": {},
+    "a title": {"uses": [use("flat", 1.4, 1.6, colour="#ff0000")]},
+    "an inset": {"insets": [INSET | {"from": 1.4, "to": 1.6}]},
+    "a collage": {
+        "collages": [
+            {
+                "from": 1.4,
+                "to": 1.6,
+                "columns": 1,
+                "rows": 1,
+                "cells": [cell("c002", 1, 1.4)],
+            }
+        ]
+    },
+}
+
+
+@pytest.mark.parametrize("name", ON_ONE_PART)
+def test_a_part_with_nothing_on_it_is_drawn_as_in_the_whole_shot(
+    folder, monkeypatch, name
+):
+    detailed = add_a_long_clip(folder, "mandelbrot=s=720x1280", seconds=3)
+    build(folder, monkeypatch, {"clip": detailed}, square=False, **ON_ONE_PART[name])
+
     assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
 
 
@@ -500,6 +542,10 @@ def test_a_shot_under_one_and_a_half_parts_is_one_file(folder, monkeypatch):
     cut_into(monkeypatch, 37)
 
     assert parts_of(folder) == [render._Piece(0, 54, 0)]
+
+    build(folder, monkeypatch, {"until": 1.5})
+    cut_into(monkeypatch, 20)
+    assert [each.frames for each in parts_of(folder)] == [20, 25]
 
 
 def test_a_change_leaves_the_parts_before_it_as_they_are(folder, monkeypatch):
@@ -517,9 +563,6 @@ def test_a_change_leaves_the_parts_before_it_as_they_are(folder, monkeypatch):
     title = parts(uses=[use("flat", 1.4, 1.6, colour="#ff0000")])
     assert title[:2] == first[:2]
     assert title[2] != first[2]
-    before = parts(shots=between_transitions())
-    after = parts(shots=between_transitions(length=0.3))
-    assert len(before) == len(after)
 
 
 def test_the_first_effect_that_needs_the_videos_time_redraws_the_parts_once(

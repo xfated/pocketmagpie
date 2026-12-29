@@ -826,7 +826,7 @@ def _scaled_edge_on_frame(base: float, scale: float) -> int:
     return max(2, math.trunc(base * scale / 2) * 2)
 
 
-def _frames_it_was_on_before(on: Placed, shot_first: int) -> int:
+def _frames_on_before(on: Placed, shot_first: int) -> int:
     [from_the_shots_start] = placed([on.layer], shot_first, on.stop - shot_first)
     return on.first - from_the_shots_start.first
 
@@ -834,7 +834,7 @@ def _frames_it_was_on_before(on: Placed, shot_first: int) -> int:
 def _resized(
     on: Placed,
     scene: Scene,
-    gone: int,
+    frames_before: int,
     name: str,
     drawn: tuple[int, int],
     base: tuple[float, float] | None = None,
@@ -843,11 +843,11 @@ def _resized(
     if not isinstance(box.scale, list):
         return ""
     base = base or box_pixels(on.layer.inset, scene.frame, 1)
-    time = f"(t+{(on.first - gone) / scene.fps:.6f})"
+    time = f"(t+{(on.first - frames_before) / scene.fps:.6f})"
     wide, high = (_scaled_edge(edge, box.scale, scene.fps, time) for edge in base)
     if box.enlarged_when_shown() <= 1:
         scale = f"scale=w='{wide}':h='{high}':eval=frame"
-        return f",{timed_as_in_the_whole_shot(scale, gone, scene.fps)}"
+        return f",{timed_as_in_the_whole_shot(scale, frames_before, scene.fps)}"
     frames = range(on.first, _last_frame_made(on, scene) + 1)
     seen = _seen_around_the_middle(on, scene, base, drawn, frames)
     cuts = [each.cut for each in seen]
@@ -865,7 +865,7 @@ def _resized(
     scale = f"scale=w='{wide}':h='{high}':eval=frame"
     return (
         f",sendcmd=c='{script}',{target}={cuts[0][0]}:{cuts[0][1]},"
-        f"{timed_as_in_the_whole_shot(scale, gone, scene.fps)}"
+        f"{timed_as_in_the_whole_shot(scale, frames_before, scene.fps)}"
     )
 
 
@@ -1037,21 +1037,26 @@ def _shadow_chain(
         chain = shadows.alpha(outline, inset.shadow, shape, size, label, loose)
     if still:
         chain += f",{shadows.held(scene.fps, on.stop - on.first)}"
-    gone = _frames_it_was_on_before(on, shot_first)
+    frames_before = _frames_on_before(on, shot_first)
+    if frames_before:
+        rate = f"({scene.fps:.6f}*TB)"
+        chain += f",{_counted_from_the_shots_start(frames_before, rate, scene.fps)}"
     opacity = inset.box.opacity
     if isinstance(opacity, list):
-        share = _keyed_share(opacity, scene.fps, (on.first - gone) / scene.fps)
+        share = _keyed_share(opacity, scene.fps, (on.first - frames_before) / scene.fps)
         faded_out = shadows.faded(share, shadows.canvas(size, shape), label)
-        chain += f",{timed_as_in_the_whole_shot(faded_out, gone, scene.fps)}"
+        chain += f",{timed_as_in_the_whole_shot(faded_out, frames_before, scene.fps)}"
     chain += f",{shadows.inked(inset.shadow, label)}"
     base = _shadow_base(inset, scene, shape, size)
-    resized = _resized(on, scene, gone, label, shadows.canvas(size, shape), base)
+    resized = _resized(
+        on, scene, frames_before, label, shadows.canvas(size, shape), base
+    )
     faded = "" if isinstance(opacity, list) else _translucent(on, scene, label)
     spread = ""
     if canvas.needed:
         picture = _largest_picture(on, scene, base, shadows.canvas(size, shape))
         shown = range(on.first, on.stop)
-        spread = canvas.filters(picture, shown, f"motion_{label}", gone)
+        spread = canvas.filters(picture, shown, f"motion_{label}", frames_before)
     timed = _on_shot_time(on, scene, shot_first)
     return f"{chain}{resized}{faded}{spread},{timed}[{label}]"
 
@@ -1137,9 +1142,9 @@ def _translucent(on: Placed, scene: Scene, name: str) -> str:
 # colorchannelmixer keeps the size of the first frame it is given, so keyed opacity goes
 # before a keyed scale.
 def _scaled_and_faded(
-    on: Placed, scene: Scene, gone: int, name: str, drawn: tuple[int, int]
+    on: Placed, scene: Scene, frames_before: int, name: str, drawn: tuple[int, int]
 ) -> str:
-    resized = _resized(on, scene, gone, name, drawn)
+    resized = _resized(on, scene, frames_before, name, drawn)
     faded = _translucent(on, scene, name)
     if isinstance(on.layer.inset.box.opacity, list):
         return faded + resized
@@ -1731,11 +1736,22 @@ def _placed_like_the_picture(
     return f"{whole}{framing.cut_filter()}{fitted(size, PLAIN, framing.at)},format=gray"
 
 
-def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
+def _part_of_movie(
+    made: Path, skipped: int, frames: int, frames_before: int, fps: float
+) -> str:
+    timed = f"setpts=N/({fps}*TB)"
+    if frames_before:
+        timed = _counted_from_the_shots_start(frames_before, f"({fps}*TB)", fps)
     return (
         f"{colour.movie_filter(made)},format=gbrap,"
-        f"trim=start_frame={skipped}:end_frame={skipped + frames},setpts=N/({fps}*TB)"
+        f"trim=start_frame={skipped}:end_frame={skipped + frames},{timed}"
     )
+
+
+# `setpts` cuts a time to whole ticks, so a part has to count from its shot's first
+# frame to cut every frame's time where the whole shot does.
+def _counted_from_the_shots_start(frames_before: int, rate: str, fps: float) -> str:
+    return f"setpts=(N+{frames_before})/{rate}-round({frames_before}/{fps}/TB)"
 
 
 def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
@@ -1851,6 +1867,7 @@ def _chain(
     inset, file = layer.inset, layer.file
     assert file.video
     frames, skipped = on.stop - on.first, on.first - layer.first
+    frames_before = _frames_on_before(on, shot_first)
     size = _drawn_size(inset, file, scene)
     crop = inset.crops.get(scene.format)
     framing = _framing(inset, file, scene, crop, size)
@@ -1871,7 +1888,7 @@ def _chain(
     if inset.paint:
         assert scene.painted
         made = scene.painted(layer, drawn, size)
-        picture = _part_of_movie(made, skipped, frames, scene.fps)
+        picture = _part_of_movie(made, skipped, frames, frames_before, scene.fps)
     elif inset.fill:
         picture = (
             f"color=s={size[0]}x{size[1]}:r={scene.fps},trim=end_frame={frames},"
@@ -1944,13 +1961,14 @@ def _chain(
     if _zooms_after_the_crop(inset, scene.frame):
         picture += _zoomed(on, scene, size, number)
         return f"{picture},{_on_shot_time(on, scene, shot_first)}", None
-    gone = _frames_it_was_on_before(on, shot_first)
-    picture += _scaled_and_faded(on, scene, gone, f"inset{number}", size)
+    picture += _scaled_and_faded(on, scene, frames_before, f"inset{number}", size)
     canvas = _canvas(on, scene)
     if canvas.needed:
         largest = _largest_picture(on, scene, box_pixels(inset, scene.frame, 1), size)
         shown = range(on.first, on.stop)
-        picture += canvas.filters(largest, shown, f"motion_inset{number}", gone)
+        picture += canvas.filters(
+            largest, shown, f"motion_inset{number}", frames_before
+        )
     picture += f",{_on_shot_time(on, scene, shot_first)}"
     return picture, shadow
 
