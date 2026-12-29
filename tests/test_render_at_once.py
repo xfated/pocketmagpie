@@ -39,6 +39,7 @@ from pocketmagpie.proxies import clips, ready_proxy
 from pocketmagpie.scan import read_video
 from pocketmagpie.state import HealthSettings, UserError, is_locked, open_folder
 
+MIB = 1024**2
 GIB = 1024**3
 SOON_SECONDS = 5
 
@@ -185,6 +186,24 @@ def test_a_ffmpeg_needs_more_for_each_film_it_opens():
     windows = render.memory_needed(clip, [opened])
 
     assert windows - render.memory_needed(clip, []) > GIB
+
+
+def test_a_ffmpeg_needs_less_for_a_small_picture_than_for_a_film_or_a_large_one():
+    clip = [(1280, 1280)]
+
+    def opened(after_movie):
+        chains = (f"movie=film{n},{after_movie}[x{n}]" for n in range(150))
+        return render.memory_needed(clip, [";".join(chains)])
+
+    held = "loop=loop=-1:size=1,settb=AVTB"
+    film = opened("crop=328:264:0:0")
+    small, large = (
+        opened(f"crop={wide}:{high}:0:0,{held}")
+        for wide, high in ((328, 264), (1280, 1280))
+    )
+    assert render.memory_needed(clip, []) + 150 * 4 * MIB < small < film
+    assert large > render.memory_needed(clip, []) + 150 * 41 * MIB
+    assert opened(held) == film
 
 
 def test_a_ffmpeg_needs_more_for_a_picture_drawn_larger_than_its_clip():

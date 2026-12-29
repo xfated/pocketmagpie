@@ -75,7 +75,9 @@ def _soft_edge(on: Canvas, cell: Cell, size: Size, fade: float) -> str:
         on.fps,
         on.cache,
     )
-    return f"{colour.movie_filter(made)},{looped_still(on.fps)},format=gray"
+    width, height = size
+    held = f"crop={width}:{height}:0:0,{looped_still(on.fps)},format=gray"
+    return f"{colour.movie_filter(made)},{held}"
 
 
 def _object_edge(

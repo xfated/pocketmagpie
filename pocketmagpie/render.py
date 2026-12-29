@@ -1428,6 +1428,11 @@ PROCESSORS_A_SHOT = 2
 PROCESSORS_A_CELL = 1
 # On 101 to 109 opened films an ffmpeg took 1.7 to 1.8 GB, on 142 to 158 it took 2.7 GB.
 BYTES_A_FILM_OPENED = 10 * 1024**2
+# One picture held, on four processors with ffmpeg 6.1: a soft edge of 330x264 took 2.8 MiB
+# and a frozen window 4 MiB. At 640x640 they took 7.3 and 11 MiB, at 1280x1280 27 and 41.
+BYTES_A_PICTURE_OPENED = 6 * 1024**2
+BYTES_A_PICTURE_PIXEL = 35
+CUT_TO_SIZE = re.compile(r"crop=(\d+):(\d+):0:0")
 
 
 def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:
@@ -1438,7 +1443,6 @@ def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) ->
         default=0,
     )
     enlarged = max(0, _pixels_named(DRAWN_SIZE, filters) - read)
-    films_opened = sum(text.count("movie=") for text in filters)
     return (
         FFMPEG_BYTES
         + BYTES_A_SOURCE_PIXEL * read
@@ -1446,8 +1450,20 @@ def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) ->
         + BYTES_A_MADE_PIXEL * made
         + BYTES_AN_AVERAGED_PIXEL * averaged * read
         + BYTES_AN_ENLARGED_PIXEL * enlarged
-        + BYTES_A_FILM_OPENED * films_opened
+        + sum(
+            _bytes_to_open(chain)
+            for text in filters
+            for chain in text.split(";")
+            if "movie=" in chain
+        )
     )
+
+
+def _bytes_to_open(chain: str) -> int:
+    pixels = _pixels_named(CUT_TO_SIZE, [chain])
+    if "loop=loop=-1:size=1" in chain and pixels:
+        return max(BYTES_A_PICTURE_OPENED, BYTES_A_PICTURE_PIXEL * pixels)
+    return BYTES_A_FILM_OPENED * chain.count("movie=")
 
 
 def _pixels_named(size: re.Pattern[str], filters: Sequence[str]) -> int:
