@@ -13,7 +13,7 @@ from pocketmagpie.effects.text import (
     Spacing,
     Words,
     Wrap,
-    still_layer,
+    layer_without_keys,
 )
 from pocketmagpie.layers import grown_text
 from pocketmagpie.mattes.base import matte, refuse_pacing
@@ -100,10 +100,10 @@ def text(
     frame = (on.width, on.height)
     if grow:
         large = grown_text.large_size(frame)
-        drawing = still_layer(words_drawn, large, on.fps, 1, on.cache)
+        drawing = layer_without_keys(words_drawn, large, on.fps, 1, on.cache)
         made = grown_text.layer(drawing, frame, on.fps, on.frames, on.pace, on.cache)
         read = "format=gray"
     else:
-        made = still_layer(words_drawn, frame, on.fps, on.frames, on.cache)
+        made = layer_without_keys(words_drawn, frame, on.fps, on.frames, on.cache)
         read = "alphaextract,format=gray"
     return f"{colour.movie_filter(made)},{read},trim=end_frame={on.frames}"

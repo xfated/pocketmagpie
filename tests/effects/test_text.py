@@ -1,4 +1,5 @@
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
 import cv2
@@ -7,7 +8,7 @@ import pytest
 from helpers import LAYER_LEVEL_STEP, LAYER_START_LEVEL
 from playwright.sync_api import sync_playwright
 
-from pocketmagpie import effects
+from pocketmagpie import effects, rolling
 from pocketmagpie.effects import text as text_effect
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.state import UserError
@@ -50,11 +51,7 @@ def test_the_page_has_only_the_settings_as_data_with_the_words_escaped(drawn):
     assert "://" not in html and "//" not in html.replace("</", "")
     assert html.count("<script") == 2 and html.count("</script>") == 2
     assert "\u2028" not in html and "<b>" not in html
-    start = html.index('type="application/json">') + len('type="application/json">')
-    assert (
-        drawing.json.loads(html[start : html.index("</script>", start)])["words"]
-        == words
-    )
+    assert page_data(html)["words"] == words
 
 
 def test_the_page_has_the_size_and_time_of_the_layer(drawn):
@@ -109,6 +106,32 @@ def test_text_too_long_for_its_effect_is_refused_with_the_seconds(tmp_path, draw
         make(on, words="ab \u00e9", piece="letter", gap=0.2)
 
 
+def test_the_time_check_counts_the_roll_of_the_rolling_pieces_only(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=31)
+    digits = {"through": "digits", "each": 0.1}
+    prices = {"words": "$20", "piece": "letter", "roll": digits}
+    with pytest.raises(UserError, match=r"2 pieces need 1\.60 s.*delay, roll"):
+        make(on, **prices, gap=0.5)
+    with pytest.raises(UserError, match=r"need 1\.10 s"):
+        make(on, **prices)
+    make(on, words="$20", piece="letter", roll={**digits, "count": 5})
+    swap = {"through": ["Hello"], "start": "first", "land": 1}
+    make(on, roll=swap)
+    with pytest.raises(UserError, match=r"need 1\.08 s"):
+        make(on, roll={**swap, "start": "empty"})
+    assert len(drawn) == 2
+
+
+@pytest.mark.parametrize(("fps", "least"), [(30, "0.13"), (24, "0.16")])
+def test_a_value_that_would_flicker_past_is_refused(tmp_path, drawn, fps, least):
+    on = effects.Canvas(WIDTH, HEIGHT, fps, 0, 3, tmp_path, 0, 100, "text")
+    fast = {"through": ["a", "b"], "rest": 0.6, "each": 0.1}
+    with pytest.raises(UserError, match=f"flicker.*each at least {least} s"):
+        make(on, roll=fast)
+    make(on, roll={**fast, "each": float(least)})
+    make(on, roll={**fast, "through": ["a"], "start": "first"})
+
+
 @pytest.fixture(scope="module")
 def chrome():
     # 1024 is the least that HyperFrames gives Chrome on a Mac with 8 GB.
@@ -137,6 +160,11 @@ def opened(chrome, frames=60, **settings):
         drawing.page(text_effect.layer_settings(checked, on), 360, 640, FPS, frames)
     )
     return page
+
+
+def page_data(html):
+    start = html.index('type="application/json">') + len('type="application/json">')
+    return drawing.json.loads(html[start : html.index("</script>", start)])
 
 
 def seek(page, time):
@@ -1132,12 +1160,108 @@ def test_a_reveal_does_not_cut_tightly_spaced_letters_as_it_comes_to_rest(
         ({"number": 3}, r"\{number\}"),
         ({"words": "{number}", "number": 3, "piece": "letter"}, "letter"),
         ({"words": "{number}", "number": 3, "curve": 90}, "curve"),
+        *(
+            ({**change, "roll": {"through": ["Yo"]}}, message)
+            for change, message in [
+                ({"words": "{number}", "number": 3}, "roll.*number"),
+                ({"curve": 90}, "roll.*curve"),
+                ({"fonts": ["DejaVu Serif"]}, "roll.*fonts"),
+                ({"one_at_a_time": True}, "roll.*one_at_a_time"),
+                ({"reveal_in": "up"}, "roll.*reveal_in"),
+                ({"in_time": 0.1, "trail": 0.1}, "roll.*in_time, trail"),
+                ({"from_x": 0.1, "from_y": 0.1}, "roll.*from_x, from_y"),
+                ({"from_scale": 2, "from_turn": 9}, "roll.*from_scale, from_turn"),
+                ({"from_blur": 0.01}, "roll.*from_blur"),
+                ({"spacing": [{"at": 0, "value": 0}]}, "roll.*keyed spacing"),
+                ({"tilt_y": 9, "depth": 0.2}, "roll.*tilt_y, depth"),
+                ({"from_tilt_x": 9, "to_tilt_y": 9}, "from_tilt_x, to_tilt_y"),
+                ({"plate": "black", "piece": "word"}, "plate"),
+                ({"words": "a b", "piece": "word", "times": [0]}, "rolls 2 pieces"),
+            ]
+        ),
+        *(
+            ({"words": "A1", "piece": "letter", "roll": roll}, message)
+            for roll, message in [
+                ({"through": ["x"], "count": 3}, "count"),
+                ({"through": ["x", ""]}, "empty"),
+                ({"through": ["x\ny"]}, "new line"),
+                ({"through": ["x", "x"]}, "twice in a row"),
+                ({"through": ["x", "A"]}, "already"),
+                ({"through": "digits", "pieces": [3]}, "no piece 3"),
+                ({"through": "digits", "pieces": [2, 2]}, "twice"),
+                ({"through": "digits", "pieces": [1]}, "Piece 1.*can't roll"),
+                ({"through": "digits", "each": 0.2, "land": 0.3}, "land.*0\\.40"),
+                ({"through": "digits", "land": 0.3, "bounce": 0.3}, "land.*0\\.32"),
+            ]
+        ),
+        ({"roll": {"through": "digits"}}, "piece letter"),
+        ({"roll": {"through": "letters"}}, "piece letter"),
+        ({"piece": "letter", "roll": {"through": "digits"}}, "Nothing"),
+        ({"words": "12", "piece": "letter", "roll": {"through": "letters"}}, "Nothing"),
     ],
 )
 def test_settings_that_do_not_go_together_are_refused(tmp_path, drawn, change, message):
     with pytest.raises(UserError, match=message):
         make(canvas(tmp_path, start=0, end=60), **change)
     assert drawn == []
+
+
+def test_a_roll_leaves_the_way_out_and_the_plate_as_they_were(tmp_path, drawn):
+    on = canvas(tmp_path, start=0, end=90)
+    roll = {"through": ["Yo"]}
+    make(on, roll=roll, plate="black", out_time=0.1, to_x=0.1, to_scale=2)
+    make(on, roll=roll, reveal_out="up", out_time=0.1, motion_fps=12)
+    make(on, roll={**roll, "land": 0.05, "start": "first"})
+
+
+def test_without_roll_the_page_and_the_saved_settings_have_nothing_new(drawn):
+    saved = effects.check("text", WORDS)
+    assert "roll" not in saved
+    on = canvas(Path())
+    whole = dict(effects.EFFECTS["text"].settings.model_validate(WORDS))
+    page = text_effect.layer_settings(whole, on)
+    assert not {"roll", "rolling", "values"} & set(page)
+    html = drawing.page(page, WIDTH, HEIGHT, FPS, 17)
+    assert drawing.ROLL_PAGE.read_text() not in html
+
+
+def test_the_page_gets_the_roll_the_rolling_pieces_and_their_values(drawn):
+    roll = {"through": "digits", "count": 3}
+    price = {**WORDS, "words": "$ 20", "piece": "letter", "roll": roll}
+    saved = effects.check("text", price)
+    assert saved["roll"]["count"] == 3 and "pieces" not in saved["roll"]
+    assert effects.check("text", saved) == saved
+    whole = dict(effects.EFFECTS["text"].settings.model_validate(price))
+    page = text_effect.layer_settings(whole, canvas(Path()))
+    assert page["rolling"] == [1, 2]
+    assert [len(values) for values in page["values"]] == [3, 3]
+    assert (page["roll"]["through"], page["roll"]["land"]) == ("digits", 0.4)
+    html = drawing.page(page, WIDTH, HEIGHT, FPS, 17)
+    assert drawing.ROLL_PAGE.read_text() in html
+    assert drawing.TILT_PAGE.read_text() not in html and "perspective" not in page_data(
+        html
+    )
+
+
+def test_rolled_values_follow_the_seed_keep_the_case_and_never_repeat():
+    for through, texts, alphabet in [
+        ("digits", ["2", ",", "0"], "0123456789"),
+        ("letters", ["a", "1", "b"], "abcdefghijklmnopqrstuvwxyz"),
+        ("letters", ["\u00c9", " ", "Z"], "ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+    ]:
+        roll = rolling.Roll(through=through, count=30)
+        assert rolling.rolling_pieces(roll, texts) == [0, 2]
+        for seed in range(20):
+            found = rolling.values_for(roll, texts, seed)
+            assert found == rolling.values_for(roll, texts, seed)
+            assert found != rolling.values_for(roll, texts, seed + 100)
+            for values, end in zip(found, texts[::2], strict=True):
+                assert len(values) == 30 and set(values) <= set(alphabet)
+                assert all(a != b for a, b in pairwise(values))
+                assert values[-1] != {"\u00c9": "E"}.get(end, end)
+    listed = rolling.Roll(through=["3", "2", "1"], pieces=[3, 1])
+    assert rolling.rolling_pieces(listed, ["a", "b", "c"]) == [0, 2]
+    assert rolling.values_for(listed, ["a", "b", "c"], 0) == [["3", "2", "1"]] * 2
 
 
 def test_a_reveal_one_way_lets_the_other_way_scale_and_turn(tmp_path, drawn):
