@@ -546,6 +546,18 @@ def test_a_band_follows_the_voice_of_another_song_that_it_shares_the_most_time_w
     ]
 
 
+def test_a_band_that_only_touches_a_voice_at_a_cut_keeps_its_own_level():
+    found = (0.3 + np.arange(60) * 0.5).tolist()
+    sources = {name: SourceSong(Path(name), name, 30, found, None) for name in "ab"}
+    cut = [
+        layer(name, found[4], found[12], at, stem=stem)
+        for name, at in (("a", 0), ("b", 8))
+        for stem in ("voice", "music")
+    ]
+    wanted = wanted_stems(plan_mix(MixPlan(layers=cut), sources))
+    assert len(wanted) == len(cut)
+
+
 def test_a_layer_without_a_voice_sings_nothing_and_drums_may_not_move_far():
     found = (0.3 + np.arange(40) * 0.5).tolist()
     sources = {name: SourceSong(Path(name), name, 30, found, None) for name in "ab"}

@@ -31,7 +31,8 @@ end is often the last note ringing. For each song, write down:
 
 Then the pair. `pmag songs match` tells how far apart they are. Its best places are often near a song's end:
 with `--leave START-END` and `--enter START-END` you ask about a stretch around the breath you chose. Its
-`leave` and `enter`, and `start` in `pmag songs over`, are first beats of bars.
+`leave` and `enter`, and nearly always `start`
+in `pmag songs over`, are first beats of bars.
 
 - **Speed.** Songs stretched by a few percent sound untouched, and by 8 % or more a singer starts to sound
   hurried or sleepy. Drums and plain chords bear more than voices. Meeting in the middle shares the harm; when
@@ -117,8 +118,8 @@ pretending.
 
 ## 4. Make two or three, and compare
 
-A stretch is split only once, so a second version that reuses the same stretches costs seconds, and new ones
-take a few minutes at most. Change the idea, not a number: who sings first, whether they overlap at all, where
+A stretch is split only once, so a second version that reuses
+the same stretches costs seconds. New ones take 3 to 5 seconds for each second of voice or band. Change the idea, not a number: who sings first, whether they overlap at all, where
 the turn is. Include one simple version. If the clever one isn't clearly better, take the simple one: nobody
 hears the effort.
 

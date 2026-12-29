@@ -350,7 +350,7 @@ def _bands_under_voices(mix: Mix) -> list[BandUnderVoice]:
         for voice in voices:
             song = mix.layers[voice].asked.song
             seconds = _shared_mix_seconds(layer, mix.layers[voice])
-            if song != layer.asked.song and seconds > 0:
+            if song != layer.asked.song and seconds >= mix.beat:
                 shared[song] = shared.get(song, 0) + seconds
         if not shared:
             continue
@@ -362,7 +362,7 @@ def _bands_under_voices(mix: Mix) -> list[BandUnderVoice]:
             for voice in voices
             if mix.layers[voice].asked.song == under
             and voice not in group.voices
-            and _shared_mix_seconds(layer, mix.layers[voice]) > 0
+            and _shared_mix_seconds(layer, mix.layers[voice]) >= mix.beat
         )
     return [
         group
@@ -571,7 +571,7 @@ def mix_levels(mix: Mix, samples: np.ndarray) -> list[dict[str, float]]:
         levels.append(
             {
                 "at_beat": number * LEVEL_BEATS,
-                "at": round(at, 2),
+                "at": round(starts, 2),
                 "level_db": round(10 * math.log10(power / whole), 1),
             }
         )
