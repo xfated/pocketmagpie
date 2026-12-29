@@ -9,7 +9,12 @@ from typer.testing import CliRunner
 from pocketmagpie import signoff
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.presets import CardBackground, CardLook, presets
+from pocketmagpie.presets import (
+    FORMATS_NEWER_THAN_SAVED_DRAFTS,
+    CardBackground,
+    CardLook,
+    presets,
+)
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render, render_inputs
 from pocketmagpie.state import FolderSettings, config, fingerprint, open_folder
@@ -76,7 +81,13 @@ def test_it_is_off_and_adds_nothing(renders):
     pmag("signoff", "--no-end-card")
     inputs = render_inputs(folder, load_revision(folder))
     without = presets(folder).model_dump(
-        exclude={"proxy", "graded_copy", "signoff", "magpie"}
+        exclude={
+            "proxy": True,
+            "graded_copy": True,
+            "signoff": True,
+            "magpie": True,
+            "formats": FORMATS_NEWER_THAN_SAVED_DRAFTS,
+        }
     )
     assert "signoff" not in inputs
     assert inputs["presets"] == fingerprint(without)

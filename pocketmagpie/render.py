@@ -219,6 +219,8 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     cells = [cell for each in cut.collages for cell in each.cells]
     blends = [use.settings.get("blend") for use in drawn]
     blends += [inset.blend for inset in cut.insets]
+    shown_formats = cut.settings.formats or found.defaults.formats
+    unrendered = unrendered_parts(found, shown_formats)
     return {
         "revision": fingerprint(cut.fingerprinted()),
         recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
@@ -230,7 +232,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **used_versions(cut.clips),
         **moves.used_versions([use for each in used for use in each.moves]),
         "presets": fingerprint(
-            found.model_dump(exclude={"proxy", "graded_copy", *unrendered_parts(found)})
+            found.model_dump(exclude={"proxy": True, "graded_copy": True, **unrendered})
         ),
         recipes.CLIPS_KEY: fingerprint(
             [

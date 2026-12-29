@@ -26,7 +26,7 @@ from pocketmagpie.assemble import (
     revision_path,
 )
 from pocketmagpie.collage import Cell
-from pocketmagpie.effects import Use, magpie
+from pocketmagpie.effects import magpie
 from pocketmagpie.insets import Inset
 from pocketmagpie.presets import h264, presets, unrendered_parts
 from pocketmagpie.proxies import clips, proxies_step, proxy_options, proxy_path
@@ -625,11 +625,12 @@ def describes(folder: Folder, video: Path) -> bool:
     return path.exists() and Recipe.load(path).video.sha256 == full_hash(folder, video)
 
 
-def _recorded_presets(folder: Folder, uses: list[Use]) -> dict[str, Any]:
+def _recorded_presets(folder: Folder, cut: Revision) -> dict[str, Any]:
     found = presets(folder)
-    excluded = unrendered_parts(found)
-    if any(use.effect == magpie.NAME for use in magpie.shown_uses(uses, found)):
-        excluded -= {magpie.NAME}
+    excluded = unrendered_parts(found, cut.settings.formats or found.defaults.formats)
+    shown = magpie.shown_uses(cut.effects, found)
+    if any(use.effect == magpie.NAME for use in shown):
+        del excluded[magpie.NAME]
     return found.model_dump(mode="json", exclude=excluded)
 
 
@@ -656,7 +657,7 @@ def write(
         inputs=_inputs(folder, cut, final),
         steps=recipe_steps(folder, cut, made),
         revision=cut.model_dump(mode="json", by_alias=True),
-        presets=_recorded_presets(folder, cut.effects),
+        presets=_recorded_presets(folder, cut),
         render_fingerprints=fingerprints,
         environment=where,
         packages=packages(),
@@ -794,7 +795,7 @@ def differences(a: Recipe, b: Recipe) -> list[Difference]:
 
 
 def preset_differences(folder: Folder, recipe: Recipe) -> list[Difference]:
-    now = _recorded_presets(folder, recipe.cut().effects)
+    now = _recorded_presets(folder, recipe.cut())
     return _compare(_flat({"presets": recipe.presets}), _flat({"presets": now}))
 
 

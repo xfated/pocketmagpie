@@ -16,7 +16,7 @@ from pocketmagpie.effects.magpie import Flights, planned
 from pocketmagpie.layers import magpie as drawing
 from pocketmagpie.layers import magpie_motion as motion
 from pocketmagpie.layers.magpie_assets import Bird, bird
-from pocketmagpie.presets import config, presets
+from pocketmagpie.presets import FORMATS_NEWER_THAN_SAVED_DRAFTS, config, presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_inputs
 from pocketmagpie.scan import scan
@@ -390,7 +390,13 @@ def test_it_is_off_and_the_switch_leaves_a_video_without_one_as_it_is(folder):
     pmag("magpie", "--hide")
     assert inputs(folder) == before
     without = presets(folder).model_dump(
-        exclude={"proxy", "graded_copy", "signoff", "magpie"}
+        exclude={
+            "proxy": True,
+            "graded_copy": True,
+            "signoff": True,
+            "magpie": True,
+            "formats": FORMATS_NEWER_THAN_SAVED_DRAFTS,
+        }
     )
     assert before["presets"] == fingerprint(without)
 

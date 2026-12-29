@@ -183,8 +183,19 @@ class Presets(State):
     magpie: HiddenMagpie
 
 
-def unrendered_parts(found: Presets) -> set[str]:
-    return {"magpie"} if found.signoff.end_card else {"magpie", "signoff"}
+# Saved drafts hold a fingerprint of the presets. These formats came later, so they count
+# only in a video that uses them: otherwise every draft saved before would look out of date.
+FORMATS_NEWER_THAN_SAVED_DRAFTS = frozenset(
+    {"portrait_3x4", "portrait_2x3", "landscape_3x2", "landscape_4x3", "cinema_21x9"}
+)
+
+
+def unrendered_parts(found: Presets, shown_formats: list[str]) -> dict[str, Any]:
+    unused = FORMATS_NEWER_THAN_SAVED_DRAFTS.difference(shown_formats)
+    parts: dict[str, Any] = {"magpie": True, "formats": set(unused)}
+    if not found.signoff.end_card:
+        parts["signoff"] = True
+    return parts
 
 
 def _built_in(name: str) -> dict[str, Any]:
