@@ -268,6 +268,25 @@ def page_size_and_frames(work, fps):
     return int(wide), int(high), round(float(length) * float(fps))
 
 
+def picture_size(path):
+    probe = ["-show_entries", "stream=width,height", "-of", "csv=p=0:s=x"]
+    return (
+        run_tool("ffprobe", "-select_streams", "v:0", *probe, Path(path))
+        .decode()
+        .strip()
+    )
+
+
+def frames_in(video):
+    raw = run_tool(
+        "ffprobe",
+        *("-v", "error", "-count_frames", "-select_streams", "v:0"),
+        *("-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"),
+        video,
+    )
+    return int(raw.split()[0])
+
+
 def stand_in_layer(drawn):
     def draw(work, fps, engine):
         wide, high, frames = page_size_and_frames(work, fps)

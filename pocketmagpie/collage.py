@@ -54,10 +54,12 @@ LONGEST_CELL_EDGE_TO_ENCODE = 4096
 VERSION = 2
 SCALE = Keyed(0.1, 4)
 MIDDLE = (0.5, 0.5)
-# A film's encoder loses detail that one lossless picture keeps. On noisy 12 megapixel photos
-# in 1280 px drafts, frames differed from the film's by 57.8 dB with windows of a quarter of
-# the frame, by 54.9 with a half and by 50.7 with the whole. At least 55 counts as the same.
-LARGEST_PICTURE_OF_THE_FRAME = 0.25
+# A film's encoder loses detail that one lossless picture keeps, and what the windows lose
+# adds up in the frame. On 720x1280 drafts full of 12 megapixel photos of pure noise, the worst
+# case, frames of films of 1 s differed by 52.7 dB with windows of a quarter of the frame, 55.0
+# with an eighth, 56.7 to 58.1 with a tenth, and 54.9 with ten strips as tall as the frame. The
+# films of 0.2 s are coarser, and differed by 52.5 with a tenth. At least 55 counts as the same.
+ONE_PICTURE_UP_TO_SHARE_OF_FRAME = 0.1
 # Clear pixels round a moving cell, for `perspective` to blend its edges with.
 CLEAR_EDGE = 2
 
@@ -320,7 +322,7 @@ def _share_of_the_frame(collage: Collage, cell: Cell) -> float:
 def is_one_picture(collage: Collage, cell: Cell, fps: float) -> bool:
     largest = largest_scale(collage, cell, fps)
     share = _share_of_the_frame(collage, cell) * largest**2
-    return cell.freeze and share <= LARGEST_PICTURE_OF_THE_FRAME + ROUNDING_NOISE
+    return cell.freeze and share <= ONE_PICTURE_UP_TO_SHARE_OF_FRAME + ROUNDING_NOISE
 
 
 def too_big_to_make(made: Pixels, frame: tuple[int, int]) -> bool:

@@ -6,7 +6,7 @@ import tempfile
 import wave
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import (
     AbstractContextManager,
     contextmanager,
@@ -14,12 +14,12 @@ from contextlib import (
     suppress,
 )
 from contextvars import ContextVar, copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from threading import Event, Lock, Semaphore
+from threading import BoundedSemaphore, Event, Lock, Semaphore
 from typing import NamedTuple
 
 import numpy as np
@@ -2271,6 +2271,9 @@ class Shoot:
     uses: list[effects.Use]
     layers: list[compose.Layer]
     readings: list[Reading]
+    cell_turns: BoundedSemaphore = field(
+        default_factory=lambda: BoundedSemaphore(processors_of_this_machine())
+    )
 
     def looks_back(self, frame: int) -> bool:
         return any(
@@ -2513,20 +2516,16 @@ class Shoot:
                 )
             ]
             showing.append((number, each, whole, places))
-        movies = iter(
-            self._make_cells_at_once(
-                [
-                    (each, each.cells[place])
-                    for _, each, _, places in showing
-                    for place, _ in places
-                ]
-            )
+        self._make_cells_at_once(
+            [
+                (each, each.cells[place])
+                for _, each, _, places in showing
+                for place, _ in places
+            ]
         )
         chains = []
         for number, each, whole, places in showing:
-            cells = [
-                self._laid_cell(on, each, place, next(movies)) for place, on in places
-            ]
+            cells = [self._laid_cell(on, each, place) for place, on in places]
             laid: list[str] = []
             if each.background:
                 background = collage.background_chain(
@@ -2586,32 +2585,18 @@ class Shoot:
 
     def _make_cells_at_once(
         self, cells: Sequence[tuple[collage.Collage, collage.Cell]]
-    ) -> list[Path]:
-        stopped = tools.stop.get() or Event()
-        outer_stop = tools.stop.set(stopped)
-        try:
-            with ThreadPoolExecutor(processors_of_this_machine()) as threads:
-                making = [
-                    threads.submit(copy_context().run, self.cell, shown, cell)
-                    for shown, cell in cells
-                ]
-                try:
-                    for each in as_completed(making):
-                        each.result()
-                except BaseException as error:
-                    if not isinstance(error, Exception):
-                        stopped.set()
-                    threads.shutdown(cancel_futures=True)
-                    raise
-        finally:
-            tools.stop.reset(outer_stop)
-        return [each.result() for each in making]
+    ) -> None:
+        def make(shown: collage.Collage, cell: collage.Cell) -> None:
+            with self.cell_turns:
+                self.cell(shown, cell)
 
-    def _laid_cell(
-        self, on: effects.Canvas, shown: collage.Collage, place: int, movie: Path
-    ) -> str:
+        threads = processors_of_this_machine() if budget_in_use.get() else 1
+        tools.run_at_once([partial(make, *each) for each in cells], threads)
+
+    def _laid_cell(self, on: effects.Canvas, shown: collage.Collage, place: int) -> str:
         cell, fps = shown.cells[place], self.style.fps
         box = collage.cell_pixels(shown, cell, self.size)
+        movie = self.cell(shown, cell)
         is_picture = collage.is_one_picture(shown, cell, fps)
         if not collage.is_scaled(shown) and not cell.turn:
             drawn = collage.drawn_on_cell(on, shown, place, 1)

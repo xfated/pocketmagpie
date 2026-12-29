@@ -1,12 +1,15 @@
 import json
 import shutil
 
+import numpy as np
 import pytest
-from helpers import ffmpeg, prepare_two_shots
-from same_windows import assert_same_windows, closeness, drawn
+from helpers import ffmpeg, prepare_two_shots, save_fake_cutouts
+from same_windows import assert_as_close, assert_same_windows, drawn
 
+from pocketmagpie import collage
+from pocketmagpie.cutouts import Of, rounded
 from pocketmagpie.proxies import make_proxies
-from pocketmagpie.scan import scan
+from pocketmagpie.scan import library, scan
 from pocketmagpie.state import FolderSettings, open_folder
 
 FPS = 30
@@ -14,6 +17,21 @@ LONG_EDGE = 640
 CLIPS = {"a_test": "testsrc2", "b_mandel": "mandelbrot"}
 PHOTOS = {"c_photo": "testsrc", "d_photo": "mandelbrot"}
 TEST, MANDEL, BARS, ZOOM = "c001", "c002", "c003", "c004"
+CLIP_SHAPE = (360, 640)
+THING = {"at": (0.5, 0.5)}
+
+
+def middle_oval(number):
+    high, wide = CLIP_SHAPE
+    down, across = np.mgrid[:high, :wide]
+    x, y = (across - wide / 2) / (wide / 4), (down - high / 2) / (high / 3)
+    return x**2 + y**2 < 1
+
+
+def cut_out_a_thing(folder, clip, start, end):
+    save_fake_cutouts(
+        folder, clip, start, end, Of.things, THING["at"], CLIP_SHAPE, middle_oval
+    )
 
 
 @pytest.fixture(scope="module")
@@ -39,6 +57,8 @@ def trip(shared_template):
             patch.setattr("pocketmagpie.presets.HARDWARE", False)
             make_proxies(folder)
             prepare_two_shots(made)
+        cut_out_a_thing(folder, TEST, 0, rounded(1 / FPS))
+        cut_out_a_thing(folder, TEST, 0, 1.4)
 
     return shared_template("cell_pictures", build)
 
@@ -110,6 +130,33 @@ STILL_WINDOWS = {
         ),
         {**collage_of(window(BARS, 0.5, 0.5)), "background": None, "grows": 0.2},
     ),
+    "a_cell_of_an_object": edit(
+        collage_of(
+            window(TEST, 0.3, 0.3, object=THING),
+            window(BARS, 0.7, 0.7),
+        )
+    ),
+    "a_cell_that_opens": edit(
+        collage_of(
+            window(BARS, 0.3, 0.3),
+            window(ZOOM, 0.7, 0.3),
+            window(TEST, 0.5, 0.7, freeze=False),
+            to=0.5,
+            opens={"cell": 1, "from": 0.2},
+        )
+    ),
+    "windows_behind_an_object": json.dumps(
+        {
+            "clips": [{"clip": TEST, "in": 0, "until": 1.4}],
+            "collages": [
+                collage_of(
+                    window(BARS, 0.35, 0.4),
+                    window(ZOOM, 0.65, 0.6),
+                    behind=THING,
+                )
+            ],
+        }
+    ),
 }
 
 
@@ -146,4 +193,60 @@ def test_a_planted_fault_is_caught(folder, monkeypatch, tmp_path, fault):
     faulty = edit(collage_of(*FAULTS[fault]))
     new = drawn(folder.root, tmp_path / "new", faulty, monkeypatch)
     with pytest.raises(AssertionError, match="window brightness"):
-        closeness(main, new)
+        assert_as_close(main, new)
+
+
+NOISY_PHOTOS = 10
+
+
+@pytest.fixture(scope="module")
+def noisy_trip(shared_template):
+    def build(made):
+        ffmpeg(
+            *("-f", "lavfi", "-i", f"testsrc2=s=640x360:r={FPS}", "-t", "3"),
+            *("-pix_fmt", "yuv420p", made / "a_test.mp4"),
+        )
+        ffmpeg(
+            *("-f", "lavfi", "-i", f"mandelbrot=s=640x360:r={FPS}", "-t", "3"),
+            *("-pix_fmt", "yuv420p", made / "b_mandel.mp4"),
+        )
+        for number in range(NOISY_PHOTOS):
+            noise = f"noise=alls=80:all_seed={number},scale=4032:3024"
+            ffmpeg(
+                *("-f", "lavfi", "-i", "color=gray:s=1008x756"),
+                *("-vf", noise, "-frames:v", "1", "-q:v", "3"),
+                made / f"photo{number}.jpg",
+            )
+        folder = open_folder(made)
+        scan(folder)
+        FolderSettings(presets={"draft": {"long_edge": 1280}}).save(
+            folder.state / "folder.json"
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            make_proxies(folder)
+            prepare_two_shots(made)
+
+    return shared_template("noisy_cell_pictures", build)
+
+
+def test_a_frame_full_of_the_largest_pictures_looks_as_it_did(
+    noisy_trip, tmp_path, monkeypatch
+):
+    folder = open_folder(shutil.copytree(noisy_trip, tmp_path / "Trip"))
+    photos = [each for each in library(folder).files if each.path.endswith(".jpg")]
+    width = 2 * collage.ONE_PICTURE_UP_TO_SHARE_OF_FRAME
+    across = round(1 / width)
+    cells = [
+        window(
+            photos[row * across + column].clip,
+            (column + 0.5) * width,
+            0.25 + row / 2,
+            width=width,
+            height=0.5,
+        )
+        for row in range(2)
+        for column in range(across)
+    ]
+    full = collage_of(*cells, background=None)
+    assert_same_windows(folder, edit(full), monkeypatch, tmp_path)

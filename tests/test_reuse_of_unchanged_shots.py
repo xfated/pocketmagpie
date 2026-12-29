@@ -5,7 +5,13 @@ from typing import Any
 import numpy as np
 import pytest
 from contracts import checks
-from helpers import build_two_shots, ffmpeg, pmag, save_fake_cutouts
+from helpers import (
+    build_two_shots,
+    ffmpeg,
+    frames_in,
+    pmag,
+    save_fake_cutouts,
+)
 
 from pocketmagpie import cutouts, effects, keys, maps, render
 from pocketmagpie.cutouts import Of
@@ -13,7 +19,7 @@ from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import FolderSettings, open_folder
-from pocketmagpie.tools import ToolError, run_tool
+from pocketmagpie.tools import ToolError
 
 FPS = 30
 LONG_EDGE = 128
@@ -50,16 +56,6 @@ def folder(tmp_path, trip):
 
 def segments(folder):
     return set((folder.state / "cache/segments").glob("*.mp4"))
-
-
-def frames_in(video):
-    raw = run_tool(
-        "ffprobe",
-        *("-v", "error", "-count_frames", "-select_streams", "v:0"),
-        *("-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"),
-        video,
-    )
-    return int(raw.split()[0])
 
 
 def reel(shorter_first_shot=0.0, *, then=None, effects_=(), collages=()):

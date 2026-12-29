@@ -3,13 +3,11 @@ import os
 import sys
 import tempfile
 from collections.abc import Iterable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import copy_context
+from functools import partial
 from itertools import count, groupby, islice, pairwise
 from math import ceil
 from pathlib import Path
-from threading import Event
 from typing import Literal, NamedTuple
 
 import cv2
@@ -362,22 +360,9 @@ class LookedAt(NamedTuple):
 
 
 def _look_at_all(folder: Folder, files: list[File], scratch: Path) -> list[LookedAt]:
-    stopped = tools.stop.get() or Event()
-    outer_stop = tools.stop.set(stopped)
-    with ThreadPoolExecutor(CLIPS_READ_AT_ONCE) as threads:
-        try:
-            looking = [
-                threads.submit(copy_context().run, _look, folder, file, scratch)
-                for file in files
-            ]
-            return [look.result() for look in looking]
-        except BaseException as error:
-            if not isinstance(error, Exception):
-                stopped.set()
-            threads.shutdown(cancel_futures=True)
-            raise
-        finally:
-            tools.stop.reset(outer_stop)
+    return tools.run_at_once(
+        [partial(_look, folder, file, scratch) for file in files], CLIPS_READ_AT_ONCE
+    )
 
 
 def _look(folder: Folder, file: File, scratch: Path) -> LookedAt:

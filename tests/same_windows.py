@@ -1,10 +1,11 @@
 import shutil
 from collections.abc import Iterator
+from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
-from helpers import pmag
+from helpers import picture_size, pmag
 from numpy.typing import NDArray
 
 from pocketmagpie import collage, render
@@ -59,7 +60,8 @@ def drawn(root: Path, into: Path, edit: str, patch, *, draw_as=None) -> Drawing:
         folder = open_folder(copy)
         pmag("build", edit)
         [video] = pmag("render", "--draft")["files"]
-        width, height = _size(Path(video))
+        width, height = map(int, picture_size(video).split("x"))
+        fps = _frame_rate(Path(video))
         raw = run_tool(
             "ffmpeg",
             *("-i", Path(video), "-fps_mode", "passthrough"),
@@ -70,22 +72,21 @@ def drawn(root: Path, into: Path, edit: str, patch, *, draw_as=None) -> Drawing:
     return Drawing(
         frames[:, :height],
         frames[:, height:],
-        list(_windows(cut, (width, height), len(frames))),
+        list(_windows(cut, (width, height), len(frames), fps)),
         sum(len(each.cells) for each in cut.collages),
     )
 
 
-def _size(video: Path) -> tuple[int, int]:
+def _frame_rate(video: Path) -> float:
     stated = run_tool(
         "ffprobe",
-        *("-select_streams", "v", "-show_entries", "stream=width,height"),
+        *("-select_streams", "v", "-show_entries", "stream=r_frame_rate"),
         *("-of", "csv=p=0", video),
     )
-    width, height = stated.decode().strip().split(",")
-    return int(width), int(height)
+    return float(Fraction(stated.decode().strip().rstrip(",")))
 
 
-def _windows(cut, size, frames: int, fps: float = 30) -> Iterator[Window]:
+def _windows(cut, size, frames: int, fps: float) -> Iterator[Window]:
     width, height = size
     for number, each in enumerate(cut.collages):
         for place, cell in enumerate(each.cells):
@@ -131,13 +132,7 @@ def _brightness_of(drawing: Drawing, window: Window) -> NDArray[np.uint8]:
     return frame[window.top : window.bottom, window.left : window.right]
 
 
-class Closeness(NamedTuple):
-    window_brightness: float
-    window_colour: float
-    frame: float
-
-
-def closeness(main: Drawing, new: Drawing) -> Closeness:
+def assert_as_close(main: Drawing, new: Drawing) -> None:
     assert main.brightness.shape == new.brightness.shape, "the frame count changed"
     worst: dict[str, tuple[float, str]] = {}
 
@@ -165,7 +160,6 @@ def closeness(main: Drawing, new: Drawing) -> Closeness:
         if worst[kind][0] < least
     ]
     assert not missed, "; ".join(missed)
-    return Closeness(*(worst[kind][0] for kind in limits))
 
 
 def assert_every_window_compared(drawing: Drawing) -> None:
@@ -173,8 +167,8 @@ def assert_every_window_compared(drawing: Drawing) -> None:
     assert len(seen) == drawing.cells, "a window was never compared"
 
 
-def assert_same_windows(folder, edit: str, patch, into: Path) -> Closeness:
+def assert_same_windows(folder, edit: str, patch, into: Path) -> None:
     main = drawn(folder.root, into / "main", edit, patch, draw_as=as_films)
     new = drawn(folder.root, into / "new", edit, patch)
     assert_every_window_compared(main)
-    return closeness(main, new)
+    assert_as_close(main, new)
