@@ -486,6 +486,17 @@ def test_plans_are_kept_and_a_pitch_names_one(folder):
     assert pmag("pitch", "show", made["id"])["plan"] == 1
 
 
+def test_a_short_film_is_planned_only_once_its_story_is_agreed(folder):
+    pmag("brief", "set", "--director", "movie")
+    assert "pmag brief set --story" in fails("plan", "save", "The road home")
+    assert "pmag brief set --story" in fails("pitch", "add", json.dumps(pitch()))
+    pmag("brief", "set", "--story", "The road home. Two friends find the sea.")
+    planner_sees = pmag("highlights")["brief"]
+    assert planner_sees["story"] == "The road home. Two friends find the sea."
+    assert pmag("plan", "save", "The road home")["id"] == 1
+    assert pmag("pitch", "add", json.dumps(pitch()))["id"] == 1
+
+
 def measured(looks_of, length):
     scores = ScoresOfEachSecond(
         by_file={

@@ -14,7 +14,8 @@ How many paths there are is the user's choice for each project, and is asked wit
 
 ## 1. One plan for each path
 
-- The brief is confirmed, the clips are studied, and the song, length and format are set.
+- The brief is confirmed, the clips are studied, and the song, length and format are set. When its `director` is `movie`, the user has agreed to
+  the story too (the movie skill's story.md).
 - Start one `planner`, or `editing-planner` when the brief's `director` is `editing_first`, or `movie-planner` when it is `movie`, for each path, one after the other (pitch, section 1). Each path can follow an
   inspiration video more or less closely: tell the planner how closely its own does.
 

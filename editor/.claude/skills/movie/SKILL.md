@@ -7,14 +7,20 @@ description: The way from plan to finished draft for a short film or a music vid
 
 The other skills still say how to do each step. This one says what changes when the brief's `director` is `movie`: a short film or a music video that has to be engaging and catchy.
 
-## 1. Plan
+## 1. The story, agreed
+
+Before any plan, agree on the story with the user: [story.md](story.md). It is asked in one pass too. Nothing is planned or built until they
+have said yes to it and it is saved in the brief.
+
+## 2. Plan
 
 - Read the visual idea that returns first: you can describe it in one sentence, and it grows each time. Then the form in the `movie-planner`'s plan: its rushes and rests, how many pictures each holds, its look and its material. When it could be drawn as a
-  row of about equal shots, or when most of its joins are cuts between two rests, have the plan made again before anything is built, unless
+  row of about equal shots, or when most of its joins are cuts between two rests, viewers will see joined clips, so have the plan made again before anything is built, unless
   the request or the example wants such a film and the plan says what else carries most of its length.
-- Then read what opens and what answers. When the plan has both and you can't see them in the clips, have it made again too.
+- Then read how it tells the agreed story: its beginning, its turn and its end. When you can't see one of them in the clips, or the plan tells
+  another story, have it made again too.
 
-## 2. Match it to the tools
+## 3. Match it to the tools
 
 - Go through the main moves with the pitch skill, section 2. A move means something in this film, so choose what makes it by
   that meaning, not by its name.
@@ -22,7 +28,7 @@ The other skills still say how to do each step. This one says what changes when 
 - In the pitch, `idea` holds the film in one sentence, and the `link` of a shot what its join carries over. A storyboard holds at most 48 shots. When the plan has more pictures, give
   every rest its own line and each rush a few of its pictures, and say in `see` how many it has. Build all of them from the plan.
 
-## 3. Build in the order of what matters
+## 4. Build in the order of what matters
 
 1. The whole form at once, rough: every rush with all of its pictures and every rest, at their planned times, in the planned look.
 2. The material, first in one rush, or where the plan wants it most. Make it as rich, as large and as changeable as the plan says, then carry it through the rest.
@@ -36,13 +42,13 @@ around the head, unless the plan wants it to enter, leave or be seen in part. If
 
 Before any hard move, bring the shots into the light that the plan describes, as far from the camera's own colours as it says: match the grades on `pmag contact-sheet --grade`, add
 the look, then compare all shots on `pmag frames --edit --count 48`, and each fast run with its own `--start` and `--end`. Correct those that fall out without a reason in the plan, then check that skin, the darks and the bright parts are as the plan describes them. Where it says nothing, skin looks
-alive, the darks keep their shapes and the bright parts aren't burnt. Never weaken the look of the whole film to save one shot: correct that shot. A join looks right or wrong only in its final light.
+alive, the darks keep their shapes and the bright parts aren't burnt. When one shot falls out, correct that shot: weakening the look for its sake costs the whole film. A join looks right or wrong only in its final light.
 
 When a stretch of rests doesn't hold, change the shot, its length or its place before you add an effect.
 
 When parts are built apart, put them together by their times in the video. Look at every frame around each seam for a repeat, a gap or a change of colour.
 
-## 4. Check
+## 5. Check
 
 judge-draft, with these differences:
 
@@ -57,12 +63,12 @@ judge-draft, with these differences:
 - Ask yourself, without the plan: what did I wonder, and when was I answered? Then check that every question the plan opens has its answer on
   screen, for as long as it was given.
 
-## 5. The last look
+## 6. The last look
 
 Start a `movie-reviewer` when judge-draft would start a `reviewer`. Give it only this:
 
 - the user's own words;
-- the goal, which is the second line of the plan;
+- the story they agreed to, and the goal, which is the second line of the plan;
 - the time and the name of each main move, as the user's comments or taste notes changed it, without what it means or why it is there;
 - the name of the example, if the brief has one, with its `follow`, and the workflow's id when you work with `--workflow`.
 

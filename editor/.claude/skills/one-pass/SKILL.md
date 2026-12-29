@@ -7,7 +7,8 @@ description: How to direct a whole video alone and improve it until it holds. Us
 
 The user gives a brief, a vibe and a song, and sees nothing until the video is good. Their
 request is the yes to the brief and to your choice of pitch. The other skills still say how to
-do each step; this one says what changes:
+do each step; this one says what changes. One thing stays theirs: when the brief's `director` is `movie`, they agree to the story before you
+plan or build (the movie skill's story.md). Say so in your first message, and stop there until they have.
 
 - Where another skill asks the user to choose, choose yourself and say so when you show the
   video. Make no variants.
@@ -25,7 +26,7 @@ do each step; this one says what changes:
   vibe, pacing, look or taste note), and save it with
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
   Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
-  their message doesn't support, with `""` (`--paths 0 --director story_first`).
+  their message doesn't support, with `""` (`--paths 0 --director story_first --story ""`).
 - Send one message with the brief and each thing you assumed, and go on in the same turn.
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done. When you ask about the song, offer 3 (suggest-songs).
@@ -38,7 +39,7 @@ do each step; this one says what changes:
 - Study the clips as always. When the video model is still watching, keep waiting for it as
   study-clips says.
 - Have one plan made by the `planner`, or by the `editing-planner` when the brief says `editing_first` or the `movie-planner` when it says `movie` (movie), match it to the tools and write it as one pitch (pitch,
-  sections 1 to 3). Choose it with `pmag pitch choose <id>`.
+  sections 1 to 3). With `movie`, the story is agreed first. Choose it with `pmag pitch choose <id>`.
 - Say in one line what the video is for and what its star is, and go on.
 
 ## 3. Build, then improve it in rounds

@@ -15,7 +15,7 @@ from pocketmagpie.comments import sorted_since
 from pocketmagpie.hard_moves import MAX_STILLS
 from pocketmagpie.looks import checked
 from pocketmagpie.moments import Footage, checked_since, footage
-from pocketmagpie.notes import checked_text
+from pocketmagpie.notes import checked_text, require_agreed_story
 from pocketmagpie.plans import require_plan
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.proxies import clips, left_out_problem
@@ -383,6 +383,7 @@ def plain_run_line(shots: list[ShotNumber]) -> str:
 def add_pitch(
     folder: Folder, text: str, revising: int | None = None, changes: str = ""
 ) -> tuple[Pitch, Path]:
+    require_agreed_story(folder)
     draft = _parse(text)
     _check(folder, draft, {each.id for each in pitches(folder)})
     with _changed(folder) as kept:

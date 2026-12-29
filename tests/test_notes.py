@@ -175,6 +175,7 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
         "from_reference": "",
         "follow": None,
         "director": "story_first",
+        "story": "",
         "paths": 0,
         "one_pass": False,
         "at": None,
@@ -266,6 +267,15 @@ def test_the_brief_keeps_how_many_paths_to_explore(folder):
 def test_the_brief_keeps_the_director_that_was_chosen(folder, director):
     assert brief_json("set", "--director", director)["director"] == director
     assert brief_json("set", "--mood", "calm")["director"] == director
+
+
+def test_the_brief_keeps_the_story_the_owner_agreed_to(folder):
+    longest = "The long way home. ".ljust(1000, "a")
+    assert brief_json()["story"] == ""
+    assert brief_json("set", "--story", longest)["story"] == longest
+    assert pmag("brief", "set", "--story", longest + "a").exit_code == 1
+    assert brief_json("set", "--mood", "warm")["story"] == longest
+    assert brief_json("set", "--story", "")["story"] == ""
 
 
 def test_how_closely_to_follow_belongs_to_one_reference(folder):

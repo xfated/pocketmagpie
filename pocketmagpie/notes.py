@@ -22,6 +22,7 @@ from pocketmagpie.state import (
 
 NOTE_LENGTH = 1500
 BRIEF_FIELD_LENGTH = 500
+STORY_LENGTH = 1000
 BRIEF_PEOPLE = 20
 BRIEF_NAME_LENGTH = 80
 
@@ -202,8 +203,9 @@ def set_brief(folder: Folder, changes: dict[str, str | int | list[str]]) -> Brie
                 raise UserError(f"A brief has at most {BRIEF_PEOPLE} people.")
             checked[field] = _names(value)
         else:
+            longest = STORY_LENGTH if field == "story" else BRIEF_FIELD_LENGTH
             checked[field] = checked_text(
-                value, BRIEF_FIELD_LENGTH, f"The {field.replace('_', ' ')}"
+                value, longest, f"The {field.replace('_', ' ')}"
             )
     stamp = {"actor": actor(), "at": datetime.now().astimezone()}
     with locked(folder.state / "stamps/brief.lock"):
@@ -213,3 +215,13 @@ def set_brief(folder: Folder, changes: dict[str, str | int | list[str]]) -> Brie
         made = saved.model_copy(update=checked | stamp)
         made.save(folder.artifacts / "brief.json")
     return made
+
+
+def require_agreed_story(folder: Folder) -> None:
+    agreed = brief(folder)
+    if agreed.director is Director.movie and not agreed.story:
+        raise UserError(
+            "A short film or music video is planned and built only once its story is "
+            "agreed. Fix: propose stories (the movie skill's story.md), and after the "
+            "owner's yes, pmag brief set --story"
+        )

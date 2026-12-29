@@ -145,6 +145,9 @@ Claude plans each video in one of three ways. Say which you want, or Claude asks
 | Good for | memories, people, real moments | showing off a trip with an edit that people watch twice | a catchy video that people watch to the end, even without sound |
 | Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people | many different clips. A song with quiet parts and a lift helps |
 
+For a short film or music video, Claude first offers you three stories that your clips can show, such as the day as it was, a couple from
+first love to marriage, or a tale everybody knows. You pick one and change it together, and Claude builds only once you both like it.
+
 Story first is what you get when you don't choose. "Editing first" learns most from videos you like, so
 add one or two.
 

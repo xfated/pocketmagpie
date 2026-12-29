@@ -7782,6 +7782,14 @@ def set_brief_(
             "short film or music video of it.",
         ),
     ] = None,
+    story: Annotated[
+        str | None,
+        typer.Option(
+            help="The story the owner said yes to: its title, then what happens, in a "
+            "few sentences. Only on their own yes. With the `movie` director, no plan, "
+            "pitch or edit is saved without it.",
+        ),
+    ] = None,
     paths: Annotated[
         int | None,
         typer.Option(
@@ -7819,6 +7827,7 @@ def set_brief_(
         "from_reference": from_reference,
         "follow": follow,
         "director": director,
+        "story": story,
         "paths": paths,
         "one_pass": one_pass,
     }
