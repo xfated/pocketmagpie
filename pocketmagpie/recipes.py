@@ -627,7 +627,7 @@ def describes(folder: Folder, video: Path) -> bool:
 
 def _recorded_presets(folder: Folder, cut: Revision) -> dict[str, Any]:
     found = presets(folder)
-    excluded = unrendered_parts(found, cut.settings.formats or found.defaults.formats)
+    excluded = unrendered_parts(found, cut.settings.formats)
     shown = magpie.shown_uses(cut.effects, found)
     if any(use.effect == magpie.NAME for use in shown):
         del excluded[magpie.NAME]

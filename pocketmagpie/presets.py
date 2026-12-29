@@ -190,9 +190,14 @@ FORMATS_NEWER_THAN_SAVED_DRAFTS = frozenset(
 )
 
 
-def unrendered_parts(found: Presets, shown_formats: list[str]) -> dict[str, Any]:
-    unused = FORMATS_NEWER_THAN_SAVED_DRAFTS.difference(shown_formats)
-    parts: dict[str, Any] = {"magpie": True, "formats": set(unused)}
+def unrendered_parts(
+    found: Presets, chosen_formats: list[str] | None
+) -> dict[str, Any]:
+    used = chosen_formats or found.defaults.formats
+    parts: dict[str, Any] = {
+        "magpie": True,
+        "formats": FORMATS_NEWER_THAN_SAVED_DRAFTS.difference(used),
+    }
     if not found.signoff.end_card:
         parts["signoff"] = True
     return parts
