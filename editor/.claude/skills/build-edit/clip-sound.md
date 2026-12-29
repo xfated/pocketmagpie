@@ -26,19 +26,21 @@
   roar, leave that shot's sound out.
   `wind` alone can be worth keeping. `wind` in the same seconds as `wind_noise` is the
   microphone.
-- `mix` is `{"song_volume": ..., "song_muffled": ..., "duck": {...}}`. `song_volume` is the song's level in dB
-  (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by hand
-  for a line of speech, or to -60 for silence. The finished video is made louder as a whole, so
-  silence stays silent, and a quiet clip heard alone stays quiet: raise its `sound`. `duck` is
-  `{"threshold", "ratio", "attack", "release", "lead"}` and lowers the song by itself while the
-  clips' own sound, or a placed sound with `"voice": true`, is loud. It follows loudness only,
-  so wind ducks the song as much as speech does: on a windy shot, lower `song_volume` with keys
-  under the speech instead. Send `"mix": {}` to clear it. `lead` (0 to 2 s, default 0) starts
-  the dip up to that long before the sound, and keeps the song low across pauses shorter than
-  that. With a slow attack, a lead also makes the dip about 5 dB deeper: raise `threshold` if
-  the song gets too quiet. Attack 0.05 with release 0.5 and no lead sounded abrupt. `attack`
-  1.5, `release` 1.5 and `lead` 0.5 sounded great under one voice, so start near them. Where no
-  line has to be heard clearly, a steady lower `song_volume` is enough.
+- `mix` is `{"song_volume": ..., "song_muffled": ..., "duck": {...}}`. `song_volume` is the song's
+  level in dB (-60 to 6), a number or keys `[{"at": "9b", "value": -12}]` in reel time: lower it by
+  hand for a line of speech. A level holds before the first key and after the last, and glides
+  between keys, so silence takes four, such as `[{"at": 8.6, "value": 0}, {"at": 8.7, "value": -60},
+  {"at": 9.5, "value": -60}, {"at": 9.52, "value": 0}]`. The finished video is brought to its
+  loudness with one gain for the whole, so silence stays silent, and a quiet clip heard alone stays
+  quiet: raise its `sound`. `duck` is `{"threshold", "ratio", "attack", "release", "lead"}` and
+  lowers the song by itself while the clips' own sound, or a placed sound with `"voice": true`, is
+  loud. It follows loudness only, so wind ducks the song as much as speech does: on a windy shot,
+  lower `song_volume` with keys under the speech instead. Send `"mix": {}` to clear it. `lead` (0 to
+  2 s, default 0) starts the dip up to that long before the sound, and keeps the song low across
+  pauses shorter than that. With a slow attack, a lead also makes the dip about 5 dB deeper: raise
+  `threshold` if the song gets too quiet. Attack 0.05 with release 0.5 and no lead sounded abrupt.
+  `attack` 1.5, `release` 1.5 and `lead` 0.5 sounded great under one voice, so start near them.
+  Where no line has to be heard clearly, a steady lower `song_volume` is enough.
 - `song_muffled` (0 to 1, a number or keys in reel time) is the song as heard under water or
   behind a door: at 1 nothing above `muffled_above` (200 to 2000 Hz, default 500) is left. The
   clips' sound and the sound effects stay clear:

@@ -157,10 +157,10 @@ run `pmag vet --json` until `left` is 0.
   and times are hints. A part told wrongly on clear frames is the model's mistake; a part that
   shows another moment than the pitch's, or cuts it off, is the edit's. A story the model
   can't tell is no fault of the draft.
-- Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered
-  (`mix`), unless the user agreed to drop it. Where the plan has silence, `mix` has it too, and no effect
-  fills it. You can't listen: ask the user how it sounds. A sound that `to_fix` doesn't name is only
-  neither lost nor far too loud. Whether it feels right is the user's call.
+- Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered (`mix`), unless the
+  user agreed to drop it. You can't listen: ask the user how it sounds. A sound that `to_fix` doesn't name
+  is only neither lost nor far too loud. Whether it feels right is the user's call.
+- Where the plan has silence, `mix` has it too, and no effect fills it.
 - Every J and L cut (`sound_before`, `sound_after` in `pmag build --json`): the song is low
   while the sound is heard without its picture, no line in `pmag captions` starts or
   ends exactly where that sound does (it is probably cut off), and no other shot's speech is

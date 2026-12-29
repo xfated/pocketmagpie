@@ -63,8 +63,9 @@ The form, the look and the material are the film, not a finish that is added to 
 - Look for events, not views: what changes, who is in it, where they look, which way things move, when the action starts and is
   done. Note pairs: the same person, place, shape, gesture or direction at another distance, time or light.
 - Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything.
-- Before you plan that a clip is heard, run `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words. Where `seen` is false it is probably
-  something else, and `wind_noise` is wind on the microphone.
+- Before you plan that a clip is heard, run `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words. Its `seen` says whether that sound is
+  right: true is safe, false is probably another sound, so don't build on it, and null means nobody checked, so look at stills for what makes it (a car ride is often heard as a
+  train or rain). `wind_noise` is wind on the microphone.
 - Plan a spoken line only when you know its words: from a clip, the user's own recording or, where there is one, a generated voice, which says only what they wrote or approved. A
   line that is missing is a question in your report, and the video works without it.
 - If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or
@@ -134,7 +135,7 @@ Then read the plan as a stranger with a thumb over the screen: what stops me in 
 
 - Run only `pmag highlights`, `pmag frames`, `pmag sound-timeline <clip>`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`, `pmag effect-choice list` and
   `pmag plan save`. Read only the pictures they name and `craft.md`.
-- Keep to the brief: its length, its people, and what to avoid.
+- Keep to the brief: its length, its people, what they said about sound, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, its goal, the film in one sentence, any part of the agreed story that no clip shows, its form with the number of pictures, and the two or three moments you care most about. If the song has
   `no_lyrics`, add what it says. Add your question about a spoken line, if there is one. Nothing else.

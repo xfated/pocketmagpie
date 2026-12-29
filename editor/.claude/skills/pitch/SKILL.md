@@ -87,10 +87,9 @@ A pitch is the plan in short, with its tools. Its `plan` is the id of the plan.
   (`pmag technique list --json`) names it in `technique`.
 - What is heard, as the plan has it. `song` says which part of the song plays, and the seconds of the
   reel where it steps back, falls silent or stops. A placed voice goes in `shape`, with its time.
-- Natural sound: which shots keep their own sound, in the shot's `sound`. Where the plan leaves it open,
-  take it from the brief, the notes, the moments tagged `sound` and `pmag sound-timeline --all --json`,
-  using only kinds that were seen, or unchecked ones you checked on stills. Say why when a pitch keeps
-  none.
+- Natural sound: which shots keep their own sound, in the shot's `sound`. Where the plan and the brief leave
+  it open, take it from the notes, the moments tagged `sound` and `pmag sound-timeline --all --json`, using
+  only kinds that were seen, or unchecked ones you checked on stills. Say why when a pitch keeps none.
 - Length and formats.
 - Words that the planner asks for, as a question to the user.
 - Anything it needs that no tool does yet.
