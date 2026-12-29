@@ -255,7 +255,7 @@ def changed_names(
     gone: set[str] = set()
 
     def keep_name(path: str, name: str) -> None:
-        changed.functions |= methods_of(old.get(path, Module()), path, name)
+        changed.functions |= methods_of(old[path], path, name)
         kept.append((path, name))
 
     for path in paths:
@@ -274,8 +274,7 @@ def changed_names(
                     keep_name(path, owner)
             elif function in at_import or index.kept_at_module_level(path, name):
                 kept.append((path, name.split(".")[0]))
-        statements = before.names.get(BARE_STATEMENT), after.names.get(BARE_STATEMENT)
-        if statements[0] != statements[1]:
+        if before.names.get(BARE_STATEMENT) != after.names.get(BARE_STATEMENT):
             kept.append((path, BARE_STATEMENT))
         for name in before.names.keys() - {BARE_STATEMENT}:
             later = after.names.get(name)
@@ -324,8 +323,8 @@ def in_program(folder: str) -> bool:
     return Path(folder).parts[:1] == ("pocketmagpie",)
 
 
-def compare(commit: str, head: str, at_import: set[str]) -> Changed:
-    before, after = files_at(commit), files_at(head)
+def compare(commit: str, at_import: set[str]) -> Changed:
+    before, after = files_at(commit), files_at("HEAD")
     paths = {
         path
         for path in before.keys() | after.keys()
@@ -434,7 +433,7 @@ class Saved:
 
 
 def unaffected(saved: Saved) -> list[str]:
-    changed = compare(saved.commit, "HEAD", saved.at_import)
+    changed = compare(saved.commit, saved.at_import)
     return [
         test
         for test, uses in saved.everything_used()

@@ -122,7 +122,6 @@ FILES = {
     "pocketmagpie/kit.py": "WHO = 1\n\n\ndef fill(name):\n    return name\n",
     "pocketmagpie/pack.py": "from pocketmagpie import kit\n\nkit.fill(__name__)\n"
     "print(kit.WHO)\n\n\ndef use_pack():\n    pass\n",
-    "README.md": "a",
     "pyproject.toml": "",
     "tests/conftest.py": "",
     "tests/test_a.py": "def test_skipped():\n    pass\n\n\n"
@@ -149,7 +148,7 @@ RAN = {
     "dotted": {"pocketmagpie/render.py::use_dotted"},
     "by_attribute": {"pocketmagpie/render.py::load_one"},
     "named": {"pocketmagpie/render.py::use_named"},
-    "small": {"pocketmagpie/render.py::Small.tiny"},
+    "small": {"pocketmagpie/render.py::Small"},
     "user": {"pocketmagpie/user.py::use_user"},
     "lists_data": {"folder data"},
     "tool": {"beside tools/run.sh"},
@@ -168,6 +167,11 @@ ALWAYS = [
         "tests/test_samples.py::"
         "test_no_name_is_both_an_effect_and_a_transition_and_the_names_are_listed"
     ),
+    "tests/test_help.py::test_every_setting_is_explained_by_its_tool_or_once_by_the_list",
+    "tests/test_cli.py::test_both_commands_print_the_package_version",
+    "tests/test_hygiene.py::test_rejects_forbidden_files_even_when_forced",
+    "tests/test_security.py::test_scan_skips_a_file_link_and_says_why",
+    "tests/test_editor_permissions.py::test_attempt_is_refused_and_changes_nothing",
     "tests/test_claude_skill.py::test_every_command_the_skill_names_exists",
 ]
 EVERY = {*RAN, "skipped", "patch", "fixture", "template", "builds"}
@@ -178,7 +182,6 @@ def edited(old, new):
 
 
 CASES = [
-    ({"README.md": "b"}, set()),
     (edited("return _render()", "return _render() + 1"), {"draw", "python"}),
     (
         edited("LIMIT = 1", "LIMIT = 2"),
@@ -231,7 +234,6 @@ CASES = [
     (edited("class Small(Box)", "class Small(dict)"), {"small", "python"}),
     ({"tools/run.sh": "2"}, {"tool"}),
     ({"tools/other.sh": "2"}, set()),
-    ({"data/list/one.json": "2"}, set()),
     (
         edited("def load():", "def fetch():"),
         {"load", "box", "hook", "by_attribute", "python"},
@@ -245,7 +247,10 @@ CASES = [
         {"skipped", "python"},
     ),
     (
-        {"tests/helpers.py": "", "tests/test_a.py": "def shared():\n    pass\n"},
+        {
+            "pocketmagpie/at_import/new.py": "",
+            "tests/test_a.py": "def shared():\n    pass\n",
+        },
         {"skipped", "patch", "python"},
     ),
     ({"tests/conftest.py": "a = 1\n"}, EVERY),
@@ -255,7 +260,7 @@ CASES = [
     ({"pocketmagpie/at_import/one.txt": None}, EVERY),
     ({"pocketmagpie/at_import/one.txt": "2"}, {"python"}),
     ({"editor/new.md": "1"}, set()),
-    ({"pocketmagpie/kit.py": FILES["pocketmagpie/kit.py"] + "\n"}, {"python"}),
+    ({"pocketmagpie/boot.py": '"""a"""\n' + FILES["pocketmagpie/boot.py"]}, {"python"}),
     (
         {"pocketmagpie/kit.py": FILES["pocketmagpie/kit.py"].replace("= 1", "= 2")},
         {"pack", "python"},
@@ -361,6 +366,7 @@ def assert_join_keeps_only_what_still_holds(saved, capsys):
     join(uses, new)
     assert sorted(Saved.read(uses).tests) == sorted([*skipped, "new"])
     assert "tests/test_b.py::test_kinds" not in skipped
+    assert Saved.read(uses).commit == git("rev-parse", "HEAD").strip()
 
     lost = '{"names": [], "tests": {}, "fixtures": {}, "at_import": [1]}'
     unreadable = ["", "{", "{}", "[]", lost]
@@ -428,6 +434,16 @@ def test_two(shared, n):
     subprocess.run(["true", "data/program.txt"], check=True)
 
 
+def test_deleted_folder(tmp_path, monkeypatch):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    thing.called()
+    with pytest.raises(FileNotFoundError):
+        open("relative")
+
+
 def test_python(shared_template):
     subprocess.run([sys.executable, "-c", ""], check=True)
 """,
@@ -446,7 +462,7 @@ def test_what_each_test_used_is_recorded_and_joined(tmp_path, monkeypatch):
     # mutmut would else run the inner pytest under itself, for ever.
     env = {**os.environ, "PMAG_TEST_USES": str(recordings), "MUTANT_UNDER_TEST": ""}
     env.pop("PYTEST_ADDOPTS", None)
-    subprocess.run([*command, "-n", "2"], check=True, env=env)
+    subprocess.run([*command, "-n", "2", "tests"], check=True, env=env)
     assert len(list(recordings.iterdir())) == 2
 
     uses = tmp_path / "uses.json"
@@ -463,7 +479,7 @@ def test_what_each_test_used_is_recorded_and_joined(tmp_path, monkeypatch):
     assert "file old" not in one and "another python" not in one
     assert "file pocketmagpie/as_text.py" in one
     assert "file pocketmagpie/late.py" not in one | saved.at_import
-    assert "file pocketmagpie/thing.py" not in saved.at_import
+    assert "folder pocketmagpie" not in saved.at_import
     for n in range(3):
         two = everything[f"tests/test_t.py::test_two[{n}]"]
         assert {

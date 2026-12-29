@@ -30,7 +30,10 @@ def note(use: str) -> None:
 def in_repo(path: object) -> str | None:
     if not isinstance(path, str | bytes | os.PathLike):
         return None
-    full = os.path.normpath(Path.cwd() / os.fsdecode(path))
+    try:
+        full = os.path.abspath(os.fsdecode(path))
+    except FileNotFoundError:
+        return None
     if not full.startswith(f"{REPO}{os.sep}"):
         return None
     inside = os.path.relpath(full, REPO)
