@@ -87,6 +87,7 @@ def test_a_recipe_records_a_newer_format_only_when_its_video_uses_it(folder, vid
     [made] = pmag("render", "--draft")["files"]
     recorded = kept(folder, Path(made)).presets["formats"]
     assert newer & set(recorded) == {"landscape_3x2"}
+    assert recipes.preset_differences(folder, kept(folder, Path(made))) == []
 
 
 def test_recipe_show_and_list_name_the_video(folder, video):
