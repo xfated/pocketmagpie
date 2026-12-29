@@ -25,7 +25,6 @@ from pocketmagpie.song_changes import reel_changes
 from pocketmagpie.songs import LyricLine, Lyrics
 from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import (
-    Director,
     Folder,
     HighlightsSettings,
     Seconds,
@@ -380,15 +379,12 @@ def highlights(folder: Folder, names: list[str]) -> Highlights:
     most = folder_settings(folder).highlights.most_clips
     if names:
         _refuse_too_many_names(readable, most)
-    wishes = brief(folder)
-    if wishes.director is not Director.movie:
-        wishes = wishes.model_copy(update={"story": ""})
-    told = wishes.model_dump(exclude=FOR_THE_TOOLS_NOT_THE_STORY)
+    wishes = brief(folder).model_dump(exclude=FOR_THE_TOOLS_NOT_THE_STORY)
     known = _known(folder, readable)
     chosen = _best_clips(folder, readable, known, most)
     return Highlights(
         length=project_settings(folder).length,
-        brief={name: value for name, value in told.items() if value},
+        brief={name: value for name, value in wishes.items() if value},
         song=_song_highlights(folder),
         clips=[_clip_highlights(folder, file, known) for file in chosen],
         left_out=[_left_out(file, known) for file in readable if file not in chosen],

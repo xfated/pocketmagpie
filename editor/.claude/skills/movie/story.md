@@ -2,7 +2,7 @@
 
 A short film or a music video tells something, and people feel at once when a story was laid over clips that don't
 carry it. So you propose stories, the user shapes one with you, and nothing is planned or built before you both want the same one.
-Ask it in one pass too, or when they want everything at once.
+This holds in one pass too, and when they want everything at once.
 
 ## 1. See what their clips can tell
 

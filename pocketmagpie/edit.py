@@ -2635,6 +2635,7 @@ def look(folder: Folder, preset: str | None, strength: float | None) -> Revision
 
 
 def _set(folder: Folder, changes: dict[str, Any], command: str) -> Revision:
+    require_agreed_story(folder)
     old = load_revision(folder)
     return set_settings(folder, changes, command)[1] or old
 
