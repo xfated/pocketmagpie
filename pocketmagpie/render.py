@@ -78,6 +78,7 @@ from pocketmagpie.machine_budget import (
     budget_in_use,
     budget_of_this_machine,
     cores_of_this_machine,
+    ending_with_the_first_failure,
     processors_of_this_machine,
     room_for,
     turn_at_making_pictures,
@@ -1264,11 +1265,15 @@ def _no_cut_outs_for_other_moments(_: Folder) -> AbstractContextManager[None]:
     raise NotMadeYet
 
 
+def _is_as_quick_as_stills(frames: int, stills: int) -> bool:
+    return frames <= stills * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
+
+
 def _whole_piece(
     reel_plan: _ReelPlan, number: int, piece: _Piece, stills: int, make: SegmentMaker
 ) -> Path | None:
     shot = partial(reel_plan.shoot.shot, number, *piece)
-    is_as_quick = piece.frames <= stills * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
+    is_as_quick = _is_as_quick_as_stills(piece.frames, stills)
     try:
         with made_in_turn(_no_cut_outs_for_other_moments) as unjudged:
             if is_as_quick:
@@ -1310,13 +1315,14 @@ def _stills_of_piece(
     starts = {
         frame: reel_plan.starts_for_still(number, piece, frame) for frame in wanted
     }
-    from_the_start = [frame for frame in wanted if shoot.looks_back(frame)]
-    if from_the_start:
-        length = from_the_start[-1] - piece.first + 1
-        as_long = len(from_the_start) * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
-        if length <= as_long or any(starts[each] is None for each in from_the_start):
+    looking_back = [frame for frame in wanted if shoot.looks_back(frame)]
+    if looking_back:
+        length = looking_back[-1] - piece.first + 1
+        if _is_as_quick_as_stills(length, len(looking_back)) or any(
+            starts[each] is None for each in looking_back
+        ):
             video = shoot.shot(number, *piece._replace(frames=length), make=make)
-            found = {f: Still(video, f - piece.first) for f in from_the_start}
+            found = {f: Still(video, f - piece.first) for f in looking_back}
     for frame in wanted:
         begins = starts[frame]
         if frame not in found and begins is not None:
@@ -2680,8 +2686,7 @@ class Shoot:
                     on := whole._replace(start=cell.lands, end=collage.ends(each, cell))
                 )
             ]
-            opening = self._opening_canvas(each, whole)
-            if places or each.background or opening:
+            if places or each.background:
                 showing.append(_ShowingCollage(each, whole, places))
         return showing
 
@@ -2691,9 +2696,8 @@ class Shoot:
         matte_of: Callable[[SoftObject], str] | None,
     ) -> list[str]:
         chains = []
-        collages_drawn = 0
-        for each, unnumbered, places in showing:
-            label = f"collage{collages_drawn}"
+        for number, (each, unnumbered, places) in enumerate(showing):
+            label = f"collage{number}"
             whole = unnumbered._replace(instance=label)
             cells = [
                 self._laid_cell(
@@ -2709,11 +2713,10 @@ class Shoot:
                 laid.append(background)
             laid += cells
             laid += self._opening(each, whole)
-            if each.behind and laid:
+            if each.behind:
                 on = whole._replace(instance=f"{label}behind", matte_of=matte_of)
                 laid = [effects.behind_the_object(on, ",".join(laid), each.behind)]
             chains += laid
-            collages_drawn += bool(laid)
         return chains
 
     def room_in_collages(self) -> list[str]:
@@ -2774,9 +2777,13 @@ class Shoot:
             for place, on in places
         ]
 
+        failed = Event()
+
         def make(layer: Callable[[], object]) -> None:
-            with self.layer_turns, suppress(_NeedsTheShot):
-                layer()
+            with self.layer_turns, ending_with_the_first_failure(failed):
+                if not failed.is_set():
+                    with suppress(_NeedsTheShot):
+                        layer()
 
         threads = processors_of_this_machine() if budget_in_use.get() else 1
         tools.run_at_once([partial(make, each) for each in layers], threads)
@@ -2834,22 +2841,14 @@ class Shoot:
             )
         return cell_edge(on, cell, size, grown, seen)
 
-    def _opening_canvas(
-        self, shown: collage.Collage, whole: effects.Canvas
-    ) -> effects.Canvas | None:
-        if not shown.opens:
-            return None
-        fps = self.style.fps
-        start = collage.opening_frames(shown, fps).start / fps
-        on = whole._replace(start=start, instance=f"{whole.instance}opens")
-        return on if effects.touches(on) else None
-
     def _opening(self, shown: collage.Collage, whole: effects.Canvas) -> list[str]:
-        on = self._opening_canvas(shown, whole)
-        if not on:
+        if not shown.opens:
             return []
-        assert shown.opens
-        frames = collage.opening_frames(shown, self.style.fps)
+        fps = self.style.fps
+        frames = collage.opening_frames(shown, fps)
+        on = whole._replace(start=frames.start / fps, instance=f"{whole.instance}opens")
+        if not effects.touches(on):
+            return []
         cell = shown.cells[shown.opens.cell - 1]
         made, grown = self.opened(shown, cell)
         rest = frames.start - 1

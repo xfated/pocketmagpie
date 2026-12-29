@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from pathlib import Path
-from threading import Condition, Lock
+from threading import Condition, Event, Lock
 
 from pocketmagpie import health, tools
 from pocketmagpie.state import Folder, locked
@@ -23,6 +23,24 @@ def budget_of_this_machine(renders_at_once: int) -> float:
 
 
 class NotStarted(Exception): ...
+
+
+_batch_failed: ContextVar[Event | None] = ContextVar("batch_failed", default=None)
+
+
+@contextmanager
+def ending_with_the_first_failure(failed: Event) -> Iterator[None]:
+    token = _batch_failed.set(failed)
+    try:
+        yield
+    except NotStarted:
+        if not failed.is_set():
+            raise
+    except Exception:
+        failed.set()
+        raise
+    finally:
+        _batch_failed.reset(token)
 
 
 type TurnAtModels = Callable[[Callable[[], None]], AbstractContextManager[None]]
@@ -78,7 +96,8 @@ class MachineBudget:
 
     def refuse_if_ending(self) -> None:
         tools.stop_if_asked()
-        if self._closed:
+        failed = _batch_failed.get()
+        if self._closed or (failed and failed.is_set()):
             raise NotStarted
 
     def _has_room_for(self, need: int, processors: int) -> bool:
@@ -107,6 +126,10 @@ class MachineBudget:
                 self.condition.notify_all()
         try:
             yield
+        except Exception:
+            if failed := _batch_failed.get():
+                failed.set()
+            raise
         finally:
             with self.condition:
                 self._taken.remove((need, processors))

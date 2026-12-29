@@ -676,11 +676,13 @@ def test_cut_outs_are_asked_for_by_the_shots_thread_in_the_order_of_the_reel(
     assert {thread for _, thread in asked} <= drawing
 
 
-def test_a_title_that_fails_is_tried_once_and_ends_the_draft_with_its_message(
+def test_after_a_title_fails_the_waiting_ones_are_not_drawn(
     folder,  # noqa: F811
     monkeypatch,
     drawn,
 ):
+    monkeypatch.setattr("os.cpu_count", lambda: 4)
+    monkeypatch.setattr(health, "total_memory", lambda: 64 * GIB)
     tried = []
 
     def failing(*_):
@@ -688,10 +690,11 @@ def test_a_title_that_fails_is_tried_once_and_ends_the_draft_with_its_message(
         raise UserError("the title could not be drawn")
 
     monkeypatch.setattr(text, "_render", failing)
-    build_two_shots(folder, monkeypatch, effects=[titled("one")])
+    words = ["one", "two", "three", "four", "five", "six"]
+    build_two_shots(folder, monkeypatch, effects=[titled(each) for each in words])
 
     result = CliRunner().invoke(app, ["render", "--draft"])
 
     assert result.exit_code != 0
     assert "the title could not be drawn" in result.stderr
-    assert len(tried) == 1
+    assert len(tried) <= 2

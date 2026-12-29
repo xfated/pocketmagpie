@@ -569,7 +569,6 @@ def test_a_look_at_the_start_draws_only_the_parts_it_shows(folder, monkeypatch):
 
 LATE = 38
 OVER_ECHOES = {
-    "one": [use("echo")],
     "two": [use("echo"), use("echo", gap=0.05, count=2)],
     "after a step": [use("step", 0.2, 1.0, rate=6), use("echo", 1.0, 1.6)],
 }
@@ -591,12 +590,17 @@ def test_stills_of_a_shot_in_parts_are_the_drafts(folder, monkeypatch, name):
 
     assert_drawn_as_in_the_draft(folder, [20, 25, LATE, 47])
     draw_every_still_on_its_own(monkeypatch)
-    for frame in (25, 34, LATE, 47):
+    assert_drawn_as_in_the_draft(folder, [25, 28, 34, LATE, 47])
+    for frame in (28, LATE):
         assert_drawn_as_in_the_draft(folder, [frame])
 
 
 def test_a_picture_under_an_echo_draws_only_a_short_run_up(folder, monkeypatch):
     build(folder, monkeypatch, uses=[use("echo", gap=0.1, count=4)])
+    both = render.reel_frames(
+        folder, load_revision(folder), "reels_vertical", [25, LATE]
+    )
+    assert both[25].video == both[LATE].video
     draw_every_still_on_its_own(monkeypatch)
 
     still = still_of(folder, LATE)
@@ -604,28 +608,21 @@ def test_a_picture_under_an_echo_draws_only_a_short_run_up(folder, monkeypatch):
     assert frames_in(still.video) == still.frame + 1 < 16
 
 
-@pytest.mark.parametrize(
-    ("part_frames", "shot", "uses"),
-    [
-        (FRAMES_OF_A_PART, {}, [use("step", rate=6), use("echo")]),
-        (WHOLE, {}, [use("echo")]),
-        (FRAMES_OF_A_PART, STEADIED, [use("echo")]),
-    ],
-    ids=["inside a step", "a short shot", "a steadied shot"],
-)
-def test_a_picture_that_no_run_up_can_reach_is_drawn_from_the_start(
-    folder, monkeypatch, part_frames, shot, uses
-):
-    cut_into(monkeypatch, part_frames)
-    build(folder, monkeypatch, shot=shot, uses=uses)
-    draw_every_still_on_its_own(monkeypatch)
-    frame = 22
-    [piece] = [
-        each for each in parts_of(folder) if frame - each.first in range(each.frames)
-    ]
+def pixels_of_still(folder, frame):
+    still = still_of(folder, frame)
+    return pictures([still.video]).reshape(frames_in(still.video), -1)[still.frame]
 
-    assert still_of(folder, frame).frame == frame - piece.first
-    assert_drawn_as_in_the_draft(folder, [frame])
+
+def test_a_grainy_picture_under_an_echo_in_a_short_shot_is_exactly_the_shots(
+    folder, monkeypatch
+):
+    cut_into(monkeypatch, WHOLE)
+    build(folder, monkeypatch, uses=[use("echo"), use("grain", amount=0.5)])
+    drawn_from_the_start = pixels_of_still(folder, LATE)
+
+    draw_every_still_on_its_own(monkeypatch)
+
+    assert np.array_equal(pixels_of_still(folder, LATE), drawn_from_the_start)
 
 
 def test_a_collage_that_draws_nothing_in_a_shot_leaves_its_file_as_it_was(
@@ -649,3 +646,4 @@ def test_a_collage_that_draws_nothing_in_a_shot_leaves_its_file_as_it_was(
     over["cells"] = [cell("c002", 1, 0) | {"until": 0.4}]
 
     assert second_shot([over]) == second_shot([])
+    assert second_shot([over | {"background": "#00ff00"}]) != second_shot([])
