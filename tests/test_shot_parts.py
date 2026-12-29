@@ -376,8 +376,24 @@ def test_a_shot_that_parts_could_change_is_drawn_whole(folder, monkeypatch):
     assert len(parts_of(folder)) == 1
 
 
+def test_a_part_may_begin_where_nothing_drawn_before_it_is_still_held(
+    folder, monkeypatch
+):
+    step = use("step", 0.2, 0.62, rate=6)
+    echo_drawn_first = use("echo", 0.6, under_insets=True)
+    build(folder, monkeypatch, uses=[step, echo_drawn_first])
+    assert len(parts_of(folder)) == 3
+    assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
+
+    build(folder, monkeypatch, uses=[use("step", 20 / 30, 1.0, rate=6)])
+    assert [each.run_up for each in parts_of(folder)] == [0, 1, 1]
+    assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
+
+
 def test_a_shot_under_one_and_a_half_parts_is_one_file(folder, monkeypatch):
     build(folder, monkeypatch)
+    monkeypatch.setattr(render, "FRAMES_OF_A_PART", 36)
+    assert [each.frames for each in parts_of(folder)] == [36, 18]
     monkeypatch.setattr(render, "FRAMES_OF_A_PART", 37)
 
     assert parts_of(folder) == [render._Piece(0, 54, 0)]
