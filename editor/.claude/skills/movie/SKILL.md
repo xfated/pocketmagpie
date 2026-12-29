@@ -10,7 +10,8 @@ The other skills still say how to do each step. This one says what changes when 
 ## 1. Plan
 
 - Read the form in the `movie-planner`'s plan first: its rushes and rests, how many pictures each holds, its look and its material. When it could be drawn as a
-  row of about equal shots, or when most of its joins are cuts between two rests, have the plan made again before anything is built.
+  row of about equal shots, or when most of its joins are cuts between two rests, have the plan made again before anything is built, unless
+  the request or the example wants such a film and the plan says what else carries most of its length.
 - Then read what opens and what answers. When the plan has both and you can't see them in the clips, have it made again too.
 
 ## 2. Match it to the tools
@@ -18,7 +19,8 @@ The other skills still say how to do each step. This one says what changes when 
 - Go through the main moves with the pitch skill, section 2. A move means something in this film, so choose what makes it by
   that meaning, not by its name.
 - A planned plain cut stays a plain cut. A made join stays made: when it can't be built, take the plan's easier way.
-- In the pitch, `idea` holds the film in one sentence, and the `link` of a shot what its join carries over.
+- In the pitch, `idea` holds the film in one sentence, and the `link` of a shot what its join carries over. A storyboard holds at most 48 shots. When the plan has more pictures, give
+  every rest its own line and each rush a few of its pictures, and say in `see` how many it has. Build all of them from the plan.
 
 ## 3. Build in the order of what matters
 

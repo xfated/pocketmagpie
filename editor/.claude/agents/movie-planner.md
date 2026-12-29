@@ -65,7 +65,7 @@ The form, the look and the material are the film, not a finish that is added to 
    stronger is kept for later. Say what settles, leaves
    or goes dark in the last picture while the song ends.
 4. Draw the form over the song: every rush and every rest with its start, its end and how many pictures it holds. Compare the parts, not neighbours inside a rush. If they have about the same pace, or a rush is over before it
-   is felt as a part of its own, draw it again. For scale, not as a target: two short films that held showed 4 to 13 pictures a second in their rushes, rested for 2.5 to 4.5
+   is felt as a part of its own, draw it again. When the request or the example wants a film without rushes, draw instead what carries it, and where that grows, turns and settles. For scale, not as a target: two short films that held showed 4 to 13 pictures a second in their rushes, rested for 2.5 to 4.5
    seconds, and had over 70 pictures in less than 30 seconds.
 5. Fill it from the whole folder, not from the first good clips. A rush needs many different pictures, so look for them in every clip, also in dull ones: for a blink a detail, a
    texture or a shape is enough. A rest needs one picture with depth and something small to find in it. Leave out a rest that could be in anyone's
