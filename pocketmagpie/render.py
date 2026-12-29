@@ -841,7 +841,7 @@ class _ReelPlan(NamedTuple):
                 run_up = effects.run_up_of(use, fps) or 0
                 begins = max(shot_first, begins - run_up)
         begins = max(shot_first, begins - self.warm_up_frames(number, begins))
-        if self._is_inside_an_effect_drawn_whole(begins, frame):
+        if self._is_inside_an_effect_drawn_whole(begins, frame - 1, frame):
             return None
         return begins
 
