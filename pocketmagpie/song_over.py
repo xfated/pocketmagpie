@@ -78,8 +78,19 @@ class Found(NamedTuple):
     sung: float
 
 
+def _without_extra_downbeats(downbeats: Sequence[Seconds]) -> list[Seconds]:
+    # The beat model can hear a downbeat twice a bar for a stretch of a song.
+    usual = median(np.diff(downbeats).tolist())
+    kept = [downbeats[0]]
+    for downbeat, after in pairwise(downbeats[1:]):
+        is_short = downbeat - kept[-1] < (1 - MOST_BAR_OFF_SHARE) * usual
+        if not (is_short and after - kept[-1] <= (1 + MOST_BAR_OFF_SHARE) * usual):
+            kept.append(downbeat)
+    return [*kept, downbeats[-1]]
+
+
 def _bars(beats: Sequence[Seconds], downbeats: Sequence[Seconds], halved: bool) -> Bars:
-    starts = list(downbeats)
+    starts = _without_extra_downbeats(downbeats)
     if halved:
         starts = sorted([*starts, *((a + b) / 2 for a, b in pairwise(starts))])
     edges = list(pairwise(starts))

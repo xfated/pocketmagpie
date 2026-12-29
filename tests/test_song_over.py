@@ -119,6 +119,25 @@ def test_a_band_of_other_chords_does_not_fit_and_says_why(tmp_path, splitter):
     assert "Blend the whole songs" in " ".join(shown.output.split())
 
 
+def test_a_downbeat_heard_in_the_middle_of_a_bar_does_not_hide_the_bar(
+    tmp_path, splitter, monkeypatch
+):
+    found_beats = song.find_beats
+
+    def with_extra_downbeats(samples):
+        found, downbeats = found_beats(samples)
+        return found, sorted([*downbeats, found[10], found[18]])
+
+    monkeypatch.setattr(song, "find_beats", with_extra_downbeats)
+    singer(tmp_path, "one", CHORDS)
+    reordered_band(tmp_path, "two")
+    best = pmag("over", "one", "two")["places"][0]
+    assert [best["start"], best["end"]] == pytest.approx(
+        [FIRST_BEAT, FIRST_BEAT + 16], abs=0.05
+    )
+    assert [part["at_beat"] for part in best["band"]] == [0, 16]
+
+
 def test_bars_without_a_voice_are_not_offered(tmp_path, splitter):
     singer(tmp_path, "one", CHORDS, silent_first=8)
     reordered_band(tmp_path, "two")
