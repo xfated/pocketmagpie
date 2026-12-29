@@ -1038,6 +1038,9 @@ def _shadow_chain(
     if still:
         chain += f",{shadows.held(scene.fps, on.stop - on.first)}"
     frames_before = _frames_on_before(on, shot_first)
+    if frames_before:
+        rate = f"({scene.fps:.6f}*TB)"
+        chain += f",{_counted_from_the_shots_start(frames_before, rate, scene.fps)}"
     opacity = inset.box.opacity
     if isinstance(opacity, list):
         share = _keyed_share(opacity, scene.fps, (on.first - frames_before) / scene.fps)
@@ -1733,11 +1736,22 @@ def _placed_like_the_picture(
     return f"{whole}{framing.cut_filter()}{fitted(size, PLAIN, framing.at)},format=gray"
 
 
-def _part_of_movie(made: Path, skipped: int, frames: int, fps: float) -> str:
+def _part_of_movie(
+    made: Path, skipped: int, frames: int, frames_before: int, fps: float
+) -> str:
+    timed = f"setpts=N/({fps}*TB)"
+    if frames_before:
+        timed = _counted_from_the_shots_start(frames_before, f"({fps}*TB)", fps)
     return (
         f"{colour.movie_filter(made)},format=gbrap,"
-        f"trim=start_frame={skipped}:end_frame={skipped + frames},setpts=N/({fps}*TB)"
+        f"trim=start_frame={skipped}:end_frame={skipped + frames},{timed}"
     )
+
+
+# `setpts` cuts a time to whole ticks, so a part has to count from its shot's first
+# frame to cut every frame's time where the whole shot does.
+def _counted_from_the_shots_start(frames_before: int, rate: str, fps: float) -> str:
+    return f"setpts=(N+{frames_before})/{rate}-round({frames_before}/{fps}/TB)"
 
 
 def _takes_its_edge_colour_from_the_solid(inset: Inset) -> bool:
@@ -1853,6 +1867,7 @@ def _chain(
     inset, file = layer.inset, layer.file
     assert file.video
     frames, skipped = on.stop - on.first, on.first - layer.first
+    frames_before = _frames_on_before(on, shot_first)
     size = _drawn_size(inset, file, scene)
     crop = inset.crops.get(scene.format)
     framing = _framing(inset, file, scene, crop, size)
@@ -1873,7 +1888,7 @@ def _chain(
     if inset.paint:
         assert scene.painted
         made = scene.painted(layer, drawn, size)
-        picture = _part_of_movie(made, skipped, frames, scene.fps)
+        picture = _part_of_movie(made, skipped, frames, frames_before, scene.fps)
     elif inset.fill:
         picture = (
             f"color=s={size[0]}x{size[1]}:r={scene.fps},trim=end_frame={frames},"
@@ -1946,7 +1961,6 @@ def _chain(
     if _zooms_after_the_crop(inset, scene.frame):
         picture += _zoomed(on, scene, size, number)
         return f"{picture},{_on_shot_time(on, scene, shot_first)}", None
-    frames_before = _frames_on_before(on, shot_first)
     picture += _scaled_and_faded(on, scene, frames_before, f"inset{number}", size)
     canvas = _canvas(on, scene)
     if canvas.needed:

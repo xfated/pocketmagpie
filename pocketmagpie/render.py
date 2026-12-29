@@ -1680,8 +1680,7 @@ def _inset_slowed_as_it_is_drawn(
     layers: list[compose.Layer], first: int, frames: int
 ) -> bool:
     return any(
-        on.layer.playback.making_run_up and not on.layer.between
-        for on in compose.placed(layers, first, frames)
+        on.layer.playback.making_run_up for on in compose.placed(layers, first, frames)
     )
 
 
