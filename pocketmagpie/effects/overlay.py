@@ -50,7 +50,7 @@ def _turning(on: Canvas, rotation: list[Key]) -> str:
     degrees = expression(rotation, on.fps, TURN)
     return (
         ",pad=iw+2:ih+2:1:1:color=black@0"
-        f",rotate=a='({degrees})*PI/180':c=none"
+        f",rotate=a='({degrees})*PI/180':c=black@0"
         f":ow='{_DIAGONAL}+mod(iw,2)':oh='{_DIAGONAL}+mod(ih,2)'"
     )
 
@@ -140,6 +140,7 @@ def _whole_if_a_tilted_card_moves(settings: Any, fps: float) -> int | None:
 
 
 @effect(
+    version=2,
     run_up=_whole_if_a_tilted_card_moves,
     examples=[
         {"picture": "logo"},
