@@ -123,18 +123,30 @@ def _brightness_of(drawing: Drawing, window: Window) -> NDArray[np.uint8]:
     return frame[window.top : window.bottom, window.left : window.right]
 
 
-def _colour_changes(drawing: Drawing, name: str) -> list[int]:
-    return [
-        each.frame
-        for each in drawing.windows
-        if each.name == name
-        and each.frame
-        and decibels(
-            _colour_of(drawing, each._replace(frame=each.frame - 1)),
-            _colour_of(drawing, each),
-        )
-        < WINDOW_AT_LEAST_DB
+def _likeness_to_the_frame_before(drawing: Drawing, window: Window) -> list[int]:
+    frames = range(max(1, window.frame - 2), window.frame + 3)
+    before_and_now = [
+        [
+            _colour_of(drawing, window._replace(frame=each))
+            for each in (frame - 1, frame)
+        ]
+        for frame in frames
+        if frame < len(drawing.colour)
     ]
+    return [round(min(99, decibels(*pair))) for pair in before_and_now]
+
+
+def _which_drawing_jumps(expected: Drawing, drawing: Drawing) -> str:
+    worst = min(
+        expected.windows,
+        key=lambda each: decibels(
+            _colour_of(expected, each), _colour_of(drawing, each)
+        ),
+    )
+    one, other = (
+        _likeness_to_the_frame_before(each, worst) for each in (expected, drawing)
+    )
+    return f"dB to the frame before, from {worst.name}: expected {one}, drawn {other}"
 
 
 def assert_as_close(expected: Drawing, drawing: Drawing) -> None:
@@ -168,12 +180,7 @@ def assert_as_close(expected: Drawing, drawing: Drawing) -> None:
         for kind, least in limits.items()
         if worst[kind][0] < least
     ]
-    name = worst["window colour"][1].split(",")[0]
-    assert not missed, (
-        f"{'; '.join(missed)}; the colours of {name} change at frames "
-        f"{_colour_changes(expected, name)} in the expected drawing and "
-        f"{_colour_changes(drawing, name)} in the other"
-    )
+    assert not missed, f"{'; '.join(missed)}; {_which_drawing_jumps(expected, drawing)}"
 
 
 def assert_every_window_compared(drawing: Drawing) -> None:

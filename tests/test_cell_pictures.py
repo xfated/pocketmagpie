@@ -6,7 +6,7 @@ import pytest
 from helpers import ffmpeg, prepare_two_shots, save_fake_cutouts
 from same_windows import assert_as_close, assert_same_windows, drawn
 
-from pocketmagpie import collage
+from pocketmagpie import cell_edges, collage, effects
 from pocketmagpie.cutouts import Of, rounded
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
@@ -222,3 +222,15 @@ def test_a_frame_full_of_the_largest_pictures_looks_as_it_did(
     ]
     full = collage_of(*cells, background=None)
     assert_same_windows(folder, edit(full), monkeypatch, tmp_path)
+
+
+def test_a_held_window_and_its_soft_edge_are_read_with_one_thread(tmp_path):
+    on = effects.Canvas(320, 320, FPS, 0, 0.5, tmp_path, 0, 15, "cell")
+    soft = collage.Cell.model_validate(
+        {"shot": "s", "file": "f", "in": 0, "out": 1, "lands": 0, "soft": 0.02}
+    )
+    box = collage.Pixels(0, 0, 80, 60)
+    held = collage.cell_chain(on, tmp_path / "made.mkv", box, "w", is_picture=True)
+    edge = cell_edges.cell_edge(on, soft, (80, 60), 1, None)
+    assert "dec_threads=1" in held
+    assert "dec_threads=1" in edge

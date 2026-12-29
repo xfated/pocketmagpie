@@ -164,7 +164,7 @@ def window_matte(
         fps,
         cache,
     )
-    return f"{colour.picture_filter(made)},{looped_still(fps)},format=gray"
+    return f"{colour.movie_filter(made)},{looped_still(fps)},format=gray"
 
 
 @effect(
