@@ -22,6 +22,8 @@ WINDOW_FRAMES = 12
 WINDOW_FRAMES_FOR_TIMES_IN_SECONDS = {"open_along_lines": 60}
 EFFECT_FROM, EFFECT_TO = 10 / FPS, 20 / FPS
 TIMES_LONG_ENOUGH_TO_LAND = {"magpie": (1 / FPS, (CLIP_FRAMES - 1) / FPS)}
+KEYED_FROM, KEYED_TO = 3 / FPS, 9 / FPS
+KEYED_TIMES_THAT_EXAMPLES_NEED = {"text": (EFFECT_FROM, EFFECT_TO)}
 SOURCES = {"a": "testsrc2", "b": "rgbtestsrc"}
 ROUNDING = 3
 RESAMPLED_EDGE_SHARE = 0.06
@@ -182,6 +184,13 @@ def untouched_clip() -> np.ndarray:
     return clip
 
 
+def keyed_canvas(tool: Tool, cache: Path) -> effects.Canvas:
+    start, end = KEYED_TIMES_THAT_EXAMPLES_NEED.get(
+        tool.settings.__name__, (KEYED_FROM, KEYED_TO)
+    )
+    return effect_canvas(cache)._replace(start=start, end=end)
+
+
 def frames_through(on: effects.Canvas) -> int:
     return effects.covered_frames(on)[-1] + 1
 
@@ -210,7 +219,7 @@ def keyed_runs(
 def check_key_changes_the_picture_at_its_time(
     tool: Tool, example: dict[str, Any], cache: Path
 ) -> None:
-    on = effect_canvas(cache)
+    on = keyed_canvas(tool, cache)
     wait = FRAMES_BEFORE_A_CHANGE_SHOWS.get(tool.settings.__name__, 0)
     first = effects.covered_frames(on)[wait]
     last = effects.covered_frames(on)[-1]
@@ -257,7 +266,7 @@ def keyed_colours(tool: Tool) -> list[str]:
 def check_colour_keys_change_the_colour_at_their_time(
     tool: Tool, example: dict[str, Any], cache: Path
 ) -> None:
-    on = effect_canvas(cache)
+    on = keyed_canvas(tool, cache)
     first, last = effects.covered_frames(on)[0], effects.covered_frames(on)[-1]
     names = keyed_colours(tool)
     keys = [
@@ -309,18 +318,24 @@ def keyed_constant_matches_plain(
     return True
 
 
-def check_keyed_constant_equals_the_plain_value(
-    tool: Tool, example: dict[str, Any], cache: Path
-) -> None:
-    on = effect_canvas(cache)
-    covered = list(effects.covered_frames(on))
-    ranges = {
+def numbers_that_can_stay_keyed(
+    tool: Tool, example: dict[str, Any]
+) -> dict[str, tuple[float, float]]:
+    return {
         name: span
         for name, span in keyed_numbers(tool).items()
         if (tool.settings.__name__, name) not in SKIPPED_SETTINGS
         and not ("roll" in example and name in REFUSED_WITH_A_ROLL)
     }
-    middles = {name: sum(span) / 2 for name, span in ranges.items()}
+
+
+def check_keyed_constant_equals_the_plain_value(
+    tool: Tool, example: dict[str, Any], cache: Path
+) -> None:
+    on = keyed_canvas(tool, cache)
+    covered = list(effects.covered_frames(on))
+    spans = numbers_that_can_stay_keyed(tool, example)
+    middles = {name: sum(span) / 2 for name, span in spans.items()}
     changes = []
     for name, middle in middles.items():
         changes += [(name, constant_keys(covered, middle)), (name, middle)]
@@ -328,6 +343,24 @@ def check_keyed_constant_equals_the_plain_value(
     for name in middles:
         keyed, plain = next(runs), next(runs)
         assert keyed_constant_matches_plain(keyed, plain, covered), name
+
+
+def check_keyed_constants_together_equal_the_plain_values(
+    tool: Tool, example: dict[str, Any], cache: Path
+) -> None:
+    on = keyed_canvas(tool, cache)
+    covered = list(effects.covered_frames(on))
+    spans = numbers_that_can_stay_keyed(tool, example)
+    apart = {
+        name: low + (high - low) * (0.4 + 0.05 * (number % 5))
+        for number, (name, (low, high)) in enumerate(spans.items())
+    }
+    keys = {name: constant_keys(covered, value) for name, value in apart.items()}
+    texts = [
+        tool.make(on, **settings_of(tool, example | given)) for given in (keys, apart)
+    ]
+    keyed, plain = run_effects(texts, frames_through(on))
+    assert keyed_constant_matches_plain(keyed, plain, covered), [*apart]
 
 
 def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path):
