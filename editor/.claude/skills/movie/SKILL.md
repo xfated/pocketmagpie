@@ -43,7 +43,7 @@ Before any hard move, bring the shots into the light that the plan describes, as
 the look, then compare all shots on `pmag frames --edit --count 48`, and each fast run with its own `--start` and `--end`. Correct those that fall out without a reason in the plan, then check that skin, the darks and the bright parts are as the plan describes them. Where it says nothing, skin looks
 alive, the darks keep their shapes and the bright parts aren't burnt. When one shot falls out, correct that shot: weakening the look for its sake costs the whole film. A join looks right or wrong only in its final light.
 
-When a stretch of rests doesn't hold, change the shot, its length or its place before you add an effect.
+When a stretch of rests doesn't hold, read [craft.md](craft.md), and change the shot, its length or its place before you add an effect.
 
 When parts are built apart, put them together by their times in the video. Look at every frame around each seam for a repeat, a gap or a change of colour.
 

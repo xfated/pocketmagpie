@@ -24,6 +24,9 @@ Some places where stories come from:
   after two pictures. Take its shape only, not its text, names or pictures.
 - **A feeling that builds.** For a music video: what the song is about, and how the pictures grow with it.
 
+Say each aloud: its parts should be joined by "but" or "therefore". With only "and then" it is a list of clips, not a story. For a feeling that
+builds, ask what each part does to the one before.
+
 Test each before you offer it: name the clip for its beginning, its turn and its end. A story whose turn no clip shows feels
 fake, however good it sounds. Bend it to the clips, or leave it out. If the clips carry only one good story, offer that one and
 say so.
@@ -43,7 +46,7 @@ story you chose, and ask for that one yes.
 pmag brief set --director movie --story "The long way home. Two friends set out before sunrise, lose the road, and find the sea." --json
 ```
 
-The title comes first, then the story in the words they agreed to: one paragraph without line breaks, at most 1,000 characters, and no
+The title comes first, then the story in the words they agreed to: one paragraph without line breaks, at most 2,000 characters, and no
 name of a place. Without it, `pmag plan save`, `pmag pitch add`
 and every edit are refused. The planner reads it in the brief.
 

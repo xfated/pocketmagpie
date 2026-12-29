@@ -490,9 +490,9 @@ def test_a_short_film_is_planned_only_once_its_story_is_agreed(folder):
     pmag("brief", "set", "--director", "movie")
     assert "pmag brief set --story" in fails("plan", "save", "The road home")
     assert "pmag brief set --story" in fails("pitch", "add", json.dumps(pitch()))
-    pmag("brief", "set", "--story", "The road home. Two friends find the sea.")
-    planner_sees = pmag("highlights")["brief"]
-    assert planner_sees["story"] == "The road home. Two friends find the sea."
+    longest = "The road home. ".ljust(2000, "a")
+    pmag("brief", "set", "--story", longest)
+    assert pmag("highlights")["brief"]["story"] == longest
     assert pmag("plan", "save", "The road home")["id"] == 1
     assert pmag("pitch", "add", json.dumps(pitch()))["id"] == 1
 
