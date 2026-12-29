@@ -307,11 +307,60 @@ INSETS = {
 }
 
 
+KEYED_BOX_VALUES = {
+    "x": (0.3, 0.7),
+    "y": (0.3, 0.7),
+    "scale": (0.6, 1.3),
+    "rotation": (0, 20),
+}
+INSETS |= {
+    f"keyed {setting} {ease}": {
+        "box": INSET["box"]
+        | {
+            setting: [
+                {"at": 0.3, "value": low},
+                {"at": 1.3, "value": high, "ease": ease},
+            ]
+        }
+    }
+    for setting, (low, high) in KEYED_BOX_VALUES.items()
+    for ease in ("linear", "cubic-out")
+}
+BOX = {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.4}
+LONG_BOXES = {
+    "slides": BOX | {"x": [{"at": 0, "value": 0.3}, {"at": 10, "value": 0.7}]},
+    "snaps across": BOX
+    | {"x": [{"at": 7, "value": 0.2}, {"at": 8, "value": 0.8, "ease": "cubic-out"}]},
+    "grows": BOX | {"scale": [{"at": 0, "value": 0.6}, {"at": 10, "value": 1.4}]},
+}
+
+
+@pytest.mark.parametrize("name", LONG_BOXES)
+def test_a_keyed_inset_late_in_a_long_shot_is_drawn_in_parts_as_in_the_whole_shot(
+    folder, monkeypatch, name
+):
+    ffmpeg(
+        *("-f", "lavfi", "-i", "testsrc2=s=180x320:r=30:d=12"),
+        *("-pix_fmt", "yuv420p", folder.root / "long.mp4"),
+    )
+    scan(folder)
+    make_proxies(folder)
+    pmag("analyse")
+    [long] = [each.clip for each in clips(folder) if each.path.endswith("long.mp4")]
+    monkeypatch.setattr(render, "FRAMES_OF_A_PART", 100)
+    inset = {"clip": long, "in": 0.1, "from": 0, "to": 10.9, "box": LONG_BOXES[name]}
+    shot = {"clip": long, "until": 11.0}
+    build(folder, monkeypatch, shot, square=False, insets=[inset])
+
+    assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
+
+
 @pytest.mark.parametrize("name", INSETS)
 def test_an_inset_is_drawn_in_parts_as_in_the_whole_shot(folder, monkeypatch, name):
     inset = {k: v for k, v in (INSET | INSETS[name]).items() if v is not None}
     flat = use("flat", 0.3, 1.5, colour="white", mask=held_cells())
-    build(folder, monkeypatch, uses=[flat], insets=[inset])
+    under = use("echo", under_insets=True)
+    build(folder, monkeypatch, uses=[flat, under], insets=[inset])
 
     assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
 

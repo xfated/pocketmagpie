@@ -2253,9 +2253,11 @@ def _filters(
     zoned: zones.Zoned | None = None,
     soft: float | list[Key] = 0,
     run_up: int = 0,
+    into_the_shot: int = 0,
 ) -> list[str]:
-    drop_run_up = f"trim=start_frame={run_up},setpts=PTS-STARTPTS" if run_up else ""
-    before_the_last_conversion = f"{drop_run_up}," if run_up else ""
+    drop_run_up = (
+        f",trim=start_frame={run_up},setpts=PTS-STARTPTS" if run_up else ""
+    )
     filters, mask = _picture(
         folder,
         file,
@@ -2276,25 +2278,35 @@ def _filters(
     )
     stop_at_the_last_frame = f",trim=end_frame={span[1]}" if span[1] else ""
     if scene and scene.over:
+        # The insets' places and keys are read at the whole shot's times, so that a part
+        # draws them where the whole shot would.
+        to_the_shots_time = f",setpts=PTS+{into_the_shot}" if into_the_shot else ""
+        to_the_parts_time = "setpts=PTS-STARTPTS" if into_the_shot else "null"
+        begins_at = drawn.begins_at - into_the_shot
         behind = ""
         if drawn.under_insets:
-            behind = timed(drawn.begins_at, drawn.under_insets)
-        stages, label = compose.stack("base", scene, 1, before, under_insets=behind)
-        tail = timed(drawn.begins_at, drawn.over_all) if drawn.over_all else "null"
+            behind = timed(begins_at, drawn.under_insets) + to_the_shots_time
+        shot_first = before - into_the_shot
+        stages, label = compose.stack("base", scene, 1, shot_first, under_insets=behind)
+        tail = to_the_parts_time
+        if drawn.over_all:
+            tail = timed(begins_at, drawn.over_all)
         around = compose.fitted(size, surround, label="base_", mask=mask)
-        base = f"[0:V:0]{filters}{around}{stop_at_the_last_frame},{RGB}[base]"
-        last = f"[{label}]{tail},{before_the_last_conversion}{OUT}[v]"
+        base = (
+            f"[0:V:0]{filters}{around}{stop_at_the_last_frame},{RGB}"
+            f"{to_the_shots_time}[base]"
+        )
+        last = f"[{label}]{tail}{drop_run_up},{OUT}[v]"
         graph = ";".join([base, *stages, last])
         return ["-map", "[v]", "-an", "-filter_complex", graph]
     if drawn.every:
         around = compose.fitted(size, surround, mask=mask)
         filters += f"{around}{stop_at_the_last_frame},{RGB},"
-        filters += f"{timed(drawn.begins_at, drawn.every)},"
-        filters += f"{before_the_last_conversion}{OUT}"
+        filters += f"{timed(drawn.begins_at, drawn.every)}{drop_run_up},{OUT}"
     else:
         filters += compose.converted_and_fitted(size, surround, mask)
         filters += stop_at_the_last_frame
-        filters += f",{drop_run_up}" if run_up else ""
+        filters += drop_run_up
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
@@ -3179,6 +3191,7 @@ class Shoot:
                 surround=self._surround(clip),
                 soft=clip.soft,
                 run_up=run_up,
+                into_the_shot=first - of_shot.start if of_shot else 0,
             ),
             *self._encode(),
             *("-frames:v", str(shown)),

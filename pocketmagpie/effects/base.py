@@ -895,6 +895,13 @@ def on_reel_time(on: Canvas, shown: range) -> str:
     return f"{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
 
 
+def timed_as_in_the_whole_shot(chain: str, gone: int, fps: float) -> str:
+    if not gone:
+        return chain
+    frames = f"round({gone}/{fps}/TB)"
+    return f"setpts=PTS+{frames},{chain},setpts=PTS-{frames}"
+
+
 def only_on_frames(on: Canvas, frames: range, name: str, chain: str) -> str:
     first, stop = frames.start - on.shot.start, frames.stop - on.shot.start
     spans = {
