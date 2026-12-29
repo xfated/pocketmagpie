@@ -48,7 +48,7 @@ MOST_STRAY_BEATS = 0.25
 MOST_TEMPO_STEP = 0.1
 CHECKED_BEATS = 8
 LEVEL_BEATS = 8
-SILENT_SHARE = 1e-6
+QUIETEST_POWER_SHARE = 1e-6
 FEWEST_CHECKED_BEATS = 4
 SPLIT_EDGE_SECONDS = 0.1
 CUT_VOICE_UNDER_DB = 15
@@ -558,13 +558,16 @@ def _sung_over(
 
 def mix_levels(mix: Mix, samples: np.ndarray) -> list[dict[str, float]]:
     whole = mean_power(samples)
+    length = len(samples) / RATE
     window = LEVEL_BEATS * mix.beat
-    to_last_beat = len(samples) / RATE - mix.origin - mix.beat
     levels = []
-    for number in range(math.ceil(to_last_beat / window)):
+    for number in range(math.ceil((length - mix.origin) / window)):
         at = mix.origin + number * window
-        part = samples[max(round(at * RATE), 0) : round((at + window) * RATE)]
-        power = max(mean_power(part), whole * SILENT_SHARE)
+        starts, ends = max(at, 0), min(at + window - SHORTEST_FADE_SECONDS, length)
+        if ends - starts < mix.beat:
+            continue
+        part = samples[round(starts * RATE) : round(ends * RATE)]
+        power = max(mean_power(part), whole * QUIETEST_POWER_SHARE)
         levels.append(
             {
                 "at_beat": number * LEVEL_BEATS,

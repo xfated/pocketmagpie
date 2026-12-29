@@ -175,6 +175,13 @@ def test_levels_follow_the_loudness_of_the_mix(tmp_path):
     assert silent < -40
 
 
+def test_levels_start_where_the_mix_starts(tmp_path):
+    add(tmp_path, "a", tone(440))
+    levels = mix(layer("a", *bars(120, 0, 8), 16))["levels"]
+    assert [level["at_beat"] for level in levels] == [16]
+    assert levels[0]["level_db"] == pytest.approx(0, abs=0.5)
+
+
 def test_one_song_can_leave_and_come_back(tmp_path):
     add(tmp_path, "a", track(SECTION_A + SECTION_A))
     add(tmp_path, "b", track(SECTION_B, tempo=120))

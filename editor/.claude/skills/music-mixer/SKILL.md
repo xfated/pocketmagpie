@@ -8,9 +8,9 @@ description: Mix two or more songs into one track that suits the video and sound
 **Goal:** someone who knows both songs smiles when the second one arrives, and someone who knows neither thinks
 that it is one track.
 
-You arrange, like the writer of a new song who happens to have parts of others. This page says what listeners
-notice and why. The numbers show the scale of things, and the songs in front of you decide. The commands and the
-layers they take are in pmag-driver's `songs-and-sounds.md`: read it too.
+Arrange as if you were writing a new song out of parts of others. This page says what listeners notice and why.
+The numbers show the scale of things, and the songs in front of you decide. The commands and the layers they
+take are in pmag-driver's `songs-and-sounds.md`: read it too.
 
 You can't hear. What stands in for ears: the words with their times, the `changes` of each song, how alike two
 places are, the checks on the finished mix, and the user, who can listen.
@@ -30,7 +30,8 @@ end is often the last note ringing. For each song, write down:
   a reason to be together. Two that do the same thing, equally full, crowd each other.
 
 Then the pair. `pmag songs match` tells how far apart they are. Its best places are often near a song's end:
-with `--leave` and `--enter` you ask about the breath you chose.
+with `--leave START-END` and `--enter START-END` you ask about a stretch around the breath you chose. Its
+`leave` and `enter`, and `start` in `pmag songs over`, are first beats of bars.
 
 - **Speed.** Songs stretched by a few percent sound untouched, and by 8 % or more a singer starts to sound
   hurried or sleepy. Drums and plain chords bear more than voices. Meeting in the middle shares the harm; when
@@ -39,9 +40,9 @@ with `--leave` and `--enter` you ask about the breath you chose.
   verse holds. `tempo_change` in the finished mix is what each stretch really got.
 - **Key.** Notes that belong to different keys rub against each other, and a tune over the wrong chords is what
   makes a mix sound like a mistake. It matters while both play notes. One after the other, on a clean cut, a new
-  key can even lift the energy. Keys 5 or 7 semitones apart are neighbours that share all notes but one, so they
-  follow each other easily, also when a moved band gives way to its song's own key. Drums and speech have no
-  key.
+  key can even lift the energy. Keys 5 or 7 semitones apart are neighbours that share all notes but one, so one
+  can follow the other without a jolt, and a band moved by that much can give way to its own song. Drums and
+  speech have no key.
 - **Pitch.** A sung voice moved by 2 semitones or more starts to belong to someone else (people heard 3 lower as
   "deeper"). So let the band come to the voice.
 - **Feel.** A swung song over a straight one stumbles even when every beat lines up. No check sees it: judge it
@@ -63,8 +64,8 @@ the mix's turns clear, and the cut can use them.
 two ideas, not six. A listener needs a phrase or two to settle into a song. Change before that, and it sounds
 like someone skipping through a phone, which only suits a video about exactly that.
 
-**Give it a shape.** Ears tire of a level that never moves, and three peaks in a row are none. A shape that
-works is start with something that catches, leave room, build, one real peak, then an ending. The strongest
+**Give it a shape.** Ears tire of a level that never moves, and if everything peaks, nothing does. One shape
+that works: start with something that catches, leave room, build, one real peak, then an ending. The strongest
 meeting of the two songs makes a good peak, often in the last third. Something that returns, such as the first
 song's hook, makes parts feel like one piece.
 
@@ -88,11 +89,12 @@ Ways to put two songs together, from safest to boldest:
 - **One bass at a time.** Two basslines, or two kicks, blur into mud even when they are in time and in key. When
   whole songs overlap for more than a beat or two, leave out one's `bass` and `drums` stems (give its `voice`
   and `rest`) until it takes over.
-- **Arrive on a phrase.** The body counts along: a song that enters on the first beat of a 4- or 8-bar group
-  sounds meant, and one bar early sounds like a slip, with every beat in time.
+- **Arrive on a phrase.** The body counts along, and `mix` only moves `start` to the nearest beat, so check that
+  it is the first of a bar: a song that enters on the first beat of a 4- or 8-bar group sounds meant, and one
+  bar early sounds like a slip, with every beat in time.
 - **Let a singer finish.** A cut word is the first thing anyone notices. Take the pick-up too: the little words
   before the first strong beat belong to the line (`lead_in`). When a line has no breath where you need the end,
-  stop a beat or two earlier, in the last one.
+  end a beat or two earlier, in the breath before.
 - **Let the last note ring** (`tail`, a fade of a beat or so) when the next part leaves room for it. A sound
   that stops dead shows the scissors, unless the stop is the point.
 - **Fewer parts, chosen well.** One strong thing from each song sounds bigger than everything at once. If a
@@ -103,10 +105,10 @@ Ways to put two songs together, from safest to boldest:
 - **End on purpose.** A song's own last note, or its chorus closing on a strong beat, lets the video end. A long
   fade sounds as if the time ran out. It can suit a picture that fades too.
 
-**Levels.** Words that must be strained for are lost on a phone. The tool puts a borrowed band where the voice's
-own band was, which is a sound start: a dense band may need 1 or 2 dB less, a bare one can stay. Judge a full
-song after a thin part by the jump, not by the number: 1 or 2 dB up feels like an arrival, and much more makes
-people reach for the volume.
+**Levels.** Words that must be strained for are lost on a phone. The tool makes a borrowed band as loud as the
+voice's own band was, which is a good start: a dense band may need 1 or 2 dB less, a bare one can stay. Judge a
+full song after a thin part by the jump, not by the number: 1 or 2 dB up feels like an arrival, and much more
+makes people reach for the volume.
 
 **What the tool can't do:** no filter, echo, reverb or ducking, and no volume that moves inside a layer except
 its fades. Stems do much of a filter's work (take the bass away, bring it back). For a change of level, cut one
@@ -115,18 +117,19 @@ pretending.
 
 ## 4. Make two or three, and compare
 
-Splitting is slow only the first time, so a second version costs seconds. Change the idea, not a number: who
-sings first, whether they overlap at all, where the turn is. Include one simple version. If the clever one isn't
-clearly better, take the simple one: nobody hears the effort.
+A stretch is split only once, so a second version that reuses the same stretches costs seconds, and new ones
+take a few minutes at most. Change the idea, not a number: who sings first, whether they overlap at all, where
+the turn is. Include one simple version. If the clever one isn't clearly better, take the simple one: nobody
+hears the effort.
 
 Then for each, take the mix with `pmag song --kept <mix>`, the chosen one last, because it becomes the song of
 the video. Read:
 
 1. **`warnings` and `checks`** of `songs mix`. Each one is either meant, and you can say why, or repaired.
-   `cut_words` and `sung_over` are nearly always heard. Without lyrics both are empty and a whole song can be
-   cut mid-word unseen, so take edges from `voice_in` and `voice_out` of `songs over`, and tell the user that
-   this wasn't checked. A layer without drums can be called off the beat only because its beat is hard to find:
-   the same stretch tried with its drums tells.
+   `cut_words` and `sung_over` are nearly always heard. Without lyrics both are null, and a whole song can be
+   cut mid-word unseen. Then lay that part as two layers with the same edges, `voice` and `music`: a voice cut
+   while singing is named from the sound itself. A layer without drums may be called off the beat just because
+   its beat is hard to hear. Try the same stretch with its drums to tell.
 2. **`levels`** of `songs mix`, and `changes`. Does the loudness follow the shape you wanted? A jump that you
    didn't plan is a seam. `changes` shows only the strongest, so a turn may be missing there and still be plain
    to hear.

@@ -23,20 +23,22 @@
   list or `make` to get a cleared sound that does the same job.
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`.
-- Two or more songs that should become one track: decide what plays when with the music-mixer skill, and
-  lay it with the commands below.
+- Two or more songs that should become one track: decide what plays when with the music-mixer skill,
+  and lay it with the commands below. When the owner asks for a mix, or picks several songs for one
+  video, that is their yes to all of it but the download of models.
 - To stitch parts of one song or two, run `pmag songs match <song> [<other>] --json`, offer
   the owner 2 or 3 of its places, and on their yes run `pmag songs join <part> <part>...`
   (`<song>:-<leave> <other>:<enter>-`), then `pmag song --kept <name>`. Ask them to listen
   at each `joined[].at`. A joined song is only as cleared as its parts.
 - `join` plays parts one after another at the first one's tempo. Use `pmag songs mix '<json>'`
-  (`--help` gives the plan) when parts must overlap, such as a lead-in under the end of another or
-  one song's voice over another, start on a chosen beat, or have their own gain and fades, or
-  when two tempos should meet in the middle. On the owner's yes, run `pmag songs lyrics` on
-  the songs first, so that the checks can see voices, read `checks` and `warnings`, and fix what
-  wasn't meant. Ask them to listen at each `joined[].at`. A layer needs 4 steady beats or more. It lasts
-  its seconds times its song's tempo divided by 60, in beats: that gives the `at_beat` of what follows. To lay one
-  song's voice over another's band, ask `songs over` first (below).
+  (`--help` gives the plan) when parts must overlap, such as a lead-in under the end of another or one
+  song's voice over another, start on a chosen beat, or have their own gain and fades, or when two
+  tempos should meet in the middle. On the owner's yes, run `pmag songs lyrics` on the songs first, so
+  that the checks can see voices, read `checks` and `warnings`, and fix what wasn't meant. Ask them to
+  listen at each `joined[].at`. A layer needs 4 steady beats or more. It lasts (`end` - `start`) × its
+  song's tempo / 60 beats: twice that when the mix's tempo is about double the song's, half when it is
+  about half. Add it to `at_beat` to place what follows. To lay one song's voice over another's band,
+  ask `songs over` first (below).
 - One song's voice over another's band needs two or more songs: never split a single song. If
   the models that split songs are missing, ask the owner before `pmag models fetch stems`, a
   download of about 1 GB. Run `pmag songs over <voice> <band> --json`, both ways round.
@@ -59,9 +61,7 @@
     `fade_in` 0.2 and a `fade_out` as the video needs. The voice layer then has `fade_out` 0.2
     and no `tail`, since the voice carries on. Where nothing of its song follows, give the voice
     layer the place's `tail`, and with a null `tail` a `fade_out` of 1.
-  - Read `warnings`: a voice that starts or ends while singing is named. What people liked: the
-    voice at its own pitch (3 semitones lower was heard as "deeper"), and the voice's whole song
-    coming back after 8 bars.
+  - Read `warnings`: a voice that starts or ends while singing is named.
 - `pmag hits --json` lists the song's hits in reel seconds with the beat name an edit can use.
 - After taking a song, read `kept.proposed`: parts that may not be the song (silence, an
   ending stitch, talking). Show the owner each one with its times and reason. Run
