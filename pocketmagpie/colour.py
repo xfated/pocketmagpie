@@ -387,7 +387,7 @@ def movie_filter(path: Path) -> str:
 
 
 # Reading a layer's film, ffmpeg 8.0.1 sometimes failed on a missing colour plane, but not with
-# one thread. Once, on GitHub's computer, a window of a collage also had wrong colours.
+# one thread. A window with wrong colours, seen once on GitHub's computer, may be the same.
 def picture_filter(path: Path) -> str:
     return f"{movie_filter(path)}:dec_threads=1"
 

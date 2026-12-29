@@ -207,6 +207,7 @@ def test_a_ffmpeg_needs_less_for_a_small_picture_than_for_a_film_or_a_large_one(
         small, large = (opened(drawn(size)) for size in ((328, 264), (1280, 1280)))
         assert render.memory_needed(clip, []) + 150 * 4 * MIB < small < film
         assert large > render.memory_needed(clip, []) + 150 * 41 * MIB
+        assert "dec_threads=1" in drawn((328, 264))
     assert opened("movie=film,loop=loop=-1:size=1") == film
     turned = collage.moving_chain(
         on,

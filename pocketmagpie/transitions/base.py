@@ -159,7 +159,7 @@ CURVE_STEPS = 10000
 
 def still_input(on: Window, path: Path, pixels: str) -> str:
     return (
-        f"{colours.movie_filter(path)},format={pixels},{looped_still(on.fps)},"
+        f"{colours.picture_filter(path)},format={pixels},{looped_still(on.fps)},"
         f"trim=end_frame={on.frames}"
     )
 

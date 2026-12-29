@@ -123,6 +123,20 @@ def _brightness_of(drawing: Drawing, window: Window) -> NDArray[np.uint8]:
     return frame[window.top : window.bottom, window.left : window.right]
 
 
+def _colour_changes(drawing: Drawing, name: str) -> list[int]:
+    return [
+        each.frame
+        for each in drawing.windows
+        if each.name == name
+        and each.frame
+        and decibels(
+            _colour_of(drawing, each._replace(frame=each.frame - 1)),
+            _colour_of(drawing, each),
+        )
+        < WINDOW_AT_LEAST_DB
+    ]
+
+
 def assert_as_close(expected: Drawing, drawing: Drawing) -> None:
     assert expected.brightness.shape == drawing.brightness.shape, (
         "the frame count changed"
@@ -154,7 +168,12 @@ def assert_as_close(expected: Drawing, drawing: Drawing) -> None:
         for kind, least in limits.items()
         if worst[kind][0] < least
     ]
-    assert not missed, "; ".join(missed)
+    name = worst["window colour"][1].split(",")[0]
+    assert not missed, (
+        f"{'; '.join(missed)}; the colours of {name} change at frames "
+        f"{_colour_changes(expected, name)} in the expected drawing and "
+        f"{_colour_changes(drawing, name)} in the other"
+    )
 
 
 def assert_every_window_compared(drawing: Drawing) -> None:
