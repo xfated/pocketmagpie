@@ -119,10 +119,19 @@ def refuse_pacing(settings: dict[str, Any], because: str) -> None:
 
 
 def matte[F: Callable[..., str]](
-    *, examples: list[dict[str, Any]], version: int = 1, **extra: Any
+    *,
+    examples: list[dict[str, Any]],
+    version: int = 1,
+    unsaved: dict[str, Any] | None = None,
+    **extra: Any,
 ) -> Callable[[F], F]:
     def add(make: F) -> F:
-        MATTES.register(examples=examples, version=version, **extra)(make)
+        MATTES.register(
+            examples=examples,
+            version=version,
+            unsaved=UNSAVED_DEFAULTS | (unsaved or {}),
+            **extra,
+        )(make)
         registered = MATTES[make.__name__]
         settings = create_model(make.__name__, __base__=(registered.settings, Pacing))
 
@@ -146,10 +155,11 @@ def check(
     valid = checked.model_dump(mode="json")
     if settled := found.extra.get("settled"):
         settled(valid)
+    unsaved = found.extra["unsaved"]
     return {
         key: value
         for key, value in valid.items()
-        if key not in UNSAVED_DEFAULTS or UNSAVED_DEFAULTS[key] != value
+        if key not in unsaved or unsaved[key] != value
     }
 
 

@@ -2571,7 +2571,7 @@ class Shoot:
         cell, fps = shown.cells[place], self.style.fps
         box = collage.cell_pixels(shown, cell, self.size)
         movie = self.cell(shown, cell)
-        if not collage.is_scaled(shown):
+        if not collage.is_scaled(shown) and not cell.turn:
             drawn = collage.drawn_on_cell(on, shown, place, 1)
             edge = self._cell_edge(on, shown, place, (box.width, box.height), 1)
             return collage.cell_chain(on, movie, box, on.instance, drawn, edge)
@@ -2582,7 +2582,16 @@ class Shoot:
         edge = self._cell_edge(on, shown, place, size, largest)
         scale = collage.scale_of(shown, cell)
         return collage.moving_chain(
-            on, movie, box, size, scale, shown.around, on.instance, drawn, edge
+            on,
+            movie,
+            box,
+            size,
+            scale,
+            shown.around,
+            on.instance,
+            drawn,
+            edge,
+            cell.turn,
         )
 
     def _cell_edge(

@@ -1,12 +1,15 @@
 import math
-from typing import Annotated
+from functools import partial
+from typing import Annotated, NamedTuple
 
+import numpy as np
 from pydantic import Field
 
 from pocketmagpie.effects.base import (
     Canvas,
     Fraction,
     Moving,
+    covered_frames,
     effect,
     shown_at,
     shown_frames,
@@ -18,9 +21,17 @@ from pocketmagpie.keys import (
     on_frames,
     sendcmd_script,
 )
+from pocketmagpie.layers import smooth
+from pocketmagpie.layers.bent import bent
+from pocketmagpie.layers.cells import Grid, Plane
 
 BULGE = Keyed(-1, 1)
 FRINGE = Keyed(0, 0.05)
+RIPPLE = Keyed(0, 1)
+SWIRL = Keyed(-180, 180)
+# How far the strongest ripple moves a point, as a part of one wave: with the fade in the
+# middle, more than this folds the picture over itself.
+RIPPLE_REACH = 0.12
 # A negative k1 stretches the corners by 1 / (1 + 3 * k1): at a third the picture folds over,
 # and at 0.3 (ten times) the corners of real footage were visibly smeared.
 PINCH_K1 = 0.2
@@ -69,7 +80,7 @@ def _bulged(on: Canvas, bulge: Moving, x: float, y: float) -> str:
     corner = _farthest_corner(on, x, y, math.hypot(wide, tall) / 2)
     bulge_on = on_frames(bulge, on.fps, BULGE)
     k1 = _while_shown(bulge, on, BULGE)
-    bent = (
+    bending = (
         f"{name}=cx={centre_x / wide:.9f}:cy={centre_y / tall:.9f}"
         f":k1={_k1(first_value(bulge), corner):.6f}:i=bilinear:enable='gt(abs({k1}),0)'"
     )
@@ -77,7 +88,7 @@ def _bulged(on: Canvas, bulge: Moving, x: float, y: float) -> str:
         script = sendcmd_script(
             shown, on.fps, name, lambda frame: {"k1": _k1(bulge_on(frame), corner)}
         )
-        bent = f"sendcmd=c='{script}',{bent}"
+        bending = f"sendcmd=c='{script}',{bending}"
     width, height = _zoomed(wide, k1), _zoomed(tall, k1)
     across = f"floor({centre_x:.6f}*({width})/{wide}-{x * on.width:.6f}+0.5)"
     down = f"floor({centre_y:.6f}*({height})/{tall}-{y * on.height:.6f}+0.5)"
@@ -85,9 +96,7 @@ def _bulged(on: Canvas, bulge: Moving, x: float, y: float) -> str:
         f"pad={wide}:{tall}:{BORDER}:{BORDER},fillborders="
         f"{BORDER}:{BORDER}:{BORDER}:{BORDER}:mode=smear"
     )
-    return (
-        f"{bordered},{bent},{_scaled_to(on.instance, on, width, height, across, down)}"
-    )
+    return f"{bordered},{bending},{_scaled_to(on.instance, on, width, height, across, down)}"
 
 
 def _grown(length: int, fringe: str, share: float) -> str:
@@ -115,11 +124,64 @@ def _fringed(on: Canvas, fringe: Moving, x: float, y: float) -> str:
     )
 
 
+class Moment(NamedTuple):
+    ripple: float
+    swirl: float
+    waves_gone: float
+
+
+def _swirled_and_rippled(
+    on: Canvas, wave: float, x: float, y: float, moment: Moment, grid: Grid
+) -> tuple[Plane, Plane]:
+    ripple, swirl, waves_gone = moment
+    centre_x, centre_y = x * on.width, y * on.height
+    across, down = grid.x - centre_x, grid.y - centre_y
+    out = np.hypot(across, down)
+    farthest = _farthest_corner(on, x, y, 1)
+    turned = -math.radians(swirl) * np.clip(1 - out / farthest, 0, 1) ** 2
+    crest = np.sin(2 * math.pi * (out / wave - waves_gone))
+    moved = ripple * RIPPLE_REACH * wave * smooth(0, wave, out) * crest
+    stretch = 1 + moved / np.maximum(out, 1e-6)
+    cos, sin = np.cos(turned) * stretch, np.sin(turned) * stretch
+    return (
+        centre_x + across * cos - down * sin,
+        centre_y + across * sin + down * cos,
+    )
+
+
+def _waved(
+    on: Canvas,
+    ripple: Moving,
+    size: float,
+    speed: float,
+    swirl: Moving,
+    x: float,
+    y: float,
+) -> str:
+    ripple_on = on_frames(ripple, on.fps, RIPPLE)
+    swirl_on = on_frames(swirl, on.fps, SWIRL)
+    first = covered_frames(on).start
+
+    def moment(frame: int) -> Moment:
+        strength = ripple_on(frame)
+        waves_gone = speed * (frame - first) / on.fps % 1 if strength else 0.0
+        return Moment(strength, swirl_on(frame), waves_gone)
+
+    moments = [moment(frame) for frame in shown_frames(on)]
+    if not any(each.ripple or each.swirl for each in moments):
+        return "null"
+    wave = size * on.height
+    sources = partial(_swirled_and_rippled, on, wave, x, y)
+    return bent(on, moments, sources, ["lens", wave, x, y])
+
+
 @effect(
     examples=[
         {"bulge": 0.6, "fringe": 0.02},
         {"bulge": -0.6, "x": 0.3, "y": 0.4},
         {"bulge": [{"at": 0, "value": 0.6}, {"at": 0.5, "value": 0}]},
+        {"ripple": 0.7, "y": 0.6},
+        {"swirl": [{"at": 0, "value": 150}, {"at": 0.8, "value": 0}]},
     ]
 )
 def lens(
@@ -141,13 +203,50 @@ def lens(
             "right edge, as a part of the frame's width. None at the centre."
         ),
     ] = 0,
+    ripple: Annotated[
+        Moving,
+        RIPPLE,
+        Field(
+            description="Rings of waves that run out from the centre, as on water: how "
+            "strongly they bend the picture. 0 is still."
+        ),
+    ] = 0,
+    ripple_size: Annotated[
+        float,
+        Field(
+            ge=0.02,
+            le=0.3,
+            description="How long one wave of the ripple is, as a part of the frame's "
+            "height.",
+        ),
+    ] = 0.1,
+    ripple_speed: Annotated[
+        float,
+        Field(
+            ge=0,
+            le=3,
+            description="How many waves of the ripple pass outwards a second. 0 "
+            "leaves them standing.",
+        ),
+    ] = 1,
+    swirl: Annotated[
+        Moving,
+        SWIRL,
+        Field(
+            description="Twist the picture round the centre, in degrees, above 0 "
+            "clockwise: all of it in the middle, nothing at the farthest corner."
+        ),
+    ] = 0,
     x: Annotated[Fraction, Field(description="Centre, from the left edge.")] = 0.5,
     y: Annotated[Fraction, Field(description="Centre, from the top edge.")] = 0.5,
 ) -> str:
-    """Bend the picture like a lens, and part its colours towards the edges."""
+    """Bend the picture like a lens, ripple or swirl it, and part its colours towards
+    the edges."""
     if not shown_frames(on):
         return "null"
     stages = []
+    if ripple != 0 or swirl != 0:
+        stages.append(_waved(on, ripple, ripple_size, ripple_speed, swirl, x, y))
     if bulge != 0:
         stages.append(_bulged(on, bulge, x, y))
     if fringe != 0:

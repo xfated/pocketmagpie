@@ -177,6 +177,18 @@ def eased_to_the_end(ease: Ease, progress: str) -> str:
     return shaped
 
 
+# ffmpeg 6.1's overlay=alpha=premultiplied darkens planar RGB by 16 levels, so what is under
+# is dimmed by the coverage and the light is added on top.
+def laid_over_premultiplied(light: str, under: str) -> str:
+    return (
+        f"[{light}]split[{light}_light][{light}_coverage];"
+        f"[{light}_coverage]lutrgb=r=0:g=0:b=0[{light}_shadow];"
+        f"[{under}][{light}_shadow]overlay=alpha=straight:format=gbrp:shortest=1"
+        f"[{light}_dimmed];[{light}_light]format=gbrp[{light}_lit];"
+        f"[{light}_dimmed][{light}_lit]blend=all_mode=addition:shortest=1"
+    )
+
+
 def in_whole_frames(fps: float) -> str:
     # The renderer's fps filter drops the last frame of a graph that ends on a finer clock.
     return f"settb=1/{fps:.6f},setpts=N"

@@ -19,7 +19,13 @@ from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, Video, original
 from pocketmagpie.sound import Decibels, Placed
 from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
-from pocketmagpie.sound.levels import SONG_LEVEL, Duck, SongLevel
+from pocketmagpie.sound.levels import (
+    MUFFLED,
+    SONG_LEVEL,
+    Duck,
+    Muffled,
+    SongLevel,
+)
 from pocketmagpie.sound.library import facts_of, read_sound, sounds
 from pocketmagpie.sound.loudness import LOUDNESS_METER, limiter, measured_loudness
 from pocketmagpie.sound.tracks import best_track, probe_sound
@@ -39,6 +45,7 @@ RESAMPLER_TAIL_SECONDS = 0.01
 LEVEL_RATE = 8000
 LEVEL_SMOOTHING_SECONDS = 0.03
 HOLD_STEPS = 10
+UNCLICKING_SECONDS = 0.005
 
 
 class Voice(NamedTuple):
@@ -180,6 +187,7 @@ def song_voice(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
     chain = [
         *silence,
         *_song_level(cut.mix.song_volume, reel.fps),
+        *_muffled(cut.mix.song_muffled, cut.mix.muffled_above, reel.fps),
         f"afade=t=out:st={reel.length - fade:.6f}:d={fade:.6f}",
     ]
     return Voices([Voice(inputs, chain, file_hash(reel.song))], cut.mix.duck)
@@ -338,6 +346,22 @@ def _song_level(level: SongLevel, fps: float) -> list[str]:
         f"asetnsamples=n={LEVEL_STEP_SAMPLES}:p=0",
         f"volume='pow(10,({decibels})/20)':eval=frame",
     ]
+
+
+def _muffled(amount: Muffled, above: float, fps: float) -> list[str]:
+    if amount == 0:
+        return []
+    wanted = expression(amount, fps, MUFFLED, exact=True)
+    follow = f"(1-exp(-1/({UNCLICKING_SECONDS}*s)))"
+    glided = f"st(9,if(n,ld(9)+{follow}*(({wanted})-ld(9)),{wanted}))"
+    # The two bands of `acrossover` add up to the song with no dip where they meet,
+    # which a lowpass beside the unfiltered song has.
+    graph = (
+        f"acrossover=split={above:g}:order=8th[song_below][song_above];"
+        f"[song_above]aeval='val(ch)*(1-{glided})':c=same[song_left_above];"
+        "[song_below][song_left_above]amix=inputs=2:normalize=0"
+    )
+    return [graph]
 
 
 def _ducked(duck: Duck, song: str, keys: list[str], length: Seconds) -> list[str]:

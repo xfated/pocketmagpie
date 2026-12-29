@@ -58,3 +58,12 @@ def test_growing_cells_are_followed_from_their_point():
 
 def test_an_object_that_is_never_seen_gives_no_warning():
     assert not warned(collage(box(0.5)), np.zeros((4, HIGH, WIDE), np.uint8))
+
+
+@pytest.mark.parametrize(("turn", "touches"), [(-45, False), (45, True)])
+def test_only_the_turned_cell_counts_and_not_its_empty_corners(turn, touches):
+    shown = collage({"x": 0.5, "y": 0.5, "width": 0.4, "height": 0.1})
+    shown.cells[0].turn = turn
+    in_the_lower_right = np.zeros((10, HIGH, WIDE), np.uint8)
+    in_the_lower_right[:, 66:72, 118:124] = 255
+    assert bool(warned(shown, in_the_lower_right)) == touches

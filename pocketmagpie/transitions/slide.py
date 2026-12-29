@@ -9,6 +9,7 @@ from pocketmagpie.transitions.base import (
     Window,
     eased_to_the_end,
     frame_by_time,
+    laid_over_premultiplied,
     off_the_frame,
     padded_by,
     room_to_move,
@@ -83,13 +84,9 @@ def _smeared_over(
         for x, y in paths
     ]
     premultiplied = smeared("slide", crops, prefix=f",{padded_by(spare, 'black@0')}")
-    # ffmpeg 6.1's overlay=alpha=premultiplied darkens planar RGB by 16 levels, so the
-    # still shot is dimmed by the coverage and the smear's light is added on top.
     return (
-        f"[{moving}]format=gbrap{premultiplied},split[light][coverage];"
-        "[coverage]lutrgb=r=0:g=0:b=0[shadow];"
-        f"[{still}][shadow]overlay=alpha=straight:format=gbrp:shortest=1[dimmed];"
-        "[light]format=gbrp[lit];[dimmed][lit]blend=all_mode=addition:shortest=1"
+        f"[{moving}]format=gbrap{premultiplied}[smear];"
+        f"{laid_over_premultiplied('smear', still)}"
     )
 
 

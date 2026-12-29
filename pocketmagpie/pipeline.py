@@ -364,6 +364,9 @@ def _mix_lines(found: Mix) -> list[str]:
         level = found.song_volume
         keyed = "keyed" if isinstance(level, list) else f"{level:g} dB"
         lines.append(f"song level: {keyed}")
+    if (muffled := found.song_muffled) != 0:
+        amount = "keyed" if isinstance(muffled, list) else f"{muffled:g}"
+        lines.append(f"song muffled: {amount} above {found.muffled_above:g} Hz")
     if found.duck:
         duck = found.duck
         lines.append(

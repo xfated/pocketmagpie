@@ -1,8 +1,10 @@
 import numpy as np
 import pytest
+from contracts.checks import FPS
 from looks import look_frames
 
 from pocketmagpie import effects
+from pocketmagpie.state import UserError
 
 WIDE, TALL = 71, 45
 PATTERN = "geq=r='X*3':g='Y*5':b='mod(X*7+Y*11,256)'"
@@ -79,3 +81,77 @@ def test_a_mask_and_a_blend_do_not_mix_up_the_streams_of_the_mirror(tmp_path):
         **settings,
     )
     assert np.abs(joined - shot).max() <= 1
+
+
+SQUARE = 64
+
+
+def wedged(cache, frames=1, **settings) -> np.ndarray:
+    return look_frames(
+        "mirror",
+        SQUARE,
+        source="rgbtestsrc",
+        painted=PATTERN,
+        frames=frames,
+        cache=cache,
+        **settings,
+    )
+
+
+def test_wedges_are_the_shot_from_the_top_and_mirrors_of_each_other(tmp_path):
+    plain = shot(SQUARE, SQUARE)
+    half = SQUARE // 2
+    made = wedged(tmp_path, parts=4)[0]
+    top_right = made[:half, half:]
+    assert (top_right == plain[:half, half:]).all()
+    assert np.abs(made[:half, :half] - top_right[:, ::-1]).max() <= 1
+    assert np.abs(made[half:] - made[:half][::-1]).max() <= 1
+    six = wedged(tmp_path, parts=6)[0]
+    assert (six[4:12, half + 1 : half + 5] == plain[4:12, half + 1 : half + 5]).all()
+
+
+def test_turn_moves_the_wedges_over_the_picture_on_its_key(tmp_path):
+    keys = [{"at": 0, "value": 0}, {"at": 2 / FPS, "value": 90, "ease": "hold"}]
+    keyed = wedged(tmp_path, frames=3, parts=4, turn=keys)
+    held = wedged(tmp_path, frames=3, parts=4)
+    still = held[0]
+    assert (held == still).all()
+    turned = wedged(tmp_path, parts=4, turn=90)[0]
+    assert (keyed[0] == still).all() and (keyed[2] == turned).all()
+    half = SQUARE // 2
+    lower_right = shot(SQUARE, SQUARE)[half:, half:]
+    assert np.abs(turned[:half, half:] - np.rot90(lower_right)).max() <= 12
+
+
+@pytest.mark.parametrize("parts", [2, 6, 12])
+def test_wedges_round_any_point_leave_nothing_empty(tmp_path, parts):
+    white = "geq=r=200:g=200:b=200"
+    frame = look_frames(
+        "mirror",
+        WIDE,
+        frames=1,
+        frame_height=TALL,
+        painted=white,
+        cache=tmp_path,
+        parts=parts,
+        turn=-200,
+        x=0.95,
+        y=0,
+    )
+    assert (frame == 200).all()
+
+
+@pytest.mark.parametrize("odd", [3, 11])
+def test_an_odd_number_of_parts_is_refused(odd):
+    with pytest.raises(ValueError, match="even number"):
+        effects.check("mirror", {"parts": odd})
+
+
+@pytest.mark.parametrize("fold", [{"side": "left"}, {"line": 0.5}])
+def test_parts_refuse_the_settings_of_a_fold(fold):
+    with pytest.raises(UserError, match=f"no {next(iter(fold))}"):
+        effects.check("mirror", {"parts": 4} | fold)
+
+
+def test_a_fold_is_the_same_with_side_and_line_left_out():
+    assert (made() == made(side="left", line=0.5)).all()

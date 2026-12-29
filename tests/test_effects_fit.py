@@ -135,6 +135,7 @@ def test_every_word_for_how_an_effect_moves_is_told_in_a_few_plain_words():
             "spins",
             [
                 "Zoom through",
+                "Turn over",
                 "Tiny planet",
                 "Reflection dive",
             ],
