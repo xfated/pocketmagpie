@@ -12,7 +12,7 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 
 ## How to choose
 
-- The plan's goal comes first: what the video is for, and its star. Run the effects menu once (`menu.md`), unless an `editing-planner` made the plan:
+- The plan's goal comes first: what the video is for, and its star. Run the effects menu once (`menu.md`), unless an `editing-planner` or `ad-planner` made the plan:
   something on it may make the star bigger.
 - Then go through the plan one move at a time: what turns into what, and what carries the eye? What the
   lists below say an effect is for is a use that worked, not a limit.

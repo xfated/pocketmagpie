@@ -1879,7 +1879,7 @@ def a_shoot_for_cells(monkeypatch, tmp_path, final, proxy_share=0.1):
         )
         return "PREPARED", []
 
-    def make(folder, fed, options, versions, from_original, timeout):
+    def make(folder, fed, options, versions, from_original, timeout, maker):
         seen["make"] = (fed, options, versions, from_original, timeout)
         return Path("made.mp4")
 

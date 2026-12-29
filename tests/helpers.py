@@ -290,6 +290,16 @@ def page_size_and_frames(work, fps):
     return int(wide), int(high), round(float(length) * float(fps))
 
 
+def frames_in(video):
+    raw = run_tool(
+        "ffprobe",
+        *("-v", "error", "-count_frames", "-select_streams", "v:0"),
+        *("-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"),
+        video,
+    )
+    return int(raw.split()[0])
+
+
 def stand_in_layer(drawn):
     def draw(work, fps, engine):
         wide, high, frames = page_size_and_frames(work, fps)
