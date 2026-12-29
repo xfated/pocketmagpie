@@ -15,8 +15,9 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import nullcontext
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from fractions import Fraction
 from functools import cache
 from pathlib import Path
@@ -69,6 +70,25 @@ def stop_if_asked() -> None:
     asked = stop.get()
     if asked and asked.is_set():
         raise KeyboardInterrupt
+
+
+def run_at_once[Made](calls: Sequence[Callable[[], Made]], threads: int) -> list[Made]:
+    stopped = stop.get() or threading.Event()
+    outer_stop = stop.set(stopped)
+    try:
+        with ThreadPoolExecutor(threads) as pool:
+            try:
+                running = [pool.submit(copy_context().run, call) for call in calls]
+                for each in as_completed(running):
+                    each.result()
+            except BaseException as error:
+                if not isinstance(error, Exception):
+                    stopped.set()
+                pool.shutdown(cancel_futures=True)
+                raise
+    finally:
+        stop.reset(outer_stop)
+    return [each.result() for each in running]
 
 
 def homebrew_bin(formula: str) -> str:
