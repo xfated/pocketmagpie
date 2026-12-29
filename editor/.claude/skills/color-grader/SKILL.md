@@ -78,7 +78,7 @@ greys it.
 2. **Exposure and contrast.** To shape light with masks, take the whole picture down first, so that light
    has room to show. `exposure` holds back in the bright parts, so darken a sky with more of it than
    seems right, or with `highlights`. Up to about -0.8 suits a dull day; a sunny, happy picture stays bright.
-3. **Colour.** A warm part, a cool part and one accent are mostly what the eye can hold; more colours compete, unless the riot of colour is what the picture is about. Less `saturation` alone only makes a picture tired: give it
+3. **Colour.** The eye holds a warm part, a cool part and one accent; more colours compete, unless a riot of colour is the point. Less `saturation` alone only makes a picture tired: give it
    some warmth back. Greens are often too strong from a phone. Quieten what nobody looks at, and let the picture
    keep the one colour that it is about.
 

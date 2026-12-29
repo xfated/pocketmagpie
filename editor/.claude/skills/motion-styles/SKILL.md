@@ -47,14 +47,14 @@ and when the user's last video had the same style, check that this one really as
 - The style is for the few places where something has to move: the opening, a change of part,
   the end, or the same label on each place. A set of 25 pictures
   lands only a few at a time in one or two places.
-- One font, or two that build-edit's `words-and-graphics.md` allows, one accent colour and one set of times mostly make a whole video look like one hand made it. The fonts in the
+- The same font or pair of fonts (build-edit's `words-and-graphics.md`), one accent colour and one set of times hold a whole video together. The fonts in the
   recipes only show the kind of letter that suits the style: choose from `pmag fonts`.
 - What moves has a reason to come from where it comes from: the way the camera goes, the side
   the next shot enters, the line that it underlines.
 
 ## Movement that looks made, not default
 
-What mostly makes it so, in any style:
+In any style:
 
 - **Settle only what has weight.** `"ease": {"settle": 0.1}` passes the end by a tenth of the move and
   comes back. Snap, Tactile and One line use it, 0.05 to 0.15 for long moves and up to 0.3 for a

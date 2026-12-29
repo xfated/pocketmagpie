@@ -167,8 +167,8 @@ run `pmag vet --json` until `left` is 0.
   meant, and no shot is too dark or falls out of it. When the pitch changes the colours and
   the draft doesn't show it, grade again (color-grader, `reel-look.md`).
 - The user can post it as it is. Name what looks unfinished or broken, and fix it.
-- A line, grid or caption that stays after its job is done is in the way, most of all over the best picture. One that stays on purpose is
-  fine: check that it can be read over its busiest shot.
+- A line, grid or caption left after its job is done is in the way, most of all over the best picture. One that stays on purpose is
+  fine; a caption must then be readable over its busiest shot.
 - No shot repeats by mistake. One that comes back for a reason is fine.
 - The subject stays in frame in each format.
 - A cut-out that snaps in shows the whole object and nothing else, and its edge does not
