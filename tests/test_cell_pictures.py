@@ -5,7 +5,6 @@ import pytest
 from helpers import ffmpeg, prepare_two_shots
 from same_windows import assert_same_windows, closeness, drawn
 
-from pocketmagpie import collage
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
 from pocketmagpie.state import FolderSettings, open_folder

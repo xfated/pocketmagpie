@@ -1,14 +1,16 @@
 import json
 import shutil
 import threading
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from helpers import a_video_file, ffmpeg, pmag, prepare_two_shots
 from typer.testing import CliRunner
 
-from pocketmagpie import collage, render
+from pocketmagpie import collage, render, tools
 from pocketmagpie.cli import app
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.scan import scan
@@ -538,6 +540,96 @@ def test_only_a_small_frozen_cell_is_kept_as_one_picture(folder, more, kept_as):
     pmag("build", edit(grid([cell(RED, freeze=True)], **more)))
     pmag("render", "--draft")
     assert bool(cell_pictures(folder)) == (kept_as == ".mkv")
+
+
+def shown_as(cell_of, **more):
+    shown = collage.Collage.model_validate(
+        {"from": 0, "to": 1, "columns": 4, "rows": 4, **more, "cells": []}
+    )
+    values = {"shot": "a", "file": "f", "in": 0, "out": 1, "lands": 0, **cell_of}
+    return shown, collage.Cell.model_validate({"freeze": True, **values})
+
+
+@pytest.mark.parametrize(
+    ("cell_of", "more", "small"),
+    [
+        ({"box": {"width": 0.8, "height": 0.25}}, {}, True),
+        ({"box": {"width": 0.8, "height": 0.4}}, {}, False),
+        ({"box": {"width": 0.4, "height": 0.4}}, {"scale": 1.2}, True),
+        ({"box": {"width": 0.45, "height": 0.45}}, {"scale": 1.2}, False),
+        ({"column": 1, "row": 1, "across": 2, "down": 2}, {}, True),
+        ({"column": 1, "row": 1, "across": 2, "down": 4}, {}, False),
+        ({"column": 1, "row": 1, "across": 4, "down": 2}, {}, False),
+        (
+            {"column": 1, "row": 1, "across": 4, "down": 4},
+            {"area": {"width": 0.25}},
+            True,
+        ),
+        (
+            {"column": 1, "row": 1, "across": 4, "down": 4},
+            {"area": {"height": 0.5}},
+            False,
+        ),
+        (
+            {"column": 1, "row": 1, "across": 4, "down": 2},
+            {"area": {"height": 0.4}},
+            True,
+        ),
+        ({"column": 1, "row": 1, "freeze": False}, {}, False),
+    ],
+)
+def test_one_picture_is_for_a_frozen_cell_of_at_most_a_quarter_frame(
+    cell_of, more, small
+):
+    assert collage.is_one_picture(*shown_as(cell_of, **more), FPS) is small
+
+
+def test_an_interrupt_in_one_cell_stops_the_others(monkeypatch):
+    both = threading.Barrier(2, timeout=20)
+    stopped = []
+
+    def cell_of(shown, number):
+        both.wait()
+        if number == 0:
+            raise KeyboardInterrupt
+        stopped.append(tools.stop.get().wait(10))
+
+    monkeypatch.setattr(render, "processors_of_this_machine", lambda: 2)
+    shoot = SimpleNamespace(cell=cell_of)
+    with pytest.raises(KeyboardInterrupt):
+        render.Shoot._make_cells_at_once(shoot, [(None, 0), (None, 1)])
+    assert stopped == [True]
+    assert tools.stop.get() is None
+
+
+def test_after_a_cell_fails_the_waiting_ones_are_not_made(monkeypatch):
+    made = []
+
+    def cell_of(shown, number):
+        made.append(number)
+        if number == 0:
+            raise UserError("no")
+        time.sleep(0.5)
+
+    monkeypatch.setattr(render, "processors_of_this_machine", lambda: 1)
+    shoot = SimpleNamespace(cell=cell_of)
+    with pytest.raises(UserError):
+        render.Shoot._make_cells_at_once(shoot, [(None, n) for n in range(5)])
+    assert len(made) <= 2
+
+
+def test_each_cell_asks_for_one_processor(folder, monkeypatch):
+    asked = []
+    room = render.room_for
+
+    def recording(need, processors=1):
+        asked.append(processors)
+        return room(need, processors)
+
+    monkeypatch.setattr(render, "room_for", recording)
+    pmag("build", edit(grid([cell(RED), cell(BLUE, freeze=True)])))
+    pmag("render", "--draft")
+    assert asked.count(1) == 2
 
 
 def test_cells_are_made_at_the_same_time(folder, monkeypatch):

@@ -102,7 +102,10 @@ def _windows(cut, size, frames: int, fps: float = 30) -> Iterator[Window]:
                 reach_x = wide * now / 2 + PIXELS_ROUND_A_WINDOW
                 reach_y = high * now / 2 + PIXELS_ROUND_A_WINDOW
                 left, right = max(0, int(x - reach_x)), min(width, int(x + reach_x) + 1)
-                top, bottom = max(0, int(y - reach_y)), min(height, int(y + reach_y) + 1)
+                top, bottom = (
+                    max(0, int(y - reach_y)),
+                    min(height, int(y + reach_y) + 1),
+                )
                 if right - left >= 2 and bottom - top >= 2:
                     name = f"collage {number + 1} cell {place + 1}"
                     yield Window(name, frame, left, top, right, bottom)
@@ -114,7 +117,7 @@ def decibels(one: NDArray[np.uint8], other: NDArray[np.uint8]) -> float:
 
 
 def _colour_of(drawing: Drawing, window: Window) -> NDArray[np.uint8]:
-    frames, rows, width = drawing.colour.shape
+    _, rows, width = drawing.colour.shape
     planes = drawing.colour[window.frame].reshape(2, rows, width // 2)
     return planes[
         :,
