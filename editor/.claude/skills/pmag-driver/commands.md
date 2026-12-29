@@ -2684,6 +2684,7 @@ Words over the video, whole or as lines, words or letters that arrive and leave 
 - `neon_edge`: {"default": 0.016, "description": "Width of the coloured edge, part of size. Thinner for thin letters.", "maximum": 0.1, "minimum": 0, "type": "number"}
 - `neon_glow`: {"default": 1, "description": "How far the light spreads round the letters.", "maximum": 2, "minimum": 0, "type": "number"}
 - `neon_start`: {"default": 0.7, "description": "Seconds in which the tube blinks twice before it stays lit, counted from delay. Until then the letters are dark glass. 0 is lit at once.", "maximum": 3, "minimum": 0, "type": "number"}
+- `roll`: {"anyOf": [{"$ref": "#/$defs/Roll"}, {"type": "null"}], "default": null, "description": "{through, count, pieces, way, each, rest, space, soft, start, land, bounce}: the pieces roll through other values until they land on their own. through (required): digits (every 0 to 9 rolls through random digits, the rest stands; piece letter), letters (every Latin letter rolls through random A to Z in its own case; piece letter) or a list of 1 to 30 texts, passed once in order, for piece word, line or all, such as a countdown. count: 1 to 30 (7) other values pass, with digits or letters. pieces: the numbers from 1 of the pieces that roll (all that can). way: down (default) or up. each: 0.03 to 3 s (0.08) from one value to the next. rest: 0 to 0.95 (0), the part of each that a value stands still; 0 rolls evenly, and words that must be read need 0.6 or more. space: 0 to 1 of size (0.25) between two values, which also sets the slot's height. soft: 0 to 0.5 of size (0.15), how softly the slot's top and bottom edges fade. start: empty (default) or first, what the slot holds before its turn: nothing, or the first value, from delay. land: 0.05 to 3 s (0.4) for the piece's own value to take its place. bounce: 0 to 0.5 (0), how far it passes its place, as a part of the step between two values; with several lines keep it at 0.1 or less. gap, times, order and delay count only the rolling pieces; the others stand from delay. Not with number, curve, fonts, one_at_a_time, reveal_in, in_time, trail, from_*, keyed spacing, tilt, depth, or a plate with a list at piece word."}
 - Shared: mask, blend, under_insets, object
 
 Examples:
@@ -2695,6 +2696,7 @@ Examples:
 - `{"words": "SWING", "font": "Helvetica", "size": 0.1, "colour": "white", "tilt_y": 18, "depth": 0.3}`
 - `{"words": "OPEN", "font": "Helvetica", "size": 0.1, "colour": "white", "neon": "#ff2d78", "neon_start": 0.3}`
 - `{"words": "The end", "font": "Helvetica", "size": 0.07, "colour": "white", "y": 0.3, "in_time": 0.1, "out_time": 0.1, "from_y": 0.03, "to_y": -0.03}`
+- `{"words": "2026", "font": "Helvetica", "size": 0.1, "colour": "white", "piece": "letter", "roll": {"through": "digits", "count": 2, "each": 0.07, "land": 0.14}}`
 
 ### tone
 
@@ -3416,7 +3418,7 @@ Examples:
 
 ### text
 
-The shape of words, white where the letters are: a knockout. It is a fixed shape unless grow is true; without grow the pace settings (ease, way, from, to) change nothing and are refused.
+The shape of words, white where the letters are: a knockout. It is a fixed shape without grow, gap, times, delay or roll. With gap or times the pieces (piece) arrive one by one, and with roll they roll through other values until they land, then hold. The pace settings (ease, way, from, to) work only with grow and are refused without it.
 
 - `words` (required): {"description": "Use \\n for a new line.", "maxLength": 500, "minLength": 1, "type": "string"}
 - `font` (required): {"description": "From the font set or installed on this Mac: pmag fonts.", "type": "string"}
@@ -3428,7 +3430,15 @@ The shape of words, white where the letters are: a knockout. It is a fixed shape
 - `wrap`: {"default": 0.9, "description": "Widest line, part of the width.", "exclusiveMinimum": 0, "maximum": 1, "type": "number"}
 - `align`: {"default": "middle", "description": "Of the lines.", "enum": ["left", "middle", "right"], "type": "string"}
 - `margin`: {"default": 0, "description": "Grows the letters all round, part of size.", "maximum": 0.3, "minimum": 0, "type": "number"}
-- `grow`: {"default": false, "description": "The words grow until one letter covers the frame, so the picture inside them fills it. ease, way, from and to shape the growth.", "type": "boolean"}
+- `grow`: {"default": false, "description": "The words grow until one letter covers the frame, so the picture inside them fills it. ease, way, from and to shape the growth. Not with piece, gap, times, order, delay, motion_blur or roll.", "type": "boolean"}
+- `piece`: {"default": "all", "description": "What arrives as one.", "enum": ["all", "line", "word", "letter"], "type": "string"}
+- `gap`: {"default": 0, "description": "Seconds between pieces.", "maximum": 60, "minimum": 0, "type": "number"}
+- `times`: {"anyOf": [{"items": {"maximum": 60, "minimum": 0, "type": "number"}, "type": "array"}, {"type": "null"}], "default": null, "description": "Seconds after the matte starts when each piece arrives, in reading order, one time per piece, increasing. Replaces gap and order."}
+- `order`: {"default": "forward", "description": "Which piece arrives first: forward in reading order, backward from the last, random (see seed), middle from the centre outwards, edges from both ends inwards.", "enum": ["forward", "backward", "random", "middle", "edges"], "type": "string"}
+- `seed`: {"default": 0, "description": "Another seed, another random order.", "maximum": 2147483647, "minimum": 0, "type": "integer"}
+- `delay`: {"default": 0, "description": "Seconds after the matte starts before the first piece.", "maximum": 60, "minimum": 0, "type": "number"}
+- `motion_blur`: {"default": 0, "description": "Blurs rolling values along their movement. The part of a frame that the shutter is open: 0.5 is as on a film camera.", "maximum": 1, "minimum": 0, "type": "number"}
+- `roll`: {"anyOf": [{"$ref": "#/$defs/Roll"}, {"type": "null"}], "default": null, "description": "{through, count, pieces, way, each, rest, space, soft, start, land, bounce}: the pieces roll through other values until they land on their own. through (required): digits (every 0 to 9 rolls through random digits, the rest stands; piece letter), letters (every Latin letter rolls through random A to Z in its own case; piece letter) or a list of 1 to 30 texts, passed once in order, for piece word, line or all, such as a countdown. count: 1 to 30 (7) other values pass, with digits or letters. pieces: the numbers from 1 of the pieces that roll (all that can). way: down (default) or up. each: 0.03 to 3 s (0.08) from one value to the next. rest: 0 to 0.95 (0), the part of each that a value stands still; 0 rolls evenly, and words that must be read need 0.6 or more. space: 0 to 1 of size (0.25) between two values, which also sets the slot's height. soft: 0 to 0.5 of size (0.15), how softly the slot's top and bottom edges fade. start: empty (default) or first, what the slot holds before its turn: nothing, or the first value, from delay. land: 0.05 to 3 s (0.4) for the piece's own value to take its place. bounce: 0 to 0.5 (0), how far it passes its place, as a part of the step between two values; with several lines keep it at 0.1 or less. gap, times, order and delay count only the rolling pieces; the others stand from delay. Not with number, curve, fonts, one_at_a_time, reveal_in, in_time, trail, from_*, keyed spacing, tilt, depth, or a plate with a list at piece word."}
 - Shared: ease, way, from, to
 
 Examples:
@@ -3436,6 +3446,8 @@ Examples:
 - `{"words": "ME", "font": "Helvetica", "size": 0.3}`
 - `{"words": "NO\nWAY", "font": "Helvetica", "size": 0.2, "x": 0.3, "y": 0.6, "angle": -8, "margin": 0.06}`
 - `{"words": "GO", "font": "Helvetica", "size": 0.3, "grow": true, "ease": "cubic-in"}`
+- `{"words": "GO GO", "font": "Helvetica", "size": 0.2, "piece": "word", "gap": 0.1}`
+- `{"words": "2026", "font": "Helvetica", "size": 0.3, "piece": "letter", "roll": {"through": "digits", "count": 2, "each": 0.07, "land": 0.14}}`
 
 ### tiles
 
