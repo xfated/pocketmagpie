@@ -103,6 +103,7 @@ from pocketmagpie.presets import (
     h264,
     presets,
     unrendered_parts,
+    without_a_sharp_start,
 )
 from pocketmagpie.project import (
     Framing,
@@ -185,10 +186,11 @@ from pocketmagpie.windows import (
 )
 
 REVERSED_PIECE_FRAMES = 64
-# A long shot of a draft is drawn in parts this long. On four cloud processors, a busy 13 s
-# shot took 94 to 98 s whole, 75 s in parts of 60, 64 to 70 s in 100 and 61 to 68 s in 200,
-# which needed 2 GB more.
-FRAMES_OF_A_PART = 100
+# A long shot of a draft is drawn in parts, so that a join falls on a keyframe of the whole
+# shot, where the encoder starts afresh anyway. On four cloud processors, a busy 13 s shot
+# took 94 to 98 s whole, 75 s in parts of 60, 64 to 70 s in 100 and 61 to 68 s in 200, which
+# needed 2 GB more.
+KEYFRAME_INTERVALS_OF_A_PART = 2
 # A piece with effects is drawn as if it began this far into the reel, so that its filters
 # stay the same when it moves. Not at zero: ffmpeg's fade takes no negative start, and an
 # effect may start long before the piece.
@@ -767,6 +769,7 @@ class _Piece(NamedTuple):
     skip: int
     run_up: int = 0
     whole_shot: range | None = None
+    after_a_join: bool = False
 
 
 class _ReelPlan(NamedTuple):
@@ -793,8 +796,8 @@ class _ReelPlan(NamedTuple):
                     shown, self.has_reversed_footage(number)
                 )
             ]
-        shortest_last = FRAMES_OF_A_PART // 2
-        grid = range(FRAMES_OF_A_PART, shown - shortest_last + 1, FRAMES_OF_A_PART)
+        part = _frames_of_a_part(self.shoot.style.fps)
+        grid = range(part, shown - part // 2 + 1, part)
         begun = {0: first}
         for start in grid:
             begins = self.begins_drawing_at(number, first + start)
@@ -807,6 +810,7 @@ class _ReelPlan(NamedTuple):
                 span.skip + start,
                 first + start - begun[start],
                 range(first, first + shown),
+                start > 0,
             )
             for start, stop in pairwise([*begun, shown])
         ]
@@ -815,7 +819,7 @@ class _ReelPlan(NamedTuple):
         span = self.shot_span(number)
         return (
             not self.shoot.final
-            and 2 * span.frames >= 3 * FRAMES_OF_A_PART
+            and 2 * span.frames >= 3 * _frames_of_a_part(self.shoot.style.fps)
             and not self.has_reversed_footage(number)
             and not self.shoot.cut.clips[number].steady
             and not self.reads_finished_shots()
@@ -1651,6 +1655,14 @@ class WindowShot(NamedTuple):
 
 def _reversed_inset_over(layers: list[compose.Layer], first: int, frames: int) -> bool:
     return any(on.layer.inset.reverse for on in compose.placed(layers, first, frames))
+
+
+def _frames_between_keyframes(fps: float) -> int:
+    return round(fps * 2)
+
+
+def _frames_of_a_part(fps: float) -> int:
+    return KEYFRAME_INTERVALS_OF_A_PART * _frames_between_keyframes(fps)
 
 
 def _inset_slowed_as_it_is_drawn(
@@ -2896,7 +2908,7 @@ class Shoot:
 
     def _encode(self, times_the_frame: float = 1) -> list[str]:
         # Without B-frames, so that joined segments keep even times.
-        keyframes = round(self.style.fps * 2)
+        keyframes = _frames_between_keyframes(self.style.fps)
         bitrate = self.bitrate * times_the_frame
         return [*h264(bitrate, keyframe_every=keyframes), "-bf", "0"]
 
@@ -3150,6 +3162,7 @@ class Shoot:
         skip: int,
         run_up: int = 0,
         whole_shot: range | None = None,
+        after_a_join: bool = False,
         make: SegmentMaker | None = None,
     ) -> Path:
         shown = frames
@@ -3210,6 +3223,7 @@ class Shoot:
                 into_the_shot=first - whole_shot.start if whole_shot else 0,
             ),
             *self._encode(),
+            *(without_a_sharp_start(self.bitrate) if after_a_join else []),
             *("-frames:v", str(shown)),
         ]
         later = compose.seek(

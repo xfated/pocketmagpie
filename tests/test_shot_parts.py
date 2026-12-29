@@ -21,6 +21,8 @@ folder = test_transitions.folder
 
 FRAMES_OF_A_PART = 20
 WHOLE = 10**6
+ENCODE = render.Shoot._encode
+AS_BUILT = render._frames_of_a_part
 LOSSLESS = [
     "-c:v",
     "libx264",
@@ -42,7 +44,11 @@ def lossless_parts(monkeypatch):
     monkeypatch.setattr(
         render.Shoot, "_encode", lambda self, times_the_frame=1: LOSSLESS
     )
-    monkeypatch.setattr(render, "FRAMES_OF_A_PART", FRAMES_OF_A_PART)
+    cut_into(monkeypatch, FRAMES_OF_A_PART)
+
+
+def cut_into(monkeypatch, frames):
+    monkeypatch.setattr(render, "_frames_of_a_part", lambda fps: frames)
 
 
 def moving_square(until):
@@ -100,9 +106,9 @@ def parts_of(folder, number=0):
 def assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch, number=0):
     cut_up = pictures(drawn_segments(folder))
     assert len(parts_of(folder, number)) > 1
-    monkeypatch.setattr(render, "FRAMES_OF_A_PART", WHOLE)
+    cut_into(monkeypatch, WHOLE)
     whole = pictures(drawn_segments(folder))
-    monkeypatch.setattr(render, "FRAMES_OF_A_PART", FRAMES_OF_A_PART)
+    cut_into(monkeypatch, FRAMES_OF_A_PART)
     assert whole.shape == cut_up.shape
     off = np.abs(whole.astype(int) - cut_up).reshape(len(whole), -1).max(axis=1)
     assert off.max() == 0, f"worst {off.max()}, frames {np.flatnonzero(off).tolist()}"
@@ -345,10 +351,7 @@ LONG_BOXES = {
 }
 
 
-@pytest.mark.parametrize("name", LONG_BOXES)
-def test_a_keyed_inset_late_in_a_long_shot_is_drawn_in_parts_as_in_the_whole_shot(
-    folder, monkeypatch, name
-):
+def add_a_long_clip(folder):
     ffmpeg(
         *("-f", "lavfi", "-i", "testsrc2=s=180x320:r=30:d=12"),
         *("-pix_fmt", "yuv420p", folder.root / "long.mp4"),
@@ -357,7 +360,32 @@ def test_a_keyed_inset_late_in_a_long_shot_is_drawn_in_parts_as_in_the_whole_sho
     make_proxies(folder)
     pmag("analyse")
     [long] = [each.clip for each in clips(folder) if each.path.endswith("long.mp4")]
-    monkeypatch.setattr(render, "FRAMES_OF_A_PART", 100)
+    return long
+
+
+def test_joins_are_on_keyframes_and_only_later_parts_hold_back_their_start(
+    folder, monkeypatch
+):
+    monkeypatch.setattr(render.Shoot, "_encode", ENCODE)
+    monkeypatch.setattr(render, "_frames_of_a_part", AS_BUILT)
+    long = add_a_long_clip(folder)
+    build(folder, monkeypatch, {"clip": long, "until": 11.4}, square=False)
+
+    first, *later = [path.read_bytes() for path in drawn_segments(folder)]
+
+    assert [each.first for each in parts_of(folder)] == [0, 120, 240]
+    assert b"vbv_maxrate" not in first
+    kbits = round(reel_plan(folder).shoot.bitrate * 1000)
+    limits = f"vbv_maxrate={kbits} vbv_bufsize={kbits} ".encode()
+    assert [limits in each for each in later] == [True, True]
+
+
+@pytest.mark.parametrize("name", LONG_BOXES)
+def test_a_keyed_inset_late_in_a_long_shot_is_drawn_in_parts_as_in_the_whole_shot(
+    folder, monkeypatch, name
+):
+    long = add_a_long_clip(folder)
+    cut_into(monkeypatch, 100)
     inset = {"clip": long, "in": 0.1, "from": 0, "to": 10.9, "box": LONG_BOXES[name]}
     shot = {"clip": long, "until": 11.0}
     build(folder, monkeypatch, shot, square=False, insets=[inset])
@@ -461,9 +489,9 @@ def test_a_part_may_begin_where_nothing_drawn_before_it_is_still_held(
 
 def test_a_shot_under_one_and_a_half_parts_is_one_file(folder, monkeypatch):
     build(folder, monkeypatch)
-    monkeypatch.setattr(render, "FRAMES_OF_A_PART", 36)
+    cut_into(monkeypatch, 36)
     assert [each.frames for each in parts_of(folder)] == [36, 18]
-    monkeypatch.setattr(render, "FRAMES_OF_A_PART", 37)
+    cut_into(monkeypatch, 37)
 
     assert parts_of(folder) == [render._Piece(0, 54, 0)]
 
