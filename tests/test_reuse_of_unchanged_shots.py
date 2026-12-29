@@ -1,5 +1,7 @@
 import json
 import shutil
+import tempfile
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -19,7 +21,7 @@ from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import FolderSettings, open_folder
-from pocketmagpie.tools import ToolError
+from pocketmagpie.tools import ToolError, _again_if_aborted, _run, find_tool
 
 FPS = 30
 LONG_EDGE = 128
@@ -196,11 +198,6 @@ MOVABLE = {
     for name, tool in effects.EFFECTS.items()
     if not tool.extra.keys() & {"needs_reel_time", "by_reel_frame"}
 }
-EXAMPLES = [
-    (name, number)
-    for name, tool in MOVABLE.items()
-    for number in range(len(tool.examples))
-]
 
 
 @pytest.fixture(autouse=True)
@@ -220,7 +217,7 @@ def use_of(name, settings, span):
     return effects.Use.model_validate(given)
 
 
-def drawn_from(use, begins_at, cache):
+def chain_of(use, begins_at, cache):
     canvas = effects.Canvas(
         EDGE,
         EDGE,
@@ -233,30 +230,49 @@ def drawn_from(use, begins_at, cache):
         "effect0",
     )
     chain = render.timed(begins_at, [effects.filters(use, canvas)])
-    source = f"testsrc2=s={EDGE}x{EDGE}:r={FPS}"
-    arguments = ["-f", "lavfi", "-i", source, "-vf", f"fps={FPS},format=gbrp,{chain}"]
-    return checks.rgb_frames(arguments, EDGE, EDGE, DRAWN_FRAMES).astype(int)
+    return f"fps={FPS},format=gbrp,{chain}"
 
 
-def check_equal_when_moved(use, cache, levels=0):
-    begins_at = render.piece_begins_at(FIRST_FRAME, FPS, [use])
-    assert begins_at == render.PIECES_BEGIN_SECONDS * FPS
-    moved = render.moved_to_piece(use, FIRST_FRAME, begins_at, FPS)
-    at_reel_time = drawn_from(use, FIRST_FRAME, cache)
-    at_moved_time = drawn_from(moved, begins_at, cache)
-    assert np.abs(at_reel_time - at_moved_time).max() <= levels
+def drawn_by_one_ffmpeg(chains):
+    """Starting ffmpeg costs more than drawing the few frames of a case."""
+
+    def draw():
+        with tempfile.TemporaryDirectory() as work:
+            command = [find_tool("ffmpeg"), "-v", "error", *checks.SINGLE_THREAD]
+            command += ["-f", "lavfi", "-i", f"testsrc2=s={EDGE}x{EDGE}:r={FPS}"]
+            files = [Path(work) / f"{number}.raw" for number in range(len(chains))]
+            for chain, file in zip(chains, files, strict=True):
+                command += ["-vf", chain, "-frames:v", str(DRAWN_FRAMES)]
+                command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24"]
+                command += ["-f", "rawvideo", file]
+            _run("ffmpeg", command, timeout=60)
+            return [
+                np.frombuffer(file.read_bytes(), np.uint8)
+                .reshape(-1, EDGE, EDGE, 3)
+                .astype(int)
+                for file in files
+            ]
+
+    return _again_if_aborted(draw)
 
 
-@pytest.mark.parametrize("span", SPANS_AROUND_THE_FIRST_FRAME)
-@pytest.mark.parametrize(("name", "number"), EXAMPLES)
-def test_an_effect_looks_the_same_when_its_piece_is_moved(name, number, span, library):
-    example = effects.EFFECTS[name].examples[number]
-    use = use_of(name, example, SPANS_AROUND_THE_FIRST_FRAME[span])
-    check_equal_when_moved(use, library)
+def levels_apart_when_moved(uses, cache):
+    chains = []
+    for use in uses.values():
+        begins_at = render.piece_begins_at(FIRST_FRAME, FPS, [use])
+        assert begins_at == render.PIECES_BEGIN_SECONDS * FPS
+        moved = render.moved_to_piece(use, FIRST_FRAME, begins_at, FPS)
+        chains += [
+            chain_of(use, FIRST_FRAME, cache),
+            chain_of(moved, begins_at, cache),
+        ]
+    drawn = drawn_by_one_ffmpeg(chains)
+    assert all(len(each) == DRAWN_FRAMES for each in drawn)
+    pairs = zip(uses, drawn[::2], drawn[1::2], strict=True)
+    return {case: np.abs(there - moved).max() for case, there, moved in pairs}
 
 
 LEVELS_FROM_A_KEY_ROUNDED_TO_SIX_DIGITS = 2
-KEYED = [name for name, tool in MOVABLE.items() if checks.keyed_numbers(tool)]
 
 
 def keyed_across_the_drawn_frames(name: str) -> dict[str, Any]:
@@ -273,10 +289,22 @@ def keyed_across_the_drawn_frames(name: str) -> dict[str, Any]:
     return tool.examples[0] | moving
 
 
-@pytest.mark.parametrize("name", KEYED)
-def test_a_keyed_effect_looks_the_same_when_its_piece_is_moved(name, library):
-    use = use_of(name, keyed_across_the_drawn_frames(name), (-30, 60))
-    check_equal_when_moved(use, library, LEVELS_FROM_A_KEY_ROUNDED_TO_SIX_DIGITS)
+@pytest.mark.parametrize("name", MOVABLE)
+def test_an_effect_looks_the_same_when_its_piece_is_moved(name, library):
+    tool = effects.EFFECTS[name]
+    uses = {
+        f"example {number}, {span}": use_of(name, example, frames)
+        for number, example in enumerate(tool.examples)
+        for span, frames in SPANS_AROUND_THE_FIRST_FRAME.items()
+    }
+    allowed = dict.fromkeys(uses, 0)
+    if checks.keyed_numbers(tool):
+        uses["keyed"] = use_of(name, keyed_across_the_drawn_frames(name), (-30, 60))
+        allowed["keyed"] = LEVELS_FROM_A_KEY_ROUNDED_TO_SIX_DIGITS
+
+    apart = levels_apart_when_moved(uses, library)
+
+    assert not {case: found for case, found in apart.items() if found > allowed[case]}
 
 
 @pytest.mark.parametrize(
@@ -291,7 +319,7 @@ def test_a_keyed_effect_looks_the_same_when_its_piece_is_moved(name, library):
 )
 def test_a_masked_or_blended_effect_looks_the_same_when_moved(joined, library):
     use = use_of("flat", {"opacity": 0.7} | joined, (-30, 60))
-    check_equal_when_moved(use, library)
+    assert levels_apart_when_moved({"moved": use}, library) == {"moved": 0}
 
 
 @pytest.mark.parametrize("fps", [30, 60, 30000 / 1001])
