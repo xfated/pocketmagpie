@@ -889,6 +889,13 @@ def saved_final(folder, name, size, at):
     return path
 
 
+def test_a_finished_video_is_called_by_the_ratio_in_its_format(new_page, address, trip):
+    saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "180x120", 5)
+    page = new_page()
+    visit(page, address, "finished")
+    expect(page.locator("#finished li")).to_contain_text("Landscape 3:2")
+
+
 def test_finished_lists_only_finished_videos_and_an_upright_one_fits(
     new_page, address, trip, monkeypatch
 ):

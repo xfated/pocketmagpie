@@ -146,7 +146,14 @@ const SHAPES = [
   [/portrait/, "Portrait"],
   [/^square/, "Square"],
 ];
-export const shapeName = (format) => SHAPES.find(([rule]) => rule.test(format))?.[1] ?? named(format);
+const RATIO_AT_END = /_(\d+)x(\d+)$/;
+export function shapeName(format) {
+  if (RATIO_AT_END.test(format)) {
+    const label = named(format.replace(RATIO_AT_END, " $1:$2"));
+    return label[0].toUpperCase() + label.slice(1);
+  }
+  return SHAPES.find(([rule]) => rule.test(format))?.[1] ?? named(format);
+}
 
 export const plainReason = (reason) => reason.replace(/^\w+(Error|Approval|Busy): /, "");
 

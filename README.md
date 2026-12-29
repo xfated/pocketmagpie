@@ -293,9 +293,10 @@ pmag set exclude_clips=c014,c022
 ```
 
 **Formats and sizes.** Pick any of `landscape_4k`, `landscape_1080`, `reels_vertical`,
-`feed_portrait` and `square`, with `pmag set formats=...`. Run `pmag sizes` to see the exact
-size and framing of each video before you render. To choose which part of a wide shot a
-vertical video shows, use `pmag edit crop`. If the subject walks across a wide shot, run
+`feed_portrait`, `square`, `portrait_3x4` (3:4), `portrait_2x3` (2:3), `landscape_3x2` (3:2),
+`landscape_4x3` (4:3) and `cinema_21x9` (21:9), with `pmag set formats=...`. Run `pmag sizes` to
+see the exact size and framing of each video before you render. To choose which part of a wide
+shot a vertical video shows, use `pmag edit crop`. If the subject walks across a wide shot, run
 `pmag set framing.follow=true` and the crop follows it, second by second.
 `framing.follow_smoothing` is the number of seconds of the reel averaged around each moment
 (2 means a window of two seconds, 0 means none), and `framing.follow_speed` is the fastest

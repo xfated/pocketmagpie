@@ -5,6 +5,7 @@ from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from pocketmagpie import render
+from pocketmagpie.assemble import ProjectSettings, Revision
 from pocketmagpie.cli import app
 from pocketmagpie.presets import Format, presets
 from pocketmagpie.scan import File, Video
@@ -97,6 +98,60 @@ def test_old_formats_keep_their_fingerprint_and_size(tmp_path):
     assert set(dumped) == {"aspect", "long_edge", "fps", "bitrate_mbps", "max_upscale"}
     assert render.frame_size(formats["square"], [])[:2] == (1080, 1080)
     assert render.frame_size(formats["reels_vertical"], [])[:2] == (1080, 1920)
+
+
+NEWER_FORMATS = {
+    "portrait_3x4": (1080, 1440),
+    "portrait_2x3": (1080, 1620),
+    "landscape_3x2": (1620, 1080),
+    "landscape_4x3": (1440, 1080),
+    "cinema_21x9": (2520, 1080),
+}
+# Written down from main at 5a1bb75, before the formats above were added. Every saved draft
+# holds this value, so a change to it marks them all as out of date.
+PRESETS_OF_DRAFTS_SAVED_BEFORE = "b2:91302245bd5e0b39cfa00c1d1a36ed0d"
+
+
+def presets_fingerprint(folder, **settings):
+    cut = Revision(
+        alternative="a",
+        revision=1,
+        parent=None,
+        command="assemble",
+        settings=ProjectSettings(**settings),
+        clips=[],
+    )
+    return render.render_inputs(folder, cut)["presets"]
+
+
+@pytest.mark.parametrize("name, frame", NEWER_FORMATS.items())
+def test_a_newer_format_has_its_size(tmp_path, name, frame):
+    (tmp_path / "Trip").mkdir()
+    style = presets(open_folder(tmp_path / "Trip")).formats[name]
+    assert render.frame_size(style, [])[:2] == frame
+
+
+def test_a_newer_format_counts_only_in_a_video_that_uses_it(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    assert presets_fingerprint(folder) == PRESETS_OF_DRAFTS_SAVED_BEFORE
+    used = presets_fingerprint(folder, formats=["landscape_3x2"])
+    assert used != PRESETS_OF_DRAFTS_SAVED_BEFORE
+    change = ["set-folder", "presets.formats.cinema_21x9.bitrate_mbps=21"]
+    assert CliRunner().invoke(app, change).exit_code == 0
+    assert presets_fingerprint(folder) == PRESETS_OF_DRAFTS_SAVED_BEFORE
+    assert presets_fingerprint(folder, formats=["landscape_3x2"]) == used
+
+
+def test_a_newer_format_counts_as_the_default_of_a_folder(tmp_path):
+    (tmp_path / "Trip").mkdir()
+    folder = open_folder(tmp_path / "Trip")
+    change = ["set-folder", "presets.defaults.formats=landscape_3x2"]
+    assert CliRunner().invoke(app, change).exit_code == 0
+    before = presets_fingerprint(folder)
+    change = ["set-folder", "presets.formats.landscape_3x2.bitrate_mbps=15"]
+    assert CliRunner().invoke(app, change).exit_code == 0
+    assert presets_fingerprint(folder) != before
 
 
 def test_a_new_format_is_added_with_set_folder(tmp_path):
