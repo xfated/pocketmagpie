@@ -25,7 +25,7 @@ starts with `pmag --workflow <id>`.
    - **Clean**: rough or flickering edges, holes and leftovers in a cut-out, something pasted on that
      doesn't share the light or sharpness of its scene, a doubled or see-through object, a body cut off
      flat, stray lines or flat patches of colour, words that can't be read, words
-     a little off the middle or off the line they are meant to sit on, bars, stretched
+     off the middle or the line they are meant to sit on, also while a slow line is still arriving, bars, stretched
      edges, a face or subject cut off.
    - **Smooth**: movement that stops, jumps, turns back or changes speed for no reason, a join where
      the eye has to search for the subject, a landing off the beat (`cuts`).
