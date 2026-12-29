@@ -492,7 +492,7 @@ def test_the_first_effect_that_needs_the_videos_time_redraws_the_parts_once(
     folder, monkeypatch
 ):
     def parts(*uses):
-        build(folder, monkeypatch, square=False, uses=uses)
+        build(folder, monkeypatch, uses=uses)
         return [path.name for path in drawn_segments(folder)]
 
     title = use("flat", 1.4, 1.6, colour="#ff0000")
