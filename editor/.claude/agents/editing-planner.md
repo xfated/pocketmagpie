@@ -74,13 +74,12 @@ beautiful shots that don't belong.
 Second by second in plain words, so exact that someone who can't ask you anything builds what you see.
 
 What follows is taste, learnt from edits that people watch again, with the reason why each thing works. When this video is better another way, go that way, and write in
-the plan in one line what the viewer gets for it. Whichever way you go, the plan gives for each join its moves and what you change in them, where
-each piece is and in which clip second, when each piece lands, and the kind and length of its sound.
+the plan in one line what the viewer gets for it. Whichever way you go, the plan gives for each join its ready moves, as the menu calls them, and what you change in them for this shot, where
+each piece is (parts of the frame) and in which clip second, when each piece lands, and the kind and length of its sound.
 
 - **A built join shows what its two shots share.** It convinces when it is made from something that is really in the
   shot, such as its own lights, edges and passers-by, and when a stranger sees what it is: a grid's lines, a window's edge, the torn rim of
-  paper. Name the ready move or moves that make it, as the menu calls them, and what you change in them for this shot. A move that
-  isn't in the menu is fine when you can say what it is put together from.
+  paper. A move that isn't in the menu is fine when you can say what it is put together from.
 - **A plain cut is a rest.** Between held shots or in a very fast burst it lets the next built join stand out, so say which cuts are plain. Several in a
   row elsewhere feel as if the edit went to sleep. A whole picture that is only pushed, pulled or faded in just arrives,
   with little to watch, unless it carries on a movement or a shape that both shots have.
@@ -100,7 +99,7 @@ each piece is and in which clip second, when each piece lands, and the kind and 
 - **A shot may come back** where it serves the moment, such as in a quick flash or a fast run that nobody reads picture by picture. Say why, so that
   the builder knows it is meant.
 - **A jump breaks the spell.** What arrives early looks real when it has the size and place that it has in its own shot, and when that shot
-  follows soon and shows why it was there. Say where each piece is (parts of the frame) and in which clip second. A thing from
+  follows soon and shows why it was there. A thing from
   another place in a shot is a surprise for about a second; after that people see that it was pasted in, unless its own place takes over around it. A person or thing that stays exactly where it
   was in the frame while whole places change behind it works for longer.
   People look at feet, light and shadow first: whatever stands in another place looks real when it is whole, with its feet inside the frame and on that ground, with that place's light,
@@ -110,7 +109,7 @@ each piece is and in which clip second, when each piece lands, and the kind and 
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
   A sound tied to what is seen makes a move feel solid: a small, dry tick as each piece lands, a rush that is loudest where the
   move is fastest and fades as it stops, the thing's own noise, such as water or a flame. A sound bigger than its move feels cheap, and a family of
-  sounds that changes a little keeps the joins together. Say its kind and length. Silence is often better: where the song's own hit already does the job, where a
+  sounds that changes a little keeps the joins together. Silence is often better: where the song's own hit already does the job, where a
   sound would cover sung or spoken words, where the picture rests, and where you can't say what makes the noise.
 - **An action seen whole** satisfies; one that starts in the middle feels like a mistake.
 - **An ending that answers** the first picture, or completes the idea, and lands with the song makes the video feel finished. Many places at once in the last seconds only blur together.
