@@ -568,6 +568,12 @@ def expected_corners(
     return np.array(corners)
 
 
+def drawn_card(corners):
+    drawn = np.zeros((CARD_HEIGHT, CARD_WIDTH), np.uint8)
+    cv2.fillConvexPoly(drawn, np.round(corners * 16).astype(int), 1, shift=4)
+    return drawn
+
+
 def covered(frame):
     return (frame[:, :, 0] > 127) & (frame[:, :, 1] < 128)
 
@@ -596,8 +602,7 @@ def test_the_corners_of_a_tilted_picture_land_where_the_maths_says(red_card, pos
     corners = expected_corners(**pose)
     mask = covered(frame)
     assert box_of_pixels(mask) == pytest.approx(box_of_points(corners), abs=1)
-    drawn = np.zeros(mask.shape, np.uint8)
-    cv2.fillConvexPoly(drawn, np.round(corners * 16).astype(int), 1, shift=4)
+    drawn = drawn_card(corners)
     edge = cv2.dilate(drawn, np.ones((3, 3))) - cv2.erode(drawn, np.ones((3, 3)))
     assert not ((mask != drawn.astype(bool)) & ~edge.astype(bool)).any()
 
@@ -643,6 +648,20 @@ def test_a_tilted_logo_on_clear_black_has_no_dark_rim(home, tmp_path, width):
     add(logo, "--name", "logo")
     [frame] = over(tmp_path, "white", width=width, tilt_y=30, rotation=10)
     assert frame[:, :, 0].min() >= 252
+
+
+def test_keys_move_and_turn_a_picture_that_leaves_nothing_behind(red_card):
+    x, rotation = turned_keys((0, 0.3), (0.5, 0.7)), turned_keys((0, 0), (0.5, 180))
+    frames = over(red_card, frames=16, width=0.3, y=0.7, x=x, rotation=rotation)
+    for n in (0, 5, 8, 15):
+        corners = expected_corners(
+            width=0.3, y=0.7, x=0.3 + 0.4 * n / 15, rotation=12 * n
+        )
+        drawn = drawn_card(corners)
+        reach = np.ones((5, 5))
+        around, inside = cv2.dilate(drawn, reach) > 0, cv2.erode(drawn, reach) > 0
+        red = covered(frames[n])
+        assert red[inside].all() and not red[~around].any(), n
 
 
 def test_many_keys_make_a_short_filter_however_they_ease(red_card):

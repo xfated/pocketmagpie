@@ -2,13 +2,14 @@ import json
 import os
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import sam, subjects
+from pocketmagpie import cutouts, sam, subjects
 from pocketmagpie.cli import app
 from pocketmagpie.cutouts import (
     Of,
@@ -19,6 +20,7 @@ from pocketmagpie.cutouts import (
     cutouts_command,
     fill_gaps,
     follow,
+    load_along_the_picture,
     load_saved,
     parse_point,
     pick,
@@ -31,7 +33,7 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.mattes.edge import _edge_since, crossing, shown_up_to
 from pocketmagpie.pointed import PointedObject
 from pocketmagpie.sam import Guess
-from pocketmagpie.scan import scan
+from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import (
     CutoutsSettings,
     UserError,
@@ -810,6 +812,53 @@ def a_sail_and_its_coarse_cut_out():
 
 def wrong_pixels(found, sail):
     return np.count_nonzero(cv2.resize(found.astype(np.uint8), sail.shape) != sail)
+
+
+def test_parts_follow_the_picture_once_and_alike_on_any_number_of_threads(
+    tmp_path, monkeypatch
+):
+    proxy = tmp_path / "moving.mp4"
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=s=64x48:r=10:d=2", proxy)
+    video = read_video(proxy)
+    mattes = [np.packbits(blob(left)) for left in range(20)]
+    report = cutouts.CutoutsReport(
+        clip="c001", start=0, end=2, of=Of.things, frames=20, fps=10, empty_share=0,
+        filled=0, jump=None, cover=0.1, box=(0, 0, 1, 1), path="x",
+    )  # fmt: skip
+    written = []
+    write = cutouts._write_mattes
+    monkeypatch.setattr(
+        cutouts,
+        "_write_mattes",
+        lambda *given, **more: written.append(write(*given, **more)),
+    )
+    followed = []
+
+    for threads in (1, 4):
+        monkeypatch.setattr(cutouts, "processors_of_this_machine", lambda n=threads: n)
+        path = tmp_path / f"{threads}/cut.npz"
+        path.parent.mkdir()
+        cutouts.save(path, mattes, SHAPE, report)
+        written.clear()
+        with ThreadPoolExecutor(4) as parts:
+            found = list(
+                parts.map(
+                    lambda cut_out: load_along_the_picture(cut_out, proxy, video),
+                    [path] * 4,
+                )
+            )
+        assert len(written) == 1
+        for number in range(20):
+            matte = found[0].matte(number) > 127
+            wanted = cv2.resize(
+                blob(number).astype(np.uint8),
+                matte.shape[::-1],
+                interpolation=cv2.INTER_NEAREST,
+            )
+            assert cutouts.overlap(matte, wanted > 0) > 0.8, number
+        followed.append([found[0].matte(number).tobytes() for number in range(20)])
+
+    assert followed[0] == followed[1]
 
 
 def test_a_rounded_corner_is_brought_back_to_the_edge_in_the_picture():

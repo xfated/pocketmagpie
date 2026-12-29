@@ -374,5 +374,16 @@ def as_sharp_in_less_time(bitrate_mbps: float) -> list[str]:
     return ["-preset", "veryfast", "-crf", "14", *limits]
 
 
+# A fresh encoder spends more than the bitrate at first. On a real 4K clip with film grain,
+# in 720p drafts at 6 Mbit/s with x264, fine detail stepped up 25% where a new part began,
+# which showed as a flicker. With these limits and the join on a keyframe of the whole shot it
+# steps 10%, as much as where a whole shot starts afresh at its own keyframe. The Mac's
+# hardware encoder was not measured.
+def without_a_sharp_start(bitrate_mbps: float) -> list[str]:
+    if HARDWARE:
+        return []
+    return ["-maxrate", f"{bitrate_mbps}M", "-bufsize", f"{bitrate_mbps}M"]
+
+
 def decoder() -> list[str]:
     return ["-hwaccel", "auto"] if HARDWARE else []

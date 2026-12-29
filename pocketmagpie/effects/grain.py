@@ -7,6 +7,7 @@ from pocketmagpie.effects.base import (
     OPACITIES,
     Canvas,
     KeyedFraction,
+    covered_frames,
     effect,
     enabled_while_covered,
     just_before_each_frame,
@@ -82,9 +83,14 @@ def grain(
     enlarge = (
         f",scale={on.width}:{on.height}:flags=bilinear" if width < on.width else ""
     )
+    noise_from = shown.start
+    if on.whole_shot_from is not None:
+        noise_from = max(on.whole_shot_from, covered_frames(on).start)
+    skipped = shown.start - noise_from
+    skip = f",trim=start_frame={skipped}" if skipped else ""
     noise = (
         f"color=c=gray:s={width}x{height}:r={on.fps},format=yuvj444p"
-        f",noise={strength}:all_seed={_noise_seed(seed, shown.start)}"
+        f",noise={strength}:all_seed={_noise_seed(seed, noise_from)}{skip}"
         f",{soften},{steepen},format=gbrp{enlarge}"
         f",{on_reel_time(on, shown)},{sent}{just_before_each_frame(on)}"
     )
