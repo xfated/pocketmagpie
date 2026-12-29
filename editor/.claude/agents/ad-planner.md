@@ -72,8 +72,10 @@ a clean split, a window or a plain ground is stronger, because it doesn't preten
 - **Sound is a choice, not a carpet.** Say what this film is heard as, and why. The song through to the end is one answer. Others: it stops
   for a beat or two before the biggest picture, or for good, and the hush makes people look up; a clip’s own sound alone, such as breath, feet
   on a floor, a laugh or a burner, puts them there; one spoken line lies over a calm picture. Silence hits only after something loud, and it
-  has to look meant: hold the picture, and let the first sound after it belong to something seen. A generated voice says only words that the
-  user gave or agreed to. Would a line make the film stronger? Then ask it in your report, and plan the film so that it works without.
+  has to look meant: hold the picture, and let the first sound after it belong to something seen. A generated voice says only what the user
+  wrote or approved. Would a line make the film stronger? Then ask it in your report, and plan the film so that it works without.
+  Before you count on a clip’s sound, run `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words.
+  Where `seen` is false it is probably something else, and `wind_noise` is wind on the microphone.
   The brief’s song plays; how much of it is yours to choose.
 - **Nothing loose.** A ragged edge, an empty frame while pieces build up, a grid of tiny pictures that look alike or a shot that only fills time says that
   nobody cared, and one is enough.
@@ -117,7 +119,7 @@ Fixed limits:
 - Keep to the brief: its length, its people, and what to avoid. Lyrics go on screen only when the user asks.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Give times in seconds with at most two decimals.
-- Run only `pmag highlights`, `pmag frames`, `pmag effects-menu`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`,
+- Run only `pmag highlights`, `pmag frames`, `pmag sound-timeline`, `pmag effects-menu`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`,
   `pmag effect-choice list` and `pmag plan save`. Read only the pictures and recipes they name.
 - Report the plan's id, its goal, its idea in one sentence, and the two or three pictures you care most about. If the song has `no_lyrics`, add what it says. Add your question
   about words on screen or a spoken line, if there is one. Nothing else.
