@@ -78,7 +78,7 @@ def _soft_edge(on: Canvas, cell: Cell, size: Size, fade: float) -> str:
     )
     sized = stating_its_size_for_the_memory_count(*size)
     held = f"{sized},{looped_still(on.fps)},format=gray"
-    return f"{colour.movie_filter(made)},{held}"
+    return f"{colour.picture_filter(made)},{held}"
 
 
 def _object_edge(
