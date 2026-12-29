@@ -26,8 +26,8 @@ already said:
    its own time and tokens.
 3. **Is there a video you'd like this to feel like?** And if there is, how closely to follow it.
 4. **Which director?** "Story first" tells a story with their best shots and a few big moments. "Editing first"
-   runs one editing idea through the whole video, so that the edit itself impresses. "Movie" makes a short film, a movie
-   or a music video of it: you wonder about something early, and the end answers it. Suggest the one that suits
+   runs one editing idea through the whole video, so that the edit itself impresses. "Short film or music video" (`movie`) makes something catchy of it:
+   one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. Suggest the one that suits
    their words. Without an answer it is story first.
 
 Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with

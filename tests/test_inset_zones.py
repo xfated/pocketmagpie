@@ -20,6 +20,7 @@ from test_zones import (
 from pocketmagpie import render, shape_follow, sheets, vet, zones
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cutouts import Of, cut_out_size
+from pocketmagpie.shot_object import clip_of_inset
 
 __all__ = ["moving", "project"]
 
@@ -227,4 +228,4 @@ def test_scene_light_and_the_darker_check_leave_an_insets_zones_out(two_shots):
 
     assert pmag("scene-light", 1)["filmed"] == bare
     plain = sheets._without_grades_and_effects(load_revision(two_shots), ())
-    assert all(zone.grade.is_neutral for zone in plain.insets[0].zones)
+    assert clip_of_inset(plain.insets[0]).zones == []
