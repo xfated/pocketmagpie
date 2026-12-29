@@ -80,7 +80,7 @@ def _bulged(on: Canvas, bulge: Moving, x: float, y: float) -> str:
     corner = _farthest_corner(on, x, y, math.hypot(wide, tall) / 2)
     bulge_on = on_frames(bulge, on.fps, BULGE)
     k1 = _while_shown(bulge, on, BULGE)
-    bent = (
+    bending = (
         f"{name}=cx={centre_x / wide:.9f}:cy={centre_y / tall:.9f}"
         f":k1={_k1(first_value(bulge), corner):.6f}:i=bilinear:enable='gt(abs({k1}),0)'"
     )
@@ -88,7 +88,7 @@ def _bulged(on: Canvas, bulge: Moving, x: float, y: float) -> str:
         script = sendcmd_script(
             shown, on.fps, name, lambda frame: {"k1": _k1(bulge_on(frame), corner)}
         )
-        bent = f"sendcmd=c='{script}',{bent}"
+        bending = f"sendcmd=c='{script}',{bending}"
     width, height = _zoomed(wide, k1), _zoomed(tall, k1)
     across = f"floor({centre_x:.6f}*({width})/{wide}-{x * on.width:.6f}+0.5)"
     down = f"floor({centre_y:.6f}*({height})/{tall}-{y * on.height:.6f}+0.5)"
@@ -96,9 +96,7 @@ def _bulged(on: Canvas, bulge: Moving, x: float, y: float) -> str:
         f"pad={wide}:{tall}:{BORDER}:{BORDER},fillborders="
         f"{BORDER}:{BORDER}:{BORDER}:{BORDER}:mode=smear"
     )
-    return (
-        f"{bordered},{bent},{_scaled_to(on.instance, on, width, height, across, down)}"
-    )
+    return f"{bordered},{bending},{_scaled_to(on.instance, on, width, height, across, down)}"
 
 
 def _grown(length: int, fringe: str, share: float) -> str:

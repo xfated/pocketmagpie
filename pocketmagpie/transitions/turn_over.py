@@ -5,7 +5,7 @@ from typing import Annotated, Literal, NamedTuple
 from pydantic import Field
 
 from pocketmagpie import tilt
-from pocketmagpie.effects.base import GRAY_TO_RGB, Colour, Fraction, colour_channels
+from pocketmagpie.effects.base import Colour, Fraction, colour_channels
 from pocketmagpie.keys import (
     EASES_THAT_STAY_LISTED,
     EaseThatStays,
@@ -16,6 +16,7 @@ from pocketmagpie.transitions.base import (
     Window,
     clamped_ease,
     in_whole_frames,
+    laid_over_premultiplied,
     transition,
 )
 
@@ -28,11 +29,11 @@ NEXT_COMES_NEARER_FROM = 0.85
 REACH = {"card": 0.5, "cube": (math.sqrt(2) - 1) / 2, "doors": 1.0}
 
 type Point = tuple[float, float, float]
-type Plane = Callable[[float, float], Point]
+type Placement = Callable[[float, float], Point]
 
 
 class Pose(NamedTuple):
-    plane: Plane | None
+    place: Placement | None
     light: float = 1
 
 
@@ -64,24 +65,24 @@ class Turning(NamedTuple):
         if (self.distance + depth) * cos - depth <= tilt.EDGE_ON * self.distance:
             return Pose(None)
 
-        def plane(u: float, v: float) -> Point:
+        def place(u: float, v: float) -> Point:
             along, across = self.along_and_across(u, v)
             return self.point(
                 along * cos - depth * sin, across, along * sin + depth * (cos - 1)
             )
 
-        return Pose(plane, self.lit(angle))
+        return Pose(place, self.lit(angle))
 
     def door(self, hinge: float, angle: float) -> Pose:
         cos, sin = math.cos(angle), math.sin(angle)
 
-        def plane(u: float, v: float) -> Point:
+        def place(u: float, v: float) -> Point:
             along, across = self.along_and_across(u, v)
             from_hinge = along - hinge
             towards = -math.copysign(1, hinge) * from_hinge * sin
             return self.point(hinge + from_hinge * cos, across, towards)
 
-        return Pose(plane, self.lit(angle))
+        return Pose(place, self.lit(angle))
 
 
 def _flat(scale: float) -> Pose:
@@ -93,10 +94,10 @@ def _corners(pose: Pose, turning: Turning) -> list[float]:
     wide, high = on.width + 2 * border, on.height + 2 * border
     corners: list[float] = []
     for right_side, low_side in ((0, 0), (1, 0), (0, 1), (1, 1)):
-        if pose.plane is None:
+        if pose.place is None:
             corners += [(right_side - 4) * wide, (low_side - 4) * high]
             continue
-        x, y, towards = pose.plane(
+        x, y, towards = pose.place(
             right_side * wide + 0.5 - wide / 2, low_side * high + 0.5 - high / 2
         )
         nearer = turning.distance / (turning.distance - towards)
@@ -154,24 +155,12 @@ def _background(on: Window, colour: str) -> str:
     )
 
 
-# The faces are premultiplied, and ffmpeg 6.1's overlay=alpha=premultiplied darkens planar
-# RGB, so what is under is dimmed by the coverage and the face is added on top.
-def _laid_over(face: str, under: str, result: str) -> list[str]:
-    return [
-        f"[{face}]split[{face}_light][{face}_cover]",
-        f"[{face}_cover]alphaextract,{GRAY_TO_RGB},negate[{face}_clear]",
-        f"[{under}][{face}_clear]blend=all_mode=multiply:shortest=1[{face}_dimmed]",
-        f"[{face}_light]format=gbrp[{face}_lit]",
-        f"[{face}_dimmed][{face}_lit]blend=all_mode=addition:shortest=1[{result}]",
-    ]
-
-
 def _on_background(on: Window, face: str, colour: str, result: str) -> list[str]:
     if not any(colour_channels(colour)):
         return [f"[{face}]format=gbrp[{result}]"]
     return [
         f"{_background(on, colour)}[behind_{result}]",
-        *_laid_over(face, f"behind_{result}", result),
+        f"{laid_over_premultiplied(face, f'behind_{result}')}[{result}]",
     ]
 
 
@@ -207,7 +196,7 @@ def _doors(turning: Turning, turned_by: list[float], background: str) -> list[st
         f"[arriving]{_cropped_to_the_frame(on)}[seen]",
         *_on_background(on, "seen", background, "room"),
         f"{_added_and_cropped(on, 'first', 'second')}[doors]",
-        *_laid_over("doors", "room", "turned"),
+        f"{laid_over_premultiplied('doors', 'room')}[turned]",
     ]
 
 

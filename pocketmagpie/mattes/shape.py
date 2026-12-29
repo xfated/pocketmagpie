@@ -7,6 +7,7 @@ from numpy.typing import NDArray
 from pydantic import Field
 
 from pocketmagpie.effects.base import Fraction, looped_still
+from pocketmagpie.layers.noise import DEEPEST
 from pocketmagpie.mattes.base import grey_frames, matte, progress
 from pocketmagpie.transitions.base import Window
 
@@ -16,7 +17,7 @@ STAR_SIDE = (1 - STAR_INNER * math.cos(math.pi / 5)) / (
 )
 EYE_WIDENS = math.sqrt(2)
 LEVELS = 65000
-PAST_EVERY_LEVEL = 65535
+PAST_EVERY_LEVEL = DEEPEST
 
 type Points = NDArray[np.float64]
 
@@ -144,7 +145,7 @@ def shape(
 def _past_each_level(on: Window, share_of_the_way: str) -> str:
     black = f"color=c=black:s={on.width}x{on.height}:r={on.fps:.6f}"
     levels = f"min({PAST_EVERY_LEVEL},floor({share_of_the_way}*{LEVELS}))"
-    opened = f"if(lt(lum(X,Y),{LEVELS}*{progress(on)}),65535,0)"
+    opened = f"if(lt(lum(X,Y),{LEVELS}*{progress(on)}),{DEEPEST},0)"
     return (
         f"{black},format=gray16le,trim=end_frame=1,geq=lum='{levels}',"
         f"{looped_still(on.fps)},trim=end_frame={on.frames},geq=lum='{opened}',"

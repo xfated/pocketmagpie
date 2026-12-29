@@ -1,3 +1,4 @@
+import math
 from collections.abc import Iterator, Sequence
 
 import numpy as np
@@ -10,7 +11,6 @@ from pocketmagpie.collage import (
     cell_pixels,
     ends,
     scale_of,
-    turned_bounds,
 )
 from pocketmagpie.keys import on_frames
 from pocketmagpie.state import and_joined, frame_at
@@ -77,18 +77,19 @@ def _most_covered(
     scale_on = on_frames(scale_of(shown, cell), fps, SCALE)
     height, width = solid.shape[1:]
     left, top, wide, high = cell_pixels(shown, cell, (width, height))
-    across, down = turned_bounds(wide, high, cell.turn)
     middle_x, middle_y = shown.around[0] * width, shown.around[1] * height
+    cos, sin = math.cos(math.radians(cell.turn)), math.sin(math.radians(cell.turn))
 
-    def part(low: float, length: float, middle: float, scale: float) -> slice:
-        first = middle + (low - middle) * scale
-        return slice(max(0, round(first)), max(0, round(first + length * scale)))
+    def covered(matte: NDArray[np.bool_], scale: float) -> int:
+        down, across = np.nonzero(matte)
+        x = across + 0.5 - middle_x - (left + wide / 2 - middle_x) * scale
+        y = down + 0.5 - middle_y - (top + high / 2 - middle_y) * scale
+        inside_across = np.abs(x * cos + y * sin) < wide / 2 * scale
+        inside_down = np.abs(y * cos - x * sin) < high / 2 * scale
+        return int((inside_across & inside_down).sum())
 
     most = 0.0
     for matte, frame in zip(solid, frames, strict=True):
         if frame in on_screen and (whole := matte.sum()):
-            scale = scale_on(frame)
-            rows = part(top - (down - high) / 2, down, middle_y, scale)
-            columns = part(left - (across - wide) / 2, across, middle_x, scale)
-            most = max(most, matte[rows, columns].sum() / whole)
+            most = max(most, covered(matte, scale_on(frame)) / whole)
     return most

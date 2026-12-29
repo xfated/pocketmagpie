@@ -13,14 +13,13 @@ from pocketmagpie.effects.base import (
     enabled_on,
     shown_frames,
 )
-from pocketmagpie.keys import Keyed, on_frames
+from pocketmagpie.keys import TURN, on_frames
 from pocketmagpie.layers.bent import bent
 from pocketmagpie.layers.cells import Grid, Plane
 from pocketmagpie.state import UserError
 
 Side = Literal["left", "right", "top", "bottom", "corners"]
 Axis = Literal["h", "v"]
-TURN = Keyed(-360, 360)
 
 
 def _closes_round(parts: int | None) -> int | None:
