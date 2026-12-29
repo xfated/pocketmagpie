@@ -2202,7 +2202,7 @@ def moved_to_piece(
     )
 
 
-def _shows_in(use: effects.Use, piece: range, fps: float) -> bool:
+def _shows_in(use: effects.Use | collage.Collage, piece: range, fps: float) -> bool:
     covered = effects.frames_between(use.from_, use.to, fps)
     return bool(effects.overlap(covered, piece))
 
@@ -2583,10 +2583,7 @@ class Shoot:
             begins_at = self._begins_at(piece, bool(gathered))
         else:
             has_collage = any(
-                effects.overlap(
-                    effects.frames_between(each.from_, each.to, fps), whole_shot
-                )
-                for each in self.cut.collages
+                _shows_in(each, whole_shot, fps) for each in self.cut.collages
             )
             whole_shot_from = self._begins_at(whole_shot, has_collage)
             begins_at = whole_shot_from + first - whole_shot.start
@@ -2646,7 +2643,7 @@ class Shoot:
             bool(compose.placed(self.layers, shot.start, len(shot)))
             or any(_shows_in(use, shot, fps) for use in self.uses)
             or any(
-                shows(each.from_, each.to)
+                _shows_in(each, shot, fps)
                 and bool(
                     each.background
                     or any(shows(c.lands, collage.ends(each, c)) for c in each.cells)
