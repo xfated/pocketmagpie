@@ -645,6 +645,22 @@ def test_a_tilted_logo_on_clear_black_has_no_dark_rim(home, tmp_path, width):
     assert frame[:, :, 0].min() >= 252
 
 
+def test_keys_move_and_turn_a_picture_that_leaves_nothing_behind(red_card):
+    x, rotation = turned_keys((0, 0.3), (0.5, 0.7)), turned_keys((0, 0), (0.5, 180))
+    frames = over(red_card, frames=16, width=0.3, y=0.7, x=x, rotation=rotation)
+    for n in (0, 5, 8, 15):
+        corners = expected_corners(
+            width=0.3, y=0.7, x=0.3 + 0.4 * n / 15, rotation=12 * n
+        )
+        drawn = np.zeros(frames[n].shape[:2], np.uint8)
+        cv2.fillConvexPoly(drawn, np.round(corners * 16).astype(int), 1, shift=4)
+        around, inside = (
+            change(drawn, np.ones((5, 5))) > 0 for change in (cv2.dilate, cv2.erode)
+        )
+        red = covered(frames[n])
+        assert red[inside].all() and not red[~around].any(), n
+
+
 def test_many_keys_make_a_short_filter_however_they_ease(red_card):
     swaying = [
         {"at": n / 30, "value": 20 if n % 2 else -20, "ease": "cubic-in-out"}
