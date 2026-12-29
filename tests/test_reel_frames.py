@@ -16,7 +16,7 @@ from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.render import reel_frames
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.sheets import changed_box
-from pocketmagpie.tools import _run, run_tool
+from pocketmagpie.tools import NotMadeYet, _run, only_what_is_made, run_tool
 
 trip = test_transitions.trip
 folder = test_transitions.folder
@@ -99,6 +99,27 @@ def held_cells():
     wipe = {"matte": "wipe", "settings": {"angle": 0.0}}
     cells = {"columns": 6, "rows": 10, "share": 0.5, "hold": 0.2}
     return wipe | {"cells": cells}
+
+
+def test_a_look_that_may_only_use_what_is_made_makes_no_layer(
+    folder, monkeypatch, drawn
+):
+    look = {"words": "one", "font": "Anton", "size": 0.09, "colour": "white"}
+    title = {"effect": "text", "from": 0, "to": 0.4, "settings": look}
+    window = {"clip": "c002", "in": 0, "lands": 0, "soft": 0.05}
+    window["box"] = {"x": 0.5, "y": 0.5, "width": 0.4, "height": 0.3}
+    collage = {"from": 0, "to": 0.4, "cells": [window]}
+    build(folder, monkeypatch, effects=[title], collages=[collage])
+    plan = render._reel_plan(
+        folder, load_revision(folder), "reels_vertical", final=False
+    )
+    before = set(folder.state.rglob("cache/**/*.*"))
+
+    with pytest.raises(NotMadeYet), only_what_is_made():
+        plan.piece(0, plan.pieces_of_shot(0)[0])
+
+    assert set(folder.state.rglob("cache/**/*.*")) == before
+    assert drawn == []
 
 
 def test_frames_of_an_inset_and_an_effect_with_held_cells_are_the_drafts(

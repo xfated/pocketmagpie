@@ -1,4 +1,5 @@
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -887,8 +888,18 @@ def blend_sends_and_filter(
     return sent, mix
 
 
+HELD_PICTURE = "loop=loop=-1:size=1"
+
+
 def looped_still(fps: float) -> str:
-    return f"loop=loop=-1:size=1,{FINE_TIME_BASE},setpts=N/({fps:.6f}*TB)"
+    return f"{HELD_PICTURE},{FINE_TIME_BASE},setpts=N/({fps:.6f}*TB)"
+
+
+STATED_SIZE = re.compile(r"crop=(\d+):(\d+):0:0")
+
+
+def stating_its_size_for_the_memory_count(width: int, height: int) -> str:
+    return f"crop={width}:{height}:0:0"
 
 
 def on_reel_time(on: Canvas, shown: range) -> str:

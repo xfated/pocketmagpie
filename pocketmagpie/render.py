@@ -20,7 +20,7 @@ from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from threading import BoundedSemaphore, Event, Lock, Semaphore
-from typing import NamedTuple
+from typing import NamedTuple, NoReturn
 
 import numpy as np
 from numpy.typing import NDArray
@@ -66,7 +66,7 @@ from pocketmagpie.collage_room import room_warnings
 from pocketmagpie.compose import OUT, RGB, box_pixels
 from pocketmagpie.cutouts import Unjudged, cutout_inputs, made_in_turn, note_unjudged
 from pocketmagpie.effects import magpie
-from pocketmagpie.effects.base import DIFFERENCE_VERSION
+from pocketmagpie.effects.base import DIFFERENCE_VERSION, HELD_PICTURE, STATED_SIZE
 from pocketmagpie.follow import follow_path
 from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
@@ -78,6 +78,7 @@ from pocketmagpie.machine_budget import (
     budget_in_use,
     budget_of_this_machine,
     cores_of_this_machine,
+    ending_with_the_first_failure,
     processors_of_this_machine,
     room_for,
     turn_at_making_pictures,
@@ -845,6 +846,16 @@ class _ReelPlan(NamedTuple):
             return None
         return begins
 
+    def begins_drawing_still_at(
+        self, number: int, piece: _Piece, frame: int
+    ) -> int | None:
+        shot_first = self.shot_span(number).first
+        if not self.shoot.looks_back(frame):
+            return max(shot_first, frame - self.warm_up_frames(number, frame))
+        if piece.whole_shot is None:
+            return None
+        return self.begins_drawing_at(number, frame)
+
     def _is_inside_an_effect_drawn_whole(self, *frames: int) -> bool:
         fps = self.shoot.style.fps
         for use in self.shoot.uses:
@@ -1256,11 +1267,15 @@ def _no_cut_outs_for_other_moments(_: Folder) -> AbstractContextManager[None]:
     raise NotMadeYet
 
 
+def _is_as_quick_as_stills(frames: int, stills: int) -> bool:
+    return frames <= stills * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
+
+
 def _whole_piece(
     reel_plan: _ReelPlan, number: int, piece: _Piece, stills: int, make: SegmentMaker
 ) -> Path | None:
     shot = partial(reel_plan.shoot.shot, number, *piece)
-    is_as_quick = piece.frames <= stills * FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL
+    is_as_quick = _is_as_quick_as_stills(piece.frames, stills)
     try:
         with made_in_turn(_no_cut_outs_for_other_moments) as unjudged:
             if is_as_quick:
@@ -1299,26 +1314,27 @@ def _stills_of_piece(
     if video:
         return {frame: Still(video, frame - piece.first) for frame in wanted}
     found = {}
-    from_the_start = [frame for frame in wanted if shoot.looks_back(frame)]
-    if from_the_start:
-        length = from_the_start[-1] - piece.first + 1
-        video = shoot.shot(number, *piece._replace(frames=length), make=make)
-        found = {f: Still(video, f - piece.first) for f in from_the_start}
+    begins_at = {
+        frame: reel_plan.begins_drawing_still_at(number, piece, frame)
+        for frame in wanted
+    }
+    looking_back = [frame for frame in wanted if shoot.looks_back(frame)]
+    if looking_back:
+        length = looking_back[-1] - piece.first + 1
+        if _is_as_quick_as_stills(length, len(looking_back)) or any(
+            begins_at[each] is None for each in looking_back
+        ):
+            video = shoot.shot(number, *piece._replace(frames=length), make=make)
+            found = {f: Still(video, f - piece.first) for f in looking_back}
     for frame in wanted:
-        if frame not in found:
-            done = frame - piece.first
-            done_of_the_shot = frame - reel_plan.shot_span(number).first
-            warm_up = min(done_of_the_shot, reel_plan.warm_up_frames(number, frame))
-            skip = piece.skip + done - warm_up
+        begins = begins_at[frame]
+        if frame not in found and begins is not None:
+            early = frame - begins
+            skip = piece.skip + begins - piece.first
             video = shoot.shot(
-                number,
-                frame - warm_up,
-                warm_up + 1,
-                skip,
-                whole_shot=piece.whole_shot,
-                make=make,
+                number, begins, early + 1, skip, whole_shot=piece.whole_shot, make=make
             )
-            found[frame] = Still(video, warm_up)
+            found[frame] = Still(video, early)
     return found
 
 
@@ -1402,6 +1418,14 @@ PROCESSORS_A_SHOT = 2
 PROCESSORS_A_CELL = 1
 # On 101 to 109 opened films an ffmpeg took 1.7 to 1.8 GB, on 142 to 158 it took 2.7 GB.
 BYTES_A_FILM_OPENED = 10 * 1024**2
+# One picture held, on four processors with ffmpeg 6.1: a soft edge of 330x264 took 2.8 MiB
+# and a frozen window 4 MiB. At 640x640 they took 7.3 and 11 MiB, at 1280x1280 27 and 41.
+BYTES_A_PICTURE_OPENED = 6 * 1024**2
+BYTES_A_PICTURE_PIXEL = 35
+# A turned or zoomed window is padded to a larger canvas and turned there. A frozen one of
+# 1800x115 at 45 degrees took 71 MiB, of 420x420 13.6, and 120 of 80x1150 took 3885.
+BYTES_A_PADDED_PIXEL = 50
+PADDED_SIZE = re.compile(r"pad=w=(\d+):h=(\d+)")
 
 
 def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:
@@ -1412,7 +1436,6 @@ def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) ->
         default=0,
     )
     enlarged = max(0, _pixels_named(DRAWN_SIZE, filters) - read)
-    films_opened = sum(text.count("movie=") for text in filters)
     return (
         FFMPEG_BYTES
         + BYTES_A_SOURCE_PIXEL * read
@@ -1420,8 +1443,21 @@ def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) ->
         + BYTES_A_MADE_PIXEL * made
         + BYTES_AN_AVERAGED_PIXEL * averaged * read
         + BYTES_AN_ENLARGED_PIXEL * enlarged
-        + BYTES_A_FILM_OPENED * films_opened
+        + BYTES_A_PADDED_PIXEL * _pixels_named(PADDED_SIZE, filters)
+        + sum(
+            _bytes_to_open(chain)
+            for text in filters
+            for chain in text.split(";")
+            if "movie=" in chain
+        )
     )
+
+
+def _bytes_to_open(chain: str) -> int:
+    pixels = _pixels_named(STATED_SIZE, [chain])
+    if HELD_PICTURE in chain and pixels:
+        return max(BYTES_A_PICTURE_OPENED, BYTES_A_PICTURE_PIXEL * pixels)
+    return BYTES_A_FILM_OPENED * chain.count("movie=")
 
 
 def _pixels_named(size: re.Pattern[str], filters: Sequence[str]) -> int:
@@ -2375,6 +2411,30 @@ def instance_names(uses: list[effects.Use]) -> list[str]:
     return names
 
 
+class _ShowingCollage(NamedTuple):
+    shown: collage.Collage
+    whole: effects.Canvas
+    places: list[tuple[int, effects.Canvas]]
+
+
+class _NeedsTheShot(Exception): ...
+
+
+def _refuse_the_shot(*_: object) -> NoReturn:
+    raise _NeedsTheShot
+
+
+# Cut-outs are made one by one in the order of the reel, so a layer that needs one is left
+# to the shot's own thread.
+def _without_the_shot(canvas: effects.Canvas) -> effects.Canvas:
+    return canvas._replace(
+        matte_of=None,
+        objects=_refuse_the_shot,
+        scenery=_refuse_the_shot,
+        plate_of=_refuse_the_shot,
+    )
+
+
 @dataclass
 class Shoot:
     folder: Folder
@@ -2390,7 +2450,7 @@ class Shoot:
     uses: list[effects.Use]
     layers: list[compose.Layer]
     readings: list[Reading]
-    cell_turns: BoundedSemaphore = field(
+    layer_turns: BoundedSemaphore = field(
         default_factory=lambda: BoundedSemaphore(processors_of_this_machine())
     )
 
@@ -2567,10 +2627,10 @@ class Shoot:
         fps = self.style.fps
         piece = range(first, first + frames)
         uses = [use for use in self.uses if _shows_in(use, piece, fps)]
-        gathered = self._collages(first, frames, matte_of)
+        showing = self._collages_showing(first, frames)
         if whole_shot is None:
             whole_shot_from = None
-            begins_at = self._begins_at(piece, bool(gathered))
+            begins_at = self._begins_at(piece, bool(showing))
         else:
             has_collage = any(
                 _shows_in(each, whole_shot, fps) for each in self.cut.collages
@@ -2597,6 +2657,8 @@ class Shoot:
                 whole_shot_from,
             )
             canvases.append((moved, canvas))
+        self._make_layers_ahead(showing, canvases)
+        gathered = self._laid_collages(showing, matte_of)
         under_insets, over_all = (
             [
                 effects.filters(use, canvas)
@@ -2625,29 +2687,13 @@ class Shoot:
 
     def _goes_through_rgb(self, shot: range) -> bool:
         fps = self.style.fps
-
-        def shows(start: float, end: float) -> bool:
-            return bool(effects.overlap(effects.frames_between(start, end, fps), shot))
-
         return (
             bool(compose.placed(self.layers, shot.start, len(shot)))
             or any(_shows_in(use, shot, fps) for use in self.uses)
-            or any(
-                _shows_in(each, shot, fps)
-                and bool(
-                    each.background
-                    or any(shows(c.lands, collage.ends(each, c)) for c in each.cells)
-                )
-                for each in self.cut.collages
-            )
+            or bool(self._collages_showing(shot.start, len(shot)))
         )
 
-    def _collages(
-        self,
-        first: int,
-        frames: int,
-        matte_of: Callable[[SoftObject], str] | None,
-    ) -> list[str]:
+    def _collages_showing(self, first: int, frames: int) -> list[_ShowingCollage]:
         showing = []
         for each in self.cut.collages:
             whole = effects.Canvas(
@@ -2669,18 +2715,18 @@ class Shoot:
                     on := whole._replace(start=cell.lands, end=collage.ends(each, cell))
                 )
             ]
-            showing.append((each, whole, places))
-        self._make_cells_at_once(
-            [
-                (each, each.cells[place])
-                for each, _, places in showing
-                for place, _ in places
-            ]
-        )
+            if places or each.background:
+                showing.append(_ShowingCollage(each, whole, places))
+        return showing
+
+    def _laid_collages(
+        self,
+        showing: Sequence[_ShowingCollage],
+        matte_of: Callable[[SoftObject], str] | None,
+    ) -> list[str]:
         chains = []
-        collages_drawn = 0
-        for each, unnumbered, places in showing:
-            label = f"collage{collages_drawn}"
+        for number, (each, unnumbered, places) in enumerate(showing):
+            label = f"collage{number}"
             whole = unnumbered._replace(instance=label)
             cells = [
                 self._laid_cell(
@@ -2696,11 +2742,10 @@ class Shoot:
                 laid.append(background)
             laid += cells
             laid += self._opening(each, whole)
-            if each.behind and laid:
+            if each.behind:
                 on = whole._replace(instance=f"{label}behind", matte_of=matte_of)
                 laid = [effects.behind_the_object(on, ",".join(laid), each.behind)]
             chains += laid
-            collages_drawn += bool(laid)
         return chains
 
     def room_in_collages(self) -> list[str]:
@@ -2744,15 +2789,33 @@ class Shoot:
         )
         return np.frombuffer(raw, np.uint8).reshape(-1, height, width)
 
-    def _make_cells_at_once(
-        self, cells: Sequence[tuple[collage.Collage, collage.Cell]]
+    def _make_layers_ahead(
+        self,
+        showing: Sequence[_ShowingCollage],
+        canvases: Sequence[tuple[effects.Use, effects.Canvas]],
     ) -> None:
-        def make(shown: collage.Collage, cell: collage.Cell) -> None:
-            with self.cell_turns:
-                self.cell(shown, cell)
+        layers: list[Callable[[], object]] = [
+            partial(effects.filters, use, _without_the_shot(canvas))
+            for use, canvas in canvases
+        ]
+        layers += [
+            partial(self.cell, each, each.cells[place])
+            if each.cells[place].object
+            else partial(self._laid_cell, on, each, place)
+            for each, _, places in showing
+            for place, on in places
+        ]
+
+        failed = Event()
+
+        def make(layer: Callable[[], object]) -> None:
+            with self.layer_turns, ending_with_the_first_failure(failed):
+                if not failed.is_set():
+                    with suppress(_NeedsTheShot):
+                        layer()
 
         threads = processors_of_this_machine() if budget_in_use.get() else 1
-        tools.run_at_once([partial(make, *each) for each in cells], threads)
+        tools.run_at_once([partial(make, each) for each in layers], threads)
 
     def _laid_cell(self, on: effects.Canvas, shown: collage.Collage, place: int) -> str:
         cell, fps = shown.cells[place], self.style.fps
