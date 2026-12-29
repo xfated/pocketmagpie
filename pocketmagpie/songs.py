@@ -75,7 +75,8 @@ from pocketmagpie.song_mix import (
     wanted_stems,
     with_stems,
 )
-from pocketmagpie.song_stems import SongSound, split
+from pocketmagpie.song_over import OverSong, find_places
+from pocketmagpie.song_stems import SongSound, refuse_one_song, split
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.loudness import LOUDNESS_METER, measured_loudness
 from pocketmagpie.state import (
@@ -622,6 +623,44 @@ def mix_songs(
     words = {name: _timed_words(record.lyrics) for name, record in records.items()}
     checks, warnings = mix_checks(mix, read_kept(made.path).beats, words, limits)
     return Mixed(made, round(60 / mix.beat, 2), checks, warnings)
+
+
+def over_songs(
+    voice: str,
+    band: str,
+    *,
+    bars: int,
+    semitones: int | None,
+    voice_span: Span | None,
+    band_span: Span | None,
+    most: int,
+    least_fit: float,
+    folder: Folder | None,
+    health: HealthSettings,
+) -> dict[str, Any]:
+    songs.refuse_linked()
+    paths, records = _read_songs(list(dict.fromkeys((voice, band))))
+    sounds = _songs_to_split(paths, records)
+    refuse_one_song(sounds)
+    for name, record in records.items():
+        if len(record.downbeats) < 2:
+            raise UserError(f"{name} has no bars. Fix: choose another song")
+    first, second = (
+        OverSong(name, sounds[name], records[name].beats, records[name].downbeats)
+        for name in (voice, band)
+    )
+    return find_places(
+        folder,
+        first,
+        second,
+        bars=bars,
+        semitones=semitones,
+        voice_span=voice_span,
+        band_span=band_span,
+        most=most,
+        least_fit=least_fit,
+        limits=health,
+    )
 
 
 def match_songs(

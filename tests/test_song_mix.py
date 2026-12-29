@@ -38,6 +38,8 @@ DRUM_PITCHES = (4000, 30000)
 class SplitByPitch:
     """The voice is what sounds from 1,200 to 2,500 Hz, and the drums what is above 4,000."""
 
+    voice_pitches = VOICE_PITCHES
+
     def __init__(self):
         self.calls = 0
 
@@ -54,7 +56,7 @@ class SplitByPitch:
                     return torch.fft.irfft(kept, sound.shape[-1])
 
                 return {
-                    "voice": band(*VOICE_PITCHES),
+                    "voice": band(*self.voice_pitches),
                     "drums": band(*DRUM_PITCHES),
                     "bass": band(0, 100),
                 }

@@ -1674,6 +1674,14 @@ class CheckSettings(State):
         "of the worst 8 beats of a layer, before pmag songs mix warns. Beats are only "
         "good to 0.02 s. Not measured on real mixes yet.",
     )
+    mix_least_fit: float = Field(
+        default=0.6,
+        ge=-2,
+        le=2,
+        description="The least fit, -2 to 2, of a place that pmag songs over lists. From "
+        "three mixes of one pair of songs: 0.72 twice was liked, 0.45 was not. pmag "
+        "songs mix never refuses for it.",
+    )
     mix_two_voices: Seconds = Field(
         default=0.5,
         ge=0,

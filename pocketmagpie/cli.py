@@ -6651,6 +6651,64 @@ def _print_places(found: dict[str, Any], semitones: int) -> None:
     )
 
 
+@songs_group.command("over")
+def songs_over(
+    voice: Annotated[str, typer.Argument(help="The song whose voice is heard.")],
+    band: Annotated[str, typer.Argument(help="The song whose band plays under it.")],
+    bars: Annotated[
+        int, typer.Option(min=2, max=32, help="Bars of the voice, an even number.")
+    ] = 8,
+    semitones: Annotated[
+        int | None,
+        typer.Option(
+            min=-MOST_SEMITONES,
+            max=MOST_SEMITONES,
+            help="Move the band by this much. Left out: whatever fits best.",
+        ),
+    ] = None,
+    voice_span: Annotated[
+        str | None,
+        typer.Option("--voice", help="START-END in seconds: voice bars only in there."),
+    ] = None,
+    band_span: Annotated[
+        str | None,
+        typer.Option("--band", help="START-END in seconds: band bars only in there."),
+    ] = None,
+    most: Annotated[int, typer.Option(min=1, max=50, help="Most places listed.")] = 5,
+    as_json: Json = False,
+) -> None:
+    """Find where the band of one kept song fits under the voice of another, by their chords. It only reads and ranks: lay them with `pmag songs mix`. It takes two songs (a song and its cut copy count as one), an open project and the models of `pmag models fetch stems`. The first time it splits both whole songs, about 40 seconds for two of 3.5 minutes on 4 processors, and keeps their notes in the project. places are the best first: start and end (seconds of the voice song), semitones to move the band by, fit (-2 to 2) and worst_bar, sung (share of the bars with a voice) and band (for each stretch of the band song, at_beat from the first beat of the place, start and end). The band jumps at most at every second bar. When no place reaches the setting checks.mix_least_fit, fits is false and why_not says why: blend whole songs instead."""
+    if bars % 2:
+        raise typer.BadParameter("--bars takes an even number")
+    folder = _open_folder_or_none()
+    found = song_library.over_songs(
+        voice,
+        band,
+        bars=bars,
+        semitones=semitones,
+        voice_span=_read_span(voice_span) if voice_span else None,
+        band_span=_read_span(band_span) if band_span else None,
+        most=most,
+        least_fit=_check_settings().mix_least_fit,
+        folder=folder,
+        health=folder_settings(folder).health if folder else HealthSettings(),
+    )
+    if as_json:
+        _print_json(found)
+        return
+    if not found["fits"]:
+        say(printable(found["why_not"]))
+    for place in found["places"]:
+        stretches = ", ".join(
+            f"{part['start']:g}-{part['end']:g} at beat {part['at_beat']}"
+            for part in place["band"]
+        )
+        say(
+            f"voice {place['start']:g}-{place['end']:g} s  "
+            f"{place['semitones']:+d} semitones  fit {place['fit']:g}  band {stretches}"
+        )
+
+
 @songs_group.command("join")
 def join_songs(
     parts: Annotated[

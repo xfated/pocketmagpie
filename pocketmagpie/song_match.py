@@ -32,12 +32,23 @@ class Place(NamedTuple):
     level_db: float
 
 
-def beat_notes(part: Samples) -> np.ndarray:
+def beat_notes(
+    part: Samples,
+    *,
+    rate: int = RATE,
+    lowest: float = LOWEST_NOTE_HZ,
+    highest: float = HIGHEST_NOTE_HZ,
+    spectrum_power: float = 1,
+    summed_power: float = 0.5,
+) -> np.ndarray:
     spectrum = np.abs(np.fft.rfft(part * np.hanning(len(part))))
-    pitches = np.fft.rfftfreq(len(part), 1 / RATE)
-    used = (pitches >= LOWEST_NOTE_HZ) & (pitches <= HIGHEST_NOTE_HZ)
+    pitches = np.fft.rfftfreq(len(part), 1 / rate)
+    used = (pitches >= lowest) & (pitches <= highest)
     classes = np.round(NOTES * np.log2(pitches[used] / C0_HZ)).astype(int) % NOTES
-    found = np.sqrt(np.bincount(classes, weights=spectrum[used], minlength=NOTES))
+    summed = np.bincount(
+        classes, weights=spectrum[used] ** spectrum_power, minlength=NOTES
+    )
+    found = summed**summed_power
     found -= found.mean()
     size = np.linalg.norm(found)
     return np.asarray(found / size if size > 0 else np.zeros(NOTES))
