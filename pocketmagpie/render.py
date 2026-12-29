@@ -842,9 +842,7 @@ class _ReelPlan(NamedTuple):
                 run_up = effects.run_up_of(use, fps) or 0
                 begins = max(shot_first, begins - run_up)
         begins = max(shot_first, begins - self.warm_up_frames(number, begins))
-        if self._is_inside_an_effect_drawn_whole(
-            begins, frame
-        ) or self._is_read_by_an_ended_effect(frame):
+        if self._is_inside_an_effect_drawn_whole(begins, frame - 1, frame):
             return None
         return begins
 
@@ -865,14 +863,6 @@ class _ReelPlan(NamedTuple):
                 covered = effects.frames_between(use.from_, use.to, fps)
                 if any(covered.start < each < covered.stop for each in frames):
                     return True
-        return False
-
-    def _is_read_by_an_ended_effect(self, cut_point: int) -> bool:
-        fps = self.shoot.style.fps
-        for use in self.shoot.uses:
-            stop = effects.frames_between(use.from_, use.to, fps).stop
-            if stop <= cut_point < stop + effects.frames_read_after(use, fps):
-                return True
         return False
 
     def has_reversed_footage(self, number: int) -> bool:
