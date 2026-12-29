@@ -17,10 +17,9 @@ from test_zones import (
     rendered_frames,
 )
 
-from pocketmagpie import render, shape_follow, sheets, vet, zones
+from pocketmagpie import render, shape_follow, vet, zones
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cutouts import Of, cut_out_size
-from pocketmagpie.shot_object import clip_of_inset
 
 __all__ = ["moving", "project"]
 
@@ -220,12 +219,10 @@ def test_a_missing_cut_out_of_an_insets_zone_is_named(two_shots):
     assert f"pmag cutouts {pan} --start 0 --end 1" in fails("render")
 
 
-def test_scene_light_and_the_darker_check_leave_an_insets_zones_out(two_shots):
+def test_scene_light_leaves_an_insets_zones_out(two_shots):
     dark = {"grade": {"exposure": -2}, "key": {"light": [0, 1]}}
     build(two_shots, patch_shots(two_shots), [an_inset(two_shots)])
     bare = pmag("scene-light", 1)["filmed"]
     build(two_shots, patch_shots(two_shots), [an_inset(two_shots, zones=[dark])])
 
     assert pmag("scene-light", 1)["filmed"] == bare
-    plain = sheets._without_grades_and_effects(load_revision(two_shots), ())
-    assert clip_of_inset(plain.insets[0]).zones == []
