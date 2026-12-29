@@ -12,7 +12,13 @@ from pocketmagpie import song, song_stems, songs
 from pocketmagpie.cli import app
 from pocketmagpie.engines import stems_torch
 from pocketmagpie.song_join import SourceSong
-from pocketmagpie.song_mix import MixPlan, mix_checks, mix_filter, plan_mix
+from pocketmagpie.song_mix import (
+    MixPlan,
+    mix_checks,
+    mix_filter,
+    plan_mix,
+    wanted_stems,
+)
 from pocketmagpie.state import CheckSettings
 from tests.test_song_join import (
     FIRST_BEAT,
@@ -475,20 +481,45 @@ def test_the_band_comes_to_the_level_of_the_voices_own_band(tmp_path, splitter):
     band = track(["C"] * 16, volume=0.25)
     add(tmp_path, "band", band + held(6000, band, 0.05))
     place = bars(120, 4, 8)
-    voice = layer("singer", *place, 0, stem="voice")
+    voice = layer("singer", *place, 0, stem="voice", gain_db=-6)
     whole = mix(voice, layer("band", *place, 0))["joined"][1]["gain_db"]
     drums = layer("band", *place, 0, stem="drums")
     alone = mix(voice, drums)["joined"]
     assert alone[1]["gain_db"] == whole
     tonal = layer("band", *place, 0, stem="music_without_drums", gain_db=-3)
     made = mix(voice, tonal, drums)["joined"]
-    sung_gain = made[0]["gain_db"]
+    sung_gain = made[0]["gain_db"] + 6
     music = band[int(place[0] * song.RATE) : int(place[1] * song.RATE)]
     home = own[int(place[0] * song.RATE) : int(place[1] * song.RATE)]
     with_drums = music + held(6000, music, 0.05)
     wanted = sung_gain + decibels(home) - decibels(with_drums)
     assert made[2]["gain_db"] == pytest.approx(wanted, abs=0.3)
     assert made[1]["gain_db"] == pytest.approx(made[2]["gain_db"] - 3, abs=0.01)
+
+
+def test_a_band_follows_the_voice_of_another_song_that_it_shares_the_most_time_with():
+    found = (0.3 + np.arange(60) * 0.5).tolist()
+    sources = {name: SourceSong(Path(name), name, 30, found, None) for name in "abcd"}
+
+    def beats_of(name, at, count, stem):
+        return layer(name, found[0], found[count], at, stem=stem)
+
+    plan = MixPlan(
+        layers=[
+            beats_of("a", 0, 6, "voice"),
+            beats_of("b", 6, 10, "voice"),
+            beats_of("c", 0, 40, "voice"),
+            beats_of("c", 0, 16, "music_without_drums"),
+            beats_of("c", 0, 16, "drums"),
+            beats_of("a", 24, 8, "voice"),
+            beats_of("d", 40, 8, "drums"),
+            beats_of("d", 48, 8, "music"),
+        ]
+    )
+    wanted = wanted_stems(plan_mix(plan, sources))
+    assert [(each.song, each.stem) for each in wanted[len(plan.layers) :]] == [
+        ("b", "music")
+    ]
 
 
 def test_a_layer_without_a_voice_sings_nothing_and_drums_may_not_move_far():
