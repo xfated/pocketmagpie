@@ -1,0 +1,153 @@
+import functools
+import json
+import os
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from types import CodeType
+from typing import Any
+
+import pytest
+
+REPO = Path(__file__).resolve().parent.parent
+IGNORED = (".venv", ".git", ".pytest_cache", "mutants")
+RECORDER = sys.monitoring.PROFILER_ID
+FUNCTION_STARTS = sys.monitoring.events.PY_START
+# It is made once for all tests, because making it takes most of the time of a small test.
+STAYS_CACHED = "command_tree"
+
+in_progress: list[set[str]] = []
+of_fixtures: dict[str, set[str]] = {}
+of_tests: dict[str, dict[str, Any]] = {}
+
+
+def note(use: str) -> None:
+    if in_progress:
+        in_progress[-1].add(use)
+
+
+def in_repo(path: object) -> str | None:
+    if not isinstance(path, str | bytes | os.PathLike):
+        return None
+    full = os.path.normpath(Path.cwd() / os.fsdecode(path))
+    if not full.startswith(f"{REPO}{os.sep}"):
+        return None
+    inside = os.path.relpath(full, REPO)
+    return None if inside.split(os.sep)[0] in IGNORED else inside
+
+
+def note_function(code: CodeType, _offset: int) -> object:
+    if path := in_repo(code.co_filename):
+        note(f"{path}::{code.co_qualname}")
+    return sys.monitoring.DISABLE
+
+
+def note_file(event: str, args: tuple[Any, ...]) -> None:
+    if not in_progress:
+        return
+    if event == "open" and (path := in_repo(args[0])):
+        if not path.endswith((".py", ".pyc")):
+            note(f"file {path}")
+    elif event in ("os.listdir", "os.scandir"):
+        if path := in_repo("." if args[0] is None else args[0]):
+            note(f"folder {path}")
+    elif event == "subprocess.Popen":
+        note_program(args[1])
+
+
+def note_program(command: Any) -> None:
+    words = [command] if isinstance(command, str | bytes) else [*command]
+    program = Path(os.fsdecode(words[0])).name
+    if program.startswith(("python", "pmag", "uv")):
+        note("another python")
+    for word in words:
+        if len(str(word)) < 500 and (path := in_repo(word)) and (REPO / path).is_file():
+            note(f"beside {path}")
+
+
+class Noting:
+    def __enter__(self) -> set[str]:
+        in_progress.append(set())
+        sys.monitoring.restart_events()
+        return in_progress[-1]
+
+    def __exit__(self, *_: object) -> None:
+        found = in_progress.pop()
+        if in_progress:
+            in_progress[-1] |= found
+        sys.monitoring.restart_events()
+
+
+def forget_cached_answers() -> None:
+    for name, module in list(sys.modules.items()):
+        if name.startswith(("pocketmagpie", "scripts")):
+            for name_in_module, value in vars(module).items():
+                if (
+                    isinstance(value, functools._lru_cache_wrapper)
+                    and name_in_module != STAYS_CACHED
+                ):
+                    value.cache_clear()
+
+
+def key(fixture: pytest.FixtureDef[Any]) -> str:
+    return f"{fixture.baseid}::{fixture.argname}"
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_fixture_setup(fixturedef: pytest.FixtureDef[Any]) -> Iterator[None]:
+    with Noting() as found:
+        try:
+            return (yield)
+        finally:
+            of_fixtures.setdefault(key(fixturedef), set()).update(found)
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol(item: pytest.Function) -> Iterator[None]:
+    forget_cached_answers()
+    with Noting() as found:
+        try:
+            return (yield)
+        finally:
+            fixtures = item._fixtureinfo.name2fixturedefs.values()
+            of_tests[item.nodeid] = {
+                "uses": found,
+                "shared": [
+                    key(fixture)
+                    for each in fixtures
+                    for fixture in each
+                    if fixture.scope != "function"
+                ],
+                "template": "shared_template" in item.fixturenames,
+            }
+
+
+def pytest_configure() -> None:
+    sys.monitoring.use_tool_id(RECORDER, "record_uses")
+    sys.monitoring.register_callback(RECORDER, FUNCTION_STARTS, note_function)
+    sys.monitoring.set_events(RECORDER, FUNCTION_STARTS)
+    sys.addaudithook(note_file)
+
+
+def pytest_sessionfinish() -> None:
+    if not of_tests:
+        return
+    numbers: dict[str, int] = {}
+
+    def numbered(uses: set[str]) -> list[int]:
+        return sorted(numbers.setdefault(use, len(numbers)) for use in uses)
+
+    saved = {
+        "tests": {
+            test: {**found, "uses": numbered(found["uses"])}
+            for test, found in of_tests.items()
+        },
+        "fixtures": {name: numbered(uses) for name, uses in of_fixtures.items()},
+    }
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True)
+    folder = Path(os.environ["PMAG_TEST_USES"])
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{commit.strip()}-{os.getpid()}.json").write_text(
+        json.dumps({**saved, "names": [*numbers]})
+    )
