@@ -276,21 +276,22 @@ def keep(
     with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
         flac = Path(work).resolve() / "song.flac"
         to_flac(source, flac)
-        sound_hash = hash_sound(flac) if or_sound else None
-        if sound_hash and (sound := find_same_sound(sound_hash)):
+        keep_song = partial(
+            keep_flac,
+            flac,
+            name,
+            default=source,
+            fields={"source": source.name} | rights,
+        )
+        if not or_sound:
+            return keep_song()
+        sound_hash = hash_sound(flac)
+        if sound := find_same_sound(sound_hash):
             return _sound_kept_before(sound, rights)
         try:
-            return keep_flac(
-                flac,
-                name,
-                default=source,
-                fields={"source": source.name} | rights,
-            )
+            return keep_song()
         except NoBeats:
-            if not or_sound:
-                raise
-        assert sound_hash
-        return _keep_as_sound(flac, name, source, sound_hash, rights)
+            return _keep_as_sound(flac, name, source, sound_hash, rights)
 
 
 def _sound_kept_before(found: tuple[str, Path], rights: dict[str, Any]) -> Kept:

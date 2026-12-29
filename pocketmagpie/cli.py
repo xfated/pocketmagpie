@@ -6543,9 +6543,14 @@ def add_a_song(
         file, name, licence=licence, credit=credit, cleared=cleared, or_sound=or_sound
     )
     if as_json:
-        kept_as = "sound" if kept.is_sound else "song"
-        found = {"name": kept.name, "file": tilde(kept.path), "new": kept.new}
-        _print_json(found | {"kept_as": kept_as})
+        _print_json(
+            {
+                "name": kept.name,
+                "file": tilde(kept.path),
+                "new": kept.new,
+                "kept_as": "sound" if kept.is_sound else "song",
+            }
+        )
         return
     if kept.is_sound:
         how = "Kept" if kept.new else "Already kept as"
