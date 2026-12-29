@@ -15,7 +15,8 @@ model: sonnet
 
 Read the plan, or the review findings you are given, and `CLAUDE.md` of the repo. Work on the issue's branch.
 
-1. Write the test first and see it fail. Keep tests few and fast: one for each behaviour.
+1. Write the test first and see it fail. Search the tests we have before: add a case to one that is close. Write a new one only
+   for a fault that none would catch, and let it cover many cases.
 2. Make the smallest change that passes. Put code in an existing file when it fits there.
 3. Run only the tests you wrote or changed, and those that `CLAUDE.md` names for your change. After a failure, run only what failed again.
 4. Try it for real: run the command, or click through the page.
@@ -27,7 +28,8 @@ Here in PocketMagpie:
 - Use the clips in `tests/synthetic/`, and check media with ffprobe like `tests/test_fixtures.py`. Try it for real on the clips in
   `test_videos/` where they exist, which are read only.
 - After the first build, not after fixes, run `just mutate` once: it checks that your tests catch breaks in the functions you changed.
-  A break that survives means a missing test or unneeded code.
+  It runs only tests whose own code changed, so try a break that
+  survives by hand with the test we had that should catch it. If that passes too, a test is missing or the code is unneeded.
 - Correct the docs and skills that the change makes untrue, in the same change.
 
 Another repo's `CLAUDE.md` says how to test there.
