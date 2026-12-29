@@ -75,8 +75,8 @@ ground, such as sky to sea, so check it there.
   colour, one leading colour or returning accent that is really in the clips, one kind of lettering, one way of moving, such as hard and
   square or long and gliding. Say what brings in the shots furthest from it. Shots needn't match exactly, they should flow: each picture's light and
   colour lead to the next, and a clear change is for the moment the idea changes.
-- **Light leads the eye** to what is brightest or most colourful, so let the rest go darker and calmer, unless the picture is meant to be bright and
-  even: it frees a subject, often more truly than a cut-out. A true black and a true white, with detail in the dark, give body; a grey, milky dark
+- **Light leads the eye** to what is brightest or most colourful. Letting the rest go darker and calmer frees a subject, often more truly than a
+  cut-out, unless the picture is meant to be bright and even. A true black and a true white, with detail in the dark, give body; a grey, milky dark
   looks like a phone clip. Push it past what real light could do, above all on skin and well-known things, and people see the grade, not the picture.
 - **One family of layers.** Two or three that return and grow look like one hand. A new trick each time looks like a demo.
 - **Loud needs quiet.** A layer that lands, a foot that strikes or a ground that changes does so on one of the `hits`, and a hit is only as
@@ -95,7 +95,8 @@ ground, such as sky to sea, so check it there.
 - **Nothing loose.** A ragged edge, an empty frame while pieces build up, a grid of tiny pictures that look alike or a shot that only fills time says that
   nobody cared, and one is enough.
 - **End on the picture they'll remember**, simple and strong, with the idea complete. Let it land whole, with everyone who matters, and give people
-  a moment with it before any word: a word on the same hit covers what they wait for. Leave time to read the word. It stays until the video ends.
+  a moment with it before any word: a word that lands with it covers what they wait for. Leave time to read the word.
+  The picture stays until the video ends.
 - **Words** can be a layer, big and few, and often close such a film. They name what is seen, as these people would say it:
   a slogan turns it into selling. Words that explain the idea early take the last picture's strength.
 
