@@ -736,6 +736,12 @@ def test_an_ai_cuts_a_long_part_of_a_kept_song_with_the_rights_of_the_song(
     assert pmag("sounds", "list")["sounds"][0]["song"] == "memo"
     assert "reference only" not in CliRunner().invoke(app, ["sounds", "list"]).output
     assert library.sound_notes(["said"]) == ([], ["Me"])
+    whole = ("--start", "0", "--end", "20", "--name", "all")
+    asked = ("--role", "voice", "--fade-in", "0.5")
+    found = pmag("sounds", "extract", "memo", "--from-song", *whole, *asked)
+    assert set(found) == {"sound", "cleanup", "before"}
+    assert (found["sound"]["role"], found["cleanup"]) == ("voice", {"fade_in": 0.5})
+    assert found["sound"]["length"] == pytest.approx(20, abs=0.05)
 
 
 @pytest.mark.parametrize(
@@ -756,6 +762,7 @@ def test_extract_refuses_what_is_not_in_a_kept_song(folder, tmp_path, monkeypatc
     kept_song(tmp_path, monkeypatch, "memo")
     part = ("--from-song", "--start", "0")
     assert "not inside" in refused_extract("memo", *part, "--end", "30")
+    assert "not allowed" in refused_extract("memo", *part, "--end", "1", "--role", "A!")
     assert "no song called" in refused_extract("nope", *part, "--end", "1")
     songs.songs.folder.rename(tmp_path / "elsewhere")
     songs.songs.folder.symlink_to(tmp_path / "elsewhere")

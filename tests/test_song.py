@@ -321,7 +321,10 @@ def test_a_track_without_beats_is_kept_once_as_a_sound(folder, no_beats, tmp_pat
     assert add_or_sound(talk) == first | {"new": False}
     assert no_beats == [1]
     other = tone(tmp_path / "b/talk.wav", 500)
-    assert add_or_sound(other, "--cleared", "--credit", "Me")["name"] == "talk_2"
+    assert (
+        add_or_sound(other, "--cleared", "--licence", "cc0", "--credit", "Me")["name"]
+        == "talk_2"
+    )
     screen = tmp_path / "Screen.mov"
     video = ["-i", CLICKS.parent / "two_scenes.mp4", "-f", "lavfi", "-i", "sine=d=3"]
     ffmpeg(*video, *("-map", "0:v", "-map", "1:a", "-shortest"), screen)
@@ -334,7 +337,8 @@ def test_a_track_without_beats_is_kept_once_as_a_sound(folder, no_beats, tmp_pat
     assert sorted(rows) == ["screen", "talk", "talk_2"]
     assert (rows["talk"]["source"], rows["talk"]["cleared"]) == ("added", None)
     assert (rows["talk"]["licence"], rows["talk"]["credit"]) == (None, None)
-    assert (rows["talk_2"]["cleared"], rows["talk_2"]["credit"]) == (True, "Me")
+    other_rights = ("licence", "credit", "cleared")
+    assert [rows["talk_2"][key] for key in other_rights] == ["cc0", "Me", True]
     assert rows["talk"]["length"] == pytest.approx(3, abs=0.05)
     assert kept_songs() == {}
 
