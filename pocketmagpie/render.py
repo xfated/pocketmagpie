@@ -765,7 +765,7 @@ class _Piece(NamedTuple):
     frames: int
     skip: int
     run_up: int = 0
-    shot_first: int | None = None
+    of_shot: range | None = None
 
 
 class _ReelPlan(NamedTuple):
@@ -802,7 +802,7 @@ class _ReelPlan(NamedTuple):
                 stop - start,
                 skip + start,
                 first + start - begun[start],
-                first,
+                range(first, first + shown),
             )
             for start, stop in pairwise([*begun, shown])
         ]
@@ -1298,7 +1298,7 @@ def _stills_of_piece(
                 frame - warm_up,
                 warm_up + 1,
                 skip,
-                shot_first=piece.shot_first,
+                of_shot=piece.of_shot,
                 make=make,
             )
             found[frame] = Still(video, warm_up)
@@ -2520,21 +2520,18 @@ class Shoot:
         frames: int,
         matte_of: Callable[[SoftObject], str] | None = None,
         plate_of: Callable[..., str] | None = None,
-        shot_first: int | None = None,
+        of_shot: range | None = None,
     ) -> tuple[Drawn, dict[str, int | str]]:
         width, height = self.size
         fps = self.style.fps
         piece = range(first, first + frames)
         uses = [use for use in self.uses if _shows_in(use, piece, fps)]
         gathered = self._collages(first, frames, matte_of)
-        into_the_shot = 0 if shot_first is None else first - shot_first
-        # A part counts its time from where the whole shot would, so that keys and
-        # expressions round as they do there.
-        begins_at = (
-            first
-            if gathered
-            else piece_begins_at(first - into_the_shot, fps, uses) + into_the_shot
-        )
+        into_the_shot = 0 if of_shot is None else first - of_shot.start
+        if of_shot is None:
+            begins_at = first if gathered else piece_begins_at(first, fps, uses)
+        else:
+            begins_at = self._shot_begins_at(of_shot) + into_the_shot
         canvases = []
         for number, use in enumerate(uses):
             moved = moved_to_piece(use, first, begins_at, fps)
@@ -2552,7 +2549,7 @@ class Shoot:
                 partial(self._object_in_shot, use),
                 partial(self._scenery, use),
                 plate_of and partial(plate_of, f"effect{number}"),
-                None if shot_first is None else begins_at - into_the_shot,
+                None if of_shot is None else begins_at - into_the_shot,
             )
             canvases.append((moved, canvas))
         under_insets, over_all = (
@@ -2570,6 +2567,19 @@ class Shoot:
             versions["collage"] = collage.VERSION
         drawn = Drawn(under_insets, [*gathered, *over_all], begins_at)
         return drawn, versions | effects.matte_versions(uses)
+
+    def _shot_begins_at(self, shot: range) -> int:
+        # A part counts its time as the whole shot would, or keys and expressions round
+        # differently and an edge can land a pixel away.
+        fps = self.style.fps
+        if any(
+            effects.overlap(effects.frames_between(each.from_, each.to, fps), shot)
+            for each in self.cut.collages
+        ):
+            return shot.start
+        return piece_begins_at(
+            shot.start, fps, [use for use in self.uses if _shows_in(use, shot, fps)]
+        )
 
     def _collages(
         self,
@@ -3111,7 +3121,7 @@ class Shoot:
         frames: int,
         skip: int,
         run_up: int = 0,
-        shot_first: int | None = None,
+        of_shot: range | None = None,
         make: SegmentMaker | None = None,
     ) -> Path:
         shown = frames
@@ -3124,7 +3134,7 @@ class Shoot:
             self._object_matte, clip, file, playback, (skip, frames), stabilising
         )
         plate_of = partial(self._plate, number, clip, file, playback, (skip, frames))
-        drawn, versions = self._drawn(first, frames, matte_of, plate_of, shot_first)
+        drawn, versions = self._drawn(first, frames, matte_of, plate_of, of_shot)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over) | _zone_versions(
             clip, *(on.layer.inset for on in over)

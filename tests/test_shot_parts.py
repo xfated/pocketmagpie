@@ -210,6 +210,16 @@ def test_effects_that_look_back_on_each_other_are_drawn_as_in_the_whole_shot(
     assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
 
 
+@pytest.mark.parametrize("setting", ["opacity", "width"])
+def test_a_part_counts_time_as_the_whole_shot_does(folder, monkeypatch, setting):
+    keys = [{"at": FROM, "value": 0.2}, {"at": TO, "value": 0.9}]
+    moving = use("flat", colour="#ff0000", **{setting: keys})
+    late_grain = use("grain", 1.5, 1.6, amount=0.5)
+    build(folder, monkeypatch, uses=[moving, late_grain])
+
+    assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
+
+
 SHAKE = {"move": "shake", "settings": {}}
 GREYED = {"grade": {"saturation": -1}, "key": {"light": [0.2, 0.8]}}
 PLAYED = {
@@ -400,8 +410,10 @@ def test_a_shot_under_one_and_a_half_parts_is_one_file(folder, monkeypatch):
 
 
 def test_a_change_leaves_the_parts_before_it_as_they_are(folder, monkeypatch):
-    def parts(**edit):
-        build(folder, monkeypatch, square=False, **edit)
+    grain = use("grain", 1.7, 1.8, amount=0.5)
+
+    def parts(uses=(), **edit):
+        build(folder, monkeypatch, square=False, uses=[*uses, grain], **edit)
         return [path.name for path in drawn_segments(folder)]
 
     first = parts()
