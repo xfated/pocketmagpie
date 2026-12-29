@@ -335,8 +335,9 @@ sounds or from the [US National Park Service](https://www.nps.gov/subjects/sound
 `--licence any` adds CC BY ones, whose credit must go in your caption; `pmag render` prints it. Claude asks you to run `pmag approve` before it
 downloads one with `pmag sounds get`; the request names the sound and its licence.
 
-A sound cut with `pmag sounds extract` is reference only: never for a posted video, and render
-warns if one is in your cut. Sounds you make are your own. Place any of them in the edit with
+A sound cut from a reference with `pmag sounds extract` is reference only: never for a posted video, and render
+warns if one is in your cut. With `--from-song` it cuts a part of a kept song instead, such as its spoken part, and
+that may be posted if the song may. Sounds you make are your own. Place any of them in the edit with
 `pmag build`. See what an edit can use with `pmag effects`, and the cuts, dips, mixes and
 wipes between shots with `pmag transitions`. A shot can also zoom, push, pan or turn inside its own picture:
 `pmag moves` lists how. A second clip can play over the first: a picture in a picture,
@@ -371,7 +372,8 @@ video; add `--every-video` for all of yours. Turn it off with `--no-end-card`, t
 It uses the speech model that `just setup` downloads. On Linux it skips clips in which it hears
 no voice and names them; `--every-clip` hears them too.
 
-**Voiceovers.** Record your own voice and add it with `pmag sounds add`, or have your Mac say a
+**Voiceovers.** Record your own voice and add it with `pmag sounds add` (`pmag songs add <file> --or-sound`
+also takes a track that may be a song or talk, and keeps one without beats as a sound), or have your Mac say a
 text in a generated English voice. That needs a model of several hundred MB, which only
 `pmag models fetch voice` downloads:
 

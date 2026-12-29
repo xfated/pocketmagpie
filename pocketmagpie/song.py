@@ -55,6 +55,7 @@ BeatTimes = tuple[list[Seconds], list[Seconds]]
 RATE = 22050  # Samples per second that beat_this expects.
 PEAKS_PER_SECOND = 50
 LONGEST_SECONDS = 60 * 60
+FLAC_RATE = 48000
 # Chosen on one real song whose beats were 42 ms late against its hits.
 FARTHEST_HIT_OF_A_BEAT: Seconds = 0.08
 FEWEST_BEATS_WITH_A_HIT = 8
@@ -294,7 +295,8 @@ def to_flac(source: Path, output: Path) -> None:
     stereo = ["-af", "pan=stereo|c0=c0|c1=c0"] if track.channels == 1 else ["-ac", "2"]
     run_tool(
         *("ffmpeg", "-t", str(LONGEST_SECONDS), "-i", source),
-        *("-map", f"0:a:{track.number}", *stereo, "-ar", "48000", "-c:a", "flac"),
+        *("-map", f"0:a:{track.number}", *stereo),
+        *("-ar", str(FLAC_RATE), "-c:a", "flac"),
         output=output,
         folder=output.parent,
         timeout=60 + min(length, LONGEST_SECONDS),
@@ -445,6 +447,10 @@ def later_by(seconds: Seconds, times: list[Seconds]) -> list[Seconds]:
     return [max(0.0, round(time + seconds, 3)) for time in times]
 
 
+class NoBeats(UserError):
+    pass
+
+
 def find_beats(samples: Samples) -> BeatTimes:
     # Imported here because loading torch would slow down every other command.
     from beat_this.inference import Audio2Beats
@@ -455,7 +461,11 @@ def find_beats(samples: Samples) -> BeatTimes:
         raise UserError("The song is shorter than a second. Fix: choose another song.")
     beats, downbeats = Audio2Beats(str(beat_model()))(samples, RATE)
     if not len(beats) or not len(downbeats):
-        raise UserError("No beats were found in the song. Fix: choose another song.")
+        raise NoBeats(
+            "No beats were found. Fix: choose another song. Speech goes over a song as "
+            "a sound: pmag sounds extract <kept song> --from-song, or pmag sounds add "
+            "<file>"
+        )
     return [round(float(b), 3) for b in beats], [round(float(d), 3) for d in downbeats]
 
 

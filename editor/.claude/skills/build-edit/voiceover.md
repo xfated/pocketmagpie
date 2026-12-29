@@ -27,3 +27,20 @@
   the treatment, treat the original again under another name.
 - You can't hear it. Ask the user how it sounds: whether it is clean, the voice, the names
   and the level.
+
+## A track that is someone talking
+
+A recording of someone talking can arrive where songs do.
+
+- **How to tell:** `pmag songs listen <name>` hears Speech, `pmag songs lyrics <name>` gives
+  sentences and not verses, and there are few or no beats. These are guesses, so ask the owner
+  when it isn't clear. A track that `pmag sounds list` already has needs no cutting.
+- **Why it is no song:** a mix stretches its parts to one beat. Speech has none, so people
+  would hear it dragged or rushed. Placed over the song, it keeps its own speed.
+- **Take the spoken part** of a kept song with `pmag sounds extract <song> --from-song --start
+  <s> --end <s> --name <name>`, up to 10 minutes. Cut in the pauses that the lyric times show. If
+  music follows the speech, end before it, or two songs play at once.
+- **Place it** with `"voice": true` and the dip from `clip-sound.md`.
+  A quiet recording may not reach `threshold`, so look at `pmag sound-levels`.
+- Let what is said meet what is seen. Leave out the clips' own speech under it, as two voices
+  at once are not understood.

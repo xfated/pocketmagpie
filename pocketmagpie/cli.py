@@ -6456,7 +6456,7 @@ def _print_sounds(as_json: bool) -> None:
         return
     for row in rows:
         role = row["role"] or "-"
-        only = "  reference only" if not row["cleared"] else ""
+        only = "  reference only" if row["cleared"] is False else ""
         say(
             f"{row['name']:<20} {row['length']:>6.2f} s  peak {row['peak']:.2f} s  {role:<10} {row['file']}{only}"
         )
@@ -6528,15 +6528,37 @@ def add_a_song(
     licence: SongLicence = None,
     credit: SongCredit = None,
     cleared: SongCleared = None,
+    or_sound: Annotated[
+        bool,
+        typer.Option(
+            "--or-sound",
+            help="A track without beats, such as someone talking, is kept as a sound.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
-    """Check a song, or the sound of a video, and keep it in ~/.pocketmagpie/songs without using it. A song kept before keeps its name. Only a person can do this."""
+    """Check a song, or the sound of a video, and keep it in ~/.pocketmagpie/songs without using it. A song kept before keeps its name. --json says in `kept_as` if it is a song or a sound. Only a person can do this."""
     refuse_claude_import("songs")
     kept = song_library.keep(
-        file, name, licence=licence, credit=credit, cleared=cleared
+        file, name, licence=licence, credit=credit, cleared=cleared, or_sound=or_sound
     )
     if as_json:
-        _print_json({"name": kept.name, "file": tilde(kept.path), "new": kept.new})
+        _print_json(
+            {
+                "name": kept.name,
+                "file": tilde(kept.path),
+                "new": kept.new,
+                "kept_as": "sound" if kept.is_sound else "song",
+            }
+        )
+        return
+    if kept.is_sound:
+        how = "Kept" if kept.new else "Already kept as"
+        say(
+            f"{how} the sound {kept.name}. To use it: pmag build, with sounds: [{{...}}]"
+        )
+        if not kept.new and (licence, credit, cleared) != (None, None, None):
+            say("What you said about its rights is saved.")
         return
     if kept.new:
         say(f"Kept {kept.name}. To use it: pmag song --kept {kept.name}")
@@ -7098,9 +7120,14 @@ def get_sound(
 
 @sounds.command("extract")
 def extract_sound(
-    reference: Annotated[str, typer.Argument(help="A name from pmag reference list.")],
-    start: Annotated[float, typer.Option(min=0, help="Seconds into the reference.")],
-    end: Annotated[float, typer.Option(min=0, help="Seconds into the reference.")],
+    source: Annotated[
+        str,
+        typer.Argument(
+            help="A name from pmag reference list. With --from-song, a kept song."
+        ),
+    ],
+    start: Annotated[float, typer.Option(min=0, help="Seconds into it.")],
+    end: Annotated[float, typer.Option(min=0, help="Seconds into it.")],
     name: Annotated[str, typer.Option(help="Letters, digits and _.")],
     role: Annotated[
         str | None, typer.Option(help="For example whoosh, hit, tick, riser.")
@@ -7126,9 +7153,16 @@ def extract_sound(
         float | None, typer.Option(help="Seconds, up to half the sound.")
     ] = None,
     normalise: Annotated[bool, typer.Option(help="Raise the peak to -1 dBFS.")] = False,
+    from_song: Annotated[
+        bool,
+        typer.Option(
+            "--from-song",
+            help="Cut from a kept song, such as its spoken part, up to 10 minutes.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
-    """Cut a moment from a reference's own sound, and clean it if asked. It is reference only: never for a posted video, and cleaning does not change that. It is cut from the reference's mix and is never separated, so cleaning can't remove a song under the sound. The answer holds the facts of the raw cut as `before`. Lists the closest cleared sounds."""
+    """Cut a moment from a reference's own sound, or with --from-song a part of a kept song, and clean it if asked. It is cut from the mix and is never separated, so cleaning can't remove a song under the sound. The answer holds the facts of the raw cut as `before`. A cut from a reference is reference only: never for a posted video, and cleaning does not change that. It is at most 10 s, and the closest cleared sounds are listed. A cut from a song may be posted if the song may."""
     try:
         cleanup = Cleanup(
             low_cut=low_cut,
@@ -7144,29 +7178,26 @@ def extract_sound(
         first = error.errors()[0]
         place = f"{first['loc'][-1]}: " if first["loc"] else ""
         raise typer.BadParameter(place + first["msg"]) from None
-    found = extract.extract_sound(
-        announced_folder(),
-        reference,
-        start,
-        end,
-        name,
-        role,
-        cleanup if cleanup.model_dump(exclude_defaults=True) else None,
-    )
+    wanted = cleanup if cleanup.model_dump(exclude_defaults=True) else None
+    if from_song:
+        found = extract.extract_from_song(source, start, end, name, role, wanted)
+    else:
+        found = extract.extract_sound(
+            announced_folder(), source, start, end, name, role, wanted
+        )
     if as_json:
         _print_json(found)
         return
     row = found["sound"]
-    say(
-        f"Cut {row['name']} ({row['length']} s). It is reference only: not for posting."
-    )
+    only = " It is reference only: not for posting." if row["cleared"] is False else ""
+    say(f"Cut {row['name']} ({row['length']} s).{only}")
     if "before" in found:
         raw = found["before"]
         say(
             f"Cleaned: {raw['length']} s at {raw['loudness']} dB before, "
             f"{row['length']} s at {row['loudness']} dB after."
         )
-    for each in found["closest"]:
+    for each in found.get("closest", []):
         say(f"Closest cleared: {each['name']} (distance {each['distance']})")
     if "make" in found:
         say(f"Or make one: pmag sounds make {found['make']['kind']} --name <name>")

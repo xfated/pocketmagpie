@@ -13,7 +13,6 @@ from pydantic import AwareDatetime, Field
 
 from pocketmagpie.describe import Described, described
 from pocketmagpie.library import (
-    MOST_NAME_LENGTH,
     Library,
     name_rule,
     odd_record,
@@ -23,8 +22,10 @@ from pocketmagpie.library import (
 )
 from pocketmagpie.project import SongSettings, project_settings
 from pocketmagpie.song import (
+    FLAC_RATE,
     Beats,
     BeatTimes,
+    NoBeats,
     decode_song,
     load_song,
     load_source,
@@ -80,6 +81,16 @@ from pocketmagpie.song_mix import (
 from pocketmagpie.song_over import OverSong, find_places
 from pocketmagpie.song_stems import SongSound, split
 from pocketmagpie.sound.labels import listened
+from pocketmagpie.sound.library import (
+    MOST_SOUND_BYTES,
+    SoundRecord,
+    edit_sound,
+    find_same_sound,
+    read_sound,
+    sounds,
+    store_sound,
+    to_wav,
+)
 from pocketmagpie.sound.loudness import LOUDNESS_METER, measured_loudness
 from pocketmagpie.state import (
     AUDIO,
@@ -103,8 +114,9 @@ from pocketmagpie.tools import run_tool
 SONG_NAME = name_rule("a-z0-9_")
 SONG_SOURCES = AUDIO | VIDEO
 MOST_SOURCE_BYTES = 16 * 2**30
-FALLBACK_NAME = "song"
 MIN_CUT_SONG_SECONDS: Seconds = 1
+STEREO_16_BIT_BYTES_PER_SECOND = FLAC_RATE * 2 * 2
+LONGEST_SOUND_TRACK_SECONDS = MOST_SOUND_BYTES // STEREO_16_BIT_BYTES_PER_SECOND
 ASKED = "asked"
 # ebur128 reports silence as this.
 SILENT_LUFS = -70
@@ -183,6 +195,7 @@ class Kept(NamedTuple):
     name: str
     path: Path
     new: bool
+    is_sound: bool = False
 
 
 def read_kept(path: Path) -> KeptSong:
@@ -228,30 +241,6 @@ def hash_sound(flac: Path) -> str:
     return f"sha256:{found[1].decode()}"
 
 
-def _taken(name: str) -> bool:
-    return songs.path(name) is not None or (songs.folder / f"{name}.json").exists()
-
-
-def refuse_taken(name: str) -> None:
-    if _taken(name):
-        raise UserError(f"The name {name} is already used. Fix: choose another --name")
-
-
-def free_name(wanted: str | None, source: Path) -> str:
-    if wanted is not None:
-        refuse_taken(wanted)
-        return wanted
-    base = songs.default_name(source)
-    if not re.search("[a-z0-9]", base):
-        base = FALLBACK_NAME
-    name, number = base, 1
-    while _taken(name):
-        number += 1
-        ending = f"_{number}"
-        name = base[: MOST_NAME_LENGTH - len(ending)] + ending
-    return name
-
-
 def find_kept(sound_hash: str) -> Kept | None:
     for name, path, record in songs.entries():
         if record.sound_hash == sound_hash:
@@ -273,27 +262,64 @@ def keep(
     licence: str | None = None,
     credit: str | None = None,
     cleared: bool | None = None,
+    or_sound: bool = False,
 ) -> Kept:
     songs.refuse_linked()
+    if or_sound:
+        sounds.refuse_linked()
     source = source.expanduser().resolve()
     songs.check_source(source)
+    rights = {"licence": licence, "credit": credit, "cleared": cleared}
     if name is not None:
         songs.check_name(name)
     songs.folder.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=songs.folder, prefix="work-") as work:
         flac = Path(work).resolve() / "song.flac"
         to_flac(source, flac)
-        return keep_flac(
+        keep_song = partial(
+            keep_flac,
             flac,
             name,
             default=source,
-            fields={
-                "source": source.name,
-                "licence": licence,
-                "credit": credit,
-                "cleared": cleared,
-            },
+            fields={"source": source.name} | rights,
         )
+        if not or_sound:
+            return keep_song()
+        sound_hash = hash_sound(flac)
+        if sound := find_same_sound(sound_hash):
+            return _sound_kept_before(sound, rights)
+        try:
+            return keep_song()
+        except NoBeats:
+            return _keep_as_sound(flac, name, source, sound_hash, rights)
+
+
+def _sound_kept_before(found: tuple[str, Path], rights: dict[str, Any]) -> Kept:
+    name, path = found
+    if said := {key: value for key, value in rights.items() if value is not None}:
+        edit_sound(name, lambda record: record.model_copy(update=said))
+    return Kept(name, path, new=False, is_sound=True)
+
+
+def _keep_as_sound(
+    flac: Path,
+    name: str | None,
+    source: Path,
+    sound_hash: str,
+    rights: dict[str, Any],
+) -> Kept:
+    if read_sound(flac) > LONGEST_SOUND_TRACK_SECONDS:
+        raise UserError(
+            f"{source.name} is longer than {LONGEST_SOUND_TRACK_SECONDS // 60} "
+            "minutes, the most that fits in a sound. Fix: give a shorter recording"
+        )
+    with locked(sounds.lock):
+        if found := find_same_sound(sound_hash):
+            return _sound_kept_before(found, rights)
+        name = sounds.free_name(name, source)
+        record = SoundRecord(source="added", sound_hash=sound_hash, **rights)
+        path = store_sound(name, record, partial(to_wav, flac))
+    return Kept(name, path, new=True, is_sound=True)
 
 
 def keep_flac(
@@ -308,7 +334,7 @@ def keep_flac(
     if found := find_kept(sound):
         return found
     if name is not None:
-        refuse_taken(name)
+        songs.refuse_taken(name)
     samples = decode_song(flac)
     facts = song_facts(samples)
     proposals = Proposals(proposed=[], checked=[])
@@ -317,7 +343,7 @@ def keep_flac(
     with locked(songs.lock):
         if found := find_kept(sound):
             return found
-        name = free_name(name, default)
+        name = songs.free_name(name, default)
         record = KeptSong(
             added=datetime.now().astimezone(),
             sound_hash=sound,

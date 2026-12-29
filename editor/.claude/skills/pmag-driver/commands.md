@@ -727,11 +727,11 @@ Download a sound that may be used into ~/.pocketmagpie/sounds. Claude needs the 
 
 ### pmag sounds extract
 
-Cut a moment from a reference's own sound, and clean it if asked. It is reference only: never for a posted video, and cleaning does not change that. It is cut from the reference's mix and is never separated, so cleaning can't remove a song under the sound. The answer holds the facts of the raw cut as `before`. Lists the closest cleared sounds.
+Cut a moment from a reference's own sound, or with --from-song a part of a kept song, and clean it if asked. It is cut from the mix and is never separated, so cleaning can't remove a song under the sound. The answer holds the facts of the raw cut as `before`. A cut from a reference is reference only: never for a posted video, and cleaning does not change that. It is at most 10 s, and the closest cleared sounds are listed. A cut from a song may be posted if the song may.
 
-- `<reference>` (str, required): A name from pmag reference list.
-- `--start` (float range, required): Seconds into the reference.
-- `--end` (float range, required): Seconds into the reference.
+- `<source>` (str, required): A name from pmag reference list. With --from-song, a kept song.
+- `--start` (float range, required): Seconds into it.
+- `--end` (float range, required): Seconds into it.
 - `--name` (str, required): Letters, digits and _.
 - `--role` (str): For example whoosh, hit, tick, riser.
 - `--low-cut` (float): Hz, 20 to 2000: sound below it goes.
@@ -742,6 +742,7 @@ Cut a moment from a reference's own sound, and clean it if asked. It is referenc
 - `--fade-in` (float): Seconds, up to half the sound.
 - `--fade-out` (float): Seconds, up to half the sound.
 - `--normalise, --no-normalise` (bool): Raise the peak to -1 dBFS.
+- `--from-song` (bool): Cut from a kept song, such as its spoken part, up to 10 minutes.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag sounds make
@@ -831,13 +832,14 @@ List the kept songs with their length, tempo, licence and whether they may be po
 
 ### pmag songs add
 
-Check a song, or the sound of a video, and keep it in ~/.pocketmagpie/songs without using it. A song kept before keeps its name. Only a person can do this.
+Check a song, or the sound of a video, and keep it in ~/.pocketmagpie/songs without using it. A song kept before keeps its name. --json says in `kept_as` if it is a song or a sound. Only a person can do this.
 
 - `<file>` (path, required): An audio file, or a video with sound. It is only read.
 - `--name` (str): Letters, digits and _. The file's name, if left out.
 - `--licence` (str): Where it may be used: own, cc0, by, or the terms you have.
 - `--credit` (str): The line to put in the caption, if one is due.
 - `--cleared, --not-cleared` (bool): Whether it may be posted. Left out, nobody has said yet.
+- `--or-sound` (bool): A track without beats, such as someone talking, is kept as a sound.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag songs set
