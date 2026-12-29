@@ -52,7 +52,7 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 - If you got a video to follow: `pmag reference <name> --json` and its `storyboards`, and every sheet in
   `motion`, because the storyboards don’t show how shots are joined. Follow it as closely as you were told,
   or as `follow` in the brief says. `feel`: take from it whatever makes people like it, such as its light, its
-  colours, its pace, how it uses words and how it opens, with clips, a story and joins of your own.
+  colours, its pace, how it uses words and how it opens, with your own clips and joins, and the flow that these clips have.
   `scenes`: the same kinds of scenes in the same order too. `exactly`: its cuts, transitions and captions
   at their times too. With `scenes` or `exactly`, its story comes before yours.
 
