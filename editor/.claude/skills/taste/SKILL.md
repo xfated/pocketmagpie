@@ -19,7 +19,7 @@ There is no fixed style. What the user likes is kept in three places:
 - Effects they like, like only sometimes or don't want, one by one, for every folder:
   `pmag effect-choice --json`. `pmag effects-fit` follows them, with `--video-type` for the kind
   of this video. Never use one that they dislike for this kind of video, and use one that is
-  `sometimes` only where its `condition` holds. One with a `guide` is made anew for this video,
+  `sometimes` only as its `condition` says. One with a `guide` is made anew for this video,
   never pasted from saved settings.
 
 ## Learning it
@@ -36,12 +36,18 @@ There is no fixed style. What the user likes is kept in three places:
   (or `--kind dislike`).
 - When their words hold only for one kind of video, save the note with `--video-type <kind>`,
   such as `--video-type cinematic`.
-- When they like or don't want one particular effect or transition, keep it as a choice and not
-  as a note: `pmag effect-choice like "Match cut"`, `dislike`, or
-  `sometimes "Speed ramp" --condition "On vehicles, never on people"`. One sentence can mean
-  several effects, such as "no swipes": name each with its name from the effects skill. Add `--own-name` for one that isn't there, and `--video-type <kind>`
-  when it holds only for that kind. `pmag effect-choice forget <name>` only on the user's words.
-  What they say about videos or effects in general stays a note.
+- All that they say about an effect, transition or text animation, also in general, such as "no
+  swipes" or how collages should look, is kept as a choice and not as a note, because only a
+  choice can be filtered by `pmag effects-fit`: `pmag effect-choice like "Match cut"`, `dislike`,
+  or `sometimes "Speed ramp" --condition "On vehicles, never on people"`. Give one answer for each
+  effect that it means, with its name from the effects skill. How they want it is `sometimes` too,
+  such as `--condition "Slow, with soft edges"`: say how it should be, not only what was wrong.
+  "It was too fast" is no dislike. Look at `pmag effect-choice list --json` first: a new answer
+  replaces the words, so join them with what was there unless they changed their mind. Add
+  `--own-name` for one that isn't in the effects skill, and `--video-type <kind>` when it holds only
+  for that kind. `pmag effect-choice forget <name>` only on the user's words. Split a remark that
+  also says something else, and save nothing in both places. Only what names no effect stays a
+  note, such as at most three standout effects in a video.
 - An effect that you made up and they liked: keep it with `--own-name` and a `--guide` of at most
   1,500 characters. The name and the guide are general and name nothing from this one video: no
   people, places, words on screen or file names. The guide has the idea and what one sees, when

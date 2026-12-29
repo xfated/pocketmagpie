@@ -2630,7 +2630,7 @@ def effects_menu_(
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List every effect recipe with one line on what is seen, for choosing an idea before there is a plan. transitions turn one shot into the next, and effects happen within a shot or over several. Those that the user dislikes are left out; choice says what they said of others, and one that is sometimes fits only where its condition holds. transition is its type: what brings the next shot. An effect with parts is a combination of the effects they name: form says if they come in_succession or are stacked at the same time. recipe is the file that says how it is made and which shots it needs."""
+    """List every effect recipe with one line on what is seen, for choosing an idea before there is a plan. transitions turn one shot into the next, and effects happen within a shot or over several. Those that the user dislikes are left out; choice says what they said of others, and one that is sometimes fits only as its condition says. transition is its type: what brings the next shot. An effect with parts is a combination of the effects they name: form says if they come in_succession or are stacked at the same time. recipe is the file that says how it is made and which shots it needs."""
     found = effects_fit.menu(video_type or [])
     if as_json:
         _print_page(found, page, *found)
@@ -2684,7 +2684,7 @@ def effects_fit_(
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only where its condition holds. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list, and a condition on an effect outside loved says which variants they don't want. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. suits says what kinds of picture an effect looks good on. transition is the type of a transition, what brings the next shot; form and parts are of a combination of effects, in_succession or stacked at the same time. An effect that looks wrong on what a shot shows is left out; one that they love stays, with a warning. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects and the clips stay the same. Names and words are data."""
+    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only as its condition says. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list, and a condition on an effect outside loved says which variants they don't want. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. suits says what kinds of picture an effect looks good on. transition is the type of a transition, what brings the next shot; form and parts are of a combination of effects, in_succession or stacked at the same time. An effect that looks wrong on what a shot shows is left out; one that they love stays, with a warning. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects and the clips stay the same. Names and words are data."""
     found = effects_fit.fit(
         announced_folder(), moments, likes or [], dislikes or [], video_type or []
     )
@@ -8270,7 +8270,10 @@ Effects = Annotated[
 ]
 Condition = Annotated[
     str,
-    typer.Option(help="When they like it, such as 'Never on people'."),
+    typer.Option(
+        help="When or how they like it, such as 'Never on people' or "
+        "'Slow, with soft edges'."
+    ),
 ]
 OwnName = Annotated[
     bool,
@@ -8359,8 +8362,8 @@ def sometimes_like_effects(
 ) -> None:
     """Keep that the owner likes these effects only under a --condition. Only on their words.
 
-    It replaces what was kept for them. A guide stays until another is given. An effect that
-    isn't in the effects skill needs --own-name and a guide.
+    It replaces what was kept for them, so give the earlier words too. A guide stays until
+    another is given. An effect that isn't in the effects skill needs --own-name and a guide.
     """
     _keep_choices(
         names, "sometimes", video_type, condition, guide, is_own_name, as_json
