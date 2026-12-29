@@ -118,7 +118,7 @@ def test_the_time_check_counts_the_roll_of_the_rolling_pieces_only(tmp_path, dra
     swap = {"through": ["Hello"], "start": "first", "land": 1}
     make(on, roll=swap)
     with pytest.raises(UserError, match=r"need 1\.08 s"):
-        make(on, roll={**swap, "start": "empty"})
+        make(on, roll={**swap, "start": "empty", "rest": 0.5})
     with pytest.raises(UserError, match=r"need 1\.30 s"):
         make(on, roll={**swap, "through": ["a", "b"], "each": 0.2, "rest": 0.5})
     assert len(drawn) == 2
