@@ -34,8 +34,18 @@
   the songs first, so that the checks can see voices, read `checks` and `warnings`, and fix what
   wasn't meant. Ask them to listen at each `joined[].at`. In a listening test on two songs these
   worked: meeting at the middle tempo, coming in on the first beat of a section, changing songs
-  in a gap between sung lines and hearing one voice at a time. A voice can lie over another
-  song only where the chords fit.
+  in a gap between sung lines and hearing one voice at a time. To lay one song's voice over
+  another's band, ask `songs over` first (below).
+- One song's voice over another's band needs two or more songs: never split a single song. If
+  the models that split songs are missing, ask the owner before `pmag models fetch stems`, a
+  download of about 1 GB. Run `pmag songs over <voice> <band> --json`, both ways round.
+  `fits: false` is an answer: blend whole songs instead, and don't lower the setting. Then in
+  `mix`: the voice layer with `"stem": "voice"` and no semitones, with a `lead_in` for its first
+  words. For each entry of `band`, two layers with the same start, end and beat (`at_beat` plus
+  the voice's): `"stem": "music_without_drums"` with the place's `semitones`, and `"stem":
+  "drums"` without. At each jump of the band: `lead_in` 0.05, `tail` 0.05, `fade_in` 0.1 and
+  `fade_out` 0.1 (about 40 ms). What people liked: the voice at its own pitch (3 semitones lower
+  was heard as "deeper"), and the voice's whole song coming back after 8 bars.
 - `pmag hits --json` lists the song's hits in reel seconds with the beat name an edit can use.
 - After taking a song, read `kept.proposed`: parts that may not be the song (silence, an
   ending stitch, talking). Show the owner each one with its times and reason. Run

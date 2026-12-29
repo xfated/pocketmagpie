@@ -591,8 +591,9 @@ but only to `~/Downloads`.
 `just setup` installs only what is missing and never upgrades tools you already have. Models are
 downloaded once and then work offline. Run the check of your Mac again at any time with
 `just doctor`. `pmag models fetch` gets any model, or part that draws text, that is missing,
-except the voice model (`pmag models fetch voice`) and the larger cut-out model
-(`pmag models fetch cutouts-large`).
+except the voice model (`pmag models fetch voice`), the song splitting models
+(`pmag models fetch stems`, about 1 GB, for one song's voice over another's band) and the larger
+cut-out model (`pmag models fetch cutouts-large`).
 
 <details>
 <summary>What gets installed, and why</summary>
@@ -616,6 +617,7 @@ except the voice model (`pmag models fetch voice`) and the larger cut-out model
 | Subject finder and sound model (Linux only) | Find people and things, name sounds, and tell whether a clip has a voice; a Mac has Apple's own |
 | Stand-out model (Linux with 14 GB of memory or more) | Finds what stands out in a shot, such as a tree or a tower, to cut it out (about 1 GB) |
 | Voice model (only with `pmag models fetch voice`) | Says a text for a voiceover |
+| Song splitting models (only with `pmag models fetch stems`) | Split the voice, drums and bass off songs, when a mix uses two or more (about 1 GB) |
 | HyperFrames | Draws titles and other text, with a small browser of its own (about 400 MB together) |
 | Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |
 
@@ -665,7 +667,8 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
 | `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
 | `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
-| `pmag songs mix <json>` | Lay parts of kept songs over each other on one beat grid into a new kept song |
+| `pmag songs over <voice> <band>` | Find where one kept song's band fits under another's voice |
+| `pmag songs mix <json>` | Lay parts of kept songs, or their voice, drums, bass or other stems, over each other on one beat grid into a new kept song |
 | `pmag effect-choice like\|sometimes\|dislike <name>`, `list`, `forget <name>` | Keep which effects and transitions you love, love only under a `--condition`, or don't want. One that Claude made up is kept with a guide to make it again. `pmag effects-fit` never suggests one you don't want. `--video-type` keeps it for one kind of video |
 | `pmag export [zip]` | Write your settings, taste, effect likes and dislikes, songs, sounds, pictures, LUTs, techniques, parts of reference videos and Claude chats to one zip. `--project` adds the open folder's notes and edits |
 | `pmag maps fetch`, `find`, `positions` | Get the map data once, look up a place, and tell where a map's places are in the frame |
