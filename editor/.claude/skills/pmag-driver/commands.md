@@ -3227,7 +3227,7 @@ The picture turns over in space, with the next shot on its back, on the next fac
 
 `length` left out: 0.6 s.
 
-- `form`: {"default": "card", "description": "card: one sheet turns over, with the next shot on its back. cube: the two shots are neighbouring faces of a cube that turns a quarter. doors: this shot splits in the middle and opens like two doors onto the next, which comes a little nearer.", "enum": ["card", "cube", "doors"], "type": "string"}
+- `form`: {"default": "card", "description": "card: one sheet turns over, with the next shot on its back. cube: the two shots are neighbouring faces of a cube that turns a quarter. doors: this shot splits in the middle and opens like two doors onto the next, which settles from a little larger.", "enum": ["card", "cube", "doors"], "type": "string"}
 - `way`: {"default": "left", "description": "The way the picture turns. doors open to the sides with left and right, and up and down with up and down.", "enum": ["left", "right", "up", "down"], "type": "string"}
 - `perspective`: {"default": 1.5, "description": "The viewer's distance from the picture in its heights. Smaller is stronger. A turn that would come too close is seen from as far as it needs.", "maximum": 10, "minimum": 0.3, "type": "number"}
 - `background`: {"default": "black", "description": "What shows round the turning picture.", "pattern": "^(black|white|#[0-9a-fA-F]{6})$", "type": "string"}

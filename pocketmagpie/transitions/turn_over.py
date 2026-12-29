@@ -22,7 +22,8 @@ from pocketmagpie.transitions.base import (
 
 Form = Literal["card", "cube", "doors"]
 Way = Literal["left", "right", "up", "down"]
-NEXT_COMES_NEARER_FROM = 0.85
+# Smaller than the frame, the next shot leaves dark bars above and below in the opening.
+NEXT_SETTLES_FROM = 1.1
 # How far towards the viewer each form can reach, in parts of the side that turns. The
 # doors count the clear half of their canvas too, which `perspective` must not get behind
 # the viewer either.
@@ -178,13 +179,12 @@ def _doors(turning: Turning, turned_by: list[float], background: str) -> list[st
         halves = [(0, 0, cut_at, on.height), (cut_at, 0, on.width - cut_at, on.height)]
     else:
         halves = [(0, 0, on.width, cut_at), (0, cut_at, on.width, on.height - cut_at)]
-    nearing = [
-        _flat(NEXT_COMES_NEARER_FROM + (1 - NEXT_COMES_NEARER_FROM) * at)
-        for at in turned_by
+    settling = [
+        _flat(NEXT_SETTLES_FROM + (1 - NEXT_SETTLES_FROM) * at) for at in turned_by
     ]
     chains = [
         "[a_in]split[a_first][a_second]",
-        _face(turning, "b_in", "arriving", nearing),
+        _face(turning, "b_in", "arriving", settling),
     ]
     for name, half, hinge in zip(
         ("first", "second"), halves, (-turning.half, turning.half), strict=True
@@ -230,7 +230,7 @@ def turn_over(
             description="card: one sheet turns over, with the next shot on its back. "
             "cube: the two shots are neighbouring faces of a cube that turns a quarter. "
             "doors: this shot splits in the middle and opens like two doors onto the "
-            "next, which comes a little nearer."
+            "next, which settles from a little larger."
         ),
     ] = "card",
     way: Annotated[
