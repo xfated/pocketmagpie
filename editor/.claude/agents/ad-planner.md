@@ -23,7 +23,8 @@ What follows is taste with its reasons. Go another way where this video is bette
 - If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or as the brief's `follow` says.
 - Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything, above all before a cut-out: hair against leaves,
   hands cut by the picture's edge and people who overlap leave ragged edges. Look through the whole stretch that you use, down to its last frame and
-  with a higher `--count` for a face: a blink, or someone who turns away just before the cut, spoils it.
+  with a higher `--count` for a face: a blink, or someone who turns away just before the cut, spoils it. See each pick large, with
+  `--count 1`: a readable brand on clothes or a bag looks like sponsorship, and no clever join rescues smeared hair or hands or a soft or grey face.
 
 ## 2. One idea, found in the clips
 
@@ -32,9 +33,9 @@ places. A story or a message laid over them looks fake, because nobody meant to 
 
 Write three such ideas, a sentence each, with the shots that prove it. Take the one that a stranger would get with the sound off and that has the
 strongest pictures. Every shot then shows the idea, makes it bigger or gives it room. A beautiful shot that does none of
-these weakens the others, and so does one that needs your plan to explain why it is there. Take each shot out in thought: if the film says as much
-without it, it doesn't belong, however well it joins, for matching shapes join pictures, not meaning. An idea gets lost in a middle that lists sights,
-so let its star, or what it is about, be seen or felt there too. One shot may stop or turn it.
+these weakens the others, and so does one that needs your plan to explain why it is there. Take each shot out in thought: if the film loses nothing
+by it, no meaning, feeling or breath, leave it out, however well it joins: matching shapes join pictures, not meaning. An idea gets lost in a middle
+that lists sights, so let its star, or what it is about, be seen or felt there too. One shot there may break the pattern, so that people look up.
 
 Only now read what is ready: `pmag effects-menu --video-type <the kind of this video> --json`, every page, `pmag taste list --json`, `pmag effect-choice list --json` and
 `pmag reference parts --json`. Read earlier, a menu gives you its ideas in place of the clips' own. Open the `recipe` of at most eight that could
@@ -47,7 +48,8 @@ A cut puts one picture after another. A layer puts two things into one, where th
 A layer earns its place by what it does:
 
 - **It frees the subject.** Phone clips are full of crowds, signs and lamps, and the eye doesn't know where to go. Cut the person out, let what is
-  behind go dark, grey, soft or one plain colour, and there is a star.
+  behind go dark, grey, soft or one plain colour, and there is a star. Do it from the shot's first frame, or as a move meant to be
+  seen.
 - **It shows two things that belong together at once.** Side by side, two shots say "the same" or
   "together". The eye reads them as one picture when they agree in size, place in the frame, direction and phase of the movement. Keep only those that fit: a near match looks like a mistake.
 - **It gives depth.** Big words behind a person and in front of the place, or something that passes in front of it all, turn a flat clip into a space.
@@ -61,7 +63,7 @@ takes away from it, and it hits hardest straight after a dense picture.
 **A thing from another place** easily looks pasted in, and people laugh. It holds when it is whole, with its feet on
 that ground, light, sharpness and shadow agree, and its own place follows soon and shows why it was there. Else
 a clean split, a window or a plain ground is stronger. A layer or effect gives itself away by colour or edge where it crosses a strong line or another
-ground, such as sky to sea, so check it there. A background goes soft or dark from the shot's first frame, or as a move that is meant to be seen.
+ground, such as sky to sea, so check it there.
 
 ## 4. Make it one film
 
@@ -70,16 +72,16 @@ ground, such as sky to sea, so check it there. A background goes soft or dark fr
 - **The biggest moment is something the camera saw**, such as a look, a fall or a finish line. A film that peaks on its hardest cut-out falls with it.
   What is seen there for the first time hits hardest, so don't show it before. If that is the star's face, open on something else.
 - **One look.** Clips from many hours and places feel like leftovers until they share something: darkness, warmth, strength of
-  colour, one leading colour that is really in the clips, one kind of lettering, one way of moving, such as hard and
-  square or long and gliding. Say what brings in the shots furthest from it. A colour accent that returns ties the film together. Shots needn't match
-  exactly, they should flow: each picture's light and colour lead to the next, and a clear change is for the moment the idea changes.
-- **Light leads the eye** to what is brightest or most colourful, so let the rest go darker and calmer: it frees a subject, often more truly than a
-  cut-out. A true black and a true white, with detail in the dark, give body; a grey, milky dark looks like a phone clip. Past what real light could do, above all on skin and
-  well-known things, people see the grade and not the picture. In doubt, do less.
+  colour, one leading colour or returning accent that is really in the clips, one kind of lettering, one way of moving, such as hard and
+  square or long and gliding. Say what brings in the shots furthest from it. Shots needn't match exactly, they should flow: each picture's light and
+  colour lead to the next, and a clear change is for the moment the idea changes.
+- **Light leads the eye** to what is brightest or most colourful, so let the rest go darker and calmer, unless the picture is meant to be bright and
+  even: it frees a subject, often more truly than a cut-out. A true black and a true white, with detail in the dark, give body; a grey, milky dark
+  looks like a phone clip. Push it past what real light could do, above all on skin and well-known things, and people see the grade, not the picture.
 - **One family of layers.** Two or three that return and grow look like one hand. A new trick each time looks like a demo.
 - **Loud needs quiet.** A layer that lands, a foot that strikes or a ground that changes does so on one of the `hits`, and a hit is only as
-  big as the calm before it, so plan that too. The song's biggest `changes`, not only its `hits`, are heard as turns: give each an answer in the
-  picture, or say why not.
+  big as the calm before it, so plan that too. The song's `changes`, not only its `hits`, are heard as turns: answer the ones that matter in the
+  picture.
 - **Sound is a choice, not a carpet.** Say what this film is heard as, and why, and give each big moment a sound that belongs to what is seen. The
   song through to the end is one answer. Others: it stops for a beat or two before the biggest picture, or for good, and the hush makes people look
   up; a clip’s own sound alone, such as footsteps, a laugh, cheering or water, puts them there; one spoken line lies over a calm picture. Silence has
@@ -92,16 +94,14 @@ ground, such as sky to sea, so check it there. A background goes soft or dark fr
   the plan, for the user to listen. The brief’s song plays; how much of it is yours to choose.
 - **Nothing loose.** A ragged edge, an empty frame while pieces build up, a grid of tiny pictures that look alike or a shot that only fills time says that
   nobody cared, and one is enough.
-- **End on the picture they'll remember**, simple and strong, with the idea complete. It lands whole, with everyone who matters, before a word comes,
-  with time to look at both: a word on the same hit covers what people wait for. It stays until the video ends.
+- **End on the picture they'll remember**, simple and strong, with the idea complete. Let it land whole, with everyone who matters, and give people
+  a moment with it before any word: a word on the same hit covers what they wait for. Leave time to read the word. It stays until the video ends.
 - **Words** can be a layer, big and few, and often close such a film. They name what is seen, as these people would say it:
   a slogan turns it into selling. Words that explain the idea early take the last picture's strength.
 
 ## 5. Ask it of every shot, then of the whole
 
-Take each shot at its fullest moment, as a still beside its neighbours, and at full size before you build on it: a readable brand on clothes or a bag
-looks like sponsorship, and no clever join rescues smeared hair or hands or a soft or grey face. **Would this run as a TV ad?** When the answer is no,
-find out why:
+Take each shot at its fullest moment, as a still beside its neighbours. **Would this run as a TV ad?** When the answer is no, find out why:
 
 - I don't see at once what to look at: free the subject, or take a closer shot or another moment. A small subject made much larger only turns soft.
 - It could be from anyone's phone: change its light, crop, partner or ground, or replace the shot.
@@ -118,8 +118,8 @@ wrong, not the finish: go back to your three ideas.
 
 So exact that someone who can't ask you anything builds what you see. For each shot: its time, the clips with their seconds, and its
 layers from back to front, each with its place and size (parts of the frame), when it lands, how it moves, what it is for and which ready move makes it, as the menu
-calls it, with what you change. Then one line of light (where the eye goes, what goes dark, what it shares with its neighbours; the color-grader does
-the rest), its sound, and how it turns into the next.
+calls it, with what you change. Then one line on its light: where the eye goes, what goes dark, what it shares with its neighbours (the color-grader
+does the rest). Then its sound, and how it turns into the next.
 For the whole film, say where the song plays, drops out or stops, and which clips are heard.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the opening, the strongest
