@@ -435,8 +435,9 @@ def trimmed_to_shown(on: Canvas) -> str:
 def _movie(
     on: Canvas, made: Path, size: tuple[int, int], is_picture: bool
 ) -> list[str]:
+    read = colour.picture_filter if is_picture else colour.movie_filter
     converted = [
-        f"{colour.movie_filter(made)},{colour.FROM_709},{RGB}",
+        f"{read(made)},{colour.FROM_709},{RGB}",
         stating_its_size_for_the_memory_count(*size),
     ]
     if not is_picture:

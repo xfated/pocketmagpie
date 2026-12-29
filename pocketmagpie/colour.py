@@ -386,6 +386,12 @@ def movie_filter(path: Path) -> str:
     return f"movie={_option(path, 'filename')}"
 
 
+# Reading a layer's film, ffmpeg 8.0.1 sometimes failed on a missing colour plane, but not with
+# one thread. One plane of a window was wrong once on GitHub's computer.
+def picture_filter(path: Path) -> str:
+    return f"{movie_filter(path)}:dec_threads=1"
+
+
 def _option(path: Path, name: str) -> str:
     if re.search(r"[=:,;\[\]'\\\s%]", str(path)):
         return f"{name}={quote(path)}"
