@@ -65,11 +65,11 @@ def reordered_band(tmp_path, name, tempo=120, faster=120):
 
 
 @pytest.mark.parametrize(
-    ("voice_tempo", "band_tempo", "jump_beat"),
-    [(120, 120, 16), (150, 75, 16), (75, 150, 8)],
+    ("voice_tempo", "band_tempo", "jump_beat", "place_beats"),
+    [(120, 120, 16, 32), (150, 75, 16, 32), (75, 150, 8, 16)],
 )
 def test_the_right_key_and_bars_are_found_and_the_band_jumps_once(
-    tmp_path, splitter, voice_tempo, band_tempo, jump_beat
+    tmp_path, splitter, voice_tempo, band_tempo, jump_beat, place_beats
 ):
     faster = max(voice_tempo, band_tempo)
     singer(tmp_path, "one", CHORDS, tempo=voice_tempo, faster=faster)
@@ -82,6 +82,7 @@ def test_the_right_key_and_bars_are_found_and_the_band_jumps_once(
         [FIRST_BEAT, FIRST_BEAT + 8 * bar], abs=0.05
     )
     assert best["semitones"] == 5
+    assert best["beats"] == place_beats
     assert best["fit"] > 1
     assert best["sung"] == 1
     assert [part["at_beat"] for part in best["band"]] == [0, jump_beat]
@@ -143,7 +144,7 @@ def test_places_start_by_a_pause_of_the_voice_and_say_where_to_cut(tmp_path, spl
         [bar[0], bar[4]], abs=0.05
     )
     first, later = places
-    assert first["lead_in"] == pytest.approx(0, abs=0.1)
+    assert first["lead_in"] == pytest.approx(0.2, abs=0.1)
     assert (first["tail"], first["voice_out"]) == pytest.approx(
         (0.6, bar[2] + 0.3), abs=0.1
     )
@@ -151,6 +152,22 @@ def test_places_start_by_a_pause_of_the_voice_and_say_where_to_cut(tmp_path, spl
         (0.8, bar[4] - 0.4), abs=0.1
     )
     assert (later["tail"], later["voice_out"]) == (None, None)
+
+
+@pytest.mark.parametrize("comes_in_late_by", [0, 0.03, 0.08, 0.15])
+def test_mix_takes_the_lead_in_that_over_gives_without_a_warning(
+    tmp_path, splitter, comes_in_late_by
+):
+    line = FIRST_BEAT + 8
+    singer(tmp_path, "one", CHORDS, pauses=[(line - 0.5, line + comes_in_late_by)])
+    reordered_band(tmp_path, "two")
+    found = pmag("over", "one", "two", "--bars", 2, "--semitones", 5, "--most", 50)
+    place = next(p for p in found["places"] if p["start"] == pytest.approx(line, abs=1))
+    voice = layer(
+        "one", place["start"], place["end"], 2, stem="voice", lead_in=place["lead_in"]
+    )
+    made = mix(voice, layer("two", 0.2, 4.2, 2, stem="drums"))
+    assert not [text for text in made["warnings"] if "starts while" in text]
 
 
 def test_a_song_joined_from_parts_of_one_song_is_still_one_song(tmp_path, splitter):

@@ -439,16 +439,16 @@ def _cut_voice_edges(split: Split, mix: Mix) -> tuple[tuple[int, str], ...]:
             ("start", first, layer.begins),
             ("end", last, layer.ends),
         ):
-            around = split.samples(
-                name,
-                "voice",
-                max(time - SPLIT_EDGE_SECONDS, 0),
-                min(time + SPLIT_EDGE_SECONDS, length),
+            before = split.samples(
+                name, "voice", max(time - SPLIT_EDGE_SECONDS, 0), time
+            )
+            after = split.samples(
+                name, "voice", time, min(time + SPLIT_EDGE_SECONDS, length)
             )
             is_inside_song = 0 < time < length - SAME_MOMENT_SECONDS
             if (
                 is_inside_song
-                and mean_power(around) > most
+                and min(mean_power(before), mean_power(after)) > most
                 and not _voice_carries_on(mix, number, at, edge)
             ):
                 found.append((number, edge))

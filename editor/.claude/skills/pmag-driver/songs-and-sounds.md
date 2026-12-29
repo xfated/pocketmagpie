@@ -49,11 +49,12 @@
     `fade_out` 0.1 (about 40 ms).
   - 2 bars of band before the voice: in the two layers of the first entry, take `start` 2 bars
     of that song earlier and `at_beat` 0, so that they lead into the bar the voice starts on.
-    A bar of an entry lasts its seconds divided by its bars (4 beats of `at_beat` are a bar; the
-    last entry runs to the place's end). Where the song has no 2 bars before, start where it
-    does and raise `at_beat` by the beats left out.
+    2 bars are 8 beats (in 3/4 use 6 wherever this says 8). A beat of an entry lasts its seconds
+    divided by its beats, which run to the `at_beat` of the next entry, or to the place's
+    `beats` for the last. Where the song has no 2 bars before, start where it does and raise
+    `at_beat` by the beats left out.
   - Then the voice's whole song comes back: the same song without `stem`, `start` at the place's
-    `end`, `end` 8 bars later, `at_beat` 8 plus the beats of the place, `lead_in` 0.2,
+    `end`, `end` 8 bars later, `at_beat` 8 plus the place's `beats`, `lead_in` 0.2,
     `fade_in` 0.2 and a `fade_out` as the video needs. The voice layer then has `fade_out` 0.2
     and no `tail`, since the voice carries on. Where nothing of its song follows, give the voice
     layer the place's `tail`, and with a null `tail` a `fade_out` of 1.

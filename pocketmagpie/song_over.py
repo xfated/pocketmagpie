@@ -40,6 +40,7 @@ GAP_WINDOW_SECONDS = 0.05
 GAP_UNDER_SUNG_DB = 20
 SHORTEST_GAP_SECONDS = 0.2
 MOST_LEAD_BEATS = 2
+LEAST_PAUSE_LEFT_SECONDS = 0.1
 HALVES = 2
 # In both test songs sung bars were 0 to 9 dB under the song, and a bar without a voice 44.
 MOST_DECIBELS_UNDER = 20
@@ -181,11 +182,11 @@ def _beats_back_to_pause(
     if not begun:
         return None
     start, end = begun[-1]
-    if time <= end:
+    if time + LEAST_PAUSE_LEFT_SECONDS <= end:
         return 0
     if time - end > MOST_LEAD_BEATS * beat:
         return None
-    return min((time - (start + end) / 2) / beat, MOST_LEAD_BEATS)
+    return min(max(time - (start + end) / 2, 0) / beat, MOST_LEAD_BEATS)
 
 
 def _beats_on_to_pause(
@@ -359,6 +360,7 @@ def _place(
     return {
         "start": round(start, 2),
         "end": round(end, 2),
+        "beats": round(len(found.road.band_bars) * beats_per_bar),
         "voice_in": round(start - lead_in * beat, 2),
         "lead_in": round(lead_in, 2),
         "voice_out": None if tail is None else round(end + tail * beat, 2),
