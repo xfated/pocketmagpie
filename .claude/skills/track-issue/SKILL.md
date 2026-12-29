@@ -36,8 +36,8 @@ Do the part that the task asks for, and nothing else. Change no files.
 The task gives you the result of each review and the commit it looked at. You can't see them otherwise.
 
 1. Check that the newest `review-logic` and the newest `review-simplicity` found nothing, and that nothing but merges of `main`
-   came after them. A change to docs or config alone needs only the second. New or changed tests
-   also need `review-tests`, and a change that people see both design reviews. If one is missing, stop and say so.
+   came after them. A change to docs or config alone needs only the second. New, changed or
+   removed tests also need `review-tests`, and a change that people see needs both design reviews. If one is missing, stop and say so.
 2. Bring the branch up to date with `main`. Only if you had to solve a conflict, run the tests of those files.
 3. Correct the spec pages in Linear that no longer match.
 4. Open the pull request: name the issue and the corrected spec pages, say what changes for people and what was tested, and assign

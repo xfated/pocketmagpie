@@ -29,6 +29,7 @@ Here in PocketMagpie:
   `test_videos/` where they exist, which are read only.
 - After the first build, not after fixes, run `just mutate` once: it checks that your tests catch breaks in the functions you changed.
   A break that survives means a missing test or unneeded code.
+  It runs only tests whose own code changed, so first try that break by hand with the test we had that should catch it.
 - Correct the docs and skills that the change makes untrue, in the same change.
 
 Another repo's `CLAUDE.md` says how to test there.
