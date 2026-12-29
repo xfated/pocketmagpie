@@ -24,15 +24,15 @@ starts with `pmag --workflow <id>`.
    move. Look for faults of four kinds:
    - **Clean**: rough or flickering edges, holes and leftovers in a cut-out, something pasted on that
      doesn't share the light or sharpness of its scene, a doubled or see-through object, a body cut off
-     flat, stray lines or flat patches of colour, words that can't be read, words
-     that have landed off the middle or the line they are meant to sit on, a centred line whose words come so slowly, one by
-     one, that it reads as off the middle, bars, stretched edges, a face or subject cut off.
+     flat, stray lines or flat patches of colour, words that can't be read, words that
+     nearly sit where they are meant to (the middle, or a line or thing in the picture) and so look like a mistake, bars, stretched edges, a face or subject cut off.
    - **Smooth**: movement that stops, jumps, turns back or changes speed for no reason, a join where
      the eye has to search for the subject, a landing off the beat (`cuts`).
    - **Coherent**: a shot that doesn't follow from the one before, a move whose point a stranger
      would miss, a move plainer than the plan's or different from it, unless the user's words or the brief
      ruled the planned one out.
-   - **Consistent**: lettering or colour that changes when the plan doesn't ask for it.
+   - **Consistent**: lettering or colour that changes when the plan doesn't ask for it, lettering whose
+     mood fights the video's, unless the user asked for it. No style of letters and no place is right or wrong by itself.
 5. Look again at each fault you found, and drop it if the frames don't show it.
 
 - Say what a good version would look like. A main move that is rough needs a better version, not a

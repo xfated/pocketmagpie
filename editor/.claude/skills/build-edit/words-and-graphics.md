@@ -10,11 +10,17 @@ A search that finds many answers with names by kind and the moods to narrow it b
   titles, and one for captions and small text. `pairs` lists fonts that go together. Another
   style of the same family counts as the same font. Keep them for the whole video and note
   them. Leave a font whose `use` says "only when asked" unless the user asks for that look.
-- Lettering that looks made by a professional is calm: a well-drawn font, a size that leaves space around it, no thick outline, no
-  bounce. The video's motion style, a playful video or the user can ask for something else.
-- Words that are meant to sit in the middle sit there once they have landed: measure it on a still. A centred line that comes in
-  word by word looks off the middle until its last word is there. When its words come slowly enough to be read one by one, bring the line in
-  whole, or show each word alone in the middle (`one_at_a_time`).
+- Words have class when they look as if they were made for this video. Nobody can give a rule for that, so ask what the
+  video feels like, from its footage, its song and its motion style, and what a designer with good taste would do there. Quiet, thin
+  letters can be right for a slow evening and lifeless in a silly one; fat, bouncing letters the other way round. Letters look comical when their
+  mood fights the picture's, and cheap when they look like an accident: badly drawn, squeezed in, a little off.
+- Where words sit is part of the picture. They can run along a road, a horizon or a roof edge, lie on or behind a thing, rest in empty sky, or
+  stand in the middle. A place convinces when a viewer sees why the words are there. Along a line, that comes from
+  sharing its angle and depth (`angle`, `tilt_x`, `tilt_y`, `curve`) and staying with it while the camera moves. **Words on the
+  ground**, **Call-out** and **Title behind something** in the effects skill show how.
+- The eye catches a small miss at once: words nearly in the middle, or nearly on a line, look like a mistake, while words clearly
+  elsewhere look chosen. So look at a still once they have landed. A centred line that builds slowly, word by word, sits off the middle until its last word
+  is there; it can come in whole, or show each word alone in the middle (`one_at_a_time`).
 - Cursive: one to three words, large, in mixed case. Never all capitals or letter-spaced (it
   breaks the joins), no `piece: letter`, and not for spoken captions.
 - Thin fonts, most cursive ones too, get lost over snow, leaves, rock and other busy or
