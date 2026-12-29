@@ -6773,8 +6773,8 @@ def mix_songs(
 
     tempo, in bpm, may be left out: the middle (geometric mean) of the songs' tempos.
     Half and double tempo count as the same. A part more than 25 % away is refused.
-    song is a kept song. start and end are seconds in that song, and both move to the
-    nearest beat. at_beat is the whole beat of the mix, from 0, on which start lands.
+    song is a kept song. start and end are seconds in that song, at least 4 beats
+    apart, and both move to the nearest beat. at_beat is the whole beat of the mix, from 0, on which start lands.
     lead_in and tail are beats heard before start and after end, as far as the song has
     them. fade_in and fade_out are lengths in beats, from the first and to the last
     sound heard; no edge is shorter than 0.01 s, so none clicks. semitones moves the
@@ -6784,7 +6784,9 @@ def mix_songs(
     where no layer plays.
 
     --json gives name, joined (each layer, with at: the second of the mix on which its
-    start lands), tempo (of the grid), checks and warnings. checks has one entry per
+    start lands), tempo (of the grid), levels, checks and warnings. levels has one entry
+    for each 8 beats from beat 0: at_beat, at (the second of the mix) and level_db (how
+    loud they are beside the whole mix). checks has one entry per
     layer: stem, tempo_change (percent), semitones, beats_off (the median seconds between the
     beats heard in the mix and the grid, in the worst 8 beats of the layer from
     at_beat on, against half beats where twice as many are heard; 8 beats with fewer
@@ -6819,6 +6821,7 @@ def mix_songs(
     )
     facts = _blend_facts(mixed.kept) | {
         "tempo": mixed.tempo,
+        "levels": mixed.levels,
         "checks": mixed.checks,
         "warnings": mixed.warnings,
     }

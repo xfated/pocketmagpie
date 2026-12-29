@@ -9,7 +9,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from pydantic import Field, ValidationError
 
-from pocketmagpie.song import LONGEST_SECONDS, mean_power
+from pocketmagpie.song import LONGEST_SECONDS, RATE, mean_power
 from pocketmagpie.song_join import (
     BEAT_ROUNDING_SECONDS,
     JOIN_RATE,
@@ -47,6 +47,8 @@ COUNTED_BEATS_AT_A_TIME = 8
 MOST_STRAY_BEATS = 0.25
 MOST_TEMPO_STEP = 0.1
 CHECKED_BEATS = 8
+LEVEL_BEATS = 8
+SILENT_SHARE = 1e-6
 FEWEST_CHECKED_BEATS = 4
 SPLIT_EDGE_SECONDS = 0.1
 CUT_VOICE_UNDER_DB = 15
@@ -552,6 +554,25 @@ def _sung_over(
         return None
     shared = {name: _shared_seconds(mine, spans) for name, spans in beside.items()}
     return {name: round(seconds, 2) for name, seconds in shared.items() if seconds}
+
+
+def mix_levels(mix: Mix, samples: np.ndarray) -> list[dict[str, float]]:
+    whole = mean_power(samples)
+    window = LEVEL_BEATS * mix.beat
+    to_last_beat = len(samples) / RATE - mix.origin - mix.beat
+    levels = []
+    for number in range(math.ceil(to_last_beat / window)):
+        at = mix.origin + number * window
+        part = samples[max(round(at * RATE), 0) : round((at + window) * RATE)]
+        power = max(mean_power(part), whole * SILENT_SHARE)
+        levels.append(
+            {
+                "at_beat": number * LEVEL_BEATS,
+                "at": round(at, 2),
+                "level_db": round(10 * math.log10(power / whole), 1),
+            }
+        )
+    return levels
 
 
 def _layer_name(number: int, mix: Mix) -> str:

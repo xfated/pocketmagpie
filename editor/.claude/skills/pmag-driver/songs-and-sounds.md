@@ -23,6 +23,8 @@
   list or `make` to get a cleared sound that does the same job.
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`.
+- Two or more songs that should become one track: decide what plays when with the music-mixer skill, and
+  lay it with the commands below.
 - To stitch parts of one song or two, run `pmag songs match <song> [<other>] --json`, offer
   the owner 2 or 3 of its places, and on their yes run `pmag songs join <part> <part>...`
   (`<song>:-<leave> <other>:<enter>-`), then `pmag song --kept <name>`. Ask them to listen
@@ -32,10 +34,9 @@
   one song's voice over another, start on a chosen beat, or have their own gain and fades, or
   when two tempos should meet in the middle. On the owner's yes, run `pmag songs lyrics` on
   the songs first, so that the checks can see voices, read `checks` and `warnings`, and fix what
-  wasn't meant. Ask them to listen at each `joined[].at`. In a listening test on two songs these
-  worked: meeting at the middle tempo, coming in on the first beat of a section, changing songs
-  in a gap between sung lines and hearing one voice at a time. To lay one song's voice over
-  another's band, ask `songs over` first (below).
+  wasn't meant. Ask them to listen at each `joined[].at`. A layer needs 4 steady beats or more. It lasts
+  its seconds times its song's tempo divided by 60, in beats: that gives the `at_beat` of what follows. To lay one
+  song's voice over another's band, ask `songs over` first (below).
 - One song's voice over another's band needs two or more songs: never split a single song. If
   the models that split songs are missing, ask the owner before `pmag models fetch stems`, a
   download of about 1 GB. Run `pmag songs over <voice> <band> --json`, both ways round.

@@ -161,6 +161,20 @@ def test_songs_of_two_tempos_meet_in_the_middle_on_one_grid(tmp_path):
     assert max(check["beats_off"] for check in made["checks"]) < 0.02
 
 
+def test_levels_follow_the_loudness_of_the_mix(tmp_path):
+    add(tmp_path, "a", tone(440))
+    made = mix(
+        layer("a", *bars(120, 0, 8), 0, gain_db=-12),
+        layer("a", *bars(120, 0, 8), 16),
+    )
+    levels = made["levels"]
+    assert [level["at_beat"] for level in levels] == [0, 8, 16]
+    assert levels[2]["at"] == pytest.approx(made["joined"][1]["at"], abs=0.01)
+    quiet, silent, loud = (level["level_db"] for level in levels)
+    assert loud - quiet == pytest.approx(12, abs=0.7)
+    assert silent < -40
+
+
 def test_one_song_can_leave_and_come_back(tmp_path):
     add(tmp_path, "a", track(SECTION_A + SECTION_A))
     add(tmp_path, "b", track(SECTION_B, tempo=120))
