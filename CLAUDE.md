@@ -8,6 +8,10 @@ For an issue: `track-issue`, `write-issue-plan`, `build-issue`, then `review-log
 both design reviews, and an effect starts with `propose-effect`. A new rule for one kind of work goes
 into its skill, not here.
 
+Work side by side: start everything that doesn't wait on something else in one message. That goes for issues, for parts
+of a build that touch different files (each in its own git worktree) and for all reviews of a round. Fix the
+findings of a round together. The full tests run on GitHub after merges, never in a session.
+
 - Never add a spec, design doc or plan to the repo, and never
   open a PR that only changes the spec: edit the Linear page instead. `README.md` is
   for people who use PocketMagpie: setup and how to use it.
