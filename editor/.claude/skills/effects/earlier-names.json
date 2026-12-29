@@ -178,5 +178,10 @@
   "Blend": ["Blend", ""],
   "Replay": ["Replay", ""],
   "Words on a surface": ["Words on a surface", ""],
-  "Fade through a color": ["Fade through a color", ""]
+  "Fade through a color": ["Fade through a color", ""],
+  "Push in": ["Push in", ""],
+  "Title reveal": ["Title reveal", ""],
+  "Picture in picture": ["Picture in picture", ""],
+  "Soft glow": ["Soft glow", ""],
+  "Flash": ["Flash", ""]
 }

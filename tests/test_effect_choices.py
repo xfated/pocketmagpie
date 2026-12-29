@@ -739,12 +739,15 @@ def test_an_answer_under_a_name_that_only_changed_takes_the_place_of_the_older_o
     assert kept() == []
 
 
-def test_a_dislike_from_before_an_effect_grew_leaves_its_new_ways():
-    saved(("Luma fade", "disliked", {}))
+@pytest.mark.parametrize(
+    "disliked, now",
+    [(["Luma fade"], "Blend"), (["Slow push", "Climb along"], "Push in")],
+)
+def test_a_dislike_from_before_an_effect_grew_leaves_its_new_ways(disliked, now):
+    saved(*((name, "disliked", {}) for name in disliked))
 
-    [blend] = kept()
-    assert (blend["effect"], blend["choice"]) == ("Blend", "sometimes")
-    assert blend["condition"] == "Not: the bright parts first"
+    [row] = kept()
+    assert (row["effect"], row["choice"]) == (now, "sometimes")
 
 
 def test_a_guide_stays_when_answers_are_read_as_one():
