@@ -488,6 +488,22 @@ def test_a_change_leaves_the_parts_before_it_as_they_are(folder, monkeypatch):
     assert len(before) == len(after)
 
 
+def test_the_first_effect_that_needs_the_videos_time_redraws_the_parts_once(
+    folder, monkeypatch
+):
+    def parts(*uses):
+        build(folder, monkeypatch, square=False, uses=uses)
+        return [path.name for path in drawn_segments(folder)]
+
+    title = use("flat", 1.4, 1.6, colour="#ff0000")
+    grain = use("grain", 1.5, 1.6, amount=0.5)
+    plain = parts()
+    assert parts(title)[:2] == plain[:2]
+    grained = parts(grain)
+    assert not set(grained) & set(plain)
+    assert parts(grain, title)[:2] == grained[:2]
+
+
 def test_a_new_length_of_the_next_transition_changes_only_the_last_part(
     folder, monkeypatch
 ):
