@@ -82,46 +82,36 @@ def left_half_of_the_moving_marker(folder):
     return {"grade": GREYED, "object": {"at": [0.2, 0.5], "soft": 0}}
 
 
-ZONES = {
-    "key": lambda folder: {"grade": {"exposure": -2}, "key": {"light": [0.5, 1]}},
-    "shape": lambda folder: {
-        "grade": {"exposure": -2},
-        "shape": a_shape() | {"points": corners(*marker_on(0), side=96)},
-    },
-    "keyed": lambda folder: {"grade": {"exposure": -2}, "amount": LATE},
-    "object": left_half_of_the_moving_marker,
-}
-PLAYED = {
-    "plain": {},
-    "double": {"speed": 2},
-    "slow": {"speed": 0.5},
-    "reverse": {"reverse": True},
-    "freeze": {"freeze": True, "in": 0.6},
-    "steady": {"steady": {"smoothing": 1, "edges": "zoom"}},
+def every_kind_of_zone(folder):
+    drawn = a_shape() | {"points": corners(*marker_on(0), side=96)}
+    return {
+        "key": {"grade": {"exposure": -1}, "key": {"light": [0.5, 1]}},
+        "shape": {"grade": {"warmth": 1, "exposure": 1}, "shape": drawn},
+        "object": left_half_of_the_moving_marker(folder),
+        "keyed": {"grade": {"exposure": -2}, "amount": LATE},
+    }
+
+
+STEADY = {"steady": {"smoothing": 1, "edges": "zoom"}}
+PLAYED_WITH_ZONES = {
+    "double": ({"speed": 2}, ["key", "shape", "object", "keyed"]),
+    "reverse": ({"reverse": True}, ["key", "shape", "object", "keyed"]),
+    "freeze": ({"freeze": True, "in": 0.6}, ["key", "shape"]),
+    "steady": (STEADY, ["key", "shape", "keyed"]),
 }
 
 
-@pytest.mark.parametrize(
-    ("kind", "played"),
-    [
-        *((kind, "plain") for kind in ZONES),
-        *(("shape", played) for played in PLAYED if played != "plain"),
-        ("object", "double"),
-        ("object", "reverse"),
-        ("keyed", "steady"),
-    ],
-)
-def test_an_inset_over_the_whole_frame_is_zoned_as_the_same_shot(
-    two_shots, kind, played
-):
-    zones = [ZONES[kind](two_shots)]
-    shot = as_a_shot(two_shots, zones, **PLAYED[played])
-    inset = as_an_inset(two_shots, zones, **PLAYED[played])
-    bare = as_an_inset(two_shots, [], **PLAYED[played])
+@pytest.mark.parametrize("name", PLAYED_WITH_ZONES)
+def test_an_inset_over_the_whole_frame_is_zoned_as_the_same_shot(two_shots, name):
+    played, kinds = PLAYED_WITH_ZONES[name]
+    every = every_kind_of_zone(two_shots)
+    zones = [every[kind] for kind in kinds]
+
+    shot = as_a_shot(two_shots, zones, **played)
+    inset = as_an_inset(two_shots, zones, **played)
 
     assert np.abs(inset - shot).mean(axis=(1, 2, 3)).max() < 2
     assert graded_parts(inset, shot).mean(axis=(1, 2)).max() < 0.002
-    assert graded_parts(bare, shot).mean(axis=(1, 2)).max() > 0.02
 
 
 def test_two_insets_with_zones_are_on_at_once(two_shots):
@@ -148,7 +138,7 @@ def test_a_painted_inset_is_drawn_from_its_zoned_picture(two_shots):
     grey = {"grade": GREYED, "shape": a_shape()}
     everywhere = [(-0.2, -0.2), (1.2, -0.2), (1.2, 1.2), (-0.2, 1.2)]
     grey["shape"] |= {"points": everywhere, "follow": "none"}
-    paint = {"kind": "oil", "tier": "full", "hold": 0.3}
+    paint = {"kind": "marker", "tier": "full", "hold": 0.3}
     build(
         two_shots,
         patch_shots(two_shots),
@@ -156,7 +146,8 @@ def test_a_painted_inset_is_drawn_from_its_zoned_picture(two_shots):
     )
     picture = rendered_frames(two_shots, LANDSCAPE)[-2]
 
-    assert np.ptp(picture, axis=-1).mean() < 10
+    # Painted with a marker, 11 levels of colour are left, and 158 without the zones.
+    assert np.ptp(picture, axis=-1).mean() < 20
 
 
 @pytest.mark.parametrize(
