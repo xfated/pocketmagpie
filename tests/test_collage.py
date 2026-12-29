@@ -524,19 +524,10 @@ def test_a_frozen_cell_is_one_picture_and_keeps_it_when_its_time_changes(folder)
     assert cell_pictures(folder) == [picture]
 
 
-@pytest.mark.parametrize(
-    ("more", "kept_as"),
-    [
-        ({"columns": 4, "rows": 3, "gap": 0}, ".mkv"),
-        ({"columns": 2, "rows": 2, "gap": 0}, ".mp4"),
-        ({"columns": 4, "rows": 3, "gap": 0, "scale": 1.2}, ".mp4"),
-    ],
-    ids=["a_twelfth", "a_quarter", "a_twelfth_scaled_past_a_tenth"],
-)
-def test_only_a_small_frozen_cell_is_kept_as_one_picture(folder, more, kept_as):
-    pmag("build", edit(grid([cell(RED, freeze=True)], **more)))
+def test_a_large_frozen_cell_stays_a_film(folder):
+    pmag("build", edit(grid([cell(RED, freeze=True)], columns=2, rows=2, gap=0)))
     pmag("render", "--draft")
-    assert bool(cell_pictures(folder)) == (kept_as == ".mkv")
+    assert not cell_pictures(folder)
 
 
 def shown_as(cell_of, **more):

@@ -20,13 +20,6 @@ PIXELS_ROUND_A_WINDOW = 2
 LOSSLESS_SHOT = ["-c:v", "libx264", "-qp", "0", "-preset", "ultrafast", "-bf", "0"]
 
 
-class Drawing(NamedTuple):
-    brightness: NDArray[np.uint8]
-    colour: NDArray[np.uint8]
-    windows: list["Window"]
-    cells: int
-
-
 class Window(NamedTuple):
     name: str
     frame: int
@@ -34,6 +27,13 @@ class Window(NamedTuple):
     top: int
     right: int
     bottom: int
+
+
+class Drawing(NamedTuple):
+    brightness: NDArray[np.uint8]
+    colour: NDArray[np.uint8]
+    windows: list[Window]
+    cells: int
 
 
 def lossless_shots(patch) -> None:

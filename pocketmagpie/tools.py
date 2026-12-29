@@ -77,8 +77,8 @@ def run_at_once[Made](calls: Sequence[Callable[[], Made]], threads: int) -> list
     outer_stop = stop.set(stopped)
     try:
         with ThreadPoolExecutor(threads) as pool:
-            running = [pool.submit(copy_context().run, call) for call in calls]
             try:
+                running = [pool.submit(copy_context().run, call) for call in calls]
                 for each in as_completed(running):
                     each.result()
             except BaseException as error:

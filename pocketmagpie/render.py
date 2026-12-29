@@ -2527,9 +2527,9 @@ class Shoot:
             whole = unnumbered._replace(instance=label)
             cells = [
                 self._laid_cell(
-                    on._replace(instance=f"{label}cell{shown}"), each, place
+                    on._replace(instance=f"{label}cell{number}"), each, place
                 )
-                for shown, (place, on) in enumerate(places)
+                for number, (place, on) in enumerate(places)
             ]
             laid: list[str] = []
             if each.background:
