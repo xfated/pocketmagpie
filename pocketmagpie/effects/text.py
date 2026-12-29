@@ -37,6 +37,15 @@ from pocketmagpie.keys import (
 )
 from pocketmagpie.layers import text as drawing
 from pocketmagpie.order import Seed
+from pocketmagpie.rolling import (
+    ROLL_HELP,
+    Roll,
+    refuse_bad_roll,
+    refuse_flicker,
+    rolling_pieces,
+    rolling_seconds,
+    values_for,
+)
 from pocketmagpie.state import Seconds, UserError
 
 Alignment = Literal["left", "middle", "right"]
@@ -119,19 +128,74 @@ def _split_as_the_page_does(words: str) -> list[str]:
     return [word for word in PAGE_SPACES.split(words) if word]
 
 
-def _letters_in(word: str) -> int:
-    return sum(
-        not INVISIBLE_CLUSTER.fullmatch(cluster) for cluster in GRAPHEME.findall(word)
-    )
+def _letters_of(word: str) -> list[str]:
+    return [
+        cluster
+        for cluster in GRAPHEME.findall(word)
+        if not INVISIBLE_CLUSTER.fullmatch(cluster)
+    ]
+
+
+def _piece_texts(words: str, piece: Piece) -> list[str]:
+    lines = [_split_as_the_page_does(line) for line in words.split("\n")]
+    every_word = [word for line in lines for word in line]
+    return {
+        "all": ["\n".join(" ".join(line) for line in lines)],
+        "line": [" ".join(line) for line in lines],
+        "word": every_word,
+        "letter": [letter for word in every_word for letter in _letters_of(word)],
+    }[piece]
 
 
 def pieces_of(words: str, piece: Piece) -> int:
-    return {
-        "all": 1,
-        "line": words.count("\n") + 1,
-        "word": len(_split_as_the_page_does(words)),
-        "letter": sum(map(_letters_in, _split_as_the_page_does(words))),
-    }[piece]
+    return len(_piece_texts(words, piece))
+
+
+def _roll_of(settings: dict[str, Any]) -> Roll | None:
+    roll = settings.get("roll")
+    return None if roll is None else Roll.model_validate(roll)
+
+
+def _arriving_pieces(settings: dict[str, Any]) -> int:
+    texts = _piece_texts(settings["words"], settings["piece"])
+    roll = _roll_of(settings)
+    return len(texts) if roll is None else len(rolling_pieces(roll, texts))
+
+
+def _refuse_clashing_roll(settings: dict[str, Any]) -> None:
+    roll = _roll_of(settings)
+    if roll is None:
+        return
+    at_rest = {
+        "from_x": 0,
+        "from_y": 0,
+        "from_scale": 1,
+        "from_turn": 0,
+        "from_blur": 0,
+    }
+    used = {
+        "number": settings["number"] is not None,
+        "curve": settings["curve"] != 0,
+        "fonts": bool(settings["fonts"]),
+        "one_at_a_time": settings["one_at_a_time"],
+        "reveal_in": settings["reveal_in"] != "none",
+        "in_time": settings["in_time"] > 0,
+        "trail": settings["trail"] > 0,
+        **{name: settings[name] != rest for name, rest in at_rest.items()},
+        "keyed spacing": isinstance(settings["spacing"], list),
+        **{name: bool(settings[name]) for name in drawing.TILTING},
+    }
+    if clashing := ", ".join(name for name, is_used in used.items() if is_used):
+        raise UserError(
+            f"roll can't be used with {clashing}. Fix: leave {clashing} out, or leave roll out"
+        )
+    if isinstance(roll.through, list) and settings["plate"] is not None:
+        raise UserError(
+            "A plate would not fit the wider values of a list. Fix: leave plate out"
+        )
+    refuse_bad_roll(
+        roll, settings["piece"], _piece_texts(settings["words"], settings["piece"])
+    )
 
 
 def _refuse_clashing_reveal(settings: dict[str, Any]) -> None:
@@ -192,11 +256,12 @@ def _refuse_clashing_glass(settings: dict[str, Any]) -> None:
 
 def _refuse_clashing_pieces(settings: dict[str, Any]) -> None:
     times = settings["times"]
-    pieces = pieces_of(settings["words"], settings["piece"])
+    pieces = _arriving_pieces(settings)
+    has = "has" if _roll_of(settings) is None else "rolls"
     if times is not None:
         if len(times) != pieces:
             raise UserError(
-                f"The text has {pieces} pieces and times has {len(times)} times. "
+                f"The text {has} {pieces} pieces and times has {len(times)} times. "
                 "Fix: give one time for each piece"
             )
         if any(later <= earlier for earlier, later in pairwise(times)):
@@ -230,10 +295,11 @@ def _refuse_clashing_neon(settings: dict[str, Any]) -> None:
         )
 
 
-def _refuse_clashing_settings(settings: dict[str, Any]) -> None:
+def refuse_clashing_settings(settings: dict[str, Any]) -> None:
     refuse_blur_of_held_pictures(settings["motion_blur"], settings["motion_fps"])
     _refuse_clashing_glass(settings)
     _refuse_clashing_neon(settings)
+    _refuse_clashing_roll(settings)
     _refuse_clashing_reveal(settings)
     _refuse_clashing_hollow(settings)
     _refuse_clashing_number(settings)
@@ -259,7 +325,9 @@ def _text_and_piece_boxes_guessed_without_the_font(
     never_wraps = isinstance(settings["spacing"], list)
     widest = math.inf if never_wraps else settings["wrap"] * on.width
     lines = [_split_as_the_page_does(line) for line in settings["words"].split("\n")]
-    longest_word = max(_letters_in(word) for line in lines for word in line) * letter
+    longest_word = (
+        max(len(_letters_of(word)) for line in lines for word in line) * letter
+    )
     line_widths = [len(" ".join(line)) * letter for line in lines]
     wrapped = sum(max(1, math.ceil(width / widest)) for width in line_widths)
     width = max(longest_word, min(max(line_widths), widest))
@@ -370,17 +438,24 @@ def _refuse_neon_that_never_stays_lit(
 
 
 def _arriving_time(settings: dict[str, Any]) -> Seconds:
+    if roll := _roll_of(settings):
+        return rolling_seconds(roll)
     return float(settings["in_time"] + settings["trail"])
 
 
-def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
-    pieces = pieces_of(settings["words"], settings["piece"])
+def _refuse_bad_timing(settings: dict[str, Any], fps: float, frames: int) -> None:
+    roll = _roll_of(settings)
+    if roll:
+        refuse_flicker(roll, min(fps, settings["motion_fps"] or fps))
+    pieces = _arriving_pieces(settings)
     arrivals = _starts(settings, pieces)
     arriving, out_time = _arriving_time(settings), settings["out_time"]
     parts_of_arriving = "in_time + trail" if settings["trail"] else "in_time"
+    if roll:
+        parts_of_arriving = "roll"
     if settings["one_at_a_time"]:
         for n, (earlier, later) in enumerate(pairwise(arrivals)):
-            whole_frames = _page_frame(later, on.fps) - _page_frame(earlier, on.fps)
+            whole_frames = _page_frame(later, fps) - _page_frame(earlier, fps)
             if whole_frames < 1 or later - earlier < arriving + out_time - SLACK:
                 raise UserError(
                     f"With one_at_a_time each piece must arrive and leave before the "
@@ -391,7 +466,7 @@ def _refuse_bad_timing(on: Canvas, settings: dict[str, Any]) -> None:
                 )
     delays = settings["delay"] * (2 if out_time > 0 else 1)
     needed = delays + arrivals[-1] + arriving + out_time
-    available = (len(covered_frames(on)) - 1) / on.fps
+    available = (frames - 1) / fps
     _refuse_bad_plate_timing(settings, available)
     _refuse_neon_that_never_stays_lit(settings, available)
     if needed > available + SLACK:
@@ -491,10 +566,17 @@ def _neon_light(settings: dict[str, Any], seconds: Seconds) -> float:
 
 def _for_the_page(settings: dict[str, Any]) -> dict[str, Any]:
     page = {
-        name: value for name, value in settings.items() if not name.startswith("glass")
+        name: value
+        for name, value in settings.items()
+        if not name.startswith("glass") and name != "roll"
     }
     if settings["glass"]:
         page["shadow"] = 0
+    if roll := _roll_of(settings):
+        texts = _piece_texts(settings["words"], settings["piece"])
+        page["roll"] = roll.model_dump(mode="json")
+        page["rolling"] = rolling_pieces(roll, texts)
+        page["values"] = values_for(roll, texts, settings["seed"])
     return page
 
 
@@ -527,13 +609,14 @@ def layer_settings(settings: dict[str, Any], on: Canvas) -> dict[str, Any]:
     return _with_page_eases(made)
 
 
-def still_layer(
+def layer_without_keys(
     settings: dict[str, Any],
     size: tuple[int, int],
     fps: float,
     frames: int,
     cache: Path,
 ) -> Path:
+    _refuse_bad_timing(settings, fps, frames)
     page = _with_page_eases(_for_the_page(settings))
     return drawing.layer(page, size, fps, frames, cache)
 
@@ -602,9 +685,17 @@ def still_layer(
             "from_y": 0.03,
             "to_y": -0.03,
         },
+        {
+            "words": "2026",
+            "font": "Helvetica",
+            "size": 0.1,
+            "colour": "white",
+            "piece": "letter",
+            "roll": {"through": "digits", "count": 2, "each": 0.07, "land": 0.14},
+        },
     ],
     draws=True,
-    refuse_clashing_settings=_refuse_clashing_settings,
+    refuse_clashing_settings=refuse_clashing_settings,
 )
 def text(
     on: Canvas,
@@ -1064,12 +1155,15 @@ def text(
             "counted from delay. Until then the letters are dark glass. 0 is lit at once.",
         ),
     ] = 0.7,
+    roll: Annotated[
+        Roll | None, Field(exclude_if=lambda roll: roll is None, description=ROLL_HELP)
+    ] = None,
 ) -> str:
     """Words over the video, whole or as lines, words or letters that arrive and leave one by one."""
     settings = {**locals()}
     del settings["on"]
-    _refuse_clashing_settings(settings)
-    _refuse_bad_timing(on, settings)
+    refuse_clashing_settings(settings)
+    _refuse_bad_timing(settings, on.fps, len(covered_frames(on)))
     _refuse_passing_the_viewer(on, settings)
     shown = shown_frames(on)
     if not shown:

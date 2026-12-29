@@ -288,7 +288,9 @@ def _uses_installed_fonts(fonts: Iterable[str], words: Iterable[str]) -> bool:
 
 def _text_effect_uses_installed_fonts(use: effects.Use) -> bool:
     fonts = (use.settings["font"], *use.settings.get("fonts", ()))
-    return _uses_installed_fonts(fonts, [use.settings["words"]])
+    through = use.settings.get("roll", {}).get("through")
+    values = through if isinstance(through, list) else []
+    return _uses_installed_fonts(fonts, [use.settings["words"], *values])
 
 
 def _front_page_uses_installed_fonts(settings: dict[str, Any]) -> bool:

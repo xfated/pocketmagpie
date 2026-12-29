@@ -11,6 +11,7 @@ from pocketmagpie.effects.base import (
     Stretch,
     blend_sends_and_filter,
     effect,
+    no_part_begins_inside,
     on_reel_time,
     shown_frames,
 )
@@ -46,6 +47,7 @@ def _plate(on: Canvas, thing: EffectObject, empty: Stretch | None) -> str:
 
 @effect(
     inputs=cutout_inputs,
+    run_up=no_part_begins_inside,
     examples=[
         {"object": {"at": [0.5, 0.5], "of": "people"}},
         {

@@ -172,6 +172,14 @@ def test_a_ffmpeg_needs_more_for_larger_clips_and_for_making_pictures():
     assert plain < render.memory_needed([(3840, 2160)], slowed) < made
 
 
+def test_a_ffmpeg_needs_more_for_each_film_it_opens():
+    clip = [(1280, 1280)]
+    opened = ";".join(f"movie=film{number}[x{number}]" for number in range(150))
+    windows = render.memory_needed(clip, [opened])
+
+    assert windows - render.memory_needed(clip, []) > GIB
+
+
 def test_a_ffmpeg_needs_more_for_a_picture_drawn_larger_than_its_clip():
     clip = [(1080, 1920)]
     as_large, larger = (
