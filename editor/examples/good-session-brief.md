@@ -15,7 +15,8 @@ footage yet.
 > 3. Is there a video you'd like this to feel like? If so, should I take only its feel, its scenes too,
 >    or copy its cuts and transitions exactly?
 > 4. Which director? "Story first" tells the evening with a few big moments. "Editing first" builds it all
->    on one editing idea. "Movie" makes a short film of it. For a birthday I'd take story first.
+>    on one editing idea. "Short film or music video" makes it catchy, with one visual idea that keeps
+>    coming back. For a birthday I'd take story first.
 
 **User:** Slow, warm, then it kicks in, like that wedding teaser I added, `teaser`. Its scenes too. Just
 one video, story first.

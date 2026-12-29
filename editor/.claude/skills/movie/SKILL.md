@@ -1,36 +1,44 @@
 ---
 name: movie
-description: The way from plan to finished draft for a video in the style of a short film, a movie or a music video. Use as soon as the brief's `director` is `movie`, beside the pitch, build-edit and judge-draft skills.
+description: The way from plan to finished draft for a short film or a music video. Use as soon as the brief's `director` is `movie`, beside the pitch, build-edit and judge-draft skills.
 ---
 
-# The movie flow
+# The short film and music video flow
 
-The other skills still say how to do each step. This one says what changes when the brief's `director` is `movie`.
+The other skills still say how to do each step. This one says what changes when the brief's `director` is `movie`: a short film or a music video that has to be engaging and catchy.
 
 ## 1. Plan
 
-- Read the fourth line of the `movie-planner`'s plan first: what opens and what answers. That pair is the film. When you can't see both halves in the clips, have
-  the plan made again before anything is built.
+- Read the visual idea that returns first: you can describe it in one sentence, and it grows each time. Then the form in the `movie-planner`'s plan: its rushes and rests, how many pictures each holds, its look and its material. When it could be drawn as a
+  row of about equal shots, or when most of its joins are cuts between two rests, have the plan made again before anything is built, unless
+  the request or the example wants such a film and the plan says what else carries most of its length.
+- Then read what opens and what answers. When the plan has both and you can't see them in the clips, have it made again too.
 
 ## 2. Match it to the tools
 
 - Go through the main moves with the pitch skill, section 2. A move means something in this film, so choose what makes it by
   that meaning, not by its name.
-- A planned plain cut stays a plain cut.
-- In the pitch, `idea` holds the film in one sentence, and the `link` of a shot what its join carries over.
+- A planned plain cut stays a plain cut. A made join stays made: when it can't be built, take the plan's easier way.
+- In the pitch, `idea` holds the film in one sentence, and the `link` of a shot what its join carries over. A storyboard holds at most 48 shots. When the plan has more pictures, give
+  every rest its own line and each rush a few of its pictures, and say in `see` how many it has. Build all of them from the plan.
 
 ## 3. Build in the order of what matters
 
-1. The opening and its answer, the last picture, and the longest hold, at their planned times.
-2. The strongest moment, and what makes room for it.
-3. The fast runs. Look at every frame of a run: each picture is whole, and they share what the plan says ties them.
-4. Everything between. Check for every join that what should carry over really does: the last frame of a shot beside the first of the next.
+1. The whole form at once, rough: every rush with all of its pictures and every rest, at their planned times, in the planned look.
+2. The material, first in one rush, or where the plan wants it most. Make it as rich, as large and as changeable as the plan says, then carry it through the rest.
+3. The strongest moment, and what makes room for it. Then the opening, its answer and the last picture.
+4. Every frame of each rush: the pictures share what the plan says ties them, and none is an accident. Neighbours are about as bright as each other, with the material on them. If they
+   flash, change the order, the grade or how the material moves, not the number of pictures.
+5. Everything between. Check for every join that what should carry over really does: the last frame of a shot beside the first of the next.
 
-When the shots are in place, and before any hard move, bring them into the light that the plan describes: match the grades on `pmag contact-sheet --grade`, add
-the look, then compare all shots on `pmag frames --edit --count 48`, and each fast run with its own `--start` and `--end`. Correct those that fall out without a reason in the plan, then check that skin looks alive, the darks
-keep their shapes and the bright parts aren't burnt. A join looks right or wrong only in its final light.
+When the shots are in place, look at the first, middle and last frame of each: whoever or whatever the shot is for is whole, with some room
+around the head, unless the plan wants it to enter, leave or be seen in part. If not, crop with `pmag place` or choose other seconds.
 
-When a stretch doesn't hold, change the shot, its length or its place before you add an effect.
+Before any hard move, bring the shots into the light that the plan describes, as far from the camera's own colours as it says: match the grades on `pmag contact-sheet --grade`, add
+the look, then compare all shots on `pmag frames --edit --count 48`, and each fast run with its own `--start` and `--end`. Correct those that fall out without a reason in the plan, then check that skin, the darks and the bright parts are as the plan describes them. Where it says nothing, skin looks
+alive, the darks keep their shapes and the bright parts aren't burnt. Never weaken the look of the whole film to save one shot: correct that shot. A join looks right or wrong only in its final light.
+
+When a stretch of rests doesn't hold, change the shot, its length or its place before you add an effect.
 
 When parts are built apart, put them together by their times in the video. Look at every frame around each seam for a repeat, a gap or a change of colour.
 
@@ -38,6 +46,8 @@ When parts are built apart, put them together by their times in the video. Look 
 
 judge-draft, with these differences:
 
+- Judge the draft muted first: `pmag frames --draft --whole --json`. If these stills would pass for any travel video of the same clips, it isn't finished, however clean it is. Find the
+  rush with too few pictures, the material that is thinner or the look that is weaker than planned, and build that again.
 - Under `optional_notes`, hold `repeated`, `clip_returns`, `even_pace`, `plain_run` and `off_beat_cuts` against the plan. Change what it gives
   no reason for.
 - Never more than three flashes within a second, whatever the plan says: the whole picture jumping to much brighter or
@@ -58,6 +68,8 @@ Start a `movie-reviewer` when judge-draft would start a `reviewer`. Give it only
 
 Then:
 
+- When it says "not yet", go back to the form, the look or the material that it names, and build that again before any small repair. The second look
+  then judges the whole film again. If it still says "not yet", build once more what it names, and tell the user plainly what the film still lacks.
 - Repair what it lists, worst first, and look yourself first at what it marks "check". A main move is repaired or built another way, never removed or
   swapped for a plain cut. What is under "Protect" stays as it is.
 - Its one point about the idea is yours to decide. Follow it when the film gets stronger with the clips you have. Don't start the

@@ -78,12 +78,19 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
   isn't in the menu is fine when you can say what it is put together from. A plain cut fits between held shots, where the calm
   lets the next built join stand out, or in a very fast burst. Say which. Several in a
-  row outside a burst mean that a join is missing.
+  row outside a burst mean that a join is missing. A whole picture that is only pushed, pulled or faded in is no built join,
+  unless it carries on a movement or a shape that both shots have.
+- **It opens with a hook and a little context.** Within two seconds something happens that one wants to see through to its end, and it already
+  belongs to the idea. By the end of the opening a stranger
+  knows what kind of day or journey this is, from the pictures, the words of the song or
+  words that the user gave. If a few words from the user would make it clearer, name
+  them in your report as a question.
 - **A small riddle, then its answer.** Where it can, a join lets a piece of the next shot show up first, so that one wonders for a
   moment, and the eye already rests where the answer comes. What only points and leads nowhere is decoration: leave it out.
 - **A few marks hold the video together:** one to three that suit the idea, such as a blink, a thin line or a colour. They
   come back at some of the joins, on the whole picture, on a part of it or on a single thing, and lead to something each
-  time. Their size and place change, their style doesn't, and they never replace the join's own move. The whole picture
+  time. Their size and place change, their style doesn't, and they never replace the join's own move. A mark that is
+  a colour is one colour that is really in the shots. The whole picture
   flashes at most three times in any second.
 - **Little happens at once.** Three layers at most, such as the pieces, their edges and a mark. Let the rest follow one after another.
 - **Where both shots move, movement goes on across the join:** what pushes in, turns or crosses in one shot carries on the same way in the next.
@@ -132,4 +139,4 @@ Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so 
 - Keep to the brief: its length, its people, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, its goal, its editing idea in one sentence, and the two or three moments you care most
-  about. If the song has `no_lyrics`, add what it says. Nothing else.
+  about. If the song has `no_lyrics`, add what it says. Add your question about words, if there is one. Nothing else.

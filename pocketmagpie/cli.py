@@ -2275,9 +2275,10 @@ def build(
     A collage is many clips at once, over the shots and insets and under the effects
     that don't have `under_insets`,
     silent: {from, to, columns, rows, area, gap, background, order, reverse, seed, x, y,
-    sequence, together, spacing, cells, scale, highlight, opens}. Each cell is {clip,
+    sequence, together, spacing, cells, scale, grows, around, behind, highlight, opens}.
+    Each cell is {clip,
     in, column, row, across, down, box, lands, until, speed, freeze, crops, picked,
-    border, flash}, filled around its clip's subject. At most 48 cells are on screen at
+    border, flash, round, soft, object}, filled around its clip's subject. At most 48 cells are on screen at
     once and 120 are in one collage. Cells are drawn in the order of the list, so a
     later one covers an earlier one.
     In the grid of `columns` and `rows` (1 and 1) a cell gives both column and row, or
@@ -2297,9 +2298,17 @@ def build(
     seconds} starts the cell as a flat colour (white, 0.04 s, at least one frame); {}
     takes both.
     A collage's `scale` (0.1 to 4, default 1) is one number, or keys as for `speed`
-    inside the collage: every cell's place and size around the middle of the frame, moved
-    by parts of a pixel. A border grows with its cell. `background` still fills the
-    whole frame.
+    inside the collage: every cell's place and size around `around`, a point [x, y] of the
+    frame (its middle), moved by parts of a pixel. A border grows with its cell.
+    `background` still fills the whole frame. `grows` (0 to 1, in place of `scale`) is the
+    part by which each cell gets larger every second from when it lands, away
+    from `around`.
+    A cell's `soft` (0 to 0.3, a part of the frame's height) fades its edge out. Its
+    `object` {at, of, grow, ...} shows only that thing of its clip, with `grow` (0.03, a
+    part of the cell's height) of its background round it. `round`, `soft` and `object`
+    don't go with a border, `picked` or `opens`. A collage's `behind` is an object of the
+    shot under it that stays in front of the cells. `object` and `behind`
+    need `pmag cutouts` first, and the render warns about cells that run behind that object.
     Without `collages` the ones there are stay, and `[]` removes them. The answer gives
     `cells`: each cell's column and row (null with a box), `lands`, `until` where given,
     and `boxes`, its box in each format at scale 1, which a `flat` or `tone` with the
@@ -3099,8 +3108,8 @@ def edit_zones(
     (moves as the picture does), inside (as what is inside it does) or none. To take in
     an edge of the picture fully, put the points beyond it, such as -0.2. object
     picks a thing that pmag cutouts has cut out: {at: [x, y], of, guess, soft,
-    grow}. soft is the width of an edge, and grow moves it outwards. amount is how much of
-    the grade is on, 0 to 1, or keys over time [{at, value, ease}], at the second of
+    grow}. soft is the width of an edge, and grow moves it outwards, or inwards below 0.
+    amount is how much of the grade is on, 0 to 1, or keys over time [{at, value, ease}], at the second of
     the clip as shape.at; with keys a zone may be the whole picture, so two zones going
     1 to 0 and 0 to 1 give each end of a shot its own grade. A zoned clip is pinned. Look at the masks with pmag
     contact-sheet --grade --clip <number>."""
@@ -7769,8 +7778,8 @@ def set_brief_(
         typer.Option(
             help="Who plans the video: `story_first` tells a story with the best shots and "
             "a few big moments, `editing_first` runs one editing idea through the "
-            "whole video and picks the shots that suit it, `movie` makes a short film, "
-            "a movie or a music video of it.",
+            "whole video and picks the shots that suit it, `movie` makes a catchy "
+            "short film or music video of it.",
         ),
     ] = None,
     paths: Annotated[

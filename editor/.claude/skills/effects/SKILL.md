@@ -249,7 +249,7 @@ A line can travel: end one where the next thing starts.
 - **Map zoom**: from a country, one even zoom down to a place in it. Into the first shot of that place
 
 ### Many clips at once
-- **Clip windows**: one long shot of a person or thing fills up with small clips of the trip
+- **Clip windows**: small clips of the trip land round one person or thing in a long shot, leaving it room or filling the frame. Also with soft edges, in the shape of what they show, or behind the subject
 - **Grid build**: short shots land one after another in a grid or a row, on the beats, also under a title
 - **Cell swap**: one cell of a collage changes its clip while the others stay
 - **Burst of cuts**: cuts on the song's own hits, then a hold. In succession: plain cuts, with a **Whip** or a **Flash** between some

@@ -37,7 +37,7 @@ from pocketmagpie.proxies import make_proxies
 from pocketmagpie.recipes import _clip_rule
 from pocketmagpie.scan import library, scan
 from pocketmagpie.sheets import times_across
-from pocketmagpie.shot_object import Shot, _shown_place
+from pocketmagpie.shot_object import Shot, _shown_place, shot_of
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.timing import Playback
 from pocketmagpie.tools import (
@@ -1272,3 +1272,172 @@ def test_new_cut_out_settings_make_a_draft_with_an_effect_behind_an_object_stale
     without = render.render_inputs(project, load_revision(project))
     pmag("set-folder", "cutouts.steady=0")
     assert without != render.render_inputs(project, load_revision(project))
+
+
+@pytest.mark.parametrize(
+    ("grow", "side"), [(-0.05, MARKER - 18), (0, MARKER), (0.05, MARKER + 18)]
+)
+def test_an_objects_edge_moves_outwards_and_inwards(grow, side):
+    left, top = MARKER_CORNER_ON_FIRST_FRAME
+    matte = np.zeros((HIGH, WIDE), np.uint8)
+    matte[top : top + MARKER, left : left + MARKER] = 255
+    thing = SoftObject(at=(0.6, 0.5), soft=0, grow=grow)
+    cut_out = SimpleNamespace(matte_at=lambda _: matte)
+    shown = zones.Window(None, thing, (WIDE, HIGH), None, cut_out).at(0)
+    middle_row = shown[top + MARKER // 2] > 127
+    assert np.count_nonzero(middle_row) == side
+
+
+def clearly_in_and_out(marker):
+    marker = marker.astype(np.uint8)
+    inside = cv2.erode(marker, np.ones((5, 5), np.uint8)) > 0
+    outside = cv2.dilate(marker, np.ones((9, 9), np.uint8)) == 0
+    return inside, outside
+
+
+def collage_behind_the_marker(cell_clip, to=1):
+    cell = {"clip": cell_clip, "in": 0, "lands": 0}
+    cell["box"] = {"width": 0.5, "height": 0.5}
+    behind = ON_THE_MARKER
+    return {"from": 0, "to": to, "background": "white", "cells": [cell]} | {
+        "behind": behind
+    }
+
+
+def test_a_collage_behind_an_object_leaves_the_object_in_front(project, monkeypatch):
+    pan_cut(project, monkeypatch)
+    plain = rendered_frames(project, "landscape_1080")
+    collage = collage_behind_the_marker(file_of(project, "pan.mp4").clip)
+    pmag("build", json.dumps({"collages": [collage | {"behind": None}]}))
+    covering = rendered_frames(project, "landscape_1080")
+    pmag("build", json.dumps({"collages": [collage]}))
+    marker_cut_out(project)
+    behind = rendered_frames(project, "landscape_1080")
+    for number in (2, 7, 12):
+        inside, outside = clearly_in_and_out(red_parts(plain[number]))
+        kept = np.abs(behind[number] - plain[number]).max(axis=-1)
+        covered = np.abs(behind[number] - covering[number]).max(axis=-1)
+        hidden = np.abs(covering[number] - plain[number]).max(axis=-1)
+        assert np.median(hidden[inside]) > 60, number
+        assert np.median(kept[inside]) < 10, number
+        assert np.percentile(covered[outside], 99) < 12, number
+
+
+def test_a_collage_behind_an_object_has_to_stay_inside_one_shot(project, monkeypatch):
+    build_mix(project, monkeypatch)
+    across = collage_behind_the_marker(file_of(project, "pan.mp4").clip, 0.7)
+    said = fails("build", json.dumps({"collages": [across]}))
+    assert "collage 1: behind needs the collage to stay inside one shot" in said
+    assert "keep it from 0.000 to 0.400 s (shot 1)" in said
+    pmag("build", json.dumps({"collages": [across | {"to": 0.4}]}))
+    clip = load_revision(project).clips[0]
+    assert f"--start 0 --end {clip.out:g} --of things --at 0.6,0.5" in fails("render")
+    clips = pmag("build")["clips"]
+    clips[0]["until"] = 0.3
+    moved = pmag("build", json.dumps({"clips": clips}))
+    assert "behind needs the collage to stay inside one shot" in moved["warnings"][0]
+    assert "behind needs the collage to stay inside one shot" in fails("render")
+
+
+def test_new_cut_out_settings_make_a_draft_with_a_collage_behind_an_object_stale(
+    project, monkeypatch
+):
+    pan_cut(project, monkeypatch)
+    collage = collage_behind_the_marker(file_of(project, "pan.mp4").clip)
+    pmag("build", json.dumps({"collages": [collage]}))
+    before = render.render_inputs(project, load_revision(project))
+    pmag("set-folder", "cutouts.steady=0")
+    assert before != render.render_inputs(project, load_revision(project))
+
+
+FITTED = (
+    {"width": 0.5},
+    {"crops": {"landscape_1080": {"mode": "fit", "behind": "#808080"}}},
+)
+
+
+@pytest.mark.parametrize(
+    ("box", "cell_more", "more"),
+    [
+        ({}, {}, {}),
+        ({}, {}, {"grows": 0.1}),
+        (*FITTED, {}),
+    ],
+)
+def test_a_cell_can_show_only_an_object_of_its_clip_and_follows_it(
+    project, monkeypatch, box, cell_more, more
+):
+    pan_cut(project, monkeypatch)
+    clip = file_of(project, "pan.mp4").clip
+    cell = {"clip": clip, "in": 0, "lands": 0} | cell_more
+    cell["box"] = {"width": 1, "height": 1} | box
+    collage = {"from": 0, "to": 1, "background": "white", "cells": [cell]} | more
+    pmag("build", json.dumps({"collages": [collage]}))
+    whole = rendered_frames(project, "landscape_1080")
+    cell["object"] = {"at": [0.6, 0.5], "grow": 0}
+    pmag("build", json.dumps({"collages": [collage]}))
+    assert f"pmag cutouts {clip} --start 0" in fails("render")
+    marker_cut_out(project)
+    shaped = rendered_frames(project, "landscape_1080")
+    for number in (2, 7, 12):
+        inside, outside = clearly_in_and_out(red_parts(whole[number]))
+        kept = np.abs(shaped[number] - whole[number]).max(axis=-1)
+        assert np.median(kept[inside]) < 10, number
+        left_over = np.count_nonzero(shaped[number][outside].min(axis=-1) < 245)
+        assert left_over < 0.1 * np.count_nonzero(inside), number
+
+
+@pytest.mark.parametrize("odd", [91, 133])
+def test_a_thing_that_fills_a_cell_of_an_odd_size_reaches_its_edges(
+    project, monkeypatch, odd
+):
+    pan_cut(project, monkeypatch)
+    high, wide = rendered_frames(project, "landscape_1080").shape[1:3]
+    file = file_of(project, "pan.mp4")
+    cell = {"clip": file.clip, "in": 0, "lands": 0}
+    centred_on_a_pixel = {"x": 0.5 + 0.5 / wide, "y": 0.5 + 0.5 / high}
+    cell["box"] = {"width": odd / wide, "height": odd / high} | centred_on_a_pixel
+    collage = {"from": 0, "to": 1, "background": "white", "cells": [cell]}
+    pmag("build", json.dumps({"collages": [collage]}))
+    whole = rendered_frames(project, "landscape_1080")
+    cell["object"] = {"at": [0.5, 0.5], "grow": -0.02}
+    pmag("build", json.dumps({"collages": [collage]}))
+    size = cut_out_size(file.video)[::-1]
+    filled = np.ones(size, bool)
+    save_fake_cutouts(
+        project, file.clip, 0, 1, Of.things, (0.5, 0.5), size, lambda _: filled
+    )
+    shaped = rendered_frames(project, "landscape_1080")
+    assert np.abs(shaped[5] - whole[5]).max() < 25
+
+
+def test_the_outline_in_a_slow_cell_waits_with_its_pictures(project, monkeypatch):
+    pan_cut(project, monkeypatch, speed=0.2)
+    clip = load_revision(project).clips[0]
+    shot = shot_of(project, 1, clip, 0)
+    in_a_cell = shot._replace(holds_its_pictures=True)
+
+    def shown(each):
+        return [_shown_place(each, RATE, slot, RATE) for slot in range(9)]
+
+    assert any(place % 1 for place in shown(shot))
+    assert not any(place % 1 for place in shown(in_a_cell))
+
+
+@pytest.mark.parametrize(
+    ("box", "warned"),
+    [
+        ({"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5}, True),
+        ({"x": 0.1, "y": 0.1, "width": 0.1, "height": 0.1}, False),
+    ],
+)
+def test_a_render_warns_of_a_cell_behind_the_object(project, monkeypatch, box, warned):
+    pan_cut(project, monkeypatch)
+    collage = collage_behind_the_marker(file_of(project, "pan.mp4").clip)
+    collage["cells"][0]["box"] = box
+    pmag("build", json.dumps({"collages": [collage]}))
+    marker_cut_out(project)
+    said = " ".join(pmag("render")["warnings"])
+    assert (
+        "Collage 1 in reels_vertical: the box of cell 1 runs behind the object" in said
+    ) == warned

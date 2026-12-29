@@ -751,6 +751,12 @@ def _masked(
     return f"split={copies}{names};{timed};{matte}[{name}_matte];{layer};{over}"
 
 
+def behind_the_object(on: Canvas, chain: str, thing: SoftObject) -> str:
+    everywhere_else = EffectObject.model_validate(thing.model_dump() | {"invert": True})
+    matte = _object_on_reel(on, everywhere_else)
+    return _masked(on, chain, matte, "normal", chain_on_white="")
+
+
 def _joined(
     on: Canvas,
     chain: str,
