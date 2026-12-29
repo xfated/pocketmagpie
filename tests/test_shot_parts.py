@@ -12,6 +12,7 @@ from pocketmagpie import effects, render
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cutouts import Of
 from pocketmagpie.framing import TrackPoint
+from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.tools import run_tool
@@ -375,6 +376,27 @@ def test_a_keyed_inset_late_in_a_long_shot_is_drawn_in_parts_as_in_the_whole_sho
     cut_into(monkeypatch, 100)
     inset = {"clip": long, "in": 0.1, "from": 0, "to": 10.9, "box": KEYED_BOX}
     inset |= drawn | {"shadow": {"opacity": 0.9}}
+    shot = {"clip": long, "until": 11.0}
+    build(folder, monkeypatch, shot, square=False, insets=[inset])
+
+    assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
+
+
+def at_the_film_rate(folder):
+    path = folder.state / "folder.json"
+    saved = json.loads(path.read_text())
+    reels = presets(folder).formats["reels_vertical"].model_dump(exclude_none=True)
+    saved["presets"]["formats"] = {"reels_vertical": reels | {"fps": 30000 / 1001}}
+    path.write_text(json.dumps(saved))
+
+
+def test_a_moving_shadow_stays_in_step_at_a_film_rate(folder, monkeypatch):
+    long = add_a_long_clip(folder)
+    cut_into(monkeypatch, 120)
+    inset = {"clip": long, "in": 0.1, "from": 0, "to": 10.5, "box": BOX}
+    inset |= {"matte": {"matte": "tones", "settings": {"light": [0.45, 1]}}}
+    inset |= {"shadow": {"opacity": 0.9}}
+    at_the_film_rate(folder)
     shot = {"clip": long, "until": 11.0}
     build(folder, monkeypatch, shot, square=False, insets=[inset])
 

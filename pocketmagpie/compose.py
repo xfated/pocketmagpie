@@ -1038,7 +1038,7 @@ def _shadow_chain(
     if still:
         chain += f",{shadows.held(scene.fps, on.stop - on.first)}"
     frames_before = _frames_on_before(on, shot_first)
-    if frames_before:
+    if still and frames_before:
         rate = f"({scene.fps:.6f}*TB)"
         chain += f",{_counted_from_the_shots_start(frames_before, rate, scene.fps)}"
     opacity = inset.box.opacity
