@@ -88,8 +88,9 @@ The values here are made up. Only the keys are fixed.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent. Only the
   part of the clip that the shot uses plays. Give it to every shot whose storyboard shot in
-  the pitch has a `sound`, and lower the song under it (`mix`, in `clip-sound.md`). A shot with keyed
-  `speed` can't have `sound`: give it a steady speed.
+  the pitch has a `sound`, and lower the song under it (`mix`, in `clip-sound.md`). Where the plan has the song
+  step back, fall silent or stop, key `song_volume` at the plan's times. A shot with keyed `speed` can't have
+  `sound`: give it a steady speed.
 - `soft` puts the shot's own picture out of focus, to set it back behind a sharp inset or
   text. It is a part of the frame's height, 0 to 0.1, or keys with reel times inside the
   shot. What is drawn over the shot stays sharp, unlike under the `blur` effect.

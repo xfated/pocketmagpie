@@ -31,6 +31,10 @@ A row of good shots with a few tricks between plain cuts may be clean, but nobod
 - The song in the same answer: `hits` are what is really heard, `beats` and `changes` give the grid, and how loud each bar
   is shows where it builds, drops and rests. Read its `lyrics` so that nothing goes against them. They go on screen only when the
   user asks.
+- Before you plan that a clip is heard, run `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words. Where `seen` is false it is probably
+  something else, and `wind_noise` is wind on the microphone.
+- Plan a spoken line only when you know its words: from a clip, the user's own recording or, where there is one, a generated voice, which says only what they wrote or approved. A
+  line that is missing is a question in your report, and the video works without it.
 
 ## 2. Look for shots that belong together
 
@@ -142,11 +146,14 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
 - **The song plays it.** A short run of small steps announces, the hit lands, and a calm longer than the run, on a still and simple picture, lets it sink in. Pieces with their own times, taken from the `hits` or a steady run between
   them, feel played and not animated, most of all when the last one lands on a strong hit. After the opening, a place has to be known before it is fun to disturb it. A fast swap between two shots is easier on the eyes and can go on longer when they differ in shape or colour,
   while their light and dark areas lie in about the same places.
+- **What is heard is a choice in each part.** The song carries energy, a clip's own sound makes a moment feel real, and silence right before or after the peak makes people look up.
+  Spoken words belong where they say what the pictures can't. The song from start to end can be right too. Silence works when something was heard before it and the picture holds
+  its breath with it, or it seems like a fault.
 - **Sound comes from the picture.** Decide the sound of every join together with its picture, even when that is "no sound".
   A sound tied to what is seen makes a move feel solid: a small, dry tick as each piece lands, a rush that is loudest where the
   move is fastest and fades as it stops, the thing's own noise, such as water or a flame. A sound bigger than its move feels cheap, and a family of
-  sounds that changes a little keeps the joins together. Silence is often better: where the song's own hit already does the job, where a
-  sound would cover sung or spoken words, where the picture rests, and where you can't say what makes the noise.
+  sounds that changes a little keeps the joins together. No added sound is often better: where the song's own hit already does the job, where a sound would cover sung or spoken
+  words, where the picture rests, and where you can't say what makes the noise.
 - **An action seen whole** satisfies; one that starts in the middle feels like a mistake. The opening may come in while something is under way, such as a passing train,
   when what it leads to is seen to its end.
 - **An ending that answers** the first picture, or completes the idea, and lands with the song makes the video feel finished. The main device can come back a little
@@ -162,9 +169,9 @@ These are limits, not taste:
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the
 opening, the strongest moment and the last picture, with their times. The fourth is the editing idea in one sentence. End with a
-list of every join: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", and how it differs from the one before. Then what to protect first
-if time is short, and this line: "When a join comes out rough or too like another, build another version of the idea there
-or change the shot, not a plain cut. Never keep a broken one."
+list of every join: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", and how it differs from
+the one before. Then what is heard in each part, with its times and why, and what to protect first if time is short, and this line: "When a join comes out rough or too like
+another, build another version of the idea there or change the shot, not a plain cut. Never keep a broken one."
 
 Give times in seconds with at most two decimals, also for the shortest steps: seconds of the video for when something happens, seconds of the clip for what a piece shows.
 
@@ -180,9 +187,9 @@ Give times in seconds with at most two decimals, also for the shortest steps: se
 
 Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
 
-- Run only `pmag effects-menu`, `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts`,
-  `pmag taste list`, `pmag effect-choice list` and `pmag plan save`. Read only the pictures and recipes they name.
+- Run only `pmag effects-menu`, `pmag highlights`, `pmag frames`, `pmag sound-timeline <clip>`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`,
+  `pmag effect-choice list` and `pmag plan save`. Read only the pictures and recipes they name.
 - Keep to the brief: its length, its people, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, its goal, its editing idea in one sentence, and the two or three moments you care most
-  about. If the song has `no_lyrics`, add what it says. Add your question about words, if there is one. Nothing else.
+  about. If the song has `no_lyrics`, add what it says. Add your question about words on screen or a spoken line, if there is one. Nothing else.
