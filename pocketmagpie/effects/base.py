@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, Self
 
 from pydantic import (
     AfterValidator,
+    BaseModel,
     Discriminator,
     Field,
     GetJsonSchemaHandler,
@@ -231,6 +232,7 @@ class Canvas(NamedTuple):
     objects: Callable[[PointedObject | ZoneOutline], ObjectInShot] | None = None
     scenery: "Callable[[Patch | None], Scenery] | None" = None
     plate_of: Callable[[SoftObject, Stretch | None, range], str] | None = None
+    whole_shot_from: int | None = None
 
     @property
     def shot(self) -> range:
@@ -782,6 +784,19 @@ def filters(use: Use, on: Canvas) -> str:
 
 def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
     return range(frame_at(start, fps), frame_at(end, fps))
+
+
+def run_up_of(use: Use, fps: float) -> int | None:
+    tool = find(use.effect)
+    looks_back = tool.extra.get("run_up")
+    if not looks_back:
+        return 0
+    frames: int | None = looks_back(tool.settings.model_validate(use.settings), fps)
+    return frames
+
+
+def no_part_begins_inside(settings: BaseModel, fps: float) -> None:
+    return None
 
 
 def needs_reel_time(use: Use) -> bool:

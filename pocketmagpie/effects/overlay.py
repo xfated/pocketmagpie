@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field
 
@@ -130,7 +130,17 @@ def _flat(
     return before + _turned(rotation), ""
 
 
+def _whole_if_a_tilted_card_moves(settings: Any, fps: float) -> int | None:
+    # The tilted card is drawn on a canvas as large as its largest frame in the piece, and
+    # another canvas resamples the picture a level or more differently.
+    card = [settings.x, settings.y, settings.width, settings.rotation]
+    card += [settings.tilt_x, settings.tilt_y]
+    tilted = _ever_tilted(settings.tilt_x) or _ever_tilted(settings.tilt_y)
+    return None if tilted and any(isinstance(each, list) for each in card) else 0
+
+
 @effect(
+    run_up=_whole_if_a_tilted_card_moves,
     examples=[
         {"picture": "logo"},
         {"picture": "logo", "x": 0.2, "opacity": 0.5},

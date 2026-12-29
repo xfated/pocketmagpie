@@ -7,6 +7,7 @@ from pocketmagpie.effects.base import (
     FINE_TIME_BASE,
     Canvas,
     effect,
+    no_part_begins_inside,
     on_reel_time,
     only_on_frames,
     shown_frames,
@@ -242,6 +243,7 @@ def _stepped(on: Canvas, steps: _Steps, smear: float, smooth: bool, label: str) 
     ],
     by_reel_frame=True,
     reads_earlier_frames=True,
+    run_up=no_part_begins_inside,
 )
 def step(
     on: Canvas,

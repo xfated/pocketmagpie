@@ -185,6 +185,10 @@ from pocketmagpie.windows import (
 )
 
 REVERSED_PIECE_FRAMES = 64
+# A long shot of a draft is drawn in parts this long. On four cloud processors, a busy 13 s
+# shot took 94 to 98 s whole, 75 s in parts of 60, 64 to 70 s in 100 and 61 to 68 s in 200,
+# which needed 2 GB more.
+FRAMES_OF_A_PART = 100
 # A piece with effects is drawn as if it began this far into the reel, so that its filters
 # stay the same when it moves. Not at zero: ffmpeg's fade takes no negative start, and an
 # effect may start long before the piece.
@@ -760,6 +764,8 @@ class _Piece(NamedTuple):
     first: int
     frames: int
     skip: int
+    run_up: int = 0
+    shot_first: int | None = None
 
 
 class _ReelPlan(NamedTuple):
@@ -777,14 +783,62 @@ class _ReelPlan(NamedTuple):
         return _Piece(self.borders[number] + skip, shown, skip)
 
     def pieces_of_shot(self, number: int) -> list[_Piece]:
-        first, shown, skip = self.shot_span(number)
+        first, shown, skip, *_ = self.shot_span(number)
+        if not self.is_cut(number):
+            return [
+                _Piece(first + done, frames, skip + done)
+                for done, frames in _pieces_of_shot(shown, self.in_pieces(number))
+            ]
+        shortest_last = FRAMES_OF_A_PART // 2
+        grid = range(FRAMES_OF_A_PART, shown - shortest_last + 1, FRAMES_OF_A_PART)
+        begun = {0: first}
+        for start in grid:
+            begins = self.begins_drawing_at(number, first + start)
+            if begins is not None:
+                begun[start] = begins
         return [
-            _Piece(first + done, frames, skip + done)
-            for done, frames in _pieces_of_shot(shown, self.in_pieces(number))
+            _Piece(
+                first + start,
+                stop - start,
+                skip + start,
+                first + start - begun[start],
+                first,
+            )
+            for start, stop in pairwise([*begun, shown])
         ]
 
+    def is_cut(self, number: int) -> bool:
+        first, shown, *_ = self.shot_span(number)
+        return (
+            not self.shoot.final
+            and 2 * shown >= 3 * FRAMES_OF_A_PART
+            and not self.in_pieces(number)
+            and not self.shoot.cut.clips[number].steady
+            and not self.reads_finished_shots()
+            and not _inset_slowed_as_it_is_drawn(self.shoot.layers, first, shown)
+        )
+
+    def begins_drawing_at(self, number: int, frame: int) -> int | None:
+        fps = self.shoot.style.fps
+        shot_first = self.shot_span(number).first
+        in_drawing_order = sorted(
+            self.shoot.uses,
+            key=lambda use: not use.settings.get("under_insets", False),
+        )
+        begins = frame
+        for use in reversed(in_drawing_order):
+            covered = effects.frames_between(use.from_, use.to, fps)
+            if not effects.overlap(covered, range(begins, frame + 1)):
+                continue
+            run_up = effects.run_up_of(use, fps)
+            if run_up is not None:
+                begins = max(shot_first, begins - run_up)
+            elif covered.start < begins:
+                return None
+        return max(shot_first, begins - self.warm_up_frames(number, begins))
+
     def in_pieces(self, number: int) -> bool:
-        first, shown, _ = self.shot_span(number)
+        first, shown, *_ = self.shot_span(number)
         return self.shoot.cut.clips[number].reverse or _reversed_inset_over(
             self.shoot.layers, first, shown
         )
@@ -955,7 +1009,7 @@ def _segments_of_the_reel(
     parts: list[_Part[Path]] = []
     for number in range(len(reel_plan.shoot.cut.clips)):
         parts += [
-            _Part(partial(reel_plan.shoot.shot, number, *each, make), each.frames)
+            _Part(partial(reel_plan.shoot.shot, number, *each, make=make), each.frames)
             for each in reel_plan.pieces_of_shot(number)
         ]
         if number in reel_plan.windows:
@@ -1193,7 +1247,7 @@ def _whole_piece(
     try:
         with made_in_turn(_no_cut_outs_for_other_moments) as unjudged:
             if is_as_quick:
-                segment = shot(make)
+                segment = shot(make=make)
             else:
                 with only_what_is_made():
                     segment = shot()
@@ -1222,7 +1276,7 @@ def _stills_of_piece(
     shoot = reel_plan.shoot
     video = None
     if reel_plan.in_pieces(number):
-        video = shoot.shot(number, *piece, make)
+        video = shoot.shot(number, *piece, make=make)
     elif shared_with_drafts:
         video = _whole_piece(reel_plan, number, piece, len(wanted), make)
     if video:
@@ -1231,14 +1285,22 @@ def _stills_of_piece(
     from_the_start = [frame for frame in wanted if shoot.looks_back(frame)]
     if from_the_start:
         length = from_the_start[-1] - piece.first + 1
-        video = shoot.shot(number, piece.first, length, piece.skip, make)
+        video = shoot.shot(number, *piece._replace(frames=length), make=make)
         found = {f: Still(video, f - piece.first) for f in from_the_start}
     for frame in wanted:
         if frame not in found:
             done = frame - piece.first
-            warm_up = min(done, reel_plan.warm_up_frames(number, frame))
+            done_of_the_shot = frame - reel_plan.shot_span(number).first
+            warm_up = min(done_of_the_shot, reel_plan.warm_up_frames(number, frame))
             skip = piece.skip + done - warm_up
-            video = shoot.shot(number, frame - warm_up, warm_up + 1, skip, make)
+            video = shoot.shot(
+                number,
+                frame - warm_up,
+                warm_up + 1,
+                skip,
+                shot_first=piece.shot_first,
+                make=make,
+            )
             found[frame] = Still(video, warm_up)
     return found
 
@@ -1320,6 +1382,8 @@ PICTURES_A_MAKER = 4
 LOSSLESS = ("-c:v", "ffv1", "-g", "1")
 # On four cloud processors, the ffmpeg of a draft's shot kept 1.2 to 2 of them busy.
 PROCESSORS_A_SHOT = 2
+# On 101 to 109 opened films an ffmpeg took 1.7 to 1.8 GB, on 142 to 158 it took 2.7 GB.
+BYTES_A_FILM_OPENED = 10 * 1024**2
 
 
 def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) -> int:
@@ -1330,6 +1394,7 @@ def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) ->
         default=0,
     )
     enlarged = max(0, _pixels_named(DRAWN_SIZE, filters) - read)
+    films_opened = sum(text.count("movie=") for text in filters)
     return (
         FFMPEG_BYTES
         + BYTES_A_SOURCE_PIXEL * read
@@ -1337,6 +1402,7 @@ def memory_needed(sources: Sequence[tuple[int, int]], filters: Sequence[str]) ->
         + BYTES_A_MADE_PIXEL * made
         + BYTES_AN_AVERAGED_PIXEL * averaged * read
         + BYTES_AN_ENLARGED_PIXEL * enlarged
+        + BYTES_A_FILM_OPENED * films_opened
     )
 
 
@@ -1572,6 +1638,15 @@ class WindowShot(NamedTuple):
 
 def _reversed_inset_over(layers: list[compose.Layer], first: int, frames: int) -> bool:
     return any(on.layer.inset.reverse for on in compose.placed(layers, first, frames))
+
+
+def _inset_slowed_as_it_is_drawn(
+    layers: list[compose.Layer], first: int, frames: int
+) -> bool:
+    return any(
+        on.layer.playback.making_run_up and not on.layer.between
+        for on in compose.placed(layers, first, frames)
+    )
 
 
 def _pieces_of_shot(frames: int, in_pieces: bool) -> list[tuple[int, int]]:
@@ -2177,7 +2252,10 @@ def _filters(
     surround: compose.Surround = compose.PLAIN,
     zoned: zones.Zoned | None = None,
     soft: float | list[Key] = 0,
+    run_up: int = 0,
 ) -> list[str]:
+    drop_run_up = f"trim=start_frame={run_up},setpts=PTS-STARTPTS" if run_up else ""
+    before_the_last_conversion = f"{drop_run_up}," if run_up else ""
     filters, mask = _picture(
         folder,
         file,
@@ -2205,14 +2283,18 @@ def _filters(
         tail = timed(drawn.begins_at, drawn.over_all) if drawn.over_all else "null"
         around = compose.fitted(size, surround, label="base_", mask=mask)
         base = f"[0:V:0]{filters}{around}{stop_at_the_last_frame},{RGB}[base]"
-        graph = ";".join([base, *stages, f"[{label}]{tail},{OUT}[v]"])
+        last = f"[{label}]{tail},{before_the_last_conversion}{OUT}[v]"
+        graph = ";".join([base, *stages, last])
         return ["-map", "[v]", "-an", "-filter_complex", graph]
     if drawn.every:
         around = compose.fitted(size, surround, mask=mask)
-        filters += f"{around}{stop_at_the_last_frame},{RGB},{timed(drawn.begins_at, drawn.every)},{OUT}"
+        filters += f"{around}{stop_at_the_last_frame},{RGB},"
+        filters += f"{timed(drawn.begins_at, drawn.every)},"
+        filters += f"{before_the_last_conversion}{OUT}"
     else:
         filters += compose.converted_and_fitted(size, surround, mask)
         filters += stop_at_the_last_frame
+        filters += f",{drop_run_up}" if run_up else ""
     return ["-map", "0:V:0", "-an", "-vf", filters]
 
 
@@ -2438,13 +2520,21 @@ class Shoot:
         frames: int,
         matte_of: Callable[[SoftObject], str] | None = None,
         plate_of: Callable[..., str] | None = None,
+        shot_first: int | None = None,
     ) -> tuple[Drawn, dict[str, int | str]]:
         width, height = self.size
         fps = self.style.fps
         piece = range(first, first + frames)
         uses = [use for use in self.uses if _shows_in(use, piece, fps)]
         gathered = self._collages(first, frames, matte_of)
-        begins_at = first if gathered else piece_begins_at(first, fps, uses)
+        into_the_shot = 0 if shot_first is None else first - shot_first
+        # A part counts its time from where the whole shot would, so that keys and
+        # expressions round as they do there.
+        begins_at = (
+            first
+            if gathered
+            else piece_begins_at(first - into_the_shot, fps, uses) + into_the_shot
+        )
         canvases = []
         for number, use in enumerate(uses):
             moved = moved_to_piece(use, first, begins_at, fps)
@@ -2462,6 +2552,7 @@ class Shoot:
                 partial(self._object_in_shot, use),
                 partial(self._scenery, use),
                 plate_of and partial(plate_of, f"effect{number}"),
+                None if shot_first is None else begins_at - into_the_shot,
             )
             canvases.append((moved, canvas))
         under_insets, over_all = (
@@ -3019,8 +3110,12 @@ class Shoot:
         first: int,
         frames: int,
         skip: int,
+        run_up: int = 0,
+        shot_first: int | None = None,
         make: SegmentMaker | None = None,
     ) -> Path:
+        shown = frames
+        first, frames, skip = first - run_up, frames + run_up, skip - run_up
         clip = self.cut.clips[number]
         file = self.files[clip.file]
         stabilising = self._stabilising_of(number)
@@ -3029,7 +3124,7 @@ class Shoot:
             self._object_matte, clip, file, playback, (skip, frames), stabilising
         )
         plate_of = partial(self._plate, number, clip, file, playback, (skip, frames))
-        drawn, versions = self._drawn(first, frames, matte_of, plate_of)
+        drawn, versions = self._drawn(first, frames, matte_of, plate_of, shot_first)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over) | _zone_versions(
             clip, *(on.layer.inset for on in over)
@@ -3073,9 +3168,10 @@ class Shoot:
                 stabilising=stabilising,
                 surround=self._surround(clip),
                 soft=clip.soft,
+                run_up=run_up,
             ),
             *self._encode(),
-            *("-frames:v", str(frames)),
+            *("-frames:v", str(shown)),
         ]
         later = compose.seek(
             playback,

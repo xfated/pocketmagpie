@@ -3,11 +3,13 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
+from itertools import islice
 from math import ceil, floor
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -20,6 +22,7 @@ from pocketmagpie import cutout_checks, sam, standout, subjects, timing
 from pocketmagpie.analyse import CHUNK_SECONDS, SUBJECT_EDGE
 from pocketmagpie.framing import Box, cg_image
 from pocketmagpie.layers import made_by_one_thread
+from pocketmagpie.machine_budget import processors_of_this_machine
 from pocketmagpie.presets import fit
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.sam import Guess
@@ -70,6 +73,7 @@ ALONG_VERSION = 3
 ALONG_EDGE = 1280
 ALONG_REACHES = (1 / 128, 1 / 160, 1 / 256)
 ALONG_LEAST_FIT = 0.4
+PICTURES_A_THREAD = 4
 # Lower follows noise in the colours, so the edge trembles: ten cut-outs from real clips changed
 # a tenth more from frame to frame at 1e-5.
 ALONG_FLAT_AREAS = 4e-4
@@ -734,18 +738,31 @@ def load_along_the_picture(path: Path, proxy: Path, video: Video) -> SavedCutout
     rough = load_saved(path)
     key = short_fingerprint([ALONG_VERSION, cut_out_hash(path), proxy.name], 24)
     along_path = path.with_name(f"along-{key}.npz")
-    if not along_path.exists():
-        size = fit(video.width, video.height, ALONG_EDGE)
-        first, total = round(rough.start * rough.fps), len(rough.present)
-        pictures = pictures_of(proxy, size, first, total, rough.fps)
-        mattes = (
-            along_the_picture(rough.matte(number), picture)
-            for number, picture in enumerate(pictures)
-        )
-        found = [np.packbits(each) if each.any() else None for each in mattes]
-        shape = (size[1], size[0])
-        _write_mattes(along_path, found, shape, rough.fps, rough.start)
+    with made_by_one_thread(along_path) as is_made:
+        if not is_made:
+            _follow_the_picture(rough, proxy, video, along_path)
     return load_saved(along_path)
+
+
+def _follow_the_picture(
+    rough: SavedCutouts, proxy: Path, video: Video, along_path: Path
+) -> None:
+    size = fit(video.width, video.height, ALONG_EDGE)
+    first, total = round(rough.start * rough.fps), len(rough.present)
+    pictures = enumerate(pictures_of(proxy, size, first, total, rough.fps))
+
+    def followed(numbered: tuple[int, NDArray[np.uint8]]) -> Packed | None:
+        number, picture = numbered
+        found = along_the_picture(rough.matte(number), picture)
+        return np.packbits(found) if found.any() else None
+
+    threads = processors_of_this_machine()
+    kept: list[Packed | None] = []
+    with ThreadPoolExecutor(threads) as pool:
+        # A few at a time, so that the pictures of a long clip are never all in memory.
+        while some := list(islice(pictures, threads * PICTURES_A_THREAD)):
+            kept += pool.map(followed, some)
+    _write_mattes(along_path, kept, (size[1], size[0]), rough.fps, rough.start)
 
 
 def along_the_picture(
