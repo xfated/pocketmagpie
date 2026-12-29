@@ -18,10 +18,9 @@
   before its level. You cannot listen, so ask the user how a draft sounds. On two ordinary
   talking clips no strength made an audible difference, so use it only when the user hears
   noise or `pmag sound-timeline` hears `wind_noise`.
-- Strangers' voices in a sound you want: `clean` and `low_cut` don't take voices out, and nothing else in
-  `pmag` does for a clip. Use other seconds, another clip with the same sound, or a recording of the same
-  thing (`pmag sounds find`) placed under the picture that makes it. Or let the song play over the clip, so
-  that the voices sink into it. If none of these is good, leave that sound out.
+- Strangers' voices in a sound you want: `clean` and `low_cut` don't take them out. Use other seconds, another
+  clip, or, where the user can approve a download, a recording of the same thing (`pmag sounds find`) under the
+  picture that makes it, or let the song cover them.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
   For the rumble of a car or the inside of a train, start at 200, unless that sound is part
   of the moment: then leave it in. Tell the user which you chose. For wind, start at 120, and
