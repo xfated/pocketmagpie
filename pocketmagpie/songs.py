@@ -68,6 +68,7 @@ from pocketmagpie.song_match import (
 )
 from pocketmagpie.song_mix import (
     TimedWords,
+    input_args,
     mix_checks,
     mix_filter,
     plan_mix,
@@ -76,7 +77,7 @@ from pocketmagpie.song_mix import (
     with_stems,
 )
 from pocketmagpie.song_over import OverSong, find_places
-from pocketmagpie.song_stems import SongSound, refuse_one_song, split
+from pocketmagpie.song_stems import SongSound, split
 from pocketmagpie.sound.labels import listened
 from pocketmagpie.sound.loudness import LOUDNESS_METER, measured_loudness
 from pocketmagpie.state import (
@@ -583,11 +584,24 @@ def _timed_words(lyrics: Lyrics | None) -> TimedWords | None:
     ]
 
 
+def _original_songs(record: KeptSong) -> frozenset[str]:
+    made_of = [part.sound_hash for part in record.joined]
+    if record.cut_from_hash:
+        made_of = [record.cut_from_hash]
+    if not made_of:
+        return frozenset({record.sound_hash})
+    found = frozenset[str]()
+    for sound_hash in set(made_of):
+        kept = find_kept(sound_hash)
+        found |= _original_songs(read_kept(kept.path)) if kept else {sound_hash}
+    return found
+
+
 def _songs_to_split(
     paths: dict[str, Path], records: dict[str, KeptSong]
 ) -> dict[str, SongSound]:
     return {
-        name: SongSound(paths[name], record.sound_hash, record.cut_from_hash)
+        name: SongSound(paths[name], record.sound_hash, _original_songs(record))
         for name, record in records.items()
     }
 
@@ -613,7 +627,7 @@ def mix_songs(
             mix = with_stems(mix, found, Path(work).resolve())
         made = _keep_blend(
             [layer.piece for layer in mix.layers],
-            [arg for layer in mix.layers for arg in ("-i", layer.file)],
+            input_args(mix),
             mix_filter(mix),
             records,
             mix.parts,
@@ -641,18 +655,17 @@ def over_songs(
     songs.refuse_linked()
     paths, records = _read_songs(list(dict.fromkeys((voice, band))))
     sounds = _songs_to_split(paths, records)
-    refuse_one_song(sounds)
     for name, record in records.items():
         if len(record.downbeats) < 2:
             raise UserError(f"{name} has no bars. Fix: choose another song")
-    first, second = (
+    voice_song, band_song = (
         OverSong(name, sounds[name], records[name].beats, records[name].downbeats)
         for name in (voice, band)
     )
     return find_places(
         folder,
-        first,
-        second,
+        voice_song,
+        band_song,
         bars=bars,
         semitones=semitones,
         voice_span=voice_span,

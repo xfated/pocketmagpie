@@ -2,9 +2,8 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import song, song_over, song_stems, songs
+from pocketmagpie import song, songs
 from pocketmagpie.cli import app
-from tests import test_song_mix
 from tests.test_song_join import (
     FIRST_BEAT,
     ROOTS,
@@ -14,9 +13,9 @@ from tests.test_song_join import (
     sine,
     track,
 )
-from tests.test_song_stems import install
+from tests.test_song_mix import layer, mix, splitter
 
-__all__ = ["beats"]
+__all__ = ["beats", "splitter"]
 
 CHORDS = [
     *("C", "A:m", "f", "e:m", "D", "B:m", "g", "f:m"),
@@ -25,24 +24,9 @@ CHORDS = [
 LAST_BAR = ["C"] * 4
 
 
-class SplitByPitch(test_song_mix.SplitByPitch):
-    voice_pitches = (780, 1600)
-
-
-@pytest.fixture
-def splitter(tmp_path, monkeypatch):
-    install()
-    (tmp_path / "Trip").mkdir()
-    opened = CliRunner().invoke(app, ["open", str(tmp_path / "Trip")])
-    assert opened.exit_code == 0
-    fake = SplitByPitch()
-    voices = song_stems.spleeter_voices
-    monkeypatch.setattr(
-        song_over,
-        "spleeter_voices",
-        lambda songs, limits, run: voices(songs, limits, fake),
-    )
-    return fake
+@pytest.fixture(autouse=True)
+def sung_pitches(splitter):
+    splitter.voice_pitches = (780, 1600)
 
 
 def twice(chords):
@@ -64,11 +48,13 @@ def at_tempo(chords, tempo, faster):
     return twice(chords) if tempo == faster else list(chords)
 
 
-def singer(tmp_path, name, chords, silent_first=0, tempo=120, faster=120):
+def singer(tmp_path, name, chords, silent_first=0, tempo=120, faster=120, pauses=()):
     played = [*at_tempo(chords, tempo, faster), *LAST_BAR]
     band = track(played, tempo=tempo, volume=0.6)
     voice = sung(chords, 120 / faster, silent_first)
     start = int(FIRST_BEAT * song.RATE)
+    for begins, ends in pauses:
+        voice[int(begins * song.RATE) - start : int(ends * song.RATE) - start] = 0
     band[start : start + len(voice)] += voice
     add(tmp_path, name, band)
 
@@ -144,6 +130,42 @@ def test_bars_without_a_voice_are_not_offered(tmp_path, splitter):
     starts = [place["start"] for place in found["places"]]
     assert starts
     assert min(starts) > FIRST_BEAT + 2 * 4 - 0.1
+
+
+def test_places_start_by_a_pause_of_the_voice_and_say_where_to_cut(tmp_path, splitter):
+    bar = [FIRST_BEAT + 2 * n for n in range(17)]
+    pauses = [(bar[2] + 0.1, bar[2] + 0.5), (bar[4] - 0.6, bar[4] - 0.2)]
+    singer(tmp_path, "one", CHORDS, pauses=pauses)
+    reordered_band(tmp_path, "two")
+    found = pmag("over", "one", "two", "--bars", 2, "--semitones", 5, "--most", 50)
+    places = sorted(found["places"], key=lambda place: place["start"])
+    assert [place["start"] for place in places] == pytest.approx(
+        [bar[0], bar[4]], abs=0.05
+    )
+    first, later = places
+    assert first["lead_in"] == pytest.approx(0, abs=0.1)
+    assert (first["tail"], first["voice_out"]) == pytest.approx(
+        (0.6, bar[2] + 0.3), abs=0.1
+    )
+    assert (later["lead_in"], later["voice_in"]) == pytest.approx(
+        (0.8, bar[4] - 0.4), abs=0.1
+    )
+    assert (later["tail"], later["voice_out"]) == (None, None)
+
+
+def test_a_song_joined_from_parts_of_one_song_is_still_one_song(tmp_path, splitter):
+    singer(tmp_path, "one", CHORDS)
+    reordered_band(tmp_path, "two")
+    joined = CliRunner().invoke(
+        app, ["songs", "join", "one:0.2-4.2", "one:8.2-12.2", "--name", "again"]
+    )
+    assert joined.exit_code == 0, joined.output
+    voice = layer("one", 0.2, 8.2, 0, stem="voice")
+    assert "two or more. Fix:" in pmag("over", "one", "again", ok=False)
+    assert "two or more. Fix:" in mix(voice, layer("again", 0, 4, 0), ok=False)
+    assert splitter.calls == 0
+    songs.cut("again", [(0, 1)], None, "again_cut")
+    assert "two or more. Fix:" in pmag("over", "one", "again_cut", ok=False)
 
 
 def test_one_song_is_never_split_and_an_odd_number_of_bars_is_refused(

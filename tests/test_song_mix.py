@@ -8,7 +8,7 @@ import pytest
 import torch
 from typer.testing import CliRunner
 
-from pocketmagpie import song, song_stems, songs
+from pocketmagpie import song, song_over, song_stems, songs
 from pocketmagpie.cli import app
 from pocketmagpie.engines import stems_torch
 from pocketmagpie.song_join import SourceSong
@@ -20,6 +20,7 @@ from pocketmagpie.song_mix import (
     wanted_stems,
 )
 from pocketmagpie.state import CheckSettings
+from tests import test_song_join
 from tests.test_song_join import (
     FIRST_BEAT,
     SECTION_A,
@@ -78,6 +79,8 @@ def splitter(tmp_path, monkeypatch):
     assert opened.exit_code == 0
     fake = SplitByPitch()
     monkeypatch.setattr(songs, "split", partial(song_stems.split, run=fake))
+    over = partial(song_over.find_places, run=fake)
+    monkeypatch.setattr(songs, "find_places", over)
     return fake
 
 
@@ -543,3 +546,53 @@ def test_a_layer_without_a_voice_sings_nothing_and_drums_may_not_move_far():
     assert not any(
         "sing at once" in w for w in mix_checks(made, [], words, CheckSettings())[1]
     )
+
+
+@pytest.mark.parametrize(
+    ("lead_in", "after", "warned"),
+    [
+        (0, [], ["starts", "ends"]),
+        (1, [], ["ends"]),
+        (1, [layer("one", *bars(120, 8, 4), 4, stem=None)], []),
+    ],
+)
+def test_a_voice_that_starts_or_ends_while_singing_is_named(
+    tmp_path, splitter, lead_in, after, warned
+):
+    one = track(["C"] * 16, volume=0.3)
+    sung = held(1500, one, 0.2)
+    pause = slice(*(int(t * song.RATE) for t in bars(120, 2.6, 0.8)))
+    sung[pause] = 0
+    add(tmp_path, "one", one + sung)
+    add(tmp_path, "two", track(["G"] * 16, volume=0.3))
+    made = mix(
+        layer("one", *bars(120, 4, 4), 0, stem="voice", lead_in=lead_in),
+        layer("two", *bars(120, 4, 4), 0, stem="drums"),
+        *after,
+    )
+    named = [text for text in made["warnings"] if "voice is singing" in text]
+    assert [text.split()[3] for text in named] == warned
+
+
+@pytest.mark.parametrize("quiet", ["singer", "band"])
+def test_a_nearly_silent_band_does_not_change_the_gain(
+    tmp_path, splitter, monkeypatch, quiet
+):
+    def silent(name, seconds, semitones):
+        return np.zeros(int(seconds * song.RATE))
+
+    for name, chord, voice in (("singer", "G", 1500), ("band", "C", None)):
+        backing = track([chord] * 16, volume=0.5)
+        backing += held(200, backing, 0.4)
+        if name == quiet:
+            with monkeypatch.context() as patched:
+                patched.setattr(test_song_join, "chord", silent)
+                clicks = track([chord] * 16, volume=0.5)
+            stretch = slice(*(int(t * song.RATE) for t in (1.9, 6.5)))
+            backing[stretch] = clicks[stretch]
+        add(tmp_path, name, backing + held(voice, backing, 0.1) if voice else backing)
+    place = bars(120, 4, 8)
+    voice = layer("singer", *place, 0, stem="voice")
+    whole = mix(voice, layer("band", *place, 0))["joined"][1]["gain_db"]
+    tonal = mix(voice, layer("band", *place, 0, stem="music_without_drums"))
+    assert tonal["joined"][1]["gain_db"] == whole

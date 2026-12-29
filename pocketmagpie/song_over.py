@@ -1,6 +1,6 @@
 import math
 from collections.abc import Callable, Mapping, Sequence
-from itertools import pairwise
+from itertools import groupby, pairwise
 from pathlib import Path
 from statistics import median
 from typing import Any, NamedTuple
@@ -8,6 +8,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from pocketmagpie import tools
+from pocketmagpie.song import mean_power
 from pocketmagpie.song_join import percent_change, refuse_far_tempo, stretch_to
 from pocketmagpie.song_match import NOTES, Span, beat_notes, on_one_beat_length, within
 from pocketmagpie.song_stems import (
@@ -34,7 +35,11 @@ from pocketmagpie.state import (
 LOWEST_NOTE_HZ = 60
 HIGHEST_NOTE_HZ = 1600
 SPECTRUM_POWER = 0.8
-NOTE_RULES_VERSION = 1
+NOTE_RULES_VERSION = 2
+GAP_WINDOW_SECONDS = 0.05
+GAP_UNDER_SUNG_DB = 20
+SHORTEST_GAP_SECONDS = 0.2
+MOST_LEAD_BEATS = 2
 HALVES = 2
 # In both test songs sung bars were 0 to 9 dB under the song, and a bar without a voice 44.
 MOST_DECIBELS_UNDER = 20
@@ -63,6 +68,7 @@ class SongNotes(State):
     music: list[list[float]]
     voice: list[list[float]]
     voice_under_song_db: list[float]
+    voice_gaps: list[Span]
 
 
 class Road(NamedTuple):
@@ -124,15 +130,37 @@ def _notes_of(samples: np.ndarray) -> list[float]:
     return [round(float(note), 5) for note in notes]
 
 
-def _power(samples: np.ndarray) -> float:
-    return float(np.mean(np.square(samples, dtype=np.float64))) if len(samples) else 0
+def _voice_gaps(song: np.ndarray, voice: np.ndarray) -> list[Span]:
+    window = round(GAP_WINDOW_SECONDS * SPLIT_RATE)
+    fewest_windows = round(SHORTEST_GAP_SECONDS / GAP_WINDOW_SECONDS)
+    starts = range(0, len(voice), window)
+    powers = np.array([mean_power(voice[n : n + window]) for n in starts])
+    song_powers = np.array([mean_power(song[n : n + window]) for n in starts])
+    sung = powers[
+        (powers > 0) & (powers >= song_powers * 10 ** (-MOST_DECIBELS_UNDER / 10))
+    ]
+    if not len(sung):
+        return []
+    silent = powers <= sung.mean() * 10 ** (-GAP_UNDER_SUNG_DB / 10)
+    gaps, first = [], 0
+    for is_silent, run in groupby(silent):
+        after = first + len(list(run))
+        if is_silent and after - first >= fewest_windows:
+            gaps.append((first * GAP_WINDOW_SECONDS, after * GAP_WINDOW_SECONDS))
+        first = after
+    return gaps
 
 
 def song_notes(split: SongAndVoice, bars: Bars) -> SongNotes:
     whole = split.song.mean(axis=1)
     voice = split.voice.mean(axis=1)
     music = whole - voice
-    notes = SongNotes(music=[], voice=[], voice_under_song_db=[])
+    notes = SongNotes(
+        music=[],
+        voice=[],
+        voice_under_song_db=[],
+        voice_gaps=_voice_gaps(whole, voice),
+    )
     for start, end in bars.edges:
         first, middle, last = (
             round(time * SPLIT_RATE) for time in (start, (start + end) / 2, end)
@@ -140,10 +168,31 @@ def song_notes(split: SongAndVoice, bars: Bars) -> SongNotes:
         for low, high in ((first, middle), (middle, last)):
             notes.music.append(_notes_of(music[low:high]))
             notes.voice.append(_notes_of(voice[low:high]))
-        sung, all_of_it = _power(voice[first:last]), _power(whole[first:last])
+        sung, all_of_it = mean_power(voice[first:last]), mean_power(whole[first:last])
         under = 10 * math.log10(all_of_it / sung) if sung and all_of_it else 999
         notes.voice_under_song_db.append(round(under, 2))
     return notes
+
+
+def _beats_back_to_pause(
+    gaps: Sequence[Span], time: Seconds, beat: Seconds
+) -> float | None:
+    begun = [gap for gap in gaps if gap[0] <= time]
+    if not begun:
+        return None
+    start, end = begun[-1]
+    if time <= end:
+        return 0
+    if time - end > MOST_LEAD_BEATS * beat:
+        return None
+    return min((time - (start + end) / 2) / beat, MOST_LEAD_BEATS)
+
+
+def _beats_on_to_pause(
+    gaps: Sequence[Span], time: Seconds, beat: Seconds
+) -> float | None:
+    mirrored = [(-end, -start) for start, end in reversed(gaps)]
+    return _beats_back_to_pause(mirrored, -time, beat)
 
 
 def _kept_notes(place: Path, bars: Bars) -> Path:
@@ -167,7 +216,6 @@ def _all_notes(
     limits: HealthSettings,
     run: Callable[..., None],
 ) -> dict[str, SongNotes]:
-    refuse_one_song(songs)
     if folder is None:
         raise UserError(NEEDS_PROJECT)
     files = {
@@ -201,9 +249,7 @@ def bar_fits(voice: SongNotes, band: SongNotes, semitones: int) -> np.ndarray:
     )
 
 
-def best_road(fits: np.ndarray) -> Road:
-    """One band bar for each voice bar (row): the next one, or at every second bar any
-    other for a price."""
+def best_road_through_band(fits: np.ndarray) -> Road:
     length, count = fits.shape
     total = fits[0].copy()
     back = []
@@ -235,6 +281,7 @@ def _found_places(
     spans: tuple[Span | None, Span | None],
     length: int,
     semitones: Sequence[int],
+    voice_beat: Seconds,
 ) -> list[Found]:
     (voice_notes, band_notes), voice = notes, bars[0]
     usable = [
@@ -249,6 +296,10 @@ def _found_places(
         for first in range(len(voice.edges) - length + 1)
         if usable[0][first : first + length].all()
         and sung[first : first + length].mean() >= LEAST_SUNG_BARS_SHARE
+        and _beats_back_to_pause(
+            voice_notes.voice_gaps, voice.edges[first][0], voice_beat
+        )
+        is not None
     ]
     if not starts or not usable[1].any():
         return []
@@ -257,7 +308,7 @@ def _found_places(
         fits = bar_fits(voice_notes, band_notes, shift)
         fits[:, ~usable[1]] = NEVER
         for first in starts:
-            road = best_road(fits[first : first + length])
+            road = best_road_through_band(fits[first : first + length])
             if road.worst_bar > NEVER:
                 share = float(sung[first : first + length].mean())
                 found.append(Found(road, first, shift, share))
@@ -271,7 +322,7 @@ def _apart(places: list[Found], length: int, most: int) -> list[Found]:
             break
         if not any(
             other.semitones == place.semitones
-            and abs(other.voice_bar - place.voice_bar) <= length // 2
+            and abs(other.voice_bar - place.voice_bar) < length // 2
             for other in kept
         ):
             kept.append(place)
@@ -293,12 +344,25 @@ def _band_entries(
 
 
 def _place(
-    found: Found, voice: Bars, band: Bars, beats_per_bar: float
+    found: Found,
+    voice: Bars,
+    band: Bars,
+    beats_per_bar: float,
+    gaps: Sequence[Span],
+    beat: Seconds,
 ) -> dict[str, Any]:
     last = found.voice_bar + len(found.road.band_bars) - 1
+    start, end = voice.edges[found.voice_bar][0], voice.edges[last][1]
+    lead_in = _beats_back_to_pause(gaps, start, beat)
+    assert lead_in is not None
+    tail = _beats_on_to_pause(gaps, end, beat)
     return {
-        "start": round(voice.edges[found.voice_bar][0], 2),
-        "end": round(voice.edges[last][1], 2),
+        "start": round(start, 2),
+        "end": round(end, 2),
+        "voice_in": round(start - lead_in * beat, 2),
+        "lead_in": round(lead_in, 2),
+        "voice_out": None if tail is None else round(end + tail * beat, 2),
+        "tail": None if tail is None else round(tail, 2),
         "semitones": found.semitones,
         "fit": round(found.road.fit, 2),
         "worst_bar": round(found.road.worst_bar, 2),
@@ -317,9 +381,9 @@ def _why_not(
         )
     if not found:
         return (
-            f"No {length} bars in a row of {voice} have a voice in "
-            f"{LEAST_SUNG_BARS_SHARE:.0%} of them, beside usable bars of the other song. "
-            "Blend the whole songs instead"
+            f"No {length} bars in a row of {voice} start by a pause of its voice and "
+            f"have the voice in {LEAST_SUNG_BARS_SHARE:.0%} of them, beside usable bars "
+            "of the other song. Blend the whole songs instead"
         )
     return (
         f"The best place reaches {found[0].road.fit:.2f}, under {least:g}. Blend the "
@@ -364,9 +428,9 @@ def find_places(
             (voice_span, band_span),
             bars,
             range(-NOTES // 2, NOTES // 2) if semitones is None else [semitones],
+            voice_beat,
         )
-    # Beats of the voice's own song, which is the grid of a mix that starts with it.
-    beats_per_bar = both[0].beats_in_bar / (2 if voice_halved else 1)
+    voice_song_beats_per_bar = both[0].beats_in_bar / (2 if voice_halved else 1)
     good = [place for place in found if place.road.fit >= least_fit]
     return {
         "voice": voice.name,
@@ -378,6 +442,13 @@ def find_places(
         "least_fit": least_fit,
         "why_not": None if good else _why_not(voice.name, found, both, bars, least_fit),
         "places": [
-            _place(place, *both, beats_per_bar) for place in _apart(good, bars, most)
+            _place(
+                place,
+                *both,
+                voice_song_beats_per_bar,
+                notes[voice.name].voice_gaps,
+                voice_beat,
+            )
+            for place in _apart(good, bars, most)
         ],
     }

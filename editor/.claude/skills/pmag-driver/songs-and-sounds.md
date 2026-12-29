@@ -39,13 +39,27 @@
 - One song's voice over another's band needs two or more songs: never split a single song. If
   the models that split songs are missing, ask the owner before `pmag models fetch stems`, a
   download of about 1 GB. Run `pmag songs over <voice> <band> --json`, both ways round.
-  `fits: false` is an answer: blend whole songs instead, and don't lower the setting. Then in
-  `mix`: the voice layer with `"stem": "voice"` and no semitones, with a `lead_in` for its first
-  words. For each entry of `band`, two layers with the same start, end and beat (`at_beat` plus
-  the voice's): `"stem": "music_without_drums"` with the place's `semitones`, and `"stem":
-  "drums"` without. At each jump of the band: `lead_in` 0.05, `tail` 0.05, `fade_in` 0.1 and
-  `fade_out` 0.1 (about 40 ms). What people liked: the voice at its own pitch (3 semitones lower
-  was heard as "deeper"), and the voice's whole song coming back after 8 bars.
+  `fits: false` is an answer: blend whole songs instead, and don't lower the setting. Then take
+  one place and give `mix` these layers, with the voice's song first and no `tempo`:
+  - The voice: `"stem": "voice"`, the place's `start`, `end` and `lead_in` as given, `at_beat` 8,
+    no semitones.
+  - For each entry of `band`, two layers with the same `start`, `end` and `at_beat` (the entry's
+    plus the voice's 8): `"stem": "music_without_drums"` with the place's `semitones`, and
+    `"stem": "drums"` without. Each has `lead_in` 0.05, `tail` 0.05, `fade_in` 0.1 and
+    `fade_out` 0.1 (about 40 ms).
+  - 2 bars of band before the voice: in the two layers of the first entry, take `start` 2 bars
+    of that song earlier and `at_beat` 0, so that they lead into the bar the voice starts on.
+    A bar of an entry lasts its seconds divided by its bars (4 beats of `at_beat` are a bar; the
+    last entry runs to the place's end). Where the song has no 2 bars before, start where it
+    does and raise `at_beat` by the beats left out.
+  - Then the voice's whole song comes back: the same song without `stem`, `start` at the place's
+    `end`, `end` 8 bars later, `at_beat` 8 plus the beats of the place, `lead_in` 0.2,
+    `fade_in` 0.2 and a `fade_out` as the video needs. The voice layer then has `fade_out` 0.2
+    and no `tail`, since the voice carries on. Where nothing of its song follows, give the voice
+    layer the place's `tail`, and with a null `tail` a `fade_out` of 1.
+  - Read `warnings`: a voice that starts or ends while singing is named. What people liked: the
+    voice at its own pitch (3 semitones lower was heard as "deeper"), and the voice's whole song
+    coming back after 8 bars.
 - `pmag hits --json` lists the song's hits in reel seconds with the beat name an edit can use.
 - After taking a song, read `kept.proposed`: parts that may not be the song (silence, an
   ending stitch, talking). Show the owner each one with its times and reason. Run

@@ -15,7 +15,7 @@ import numpy as np
 from pocketmagpie import localmodel, tools
 from pocketmagpie.download import download_pinned
 from pocketmagpie.localmodel import ModelList
-from pocketmagpie.song import LONGEST_SECONDS
+from pocketmagpie.song import LONGEST_SECONDS, Samples
 from pocketmagpie.state import (
     Folder,
     HealthSettings,
@@ -64,7 +64,6 @@ LOCK_PATIENCE = 600
 
 Stem = Literal["voice", "music", "drums", "bass", "rest", "music_without_drums"]
 Model = Literal["kim", "spleeter"]
-Samples = np.ndarray
 
 
 class Source(NamedTuple):
@@ -75,7 +74,11 @@ class Source(NamedTuple):
 KIM_VOICE = Source("kim", "voice")
 DRUMS = Source("spleeter", "drums")
 BASS = Source("spleeter", "bass")
-ONLY: dict[Stem, Source] = {"voice": KIM_VOICE, "drums": DRUMS, "bass": BASS}
+SINGLE_SOURCE_STEMS: dict[Stem, Source] = {
+    "voice": KIM_VOICE,
+    "drums": DRUMS,
+    "bass": BASS,
+}
 SONG_WITHOUT: dict[Stem, tuple[Source, ...]] = {
     "music": (KIM_VOICE,),
     "music_without_drums": (KIM_VOICE, DRUMS),
@@ -86,7 +89,7 @@ SONG_WITHOUT: dict[Stem, tuple[Source, ...]] = {
 class SongSound(NamedTuple):
     path: Path
     sound_hash: str
-    cut_from_hash: str | None = None
+    made_from: frozenset[str] = frozenset()
 
 
 class Wanted(NamedTuple):
@@ -171,7 +174,8 @@ def _copy_one_member(archive: Path, name: str, target: Path) -> None:
 
 
 def refuse_one_song(songs: Mapping[str, SongSound]) -> None:
-    if len({song.cut_from_hash or song.sound_hash for song in songs.values()}) < 2:
+    originals = [song.made_from or {song.sound_hash} for song in songs.values()]
+    if len(frozenset().union(*originals)) < 2:
         raise UserError(ONE_SONG)
 
 
@@ -201,7 +205,7 @@ def _cells(model: Model, first: int, last: int) -> range:
 def _read_cell(path: Path) -> Samples:
     with wave.open(str(path), "rb") as cell:
         pairs = np.frombuffer(cell.readframes(cell.getnframes()), "<i2")
-    return pairs.reshape(-1, 2).astype(np.float32) / 32768
+    return pairs.reshape(-1, 2).astype(np.float32) / np.float32(32768)
 
 
 def _from_cells(
@@ -222,7 +226,7 @@ def _from_cells(
 class Split:
     places: dict[tuple[str, Model], Path]
     lengths: dict[str, int]
-    whole: dict[str, Samples]
+    decoded_songs: dict[str, Samples]
 
     def samples(self, song: str, stem: Stem, start: Seconds, end: Seconds) -> Samples:
         first, last = _frame(start), _frame(end)
@@ -231,12 +235,12 @@ class Split:
             place = self.places[song, source.model]
             return _from_cells(place, source, first, last, self.lengths[song])
 
-        if stem in ONLY:
-            return part(ONLY[stem])
+        if stem in SINGLE_SOURCE_STEMS:
+            return part(SINGLE_SOURCE_STEMS[stem])
         found = np.zeros((max(last - first, 0), 2), np.float32)
         low, high = max(first, 0), min(last, self.lengths[song])
         if high > low:
-            found[low - first : high - first] = self.whole[song][low:high]
+            found[low - first : high - first] = self.decoded_songs[song][low:high]
         for source in SONG_WITHOUT[stem]:
             found -= part(source)
         return found
@@ -253,7 +257,7 @@ def _decode(path: Path, into: Path) -> int:
     return into.stat().st_size // (2 * FRAME_BYTES)
 
 
-def _whole(path: Path) -> Samples:
+def _read_stereo(path: Path) -> Samples:
     return np.fromfile(path, np.float32).reshape(-1, 2)
 
 
@@ -314,7 +318,9 @@ def _missing(place: Path, model: Model, cells: Cells) -> Cells:
 
 
 def _sources(stem: Stem) -> tuple[Source, ...]:
-    return (ONLY[stem],) if stem in ONLY else SONG_WITHOUT[stem]
+    if stem in SINGLE_SOURCE_STEMS:
+        return (SINGLE_SOURCE_STEMS[stem],)
+    return SONG_WITHOUT[stem]
 
 
 def _needed_cells(
@@ -365,8 +371,8 @@ def split(
             if runs:
                 _run_program(runs, scratch, limits, run)
         subtracted = {each.song for each in wanted if each.stem in SONG_WITHOUT}
-        whole = {name: _whole(decoded[name]) for name in subtracted}
-    return Split(places, lengths, whole)
+        decoded_songs = {name: _read_stereo(decoded[name]) for name in subtracted}
+    return Split(places, lengths, decoded_songs)
 
 
 def spleeter_voices(
@@ -374,7 +380,6 @@ def spleeter_voices(
     limits: HealthSettings,
     run: Callable[..., None] = tools.run_program,
 ) -> dict[str, SongAndVoice]:
-    refuse_one_song(songs)
     _require_models()
     with tempfile.TemporaryDirectory(prefix="pmag-stems-") as made:
         scratch = Path(made).resolve()
@@ -391,7 +396,7 @@ def spleeter_voices(
         voice = Source("spleeter", "voice")
         return {
             name: SongAndVoice(
-                _whole(scratch / f"{n}.f32"),
+                _read_stereo(scratch / f"{n}.f32"),
                 _from_cells(scratch / f"{n}", voice, 0, lengths[name], lengths[name]),
             )
             for n, name in enumerate(songs)

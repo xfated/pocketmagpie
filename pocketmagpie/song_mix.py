@@ -1,5 +1,4 @@
 import math
-import struct
 from collections.abc import Sequence
 from dataclasses import replace
 from itertools import combinations, pairwise
@@ -10,7 +9,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from pydantic import Field, ValidationError
 
-from pocketmagpie.song import LONGEST_SECONDS
+from pocketmagpie.song import LONGEST_SECONDS, mean_power
 from pocketmagpie.song_join import (
     BEAT_ROUNDING_SECONDS,
     JOIN_RATE,
@@ -30,7 +29,13 @@ from pocketmagpie.song_join import (
     stretch_to,
     too_far,
 )
-from pocketmagpie.song_stems import SPLIT_RATE, Split, Stem, Wanted
+from pocketmagpie.song_stems import (
+    SONG_WITHOUT,
+    SPLIT_RATE,
+    Split,
+    Stem,
+    Wanted,
+)
 from pocketmagpie.sound.loudness import limiter
 from pocketmagpie.state import CheckSettings, Seconds, State, UserError
 
@@ -44,7 +49,10 @@ MOST_TEMPO_STEP = 0.1
 CHECKED_BEATS = 8
 FEWEST_CHECKED_BEATS = 4
 SPLIT_EDGE_SECONDS = 0.1
-STEMS_MADE_WITHOUT_VOICE = ("music", "music_without_drums", "rest")
+CUT_VOICE_UNDER_DB = 15
+SAME_MOMENT_SECONDS = 0.05
+MOST_UNDER_LOUDNESS_DB = 20
+RAW_STEM_INPUT = ("-f", "f32le", "-ar", str(SPLIT_RATE), "-ac", "2")
 
 Span = tuple[Seconds, Seconds]
 TimedWords = list[tuple[Seconds, Seconds, str]]
@@ -98,6 +106,7 @@ class Mix(NamedTuple):
     origin: Seconds
     layers: list[PlacedLayer]
     parts: list[JoinedPart]
+    cut_voice_edges: tuple[tuple[int, str], ...] = ()
 
 
 def read_mix(text: str) -> MixPlan:
@@ -356,9 +365,7 @@ def _bands_under_voices(mix: Mix) -> list[BandUnderVoice]:
     return [
         group
         for group in found.values()
-        if any(
-            mix.layers[n].asked.stem in STEMS_MADE_WITHOUT_VOICE for n in group.bands
-        )
+        if any(mix.layers[n].asked.stem in SONG_WITHOUT for n in group.bands)
     ]
 
 
@@ -377,18 +384,20 @@ def _music_level(split: Split, mix: Mix, numbers: list[int]) -> float | None:
     samples = np.concatenate(
         [split.samples(name, "music", start, end) for start, end in heard]
     )
-    power = float(np.mean(np.square(samples, dtype=np.float64)))
-    return 10 * math.log10(power) if power > 0 else None
+    power = mean_power(samples)
+    if power <= 0:
+        return None
+    level = 10 * math.log10(power)
+    loudness = mix.layers[numbers[0]].piece.source.loudness
+    if loudness is not None and level < loudness - MOST_UNDER_LOUDNESS_DB:
+        return None
+    return level
 
 
 def _band_gains(split: Split, mix: Mix) -> dict[int, float]:
     gains = {}
     for group in _bands_under_voices(mix):
-        needing = [
-            n
-            for n in group.bands
-            if mix.layers[n].asked.stem in STEMS_MADE_WITHOUT_VOICE
-        ]
+        needing = [n for n in group.bands if mix.layers[n].asked.stem in SONG_WITHOUT]
         home = _music_level(split, mix, group.voices)
         found = _music_level(split, mix, needing)
         if home is None or found is None:
@@ -400,18 +409,50 @@ def _band_gains(split: Split, mix: Mix) -> dict[int, float]:
     return gains
 
 
-def _write_float_wav(path: Path, stereo: np.ndarray) -> None:
-    data = stereo.astype("<f4").tobytes()
-    frame = 2 * 4
-    # A WAV header for 32-bit float (format 3), which the wave module can't write: a stem
-    # can pass full scale, and whole numbers would clip it.
-    header = struct.pack(
-        "<4sI4s4sIHHIIHH4sI",
-        *(b"RIFF", 36 + len(data), b"WAVE"),
-        *(b"fmt ", 16, 3, 2, SPLIT_RATE, SPLIT_RATE * frame, frame, 32),
-        *(b"data", len(data)),
+def _song_time(layer: PlacedLayer, at: Seconds) -> Seconds:
+    return layer.piece.start + (at - layer.at) * layer.piece.stretch
+
+
+def _voice_carries_on(mix: Mix, number: int, at: Seconds, edge: str) -> bool:
+    layer = mix.layers[number]
+    outward = -SAME_MOMENT_SECONDS if edge == "start" else SAME_MOMENT_SECONDS
+    return any(
+        other.asked.song == layer.asked.song
+        and _has_voice(other.asked.stem)
+        and abs(_song_time(other, at) - _song_time(layer, at)) < SAME_MOMENT_SECONDS
+        and other.begins < at + outward < other.ends
+        for n, other in enumerate(mix.layers)
+        if n != number
     )
-    path.write_bytes(header + data)
+
+
+def _cut_voice_edges(split: Split, mix: Mix) -> tuple[tuple[int, str], ...]:
+    found = []
+    for number, layer in enumerate(mix.layers):
+        if layer.asked.stem != "voice":
+            continue
+        name, length = layer.asked.song, layer.piece.source.length
+        first, last = _heard_in_song(layer)
+        level = mean_power(split.samples(name, "voice", first, last))
+        most = level * 10 ** (-CUT_VOICE_UNDER_DB / 10)
+        for edge, time, at in (
+            ("start", first, layer.begins),
+            ("end", last, layer.ends),
+        ):
+            around = split.samples(
+                name,
+                "voice",
+                max(time - SPLIT_EDGE_SECONDS, 0),
+                min(time + SPLIT_EDGE_SECONDS, length),
+            )
+            is_inside_song = 0 < time < length - SAME_MOMENT_SECONDS
+            if (
+                is_inside_song
+                and mean_power(around) > most
+                and not _voice_carries_on(mix, number, at, edge)
+            ):
+                found.append((number, edge))
+    return tuple(found)
 
 
 def with_stems(mix: Mix, split: Split, work: Path) -> Mix:
@@ -420,8 +461,8 @@ def with_stems(mix: Mix, split: Split, work: Path) -> Mix:
     for number, layer in enumerate(mix.layers):
         if layer.asked.stem:
             name, stem, start, end = _wanted_of(layer)
-            file = work / f"layer-{number}.wav"
-            _write_float_wav(file, split.samples(name, stem, start, end))
+            file = work / f"layer-{number}.f32"
+            split.samples(name, stem, start, end).astype("<f4").tofile(file)
             piece = replace(layer.piece, gain_db=gains.get(number, layer.piece.gain_db))
             layer = layer._replace(
                 piece=piece,
@@ -429,7 +470,19 @@ def with_stems(mix: Mix, split: Split, work: Path) -> Mix:
                 file_start=round(start * SPLIT_RATE) / SPLIT_RATE,
             )
         layers.append(layer)
-    return mix._replace(layers=layers, parts=[_part(layer) for layer in layers])
+    return mix._replace(
+        layers=layers,
+        parts=[_part(layer) for layer in layers],
+        cut_voice_edges=_cut_voice_edges(split, mix),
+    )
+
+
+def input_args(mix: Mix) -> list[str | Path]:
+    return [
+        arg
+        for layer in mix.layers
+        for arg in (*(RAW_STEM_INPUT if layer.asked.stem else ()), "-i", layer.file)
+    ]
 
 
 def _cut_words(layer: PlacedLayer, words: TimedWords) -> list[str]:
@@ -558,6 +611,15 @@ def _voice_warnings(
     return found
 
 
+def _cut_voice_warnings(mix: Mix) -> list[str]:
+    fixes = {"start": "start or lead_in", "end": "end or tail"}
+    return [
+        f"{_layer_name(number, mix)} {edge}s while its voice is singing. Fix: move "
+        f"{fixes[edge]} into a pause of the voice, as `pmag songs over` gives them"
+        for number, edge in mix.cut_voice_edges
+    ]
+
+
 def mix_checks(
     mix: Mix,
     heard_beats: Sequence[Seconds],
@@ -591,4 +653,5 @@ def mix_checks(
         }
         checks.append(check)
         warnings += _layer_warnings(_layer_name(number, mix), check, limits)
+    warnings += _cut_voice_warnings(mix)
     return checks, warnings + _voice_warnings(mix, sung, limits)

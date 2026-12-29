@@ -27,9 +27,7 @@ def install():
         path.touch()
 
 
-class FakeSplitter:
-    """Every stem is a fixed share of the sound."""
-
+class FixedShareSplitter:
     def __init__(self, seconds=0.0):
         self.asked: list[list[tuple[str, int, list[str]]]] = []
         self.seconds = seconds
@@ -87,20 +85,18 @@ def decoded(path, tmp_path):
 
 def test_one_song_never_starts_a_model(folder, two_songs):
     install()
-    fake = FakeSplitter()
+    fake = FixedShareSplitter()
     alone = {"one": two_songs["one"]}
-    copy = two_songs["two"]._replace(cut_from_hash=two_songs["one"].sound_hash)
+    copy = two_songs["two"]._replace(made_from=frozenset({two_songs["one"].sound_hash}))
     for songs in (alone, alone | {"one_cut": copy}):
         with pytest.raises(UserError, match="two or more. Fix:"):
             split(folder, [Wanted("one", "voice", 0, 1)], songs, fake)
-        with pytest.raises(UserError, match="two or more. Fix:"):
-            song_stems.spleeter_voices(songs, HealthSettings(), fake)
     assert not fake.asked
 
 
 def test_only_cells_that_are_not_kept_are_made(folder, two_songs):
     install()
-    fake = FakeSplitter()
+    fake = FixedShareSplitter()
     wanted = [Wanted("one", "voice", 0, 7)]
     split(folder, wanted, two_songs, fake)
     split(folder, wanted, two_songs, fake)
@@ -118,7 +114,7 @@ def test_only_cells_that_are_not_kept_are_made(folder, two_songs):
 
 def test_two_workflows_at_once_split_once(folder, two_songs):
     install()
-    fake = FakeSplitter(seconds=0.5)
+    fake = FixedShareSplitter(seconds=0.5)
     wanted = [Wanted("two", "drums", 0, 5)]
     threads = [
         threading.Thread(target=split, args=(folder, wanted, two_songs, fake))
@@ -142,7 +138,7 @@ def test_the_stems_add_up_to_the_song(folder, two_songs, tmp_path):
             Wanted("two", "music", 9, 11),
         ],
         two_songs,
-        FakeSplitter(),
+        FixedShareSplitter(),
     )
     part = {stem: found.samples("one", stem, start, end) for stem in stems}
     whole = decoded(two_songs["one"].path, tmp_path)
@@ -161,7 +157,9 @@ def test_the_stems_add_up_to_the_song(folder, two_songs, tmp_path):
 
 def test_spleeter_voices_of_whole_songs_keep_no_sound(folder, two_songs):
     install()
-    found = song_stems.spleeter_voices(two_songs, HealthSettings(), FakeSplitter())
+    found = song_stems.spleeter_voices(
+        two_songs, HealthSettings(), FixedShareSplitter()
+    )
     one = found["one"]
     assert np.abs(one.voice - 0.3 * one.song).max() < 1e-4
     assert not (folder.state / "cache/song-stems").exists()
@@ -228,10 +226,10 @@ def test_the_networks_fit_their_weights():
 def test_missing_models_and_no_project_say_their_fix(folder, two_songs):
     wanted = [Wanted("one", "voice", 0, 1)]
     with pytest.raises(UserError, match="pmag models fetch stems"):
-        split(folder, wanted, two_songs, FakeSplitter())
+        split(folder, wanted, two_songs, FixedShareSplitter())
     install()
     with pytest.raises(UserError, match="pmag open"):
-        split(None, wanted, two_songs, FakeSplitter())
+        split(None, wanted, two_songs, FixedShareSplitter())
 
 
 def stand_in_downloads(monkeypatch, tmp_path):

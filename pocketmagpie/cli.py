@@ -6677,7 +6677,7 @@ def songs_over(
     most: Annotated[int, typer.Option(min=1, max=50, help="Most places listed.")] = 5,
     as_json: Json = False,
 ) -> None:
-    """Find where the band of one kept song fits under the voice of another, by their chords. It only reads and ranks: lay them with `pmag songs mix`. It takes two songs (a song and its cut copy count as one), an open project and the models of `pmag models fetch stems`. The first time it splits both whole songs, about 40 seconds for two of 3.5 minutes on 4 processors, and keeps their notes in the project. places are the best first: start and end (seconds of the voice song), semitones to move the band by, fit (-2 to 2) and worst_bar, sung (share of the bars with a voice) and band (for each stretch of the band song, at_beat from the first beat of the place, start and end). The band jumps at most at every second bar. When no place reaches the setting checks.mix_least_fit, fits is false and why_not says why: blend whole songs instead."""
+    """Find where the band of one kept song fits under the voice of another, by their chords. It only reads and ranks: lay them with `pmag songs mix`. It takes two songs (a cut or joined copy counts as the songs it was made from), an open project and the models of `pmag models fetch stems`. The first time it splits both whole songs, about 40 seconds for two of 3.5 minutes on 4 processors, and keeps their notes in the project. places are the best first, each starting in or within 2 beats after a pause of the voice: start and end (seconds of the voice song), lead_in (beats to hear before start, so that the voice comes in from the pause) and voice_in (that second of the voice song), tail and voice_out (the same after end; null when no pause lies within 2 beats after it), semitones to move the band by, fit (-2 to 2) and worst_bar, sung (share of the bars with a voice) and band (for each stretch of the band song, at_beat from the first beat of the place, start and end). The band jumps at most at every second bar. When no place reaches the setting checks.mix_least_fit, fits is false and why_not says why: blend whole songs instead."""
     if bars % 2:
         raise typer.BadParameter("--bars takes an even number")
     folder = _open_folder_or_none()
@@ -6787,16 +6787,14 @@ def mix_songs(
 
     A layer may also name a stem, to play only that part of its song: voice, music (the
     song without its voice), drums, bass, rest (without voice, drums and bass) or
-    music_without_drums. Stems need two or more songs in the plan (a song and its cut
-    copy count as one), an open project and the models of `pmag models fetch stems`.
-    A new stretch takes about 3 seconds to split for each second of voice or band on 4
-    processors, and is kept in the project. A band stem under another song's voice
-    takes the level of the band that voice had, with gain_db on top. To lay one song's
-    voice over another's band: run `pmag songs over` first. Give the voice layer "stem":
-    "voice", no semitones and a lead_in for its first words. For each entry of band give
-    two layers with the same start, end and beat: music_without_drums with semitones,
-    and drums without. At each jump of the band: lead_in 0.05, tail 0.05, fade_in 0.1
-    and fade_out 0.1.
+    music_without_drums. Stems need two or more songs in the plan (a cut or joined copy
+    counts as the songs it was made from), an open project and the models of `pmag models fetch stems`.
+    A new stretch takes about 3 to 5 seconds to split for each second of voice or band on
+    4 processors, and is kept in the project. A band stem under another song's voice
+    takes the level of the band that voice had, with gain_db on top. warnings also names a
+    voice layer that starts or ends while its voice is singing. To lay one song's voice
+    over another's band, run `pmag songs over` first; songs-and-sounds.md in the editor
+    kit (pmag-driver skill) has the plan to give.
 
     The new song is only as cleared as its parts. It is not put in the project: use
     `pmag song --kept <name>`."""
