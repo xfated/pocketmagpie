@@ -53,8 +53,12 @@ use fewer shots and hold them longer.
 
 ## 3. One idea
 
+An idea is found in the clips, not laid over them. What was filmed often has a flow already: from morning to night, from far to near, from one
+movement into the next. A story or a theme that the clips have to act out feels fake, and people feel it before they can say why. When the clips
+tell no story, pictures that lead into each other are enough.
+
 Write three ideas in one line each, all made from your pairs: how does one place turn into the next, all
-the way through, and what does the order of the places tell without words? They differ in what happens
+the way through, and which flow of the clips does that follow? They differ in what happens
 at the joins, not only in the clips. The first idea is usually that one thing stays while the world around it changes:
 don't take it for that reason alone.
 
@@ -66,7 +70,7 @@ A ready move serves the idea. Don't make an idea smaller to fit one.
 
 An idea is a family of moves that belong together, not one move repeated and not a sample of many: from one join to the next, change more than what is
 in the picture, such as which way it goes, what the pieces are, in which order they land, or what stays. Take the one that these clips carry best and that this song can play. Say why. It should be possible to
-say it in one sentence, and to do it differently every time. Then choose the pairs that suit it, put them in an order that tells something, and leave out
+say it in one sentence, and to do it differently every time. Then choose the pairs that suit it, put them in the order in which they flow, and leave out
 beautiful shots that don't belong.
 
 ## 4. The plan
@@ -135,6 +139,7 @@ Give times with at most two decimals.
 - Which stretch of two seconds or more could any app have made from the same shots? Change it, unless it is a rest or the plan says what the viewer gets from it.
 - For each join: what do the two shots share, and what would be lost without its effect? If nothing, change the pair, or make
   the join from something else in the shots.
+- Would the person who filmed this know it as their own days, or is a story laid over them that nobody lived?
 - Does anything look stuck on, or go against a dislike, the brief or their own words?
 
 Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
