@@ -24,6 +24,9 @@ Some places where stories come from:
   after two pictures. Take its shape only, not its text, names or pictures.
 - **A feeling that builds.** For a music video: what the song is about, and how the pictures grow with it.
 
+Say each aloud: its parts should be joined by "but" or "therefore". With only "and then" it is a list of clips, not a story. For a feeling that
+builds, ask what each part does to the one before.
+
 Test each before you offer it: name the clip for its beginning, its turn and its end. A story whose turn no clip shows feels
 fake, however good it sounds. Bend it to the clips, or leave it out. If the clips carry only one good story, offer that one and
 say so.
