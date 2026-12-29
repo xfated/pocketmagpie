@@ -120,7 +120,7 @@ class Canvas(NamedTuple):
         return wide, high
 
     def filters(
-        self, picture: tuple[int, int], shown: range, name: str, gone: int
+        self, picture: tuple[int, int], shown: range, name: str, frames_before: int
     ) -> str:
         wide, high = self.size(picture)
         if self._cut_to_the_frame:
@@ -128,7 +128,7 @@ class Canvas(NamedTuple):
         return (
             f",format=gbrap,pad=w={wide}:h={high}:x='(ow-iw)/2':y='(oh-ih)/2':"
             f"color=black@0:eval=frame{self._carried_on_past_the_frame(picture)},premultiply=inplace=1"
-            f"{self._turned(shown, picture, gone)}{self.blurred(shown, name)},unpremultiply=inplace=1"
+            f"{self._turned(shown, picture, frames_before)}{self.blurred(shown, name)},unpremultiply=inplace=1"
         )
 
     def _carried_on_past_the_frame(self, picture: tuple[int, int]) -> str:
@@ -152,17 +152,19 @@ class Canvas(NamedTuple):
             ]
         return f",fillborders={':'.join(sides)}:mode=smear"
 
-    def _turned(self, shown: range, picture: tuple[int, int], gone: int) -> str:
+    def _turned(
+        self, shown: range, picture: tuple[int, int], frames_before: int
+    ) -> str:
         if not self.turns:
             return ""
-        time = f"(t+{(shown.start - gone) / self.fps:.6f})"
+        time = f"(t+{(shown.start - frames_before) / self.fps:.6f})"
         degrees = expression(self.box.rotation, self.fps, ROTATION, variable=time)
         size = ""
         if self._cut_to_the_frame:
             wide, high = self.size(picture)
             size = f":ow={wide}:oh={high}"
         rotate = f"rotate=a='({degrees})*PI/180'{size}:c=black@0"
-        return f",{timed_as_in_the_whole_shot(rotate, gone, self.fps)}"
+        return f",{timed_as_in_the_whole_shot(rotate, frames_before, self.fps)}"
 
     def blurred(self, shown: range, name: str) -> str:
         smear = self.smear[shown.start - self.first : shown.stop - self.first]

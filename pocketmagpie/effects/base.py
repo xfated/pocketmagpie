@@ -787,20 +787,19 @@ def frames_between(start: Seconds, end: Seconds, fps: float) -> range:
 
 
 def run_up_of(use: Use, fps: float) -> int | None:
-    tool = find(use.effect)
-    looks_back = tool.extra.get("run_up")
-    if not looks_back:
-        return 0
-    frames: int | None = looks_back(tool.settings.model_validate(use.settings), fps)
-    return frames
+    return _frames_by_trait("run_up", use, fps)
 
 
 def frames_read_after(use: Use, fps: float) -> int:
+    return _frames_by_trait("reads_after", use, fps) or 0
+
+
+def _frames_by_trait(trait: str, use: Use, fps: float) -> int | None:
     tool = find(use.effect)
-    reads_after = tool.extra.get("reads_after")
-    if not reads_after:
+    counted = tool.extra.get(trait)
+    if not counted:
         return 0
-    frames: int = reads_after(tool.settings.model_validate(use.settings), fps)
+    frames: int | None = counted(tool.settings.model_validate(use.settings), fps)
     return frames
 
 
@@ -904,10 +903,10 @@ def on_reel_time(on: Canvas, shown: range) -> str:
     return f"{FINE_TIME_BASE},setpts=(N+{shown.start})/{on.fps}/TB"
 
 
-def timed_as_in_the_whole_shot(chain: str, gone: int, fps: float) -> str:
-    if not gone:
+def timed_as_in_the_whole_shot(chain: str, frames_before: int, fps: float) -> str:
+    if not frames_before:
         return chain
-    frames = f"round({gone}/{fps}/TB)"
+    frames = f"round({frames_before}/{fps}/TB)"
     return f"setpts=PTS+{frames},{chain},setpts=PTS-{frames}"
 
 
