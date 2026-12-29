@@ -13,7 +13,8 @@ model: opus
 
 **Task:** $ARGUMENTS
 
-You didn't write them. Change nothing, and break code only in a git worktree of your own. Run only the tests you look at,
+You didn't write them. Change nothing, and break code only in a git worktree of your own.
+In PocketMagpie, run `uv sync --locked` there first: the main `.venv` tests the main checkout. Run only the tests you look at,
 never a whole set. For a removed test, check the proof below. For each new or changed test, or each test in the files you were given:
 
 1. **Is it needed?** Name the fault it would catch: a small break in the code, and what goes wrong for a person. It isn't needed if no

@@ -28,8 +28,8 @@ Here in PocketMagpie:
 - Use the clips in `tests/synthetic/`, and check media with ffprobe like `tests/test_fixtures.py`. Try it for real on the clips in
   `test_videos/` where they exist, which are read only.
 - After the first build, not after fixes, run `just mutate` once: it checks that your tests catch breaks in the functions you changed.
-  A break that survives means a missing test or unneeded code.
-  It runs only tests whose own code changed, so first try that break by hand with the test we had that should catch it.
+  It runs only tests whose own code changed, so try a break that
+  survives by hand with the test we had that should catch it. If that passes too, a test is missing or the code is unneeded.
 - Correct the docs and skills that the change makes untrue, in the same change.
 
 Another repo's `CLAUDE.md` says how to test there.
