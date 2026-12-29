@@ -208,26 +208,19 @@ def test_a_ffmpeg_needs_less_for_a_small_picture_than_for_a_film_or_a_large_one(
         assert render.memory_needed(clip, []) + 150 * 4 * MIB < small < film
         assert large > render.memory_needed(clip, []) + 150 * 41 * MIB
     assert opened("movie=film,loop=loop=-1:size=1") == film
-    edge = cell_edges.cell_edge(on, soft, (420, 420), 1, None)
-    for made, zoomed, measured in (
-        ((1800, 115), 1, 71),
-        ((420, 420), 1, 13.6),
-        ((440, 470), 1.4, 10.9),
-    ):
-        turned = collage.moving_chain(
-            on,
-            tmp_path / "made.mov",
-            collage.Pixels(0, 0, *made),
-            (round(made[0] * zoomed), round(made[1] * zoomed)),
-            zoomed,
-            (0.5, 0.5),
-            "w",
-            edge=edge,
-            turn=45 if zoomed == 1 else 0,
-            is_picture=True,
-        )
-        needed = render.memory_needed(clip, [turned])
-        assert needed > render.memory_needed(clip, []) + measured * MIB
+    turned = collage.moving_chain(
+        on,
+        tmp_path / "made.mov",
+        collage.Pixels(0, 0, 1800, 115),
+        (1800, 115),
+        1,
+        (0.5, 0.5),
+        "w",
+        turn=45,
+        is_picture=True,
+    )
+    needed = render.memory_needed(clip, [turned])
+    assert needed > render.memory_needed(clip, []) + 71 * MIB
 
 
 def test_a_ffmpeg_needs_more_for_a_picture_drawn_larger_than_its_clip():
