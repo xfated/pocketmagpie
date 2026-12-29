@@ -128,7 +128,7 @@ Give times with at most two decimals.
 
 Only when it is written, read `pmag taste list --json`, `pmag effect-choice list --json` and every page of `pmag reference parts --json`, with
 the sheets of the parts whose `about` could suit these clips. Follow a note with `video_types` only when this video is of that kind. Plan
-no effect that they dislike, and one that is `sometimes` only where its `condition` holds. Their likes sharpen this film, they don't
+no effect that they dislike, and one that is `sometimes` only as its `condition` says. Their likes sharpen this film, they don't
 replace it.
 
 Then read the plan as a stranger with a thumb over the screen: what stops me in the first two seconds, where would I leave, where would I say "how did they do that?", and what would I tell a friend about it? Change what fails. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
