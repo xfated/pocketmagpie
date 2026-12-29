@@ -22,7 +22,8 @@ What follows is taste with its reasons. Go another way where this video is bette
   where it builds, drops and rests. Go against none of its `lyrics`.
 - If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or as the brief's `follow` says.
 - Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything, above all before a cut-out: hair against leaves,
-  hands cut by the picture's edge and people who overlap leave ragged edges.
+  hands cut by the picture's edge and people who overlap leave ragged edges. Look through the whole stretch that you use, down to its last frame and
+  with a higher `--count` for a face: a blink, or someone who turns away just before the cut, spoils it.
 
 ## 2. One idea, found in the clips
 
@@ -31,7 +32,7 @@ places. A story or a message laid over them looks fake, because nobody meant to 
 
 Write three such ideas, a sentence each, with the shots that prove it. Take the one that a stranger would get with the sound off and that has the
 strongest pictures. Every shot then shows the idea, makes it bigger or gives it room. A beautiful shot that does none of
-these weakens the others.
+these weakens the others, and so does one that needs your plan to explain why it is there.
 
 Only now read what is ready: `pmag effects-menu --video-type <the kind of this video> --json`, every page, `pmag taste list --json`, `pmag effect-choice list --json` and
 `pmag reference parts --json`. Read earlier, a menu gives you its ideas in place of the clips' own. Open the `recipe` of at most eight that could
@@ -44,7 +45,7 @@ A cut puts one picture after another. A layer puts two things into one, where th
 A layer earns its place by what it does:
 
 - **It frees the subject.** Phone clips are full of crowds, signs and lamps, and the eye doesn't know where to go. Cut the person out, let what is
-  behind go dark, grey, soft or one plain colour, and there is a star. Often a closer crop is enough.
+  behind go dark, grey, soft or one plain colour, and there is a star.
 - **It shows two things that belong together at once.** Side by side, two shots say "the same" or
   "together". The eye reads them as one picture when they agree in size, place in the frame, direction and phase of the movement. Keep only those that fit: a near match looks like a mistake.
 - **It gives depth.** Big words behind a person and in front of the place, or something that passes in front of it all, turn a flat clip into a space.
@@ -62,7 +63,9 @@ a clean split, a window or a plain ground is stronger.
 ## 4. Make it one film
 
 - **The first second is a picture, not a beginning.** Most meet it muted, so open on a clear, strong one that holds the
-  idea, with something under way. Keep a bigger one for later.
+  idea, with the act itself under way and not the way to it: the jump, not the run-up.
+- **The biggest moment is something the camera saw**, such as a look, a fall or a finish line. A film that peaks on its hardest cut-out falls with it.
+  What is seen there for the first time hits hardest, so don't show it before. If that is the star's face, open on something else.
 - **One look.** Clips from many hours and places feel like leftovers until they share something: darkness, warmth, strength of
   colour, one leading colour that is really in the clips, one kind of lettering, one way of moving, such as hard and
   square or long and gliding. Say what brings in the shots furthest from it.
@@ -83,13 +86,13 @@ a clean split, a window or a plain ground is stronger.
   nobody cared, and one is enough.
 - **End on the picture they'll remember**, simple and strong, with the idea complete. It stays a moment, until the video ends.
 - **Words** can be a layer, big and few, and often close such a film. They name what is seen, as these people would say it:
-  a slogan turns it into selling.
+  a slogan turns it into selling. Words that explain the idea early take the last picture's strength.
 
 ## 5. Ask it of every shot, then of the whole
 
 Take each shot at its fullest moment, as a still beside its neighbours. **Would this run as a TV ad?** When the answer is no, find out why:
 
-- I don't see at once what to look at: go closer, free the subject, or take another moment of the clip.
+- I don't see at once what to look at: free the subject, or take a closer shot or another moment. A small subject made much larger only turns soft.
 - It could be from anyone's phone: change its light, crop, partner or ground, or replace the shot.
 - It looks busy or stuck on: take layers away until it is clean, down to the plain shot if need be.
 - It is good, but not about the idea: leave it out.
