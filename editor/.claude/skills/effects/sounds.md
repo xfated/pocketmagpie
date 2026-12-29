@@ -45,8 +45,8 @@ also lists the recordings (`recordings`).
 - Stack sounds for a big moment, as trailer editors do: a build that ends on the cut, a hit
   on it for the attack and a `sub_drop` under it for weight. Give each a job and turn the
   lower layers down; two sounds in the same band only blur each other.
-- Use a `braam` or a `sting` at most once in a reel, and `buzzer`, `scratch` or
-  `cash_register` only when the footage makes the joke.
+- A `braam` or a `sting` is big because it is rare: a second one in a reel takes the weight from both. `buzzer`, `scratch` and
+  `cash_register` are jokes, and fall flat unless the footage makes the joke too.
 - `pan` on a sound follows the picture: -1 is left, 0 (left out) the middle, 1 right, and
   `[from, to]` moves it over its whole length. A whip or a car that crosses the frame goes the
   way the picture moves; a small detail sits to its side of the frame at about 0.3 to 0.5.
