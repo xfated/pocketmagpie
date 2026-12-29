@@ -31,8 +31,9 @@ opposite. Read it before you plan, and again when a stretch doesn't hold. Use wh
 - **A new part of the song deserves a change you can feel.** Often the distance, the speed or how full the picture is does it, inside the same world. Another
   place or light is a bigger step: keep it for the biggest change.
 - **Break your own pattern once.** When viewers have learnt the rhythm, a surprise wakes them: a stop, a much longer look, a silence.
-- **Let the song step back once.** A breath, a wave or a laugh heard almost alone before the lift makes the lift larger. Only when the clips have that sound and the
-  user hasn't asked for the song alone. Lower the song for it: cutting the song itself needs the user's yes.
+- **Let the song step back.** A breath, a wave or a laugh heard almost alone before the lift makes the lift larger, and so can a moment of silence. Each further time it
+  surprises less. When the user asked for the song alone, leave the clips' sound out. Turning the song down, also to silence, is yours to choose: only cutting a piece out
+  of the song needs the user's yes.
 
 ## From one shot to the next
 

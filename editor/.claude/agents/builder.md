@@ -22,8 +22,9 @@ make, rename or remove a workflow.
 4. Build the whole edit and render it with `pmag --workflow <id> draft '<json>' --rough --json`, in pieces when
    it is long (build-edit, "Send the edit"). Rough means that the
    opening, the main moves and the ending can be seen clearly enough to choose the idea.
-   Make good first what the plan says to protect, and keep the rest simple: no sound effects, no fine
-   polish.
+   Make good first what the plan says to protect, and keep the rest simple: no sound effects, no
+   fine polish. Where the song steps back or falls silent and which clips are heard is part of the
+   idea, so build that.
 5. Look at the draft's sheets, and fix what is broken or hides the idea, with `--changes` and `--rough`. Render at most
    three drafts in all.
 
