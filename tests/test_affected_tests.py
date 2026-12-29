@@ -118,7 +118,7 @@ FILES = {
     "data/list/one.json": "1",
     "tools/run.sh": "1",
     "data/at_import.txt": "1",
-    "data/at_import/one.txt": "1",
+    "pocketmagpie/at_import/one.txt": "1",
     "pocketmagpie/kit.py": "WHO = 1\n\n\ndef fill(name):\n    return name\n",
     "pocketmagpie/pack.py": "from pocketmagpie import kit\n\nkit.fill(__name__)\n"
     "print(kit.WHO)\n\n\ndef use_pack():\n    pass\n",
@@ -251,9 +251,10 @@ CASES = [
     ({"tests/conftest.py": "a = 1\n"}, EVERY),
     ({"pyproject.toml": "[a]\n"}, EVERY),
     ({"data/at_import.txt": "2"}, EVERY),
-    ({"data/at_import/two.txt": "1"}, EVERY),
-    ({"data/at_import/one.txt": None}, EVERY),
-    ({"data/at_import/one.txt": "2"}, set()),
+    ({"pocketmagpie/at_import/two.txt": "1"}, EVERY),
+    ({"pocketmagpie/at_import/one.txt": None}, EVERY),
+    ({"pocketmagpie/at_import/one.txt": "2"}, {"python"}),
+    ({"editor/new.md": "1"}, set()),
     ({"pocketmagpie/kit.py": FILES["pocketmagpie/kit.py"] + "\n"}, {"python"}),
     (
         {"pocketmagpie/kit.py": FILES["pocketmagpie/kit.py"].replace("= 1", "= 2")},
@@ -309,7 +310,8 @@ def recorded():
             "pocketmagpie/render.py::helper",
             "pocketmagpie/kit.py::fill",
             "file data/at_import.txt",
-            "folder data/at_import",
+            "folder pocketmagpie/at_import",
+            "folder editor",
             "file pocketmagpie/boot.py",
         },
     )

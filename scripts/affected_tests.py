@@ -320,6 +320,10 @@ def folders_of(path: str) -> list[str]:
     return [str(folder) for folder in Path(path).parents]
 
 
+def in_program(folder: str) -> bool:
+    return Path(folder).parts[:1] == ("pocketmagpie",)
+
+
 def compare(commit: str, head: str, at_import: set[str]) -> Changed:
     before, after = files_at(commit), files_at(head)
     paths = {
@@ -337,15 +341,13 @@ def compare(commit: str, head: str, at_import: set[str]) -> Changed:
         if f"file {path}" in at_import and not path.endswith(".py"):
             raise EveryTest(f"{path} changed, which is read at import")
         changed.folders_around.update(
-            folder
-            for folder in folders_of(path)
-            if Path(folder).parts[:1] == ("pocketmagpie",)
+            folder for folder in folders_of(path) if in_program(folder)
         )
         changed.python |= path.endswith(".py") or path.startswith("pocketmagpie/")
         if path.endswith(".py") or (path in before) == (path in after):
             continue
         for folder in folders_of(path):
-            if f"folder {folder}" in at_import:
+            if in_program(folder) and f"folder {folder}" in at_import:
                 raise EveryTest(f"{path} came or went in a folder listed at import")
             changed.listed_folders.add(folder)
             if folder in kept_folders:
