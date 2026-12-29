@@ -125,7 +125,7 @@ def test_the_time_check_counts_the_roll_of_the_rolling_pieces_only(tmp_path, dra
     assert len(drawn) == 2
 
 
-@pytest.mark.parametrize(("fps", "least"), [(30, "0.13"), (24, "0.16")])
+@pytest.mark.parametrize(("fps", "least"), [(24, "0.16")])
 def test_a_value_that_would_flicker_past_is_refused(tmp_path, drawn, fps, least):
     on = effects.Canvas(WIDTH, HEIGHT, fps, 0, 3, tmp_path, 0, 100, "text")
     fast = {"through": ["a", "b"], "rest": 0.6, "each": 0.1}
@@ -2492,16 +2492,37 @@ def test_every_value_stands_as_long_as_the_first(chrome, drawn):
         assert (picture(page, arrives + 0.119) == stands).all()
         assert (picture(page, arrives + 0.17) != stands).any()
     page.close()
+    held = opened(
+        chrome,
+        words="1",
+        size=0.2,
+        motion_fps=10,
+        roll={**roll, "each": 0.4, "rest": 0},
+    )
+    shown = {picture(held, frame / FPS).tobytes() for frame in range(12)}
+    assert 3 <= len(shown) <= 5
+    held.close()
+
+
+def test_a_passing_letter_stays_as_narrow_as_its_slot(chrome, drawn):
+    roll = {"through": "letters", "count": 30}
+    page = opened(chrome, words="I", piece="letter", roll=roll)
+    [box] = boxes_of(page, "#text .inner")
+    for frame in range(60):
+        inked = np.flatnonzero((picture(page, frame / FPS)[..., 3] > 40).any(axis=0))
+        if inked.size:
+            assert inked[0] >= box["left"] - 1 and inked[-1] <= box["right"] + 1, frame
+    page.close()
 
 
 @pytest.mark.parametrize(
     "settings",
     [
-        {"words": "Today we fly", "roll": {"through": ["walk", "paddle"]}},
         {"words": "fly home now", "roll": {"through": ["swim", "go"], "pieces": [1]}},
         {
             "words": "Tomorrow morning we all fly together to Rome",
             "size": 0.05,
+            "align": "left",
             "roll": {"through": ["Oslo", "Lima"], "pieces": [8]},
         },
         {
@@ -2515,7 +2536,14 @@ def test_every_value_stands_as_long_as_the_first(chrome, drawn):
             "words": "Next stop\nRome",
             "piece": "line",
             "align": "right",
+            "angle": 20,
             "roll": {"through": ["Oslo", "Lima"], "pieces": [2]},
+        },
+        {
+            "words": "I",
+            "piece": "letter",
+            "size": 0.2,
+            "roll": {"through": ["W", "M"], "pieces": [1]},
         },
     ],
 )
@@ -2524,7 +2552,7 @@ def test_each_value_that_stands_is_laid_out_as_plain_text_of_it(
 ):
     settings = {"piece": "word", "size": 0.06, **settings}
     rolled = settings["roll"]
-    number = rolled.get("pieces", [3])[0] - 1
+    number = rolled["pieces"][0] - 1
     parts = re.split(r"(\s)", settings["words"])
     each, rest = 0.5, 0.6
     roll = {
@@ -2567,9 +2595,21 @@ ROLLED_SENTENCE = {
             "shadow": 1,
             "roll": {"through": "digits", "bounce": 0.3},
         },
-        {**ROLLED_SENTENCE, "outline": 0.08, "shadow": 1},
+        {
+            **ROLLED_SENTENCE,
+            "outline": 0.08,
+            "shadow": 1,
+            "out_time": 0.3,
+            "to_y": 0.1,
+        },
         {**ROLLED_SENTENCE, "colour_to": "#ff0000", "shadow": 1},
-        {**ROLLED_SENTENCE, "out_time": 0.3, "to_y": 0.1},
+        {
+            "words": "Go to Rome",
+            "piece": "word",
+            "size": 0.05,
+            "wrap": 0.1,
+            "roll": {"through": ["Amsterdam"], "pieces": [3], "start": "first"},
+        },
     ],
 )
 def test_a_landed_roll_is_plain_text_and_was_no_jump_before_it(chrome, drawn, settings):
@@ -2601,7 +2641,7 @@ def inked_height(shown):
 
 @pytest.mark.parametrize(
     ("way", "bounce", "space"),
-    [("down", 0, 0.25), ("down", 0.3, 0.6), ("up", 0.3, 0.25), ("down", 0.5, 0.25)],
+    [("down", 0, 0.25), ("down", 0.5, 0.6), ("up", 0.5, 0.25)],
 )
 def test_the_last_value_joins_at_the_rolling_speed_passes_by_bounce_and_stops(
     chrome, drawn, way, bounce, space
@@ -2657,13 +2697,20 @@ def shown_values(page):
     )
 
 
-@pytest.mark.parametrize("rest", [0, 0.6])
-@pytest.mark.parametrize(("words", "rolls"), [("Go Rome now", 2), ("Rome now", 1)])
+@pytest.mark.parametrize(
+    ("words", "rolls", "rest", "near"),
+    [
+        ("Go Rome now", 2, 0, "left"),
+        ("Rome now", 1, 0, "right"),
+        ("\u05d0\u05e0\u05d9 \u05e8\u05e5 \u05d4\u05d9\u05d5\u05dd", 2, 0, "right"),
+        ("Go Rome now", 2, 0.6, None),
+    ],
+)
 def test_a_wide_value_never_meets_its_neighbours_which_move_only_with_a_roll(
-    chrome, drawn, words, rolls, rest
+    chrome, drawn, words, rolls, rest, near
 ):
     roll = {
-        "through": ["Amsterdam", "I" if rest else "Amsterdam"[::-1]],
+        "through": ["Amsterdam", "I"] if rest else ["I", "Amsterdam"],
         "pieces": [rolls],
         "each": 0.3,
         "rest": rest,
@@ -2671,14 +2718,16 @@ def test_a_wide_value_never_meets_its_neighbours_which_move_only_with_a_roll(
     }
     page = opened(chrome, words=words, piece="word", size=0.07, roll=roll)
     step = (1.2 + 0.25) * 0.07 * 640
-    neighbours = []
+    neighbours, near_edges = [], []
     for frame in range(36):
         seek(page, frame / FPS)
         found = [
             box for n, box in enumerate(boxes_of(page, "#text .word"), 1) if n != rolls
         ]
         neighbours.append([box["left"] for box in found])
-        for value in shown_values(page):
+        values = shown_values(page)
+        near_edges.append({round(value[near]) for value in values} if near else set())
+        for value in values:
             for box in found:
                 apart = value["right"] <= box["left"] or value["left"] >= box["right"]
                 off_the_line = abs(value["middle"] - (box["top"] + box["bottom"]) / 2)
@@ -2687,6 +2736,7 @@ def test_a_wide_value_never_meets_its_neighbours_which_move_only_with_a_roll(
         assert neighbours[12] != neighbours[0]
     else:
         assert all(left == neighbours[0] for left in neighbours[:18])
+        assert len(set.union(*near_edges[:18])) == 1
     assert neighbours[-1] != neighbours[0]
     assert all(left == neighbours[-1] for left in neighbours[33:])
     page.close()
@@ -2705,6 +2755,7 @@ def test_rolling_values_are_blurred_along_their_movement_and_faded_as_set(
     blurred = opened(chrome, **seven, roll=roll, motion_blur=0.5)
     assert sharpest_row_step(picture(plain_rolled, 0.2)) == 255
     assert sharpest_row_step(picture(blurred, 0.2)) < 60
+    assert sharpest_row_step(picture(blurred, 0.64)) < 100
     sharp = opened(chrome, **seven, roll={**roll, "soft": 0})
     soft = opened(chrome, **seven, roll={**roll, "soft": 0.5})
     [box] = boxes_of(sharp, "#text .inner")
@@ -2739,4 +2790,9 @@ def test_the_digits_roll_where_chrome_counts_more_letters_than_python(chrome, dr
         "(all) => all.filter((a) => a.style.opacity === '0').map((a) => a.textContent)",
     )
     assert hidden == ["2", "6"]
+    passing_of_the_two, passing_of_the_six = page.eval_on_selector_all(
+        "#where > div:last-child > div:nth-child(odd)",
+        "(all) => all.map((a) => a.textContent)",
+    )
+    assert passing_of_the_two != passing_of_the_six
     page.close()

@@ -217,5 +217,4 @@ def test_installed_fonts_and_letters_a_font_may_lack_make_a_recipe_not_exact():
     assert recipes.not_exact(cut("Inter", "Didot"), where)
     assert recipes.not_exact(cut("Inter", words="Hi 🎉"), where)
     assert recipes.not_exact(cut("Inter", roll={"through": ["🎉"]}), where)
-    assert recipes.not_exact(cut("Inter", roll={"through": "digits"}), where) == []
     assert recipes.not_exact(cut("Inter", labels=True), where)

@@ -8,6 +8,7 @@ const RISE_PART = 0.4;
    words beside it, and one that arrives is within its own line. Chosen on rendered stills. */
 const CLEAR_OF_THE_LINE = 0.65;
 const WITHIN_THE_LINE = 0.2;
+const WIDTH_CHANGE_STEPS = 1 - CLEAR_OF_THE_LINE;
 
 const clamped = (value) => Math.min(Math.max(value, 0), 1);
 const cubicInOut = (p) => p < 0.5 ? 4 * p * p * p : 1 - Math.pow(2 - 2 * p, 3) / 2;
@@ -99,9 +100,9 @@ function onOneRow(word, other) {
 }
 
 const wordsOnItsRow = (piece) => [...lineOf(piece).querySelectorAll(".word")].filter((word) => onOneRow(word, piece));
-const sharesItsLine = (piece) => S.piece === "word" && wordsOnItsRow(piece).length > 1;
-const startsItsLine = (piece) => wordsOnItsRow(piece)[0] === piece;
-const roomIsOnTheRight = (piece) => (lineOf(piece).dir === "rtl") === startsItsLine(piece);
+const sharesItsRow = (piece) => S.piece === "word" && wordsOnItsRow(piece).length > 1;
+const startsItsRow = (piece) => wordsOnItsRow(piece)[0] === piece;
+const roomIsOnTheRight = (piece) => (lineOf(piece).dir === "rtl") === startsItsRow(piece);
 const roomBesideTheWord = S.piece === "word"
   && rolling.some((n) => lineOf(pieces[n]).querySelectorAll(".word").length > 1);
 
@@ -111,6 +112,8 @@ function wordsThatStartAWrappedRow(line) {
 }
 
 const heldBreaks = [];
+const aWordOverflowsTheWrap = () => [...text.querySelectorAll(".word")]
+  .some((word) => word.offsetWidth > S.wrap * W);
 
 function holdTheLineBreaks() {
   heldBreaks.splice(0).forEach((held) => held.remove());
@@ -118,18 +121,20 @@ function holdTheLineBreaks() {
   text.style.whiteSpace = "";
   where.style.maxWidth = S.wrap * W + "px";
   where.style.minWidth = "";
+  where.style.width = "";
   const starts = lines.flatMap(wordsThatStartAWrappedRow);
   if (starts.length > 0) { where.style.minWidth = where.getBoundingClientRect().width + "px"; }
   for (const word of starts) {
     heldBreaks.push(word.parentElement.insertBefore(document.createElement("br"), word));
   }
+  if (aWordOverflowsTheWrap()) { where.style.width = where.getBoundingClientRect().width + "px"; }
   text.style.whiteSpace = "nowrap";
   where.style.maxWidth = "none";
 }
 
 function shareOfRoomOnTheLeft(piece) {
   if (S.piece === "letter") { return 0.5; }
-  if (sharesItsLine(piece)) { return roomIsOnTheRight(piece) ? 0 : 1; }
+  if (sharesItsRow(piece)) { return roomIsOnTheRight(piece) ? 0 : 1; }
   return { left: 0, middle: 0.5, right: 1 }[S.align];
 }
 
@@ -160,8 +165,8 @@ function widthThatFollows({ widths, since, steps }, own) {
   const strip = stepsMovedAt(since, steps);
   const leaving = Math.min(Math.floor(strip), stops.length - 2);
   const [from, to] = [stops[leaving], stops[leaving + 1]];
-  const opensFirst = to > from ? 0 : CLEAR_OF_THE_LINE;
-  const share = clamped((strip - leaving - opensFirst) / (1 - CLEAR_OF_THE_LINE));
+  const startsAt = to > from ? 0 : CLEAR_OF_THE_LINE;
+  const share = clamped((strip - leaving - startsAt) / WIDTH_CHANGE_STEPS);
   return from + (to - from) * smoothstep(share);
 }
 
@@ -170,11 +175,11 @@ function widthUntilItLands({ widest, since, steps }, own) {
 }
 
 function makeRoom(roll) {
-  if (!sharesItsLine(roll.piece)) { return; }
+  if (!sharesItsRow(roll.piece)) { return; }
   const own = roll.piece.getBoundingClientRect().width;
   const room = rolled.rest > 0 ? widthThatFollows(roll, own) : widthUntilItLands(roll, own);
   const side = roomIsOnTheRight(roll.piece) ? "marginRight" : "marginLeft";
-  roll.piece.style[side] = room === own ? "" : room - own + "px";
+  roll.piece.style[side] = room - own + "px";
 }
 
 function otherRows(box) {
@@ -192,16 +197,17 @@ function windowOf(box, step, rows, past) {
   return { top: rows.above ? Math.max(top, box.top) : top, bottom: rows.below ? Math.min(bottom, box.bottom) : bottom };
 }
 
-/* Towards another line the window only opens once the value is nearly there, not to show
-   over that line. */
 function openedWindow({ top, bottom }, rows, share, place, step) {
   const reach = rolled.soft * fontSize + inkRoom + shadowReach;
-  const opening = (otherLine, side) => {
+  const openingClearOfOtherLines = (otherLine, side) => {
     if (!otherLine) { return reach * cubicOut(share); }
     const beyond = Math.max(0, side * downwards * place * step);
     return Math.max(0, reach * clamped(1 - Math.abs(place) / WITHIN_THE_LINE) - beyond);
   };
-  return { top: top - opening(rows.above, -1), bottom: bottom + opening(rows.below, 1) };
+  return {
+    top: top - openingClearOfOtherLines(rows.above, -1),
+    bottom: bottom + openingClearOfOtherLines(rows.below, 1),
+  };
 }
 
 function slotFor(edges, box, halfWidth) {
@@ -216,12 +222,16 @@ function slotFor(edges, box, halfWidth) {
   return { slot, left, top: edges.top, width: 2 * halfWidth, height: edges.bottom - edges.top };
 }
 
+function narrowingToTheSlot(valueWidth, slotWidth) {
+  return canRoll && valueWidth > slotWidth ? ` scaleX(${slotWidth / valueWidth})` : "";
+}
+
 function putInSlot({ slot, left, top }, value, box, share, down) {
   slot.appendChild(value);
   const own = value.getBoundingClientRect();
   value.style.left = box.left + (box.width - own.width) * share - left + "px";
   value.style.top = box.top + (box.height - own.height) / 2 - top + "px";
-  value.style.transform = `translate(0px, ${down}px)`;
+  value.style.transform = `translate(0px, ${down}px)` + narrowingToTheSlot(own.width, box.width);
 }
 
 function blurTheStrip(name, { slot, width, height }, movement) {
