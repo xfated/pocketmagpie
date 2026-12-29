@@ -350,7 +350,7 @@ def _bands_under_voices(mix: Mix) -> list[BandUnderVoice]:
         for voice in voices:
             song = mix.layers[voice].asked.song
             seconds = _shared_mix_seconds(layer, mix.layers[voice])
-            if song != layer.asked.song and seconds >= mix.beat:
+            if song != layer.asked.song and seconds > mix.beat / 2:
                 shared[song] = shared.get(song, 0) + seconds
         if not shared:
             continue
@@ -362,7 +362,7 @@ def _bands_under_voices(mix: Mix) -> list[BandUnderVoice]:
             for voice in voices
             if mix.layers[voice].asked.song == under
             and voice not in group.voices
-            and _shared_mix_seconds(layer, mix.layers[voice]) >= mix.beat
+            and _shared_mix_seconds(layer, mix.layers[voice]) > mix.beat / 2
         )
     return [
         group
