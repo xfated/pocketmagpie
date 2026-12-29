@@ -5,13 +5,14 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "0 3 * * 1" # Weekly, to hear about new vulnerabilities.
+    # 3 AM in Singapore. It runs all tests, and tells of new vulnerabilities.
+    - cron: "0 19 * * *"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }} # No push waits for the daily run.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -44,20 +45,39 @@ jobs:
       - name: Run the pre-commit hooks on every file
         run: uv run --no-sync pre-commit run --all-files
 
-  # They take about 15 minutes, so no pull request waits for them. While they run on main, GitHub keeps
-  # only the newest waiting run, which covers every merge up to then.
-  tests:
+  # All parts and save-uses have to read the same uses, so one job picks them.
+  last-uses:
     if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      key: ${{ steps.find.outputs.cache-matched-key }}
+    steps:
+      - id: find
+        if: github.event_name != 'schedule' # The daily run runs all tests.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/uses.json
+          key: test-uses-
+          restore-keys: test-uses-
+          lookup-only: true
+
+  # All of them take about an hour of one computer, so no pull request waits for them. After a merge only
+  # those that the change can affect run: scripts/affected_tests.py says which. While they run on main,
+  # GitHub keeps only the newest waiting run, which covers every merge up to then.
+  tests:
+    needs: last-uses
     runs-on: ubuntu-latest
     timeout-minutes: 25 # Longer than time_budget() in tests/conftest.py, plus the setup steps.
     strategy:
       fail-fast: false
       matrix:
-        part: [1/2, 2/2]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # The change is compared with the last green commit.
       - name: Warm up Chrome while the other steps run
         # On a fresh runner the first start of Chrome often takes 8-17 s, and later ones under 1 s.
         run: google-chrome --headless=new --disable-gpu --dump-dom about:blank > /dev/null 2>&1 &
@@ -70,9 +90,66 @@ jobs:
         run: uv sync --locked
       - name: Install ffmpeg and exiftool for the media tests
         run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg libimage-exiftool-perl
-      - run: uv run --no-sync pytest -q -n auto --timeout=60 --durations=10
+      - name: Fetch what each test used at the last green commit
+        # A part that ran all tests while the others left some out would leave tests in no part.
+        if: needs.last-uses.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/uses.json
+          key: ${{ needs.last-uses.outputs.key }}
+          fail-on-cache-miss: true
+      - name: List the tests that the change can't affect
+        run: uv run --no-sync python -m scripts.affected_tests skip "$RUNNER_TEMP/uses.json" > "$RUNNER_TEMP/skipped-tests"
+      # pytest ends with 5 when no test is left.
+      - run: uv run --no-sync python -m pytest -q -p scripts.record_uses -n auto --timeout=60 --durations=10 || [ $? = 5 -a -s "$PMAG_SKIP_TESTS" ]
         env:
-          PMAG_TEST_PART: ${{ matrix.part }}
+          PMAG_TEST_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          PMAG_SKIP_TESTS: ${{ runner.temp }}/skipped-tests
+          PMAG_TEST_USES: ${{ runner.temp }}/recorded
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recorded-${{ matrix.part }}
+          path: ${{ runner.temp }}/recorded
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
+
+  # GitHub's cache, not an artifact: a pull request can't write main's cache. When the daily run fails, an
+  # empty file is saved: it makes every later run run all tests, until one passes, so that a fault which
+  # only the daily run found keeps main red.
+  save-uses:
+    needs: [last-uses, tests]
+    if: ${{ !cancelled() && (needs.tests.result == 'success' || github.event_name == 'schedule' && needs.tests.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Forget what each test used
+        if: needs.tests.result == 'failure'
+        run: touch "$RUNNER_TEMP/uses.json"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.tests.result == 'success'
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # The change is compared with the last green commit.
+      - name: Fetch what each test used at the last green commit
+        if: needs.tests.result == 'success' && needs.last-uses.outputs.key != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/uses.json
+          key: ${{ needs.last-uses.outputs.key }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.tests.result == 'success'
+        with:
+          pattern: recorded-*
+          path: ${{ runner.temp }}/recorded
+      - name: Join them with what the tests that ran used
+        if: needs.tests.result == 'success'
+        run: python3 -m scripts.affected_tests join "$RUNNER_TEMP/uses.json" "$RUNNER_TEMP/recorded"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/uses.json
+          key: test-uses-${{ github.run_id }}-${{ github.run_attempt }}
 
   effect-speed:
     if: github.event_name == 'pull_request'
@@ -97,15 +174,16 @@ jobs:
   # The check that main requires. GitHub counts a skipped required check as passed, so this
   # job always runs and fails unless every other job meant for the event succeeded.
   test:
-    needs: [checks, tests, effect-speed]
+    needs: [checks, tests, save-uses, effect-speed]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: test "$CHECKS $TESTS $EFFECT_SPEED" = "success $EXPECTED_TESTS $EXPECTED_EFFECT_SPEED"
+      - run: test "$CHECKS $TESTS $SAVE_USES $EFFECT_SPEED" = "success $EXPECTED_TESTS $EXPECTED_TESTS $EXPECTED_EFFECT_SPEED"
         env:
           CHECKS: ${{ needs.checks.result }}
           TESTS: ${{ needs.tests.result }}
+          SAVE_USES: ${{ needs.save-uses.result }}
           EFFECT_SPEED: ${{ needs.effect-speed.result }}
           EXPECTED_TESTS: ${{ github.event_name == 'pull_request' && 'skipped' || 'success' }}
           EXPECTED_EFFECT_SPEED: ${{ github.event_name == 'pull_request' && 'success' || 'skipped' }}

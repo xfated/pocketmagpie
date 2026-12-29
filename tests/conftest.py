@@ -39,7 +39,7 @@ def time_budget() -> int:
 
     registries = (EFFECTS, TRANSITIONS, MATTES, MOVES, KINDS)
     # GitHub's computers took 724 to 1196 s for all tests on 24 December 2026, and one was
-    # stopped at 1254 s. Each of the two in ci.yml runs half of them.
+    # stopped at 1254 s. Each of the six in ci.yml runs a sixth of them.
     return 30 + 6 * (len(command_tree().commands) + sum(map(len, registries)))
 
 
@@ -80,7 +80,13 @@ def pytest_collection_modifyitems(items) -> None:
     """`-k` would match parts of names."""
     if only := os.environ.get("PMAG_ONLY_TESTS", "").split():
         items[:] = [item for item in items if item.nodeid.split("[")[0] in only]
+    items[:] = without_skipped(items, os.environ.get("PMAG_SKIP_TESTS"))
     items[:] = in_part(items, os.environ.get("PMAG_TEST_PART", "1/1"))
+
+
+def without_skipped(items: list, ids_file: str | None) -> list:
+    skipped = set(Path(ids_file).read_text().splitlines()) if ids_file else set()
+    return [item for item in items if item.nodeid not in skipped]
 
 
 def in_part(items: list, part: str) -> list:
