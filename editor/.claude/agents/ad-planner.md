@@ -69,13 +69,16 @@ a clean split, a window or a plain ground is stronger.
 - **One family of layers.** Two or three that return and grow look like one hand. A new trick each time looks like a demo.
 - **Loud needs quiet.** A layer that lands, a foot that strikes or a ground that changes does so on one of the `hits`, and a hit is only as
   big as the calm before it, so plan that too.
-- **Sound is a choice, not a carpet.** Say what this film is heard as, and why, and give each big moment a sound that belongs to what is seen.
-  The song through to the end is one answer. Others: it stops for a beat or two before the biggest picture, or for good, and the hush makes
-  people look up; a clip’s own sound alone, such as footsteps, a laugh, cheering or water, puts them there; one spoken line lies over a calm
-  picture. Silence has to look meant: hold the picture, and let the first sound after it belong to something seen. Would a line make the film
-  stronger? Then ask it in your report, and plan the film so that it works without. Before you count on a clip’s sound, run
-  `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words. Where a sound’s `seen` is false it is
-  probably something else, and `wind_noise` is wind on the microphone. The brief’s song plays; how much of it is yours to choose.
+- **Sound is a choice, not a carpet.** Say what this film is heard as, and why, and give each big moment a sound that belongs to what is seen. The
+  song through to the end is one answer. Others: it stops for a beat or two before the biggest picture, or for good, and the hush makes people look
+  up; a clip’s own sound alone, such as footsteps, a laugh, cheering or water, puts them there; one spoken line lies over a calm picture. Silence has
+  to look meant: hold the picture, and let the first sound after it belong to something seen. Would a line make the film stronger? Then ask it in your
+  report, and plan the film so that it works without. Before you count on a clip’s sound, run `pmag sound-timeline <clip> --json`: it names the kinds
+  of sound and their seconds, not the words. Where a sound’s `seen` is false it is probably something else, and `wind_noise` is wind on the
+  microphone. Voices, laughter and applause can come from people out of view, so there an empty picture proves nothing. Strangers heard and never seen
+  pull a viewer out of the picture, most of all where the song stops, so prefer sound that belongs to what is seen. A laugh of their own behind the
+  camera can still belong. In a crowd `pmag sound-timeline` may name only `speech` and miss the thing you see: then its sound is unsure, so say so in
+  the plan, for the user to listen. The brief’s song plays; how much of it is yours to choose.
 - **Nothing loose.** A ragged edge, an empty frame while pieces build up, a grid of tiny pictures that look alike or a shot that only fills time says that
   nobody cared, and one is enough.
 - **End on the picture they'll remember**, simple and strong, with the idea complete. It stays a moment, until the video ends.

@@ -160,6 +160,9 @@ run `pmag vet --json` until `left` is 0.
 - Every shot the chosen pitch gave a `sound` has it in the edit, with the song lowered (`mix`), unless the
   user agreed to drop it. You can't listen: ask the user how it sounds. A sound that `to_fix` doesn't name
   is only neither lost nor far too loud. Whether it feels right is the user's call.
+- No strangers out of view talk over a heard shot, most of all where the song is low or silent
+  (`pmag sound-timeline <clip> --min-confidence 0.1 --json`; what helps is in build-edit, `clip-sound.md`).
+  Voices that belong to the moment can stay.
 - Where the plan has silence, `mix` has it too, and no sound effect fills it.
 - Every J and L cut (`sound_before`, `sound_after` in `pmag build --json`): the song is low
   while the sound is heard without its picture, no line in `pmag captions` starts or

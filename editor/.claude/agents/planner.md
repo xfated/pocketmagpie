@@ -54,8 +54,12 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 - Before you plan that a clip is heard, run `pmag sound-timeline <clip> --json`: it names the kinds of sound
   and their seconds, not the words. Its `seen` says whether that sound is right: true is safe, false is
   probably another sound, so don't build on it, and null means it isn't known: look at stills for what makes
-  it (a car ride is often heard as a train or rain). Voices, laughter and applause can come from people out
-  of view, so there an empty picture proves nothing. `wind_noise` is wind on the microphone.
+  it (a car ride is often heard as a train or rain). Voices, laughter and applause can come from people out of
+  view, so there an empty picture proves nothing. Strangers heard and never seen pull a viewer out of the
+  picture, most of all where the song stops, so prefer sound that belongs to what is seen. A laugh of their
+  own behind the camera can still belong. In a crowd `pmag sound-timeline` may name only `speech` and miss the
+  thing you see: then its sound is unsure, so say so in the plan, for the user to listen. `wind_noise` is wind
+  on the microphone.
 - Plan a spoken line only when you know its words: from a clip, the user's own recording or, where there is
   one, a generated voice, which says only what they wrote or approved. A line that is missing is a question in
   your report, and the video works without it.
