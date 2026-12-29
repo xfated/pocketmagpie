@@ -53,7 +53,7 @@ def _refuse_growing_pieces(settings: dict[str, Any]) -> None:
     moving = [
         name
         for name, unused in ARRIVING_UNSAVED.items()
-        if name != "seed" and settings.get(name, unused) != unused
+        if name not in ("piece", "seed") and settings.get(name, unused) != unused
     ]
     if moving:
         named = ", ".join(moving)
@@ -148,7 +148,8 @@ def text(
         Field(
             description="The words grow until one letter covers the frame, so the "
             "picture inside them fills it. ease, way, from and to shape the growth. "
-            "Not with piece, gap, times, order, delay, motion_blur or roll."
+            "Not with gap, times, order, delay, motion_blur or roll. piece lays "
+            "the letters out as in a matte before it with that piece."
         ),
     ] = False,
     piece: Annotated[Piece, Field(description="What arrives as one.")] = "all",

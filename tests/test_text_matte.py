@@ -51,8 +51,7 @@ ONE_BY_ONE = {"words": "GO GO", "piece": "word", "gap": 0.2}
 @pytest.mark.parametrize(
     ("setting", "says"),
     [
-        ({"grow": True, **ROLLING}, "grow can't be used with piece, roll. Fix:"),
-        ({"grow": True, "piece": "letter"}, "grow can't be used with piece"),
+        ({"grow": True, **ROLLING}, "grow can't be used with roll. Fix:"),
         ({"grow": True, "gap": 0.1}, "grow can't be used with gap"),
         ({"grow": True, "times": [0.1]}, "grow can't be used with times"),
         ({"grow": True, "order": "random"}, "grow can't be used with order"),
@@ -237,6 +236,13 @@ def test_a_text_matte_is_the_same_shape_on_every_frame(library, monkeypatch):
     frames = checks.decode(["-filter_complex", graph])[..., 0]
     assert (frames == frames[0]).all()
     assert (frames[0][:, :HALF] == 255).all() and (frames[0][:, HALF:] == 0).all()
+
+
+def test_grown_words_can_be_laid_out_letter_by_letter(library, monkeypatch):
+    stand_in_words(monkeypatch, ONE_LETTER)
+    [(page, *_)] = pages_drawn(monkeypatch, library, grow=True, piece="letter")
+    assert page["piece"] == "letter"
+    assert mattes.check("text", {**LOVE, "grow": True, "piece": "letter"})["grow"]
 
 
 @pytest.mark.parametrize(
