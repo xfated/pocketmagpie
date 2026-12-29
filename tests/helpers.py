@@ -312,7 +312,7 @@ def stand_in_layer(drawn):
     return draw
 
 
-def stand_in_words(monkeypatch, *letters):
+def stand_in_words(monkeypatch, *letters, last_from_frame=0):
     def draw(work, fps, engine):
         page = (work / "index.html").read_text()
         wide, high, length = (
@@ -320,10 +320,12 @@ def stand_in_words(monkeypatch, *letters):
             for name in ["width", "height", "duration"]
         )
         look = [f"color=c=black@0.0:s={wide:.0f}x{high:.0f}:r={fps}", "format=yuva444p"]
+        appears = [0] * (len(letters) - 1) + [last_from_frame]
         look += [
             f"drawbox=x={round(x * wide)}:y={round(y * high)}:w={round(w * wide)}"
             f":h={round(h * high)}:color=white@1:t=fill:replace=1"
-            for x, y, w, h in letters
+            f":enable='gte(n,{first})'"
+            for (x, y, w, h), first in zip(letters, appears, strict=False)
         ]
         frames = round(length * float(fps))
         source = ["-f", "lavfi", "-i", ",".join(look), "-frames:v", frames]

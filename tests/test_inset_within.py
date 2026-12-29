@@ -2,7 +2,7 @@ import json
 
 import numpy as np
 import pytest
-from helpers import fails, pmag
+from helpers import fails, pmag, stand_in_words
 from test_inset_outline import rendered
 from test_insets import (
     GREEN,
@@ -80,6 +80,24 @@ def test_both_mattes_keep_their_time_in_an_inset_that_runs_over_a_cut(folder):
     apart = green(rendered(one_shot)) != over_a_cut
     assert apart.sum(axis=(1, 2)).max() < encoder_noise
     assert over_a_cut[20].sum() > encoder_noise
+
+
+def test_words_of_a_text_matte_that_arrive_later_keep_their_time_over_a_cut(
+    folder, drawn, monkeypatch
+):
+    stand_in_words(
+        monkeypatch, (0.1, 0.3, 0.3, 0.4), (0.6, 0.3, 0.3, 0.4), last_from_frame=12
+    )
+    words = {"words": "I I", "font": "Helvetica", "size": 0.3}
+    moving = inset(
+        matte={"matte": "text", "settings": words | {"piece": "word", "gap": 0.4}}
+    )
+    over_a_cut = green(rendered(shots(moving)))
+    one_shot = shots(moving) | {"clips": [{"clip": RED, "in": 1, "until": 1.1}]}
+    encoder_noise = 100
+    apart = green(rendered(one_shot)) != over_a_cut
+    assert apart.sum(axis=(1, 2)).max() < encoder_noise
+    assert over_a_cut[22].sum() - over_a_cut[14].sum() > encoder_noise
 
 
 @pytest.mark.parametrize(

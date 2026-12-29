@@ -45,6 +45,9 @@ changes inside the picture or by its light. Whatever leads is seen in most of th
   and small figures count as people.
 - **The song is the ground, not the boss.** Picture and song agree where it comes in, stops, lifts and ends. Between these the pictures may
   keep a rhythm of their own. A quiet passage is a gift.
+- **What is heard is a choice in each part.** The song carries energy, a clip's own sound makes a moment feel real, and silence right before or after the peak makes people look up.
+  Spoken words belong where they say what the pictures can't. The song from start to end can be right too. Silence works when something was heard before it and the picture holds
+  its breath with it, or it seems like a fault.
 
 The form, the look and the material are the film, not a finish that is added to it. They come before the choice of shots.
 
@@ -60,6 +63,13 @@ The form, the look and the material are the film, not a finish that is added to 
 - Look for events, not views: what changes, who is in it, where they look, which way things move, when the action starts and is
   done. Note pairs: the same person, place, shape, gesture or direction at another distance, time or light.
 - Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything.
+- Before you plan that a clip is heard, run `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words. Its `seen` says whether that sound is
+  right: true is safe, false is probably another sound, so don't build on it, and null means it isn't known: look at stills for what makes it (a car ride is often heard as a train or
+  rain). Voices, laughter and applause can come from people out of view, so there an empty picture proves nothing. Strangers heard and never seen pull a viewer out of the picture, most
+  of all where the song stops, so prefer sound that belongs to what is seen. A laugh of their own behind the camera can still belong. In a crowd `pmag sound-timeline` may name only
+  `speech` and miss the thing you see: then its sound is unsure, so say so in the plan, for the user to listen. `wind_noise` is wind on the microphone.
+- Plan a spoken line only when you know its words: from a clip, the user's own recording or, where there is one, a generated voice, which says only what they wrote or approved. A
+  line that is missing is a question in your report, and the video works without it.
 - If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or
   as `follow` in the brief says. With `scenes` or `exactly`, its order of scenes tells the agreed story.
 
@@ -106,9 +116,9 @@ darker in one direction. A material of light moves across a part of the picture,
 
 Second by second in plain words, so exact that someone who can't ask you anything builds what you see: what is on screen, which part
 of which clip (seconds in the clip), what happens in the picture, and how it turns into the next shot. Say where words are, if
-the pictures need any, and how they come and go. Lyrics go on screen only when the user asks. Say which sounds of the clips are heard,
-and where a sound comes before its picture. Describe the light and colour that the shots will share, or each part's when the film
-changes its light on purpose: the darks, the bright parts, skin and the strongest colour. Name the shots furthest from it, and say what the look is for.
+the pictures need any, and how they come and go. Lyrics go on screen only when the user asks. Say what is heard in each part and why, and where a sound comes before its picture.
+Describe the light and colour that the shots will share, or each part's when the film changes its light on purpose: the darks, the bright parts, skin and the strongest colour. Name
+the shots furthest from it, and say what the look is for.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the opening, the strongest
 moment and the last picture, with their times. The fourth is the film in one sentence, as it tells the agreed story: what opens and what answers, or what mood builds and settles, with the times. The fifth says if it is a music video or a short film, names the visual idea that returns with the times of each return, and what is different at the end. The sixth is the form: every rush and every rest in order, with its start, its end and how many
@@ -120,14 +130,14 @@ Give times with at most two decimals.
 
 Only when it is written, read `pmag taste list --json`, `pmag effect-choice list --json` and every page of `pmag reference parts --json`, with
 the sheets of the parts whose `about` could suit these clips. Follow a note with `video_types` only when this video is of that kind. Plan
-no effect that they dislike, and one that is `sometimes` only where its `condition` holds. Their likes sharpen this film, they don't
+no effect that they dislike, and one that is `sometimes` only as its `condition` says. Their likes sharpen this film, they don't
 replace it.
 
 Then read the plan as a stranger with a thumb over the screen: what stops me in the first two seconds, where would I leave, where would I say "how did they do that?", and what would I tell a friend about it? Change what fails. Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so that the quotes hold.
 
-- Run only `pmag highlights`, `pmag frames`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`,
-  `pmag effect-choice list` and `pmag plan save`. Read only the pictures they name and `craft.md`.
-- Keep to the brief: its length, its people, and what to avoid.
+- Run only `pmag highlights`, `pmag frames`, `pmag sound-timeline <clip>`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`, `pmag effect-choice list` and
+  `pmag plan save`. Read only the pictures they name and `craft.md`.
+- Keep to the brief: its length, its people, what they said about sound, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, its goal, the film in one sentence, any part of the agreed story that no clip shows, its form with the number of pictures, and the two or three moments you care most about. If the song has
-  `no_lyrics`, add what it says. Nothing else.
+  `no_lyrics`, add what it says. Add your question about a spoken line, if there is one. Nothing else.

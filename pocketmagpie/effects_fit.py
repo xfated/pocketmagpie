@@ -220,7 +220,7 @@ ONE_INSTANT = 0.001
 LONGEST_UNMEASURED_END: Seconds = 1
 ROUNDED_TIME: Seconds = 0.01
 INDEX = f"{effect_recipes.EFFECTS_SKILL}/effects-index.json"
-ONLY_WHERE = "Use it only where the condition holds."
+ONLY_WHERE = "Use it only as the condition says."
 MAKE_ANEW = (
     "An idea to make anew for this video, with its own shapes, clips and timing. "
     "Never paste saved settings."
