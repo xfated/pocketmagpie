@@ -649,6 +649,7 @@ class Brief(State):
     from_reference: str = ""
     follow: Follow | None = None
     director: Director = Director.story_first
+    story: str = ""
     paths: int = Field(default=0, ge=0, le=MOST_PATHS)
     one_pass: bool = False
     actor: str | None = None

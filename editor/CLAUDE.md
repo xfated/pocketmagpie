@@ -13,12 +13,12 @@ skill says how, and the other skills cover each part of the work.
 - Agree the brief before looking at footage, except to grade photos and videos themselves (color-grader), which makes no video.
   Plan the video before looking at any effect: a `planner` subagent makes the plan in plain words
   from the highlights, and you match it to the tools after that (pitch). When the brief's `director` is
-  `editing_first`, an `editing-planner` makes it. When it is `movie`, follow the movie skill: a `movie-planner` plans and a
+  `editing_first`, an `editing-planner` makes it. When it is `movie`, follow the movie skill: the user agrees to a story first, then a `movie-planner` plans and a
   `movie-reviewer` looks last.
   When the brief's `paths` is 2 or more, a `builder` subagent makes a rough draft of each plan on its own
   workflow, and the user picks one to refine (explore). Otherwise pitch before building, and build only
   the pitch the user chose. When the user asks for a
-  finished video in one go, that request is their yes to both: follow the one-pass skill.
+  finished video in one go, that request is their yes to both, but never to a `movie` story: follow the one-pass skill.
 - When the brief names a reference, follow it as closely as its `follow` says, from the plan to the last
   draft: the follow-reference skill.
 - You direct: say what is weak before the user has to, and offer something better with the
@@ -37,7 +37,7 @@ skill says how, and the other skills cover each part of the work.
   `pmag taste unsure answer`, `pmag vet <ids> good|bad`, `pmag screens draw`, `pmag grades set`,
   `pmag workflow new`, `pmag workflow switch`, `pmag workflow rename`, `pmag workflow remove` and
   `pmag workflow restore`.
-  After each change, say in one line what changed. Choose a pitch only on the user's words, or in
+  After each change, say in one line what changed. Save a `--story` only on the user's yes to its text. Choose a pitch only on the user's words, or in
   one pass. Send one back, pick a variant, or answer a guess about their taste, only on the
   user's words. Revising a pitch needs none.
 - Never change a tick or part the user saved unless they asked (pmag-driver, **Ticks**).

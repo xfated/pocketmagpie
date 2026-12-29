@@ -32,7 +32,8 @@ already said:
 
 Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with
 `--director story_first`, `--director editing_first` or `--director movie`. The first two have no default: ask again for every new project.
-The director of an earlier video stays saved, so always save it for a new one, also when it is story first.
+With `movie`, say that you will offer up to three stories once you have seen the clips, and agree on one before you build (the movie skill's story.md).
+The director of an earlier video stays saved, so always save it for a new one, also when it is story first. So does its story: empty it with `--story ""`.
 
 ## 2. An inspiration video
 

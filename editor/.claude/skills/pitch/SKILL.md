@@ -18,7 +18,7 @@ list holds, so the plan is made by someone who hasn't seen it.
   it with `pmag set song.start=<s> length=<s>`: the planner gets beats, changes and words in seconds
   of the video.
 - Start one `planner` subagent for each pitch, or one `editing-planner` when the brief's `director` is
-  `editing_first`, or one `movie-planner` when it is `movie` (read the movie skill first). What this kit says about the planner holds for all three. It reads `pmag highlights --json`: a picture of
+  `editing_first`, or one `movie-planner` when it is `movie` (read the movie skill first: the user agrees to a story before the planner starts). What this kit says about the planner holds for all three. It reads `pmag highlights --json`: a picture of
   each clip, the notes and moments, what the video model saw, the song and the brief. It leaves
   out the clips the user unticked (pmag-driver, **Ticks**). With many clips it keeps the ticked
   ones, then those with a saved moment, then, after `pmag analyse`, up to `highlights.rough_clips`

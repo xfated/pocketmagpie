@@ -14,6 +14,7 @@ from pocketmagpie.assemble import (
     load_revision,
 )
 from pocketmagpie.effects import Use, magpie
+from pocketmagpie.notes import require_agreed_story
 from pocketmagpie.presets import check_formats, presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import clips
@@ -555,6 +556,7 @@ def apply_recipe(folder: Folder, target: str, dry_run: bool) -> Applied:
         steps = _step_states(found, needs_song, True, unchanged)
         return result.model_copy(update={"steps": steps})
 
+    require_agreed_story(folder)
     before = _before_the_recipe(folder, name)
     prepared = pipeline.prepare(
         folder, partial(_place_song, needs_song=needs_song, kept=kept)

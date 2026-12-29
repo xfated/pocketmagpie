@@ -41,7 +41,7 @@ from pocketmagpie.machines import (
     pieces_made,
     turn_at_rendering,
 )
-from pocketmagpie.notes import clip_notes
+from pocketmagpie.notes import clip_notes, require_agreed_story
 from pocketmagpie.presets import check_formats, presets, with_vibe
 from pocketmagpie.project import (
     ProjectSettings,
@@ -270,6 +270,7 @@ def make_reel(
     song: Path | None,
     changes: dict[str, Any],
 ) -> Rendered:
+    require_agreed_story(folder)
     scanned, shots = prepare(
         folder, partial(take, source=song, name=None) if song else None
     )

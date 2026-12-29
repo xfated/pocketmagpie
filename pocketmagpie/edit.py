@@ -65,6 +65,7 @@ from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed, check_key_order
 from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moments import moment_sources
+from pocketmagpie.notes import require_agreed_story
 from pocketmagpie.picks import PickGaps, pick_gaps
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
@@ -888,6 +889,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         )
         if dry_run:
             return built
+        require_agreed_story(folder)
         changes: dict[str, Any] = {"song": {"start": heard.start, "delay": heard.delay}}
         if plan.clips is not None:
             changes["length"] = length
@@ -2189,6 +2191,7 @@ def revise(
     command: str,
     change: Callable[[Revision], dict[str, Any]],
 ) -> Revision:
+    require_agreed_story(folder)
     with locked(assemble_step(folder).lock):
         old = load_revision(folder)
         if not same_cut(old.settings, project_settings(folder)):
@@ -2632,6 +2635,7 @@ def look(folder: Folder, preset: str | None, strength: float | None) -> Revision
 
 
 def _set(folder: Folder, changes: dict[str, Any], command: str) -> Revision:
+    require_agreed_story(folder)
     old = load_revision(folder)
     return set_settings(folder, changes, command)[1] or old
 

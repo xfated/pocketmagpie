@@ -28,12 +28,14 @@ from pocketmagpie.effects import Use
 from pocketmagpie.effects.base import KeyedColour
 from pocketmagpie.framing import Crop, Subject, main_subject
 from pocketmagpie.insets import Inset, InsetBox
+from pocketmagpie.notes import set_brief
 from pocketmagpie.pitches import Pitch, Pitches, StoryShot
 from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.song import Bar, Beats, Song, load_song, song_path, song_step
 from pocketmagpie.songs import known_beats
 from pocketmagpie.state import (
+    Director,
     State,
     UserError,
     activities,
@@ -1812,6 +1814,21 @@ def variant(folder, *args):
         "--second-does",
         "slow",
     )
+
+
+def test_a_short_film_is_edited_only_while_its_story_is_agreed(folder):
+    before = now(folder)
+    set_brief(folder, {"director": Director.movie})
+    refused = pmag("edit swap", 2, "d1")
+    assert refused.exit_code == 1
+    assert "pmag brief set --story" in refused.stderr
+    assert "pmag brief set --story" in pmag("edit hero", "d1").stderr
+    assert "pmag brief set --story" in pmag("assemble").stderr
+    assert now(folder) == before
+    assert pmag("set", "length=8").exit_code == 0
+    before = now(folder)
+    set_brief(folder, {"story": "The road home. Two friends find the sea."})
+    assert edit(folder, "swap", 2, "d1").revision == before.revision + 1
 
 
 def test_a_variant_compares_two_rendered_drafts_of_one_pitch(folder):

@@ -14,7 +14,8 @@ How many paths there are is the user's choice for each project, and is asked wit
 
 ## 1. One plan for each path
 
-- The brief is confirmed, the clips are studied, and the song, length and format are set.
+- The brief is confirmed, the clips are studied, and the song, length and format are set. When its `director` is `movie`, the user has agreed to
+  the story too (the movie skill's story.md).
 - Start one `planner`, or `editing-planner` when the brief's `director` is `editing_first`, or `movie-planner` when it is `movie`, for each path, one after the other (pitch, section 1). Each path can follow an
   inspiration video more or less closely: tell the planner how closely its own does.
 
@@ -28,6 +29,8 @@ waiting for an answer.
   `workflow.id` is what goes after `--workflow`.
 - Where the paths follow the inspiration video differently, save it on each workflow:
   `pmag --workflow <id> brief set --follow <feel, scenes or exactly>`.
+- Where the paths tell different stories (the movie skill's story.md), save each on its own workflow too, also the one you are on:
+  `pmag --workflow <id> brief set --story "..."`.
 - Start one `builder` for each path, all in one message, so that they work side by side. Each message
   holds the workflow's id, the plan's id and the user's own words, and nothing about the other
   paths. When there is little memory, start them one after the other.

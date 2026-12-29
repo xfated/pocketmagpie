@@ -7,7 +7,8 @@ description: How to direct a whole video alone and improve it until it holds. Us
 
 The user gives a brief, a vibe and a song, and sees nothing until the video is good. Their
 request is the yes to the brief and to your choice of pitch. The other skills still say how to
-do each step; this one says what changes:
+do each step; this one says what changes. One thing stays theirs: when the brief's `director` is `movie`, they agree to the story before you
+plan or build (the movie skill's story.md). Say so in your first message, go on to study the clips, then offer the stories and wait for their yes.
 
 - Where another skill asks the user to choose, choose yourself and say so when you show the
   video. Make no variants.
@@ -19,13 +20,15 @@ do each step; this one says what changes:
 
 ## 1. The brief, with one stop at most
 
+The story of a `movie` comes later and is a stop of its own.
+
 - Ask the starter questions (brief, section 1) that their message doesn't answer, once, together
   with anything below that you must ask. Someone who asked for one video has answered the second.
 - Write it from their message, take only the length, formats and song from the settings (no saved
   vibe, pacing, look or taste note), and save it with
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
   Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
-  their message doesn't support, with `""` (`--paths 0 --director story_first`).
+  their message doesn't support, with `""` (`--paths 0 --director story_first --story ""`).
 - Send one message with the brief and each thing you assumed, and go on in the same turn.
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
   said can't both be done. When you ask about the song, offer 3 (suggest-songs).
