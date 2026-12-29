@@ -22,11 +22,11 @@ Start only when the user asks, or says yes to your offer.
    what they said as one new note with `pmag taste add "<what they said>" --kind <kind>
    --topic <topic> --source "said in the chat" --replaces <id> --replaces <id>`.
 5. **A note under the wrong topic**: `pmag taste edit <id> --topic <topic>`.
-6. **A note about one particular effect or transition** that they like or don't want: turn it into a choice
-   with `pmag effect-choice like <name>`, `dislike <name>` or `sometimes <name> --condition "<when>"`
+6. **A note about effects, transitions or text animations**, also in general: turn it into choices
+   with `pmag effect-choice like <name>`, `dislike <name>` or `sometimes <name> --condition "<when or how>"`
    (taste), with `--video-type` when the note has `video_types`. One that isn't in the effects skill needs
-   `--own-name` and a general `--guide` when they like it (taste). Then `pmag taste remove <id>`. A sentence about
-   effects in general stays a note, and so does what else the note says: add that part with `--replaces <id>`.
+   `--own-name` and a general `--guide` when they like it (taste). Then `pmag taste remove <id>`. What names no
+   effect stays a note: add that part with `--replaces <id>` instead of removing.
 7. A note that looks out of date, or about one video only, is a question for the user too. Never remove a
    note because it seems unimportant.
 
