@@ -5,7 +5,13 @@ import numpy as np
 import pytest
 import test_transitions
 from contracts.checks import keyed_colours, keyed_numbers
-from helpers import build_two_shots, ffmpeg, pmag, save_fake_cutouts
+from helpers import (
+    build_two_shots,
+    ffmpeg,
+    frames_in,
+    pmag,
+    save_fake_cutouts,
+)
 from test_reel_frames import assert_drawn_as_in_the_draft, held_cells
 
 from pocketmagpie import effects, render
@@ -631,7 +637,86 @@ def test_a_look_at_the_start_draws_only_the_parts_it_shows(folder, monkeypatch):
     assert len(list(cache.glob("*.mp4"))) == 3
 
 
-def test_stills_of_a_shot_in_parts_are_the_drafts(folder, monkeypatch):
-    build(folder, monkeypatch, uses=[use("echo"), use("grain", amount=0.5)])
+LATE = 38
+OVER_ECHOES = {
+    "two": [use("echo"), use("echo", gap=0.05, count=2)],
+    "after a step": [use("step", 0.2, 1.0, rate=6), use("echo", 1.0, 1.6)],
+}
 
-    assert_drawn_as_in_the_draft(folder, [20, 25, 40, 47])
+
+def draw_every_still_on_its_own(monkeypatch):
+    monkeypatch.setattr(render, "FRAMES_THAT_TAKE_AS_LONG_AS_A_STILL", 0)
+
+
+def still_of(folder, frame):
+    cut = load_revision(folder)
+    return render.reel_frames(folder, cut, "reels_vertical", [frame])[frame]
+
+
+@pytest.mark.parametrize("name", OVER_ECHOES)
+def test_stills_of_a_shot_in_parts_are_the_drafts(folder, monkeypatch, name):
+    grain = use("grain", amount=0.5)
+    build(folder, monkeypatch, uses=[*OVER_ECHOES[name], grain])
+
+    assert_drawn_as_in_the_draft(folder, [20, 25, LATE, 47])
+    draw_every_still_on_its_own(monkeypatch)
+    assert_drawn_as_in_the_draft(folder, [25, 28, 34, LATE, 47])
+    for frame in (28, LATE):
+        assert_drawn_as_in_the_draft(folder, [frame])
+
+
+def test_a_picture_under_an_echo_draws_only_a_short_run_up(folder, monkeypatch):
+    build(folder, monkeypatch, uses=[use("echo", gap=0.1, count=4)])
+    both = render.reel_frames(
+        folder, load_revision(folder), "reels_vertical", [25, LATE]
+    )
+    assert both[25].video == both[LATE].video
+    draw_every_still_on_its_own(monkeypatch)
+
+    still = still_of(folder, LATE)
+
+    assert frames_in(still.video) == still.frame + 1 < 16
+
+
+def pixels_of_still(folder, frame):
+    still = still_of(folder, frame)
+    return pictures([still.video]).reshape(frames_in(still.video), -1)[still.frame]
+
+
+@pytest.mark.parametrize(
+    "part_frames", [WHOLE, FRAMES_OF_A_PART], ids=["short shot", "shot in parts"]
+)
+def test_a_grainy_picture_under_an_echo_is_exactly_the_shots(
+    folder, monkeypatch, part_frames
+):
+    cut_into(monkeypatch, part_frames)
+    build(folder, monkeypatch, uses=[use("echo"), use("grain", amount=0.5)])
+    drawn_from_the_start = pixels_of_still(folder, LATE)
+
+    draw_every_still_on_its_own(monkeypatch)
+
+    assert np.array_equal(pixels_of_still(folder, LATE), drawn_from_the_start)
+
+
+def test_a_collage_that_draws_nothing_in_a_shot_leaves_its_file_as_it_was(
+    folder, monkeypatch
+):
+    def second_shot(collages):
+        shots = [{"clip": "c001", "in": 0.4, "until": 0.5}]
+        shots += [{"clip": "c002", "in": 0.5, "until": 1.1}]
+        flat = use("flat", 0.6, 1.0, colour="#ff0000")
+        build(
+            folder,
+            monkeypatch,
+            shots=shots,
+            uses=[flat],
+            square=False,
+            collages=collages,
+        )
+        return drawn_segments(folder)[1].name
+
+    over = {"from": 0, "to": 0.8, "columns": 2, "rows": 2, "background": None}
+    over["cells"] = [cell("c002", 1, 0) | {"until": 0.4}]
+
+    assert second_shot([over]) == second_shot([])
+    assert second_shot([over | {"background": "#00ff00"}]) != second_shot([])

@@ -25,6 +25,7 @@ from pocketmagpie.effects.base import (
     looped_still,
     on_reel_time,
     shown_frames,
+    stating_its_size_for_the_memory_count,
 )
 from pocketmagpie.effects.gate import Rounding
 from pocketmagpie.framing import Box as Subject
@@ -436,7 +437,7 @@ def _movie(
 ) -> list[str]:
     converted = [
         f"{colour.movie_filter(made)},{colour.FROM_709},{RGB}",
-        f"crop={size[0]}:{size[1]}:0:0",
+        stating_its_size_for_the_memory_count(*size),
     ]
     if not is_picture:
         return [*converted, trimmed_to_shown(on)]
