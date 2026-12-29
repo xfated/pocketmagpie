@@ -125,16 +125,15 @@ def test_the_time_check_counts_the_roll_of_the_rolling_pieces_only(tmp_path, dra
     assert len(drawn) == 2
 
 
-@pytest.mark.parametrize(("fps", "least"), [(24, "0.16")])
-def test_a_value_that_would_flicker_past_is_refused(tmp_path, drawn, fps, least):
-    on = effects.Canvas(WIDTH, HEIGHT, fps, 0, 3, tmp_path, 0, 100, "text")
+def test_a_value_that_would_flicker_past_is_refused(tmp_path, drawn):
+    on = effects.Canvas(WIDTH, HEIGHT, 24, 0, 3, tmp_path, 0, 100, "text")
     fast = {"through": ["a", "b"], "rest": 0.6, "each": 0.1}
-    for each in (0.1, float(least) - 0.01):
-        with pytest.raises(UserError, match=f"flicker.*each at least {least} s"):
+    for each in (0.1, 0.15):
+        with pytest.raises(UserError, match=r"flicker.*each at least 0\.16 s"):
             make(on, roll={**fast, "each": each})
-    make(on, roll={**fast, "each": float(least)})
+    make(on, roll={**fast, "each": 0.16})
     with pytest.raises(UserError, match=r"flicker.*each at least 0\.32 s"):
-        make(on, roll={**fast, "each": float(least)}, motion_fps=12)
+        make(on, roll={**fast, "each": 0.16}, motion_fps=12)
     make(on, roll={**fast, "through": ["a"], "start": "first"})
 
 
@@ -2504,21 +2503,28 @@ def test_every_value_stands_as_long_as_the_first(chrome, drawn):
     held.close()
 
 
-def test_a_passing_letter_stays_as_narrow_as_its_slot(chrome, drawn):
+@pytest.mark.parametrize("spacing", [0, -0.3, 0.4])
+def test_a_passing_letter_stays_as_narrow_as_its_slot(chrome, drawn, spacing):
     roll = {"through": "letters", "count": 30}
-    page = opened(chrome, words="I", piece="letter", roll=roll)
+    page = opened(chrome, words="I", piece="letter", spacing=spacing, roll=roll)
     [box] = boxes_of(page, "#text .inner")
-    for frame in range(60):
+    gap = page.evaluate(
+        "parseFloat(getComputedStyle(document.querySelector('#text .inner'))"
+        ".letterSpacing) || 0"
+    )
+    for frame in range(0, 60, 4):
         inked = np.flatnonzero((picture(page, frame / FPS)[..., 3] > 40).any(axis=0))
-        if inked.size:
-            assert inked[0] >= box["left"] - 1 and inked[-1] <= box["right"] + 1, frame
+        if frame:
+            assert inked.size, frame
+            assert inked[0] >= box["left"] - 1, frame
+            assert inked[-1] <= box["right"] - gap + 1, frame
     page.close()
 
 
 @pytest.mark.parametrize(
     "settings",
     [
-        {"words": "fly home now", "roll": {"through": ["swim", "go"], "pieces": [1]}},
+        {"words": "fly home now", "roll": {"through": ["swim", "I"], "pieces": [1]}},
         {
             "words": "Tomorrow morning we all fly together to Rome",
             "size": 0.05,
