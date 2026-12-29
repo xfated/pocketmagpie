@@ -9,7 +9,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import cache
-from itertools import islice
+from itertools import batched
 from math import ceil, floor
 from pathlib import Path
 from typing import Any, Literal, NamedTuple
@@ -73,7 +73,7 @@ ALONG_VERSION = 3
 ALONG_EDGE = 1280
 ALONG_REACHES = (1 / 128, 1 / 160, 1 / 256)
 ALONG_LEAST_FIT = 0.4
-PICTURES_A_THREAD = 4
+PICTURES_A_THREAD_SO_A_LONG_CLIP_IS_NEVER_ALL_IN_MEMORY = 4
 # Lower follows noise in the colours, so the edge trembles: ten cut-outs from real clips changed
 # a tenth more from frame to frame at 1e-5.
 ALONG_FLAT_AREAS = 4e-4
@@ -759,8 +759,8 @@ def _follow_the_picture(
     threads = processors_of_this_machine()
     kept: list[Packed | None] = []
     with ThreadPoolExecutor(threads) as pool:
-        # A few at a time, so that the pictures of a long clip are never all in memory.
-        while some := list(islice(pictures, threads * PICTURES_A_THREAD)):
+        few = threads * PICTURES_A_THREAD_SO_A_LONG_CLIP_IS_NEVER_ALL_IN_MEMORY
+        for some in batched(pictures, few):
             kept += pool.map(followed, some)
     _write_mattes(along_path, kept, (size[1], size[0]), rough.fps, rough.start)
 

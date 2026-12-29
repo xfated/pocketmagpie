@@ -398,13 +398,13 @@ def test_a_collage_across_two_parts_is_drawn_as_in_the_whole_shot(
     assert_parts_draw_what_the_whole_shot_draws(folder, monkeypatch)
 
 
-def between_transitions(length=0.2, until=2.1):
+def between_transitions(length=0.2):
     first = {"transition": "mix", "length": 0.2}
     second = {"transition": "mix", "length": length}
     return [
         {"clip": "c002", "in": 0.1, "until": 0.3, "then": first},
-        {"clip": "c001", "in": 0.4, "until": until, "then": second},
-        {"clip": "c002", "in": 0.5, "until": until + 0.5},
+        {"clip": "c001", "in": 0.4, "until": 2.1, "then": second},
+        {"clip": "c002", "in": 0.5, "until": 2.6},
     ]
 
 

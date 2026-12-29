@@ -765,7 +765,7 @@ class _Piece(NamedTuple):
     frames: int
     skip: int
     run_up: int = 0
-    of_shot: range | None = None
+    whole_shot: range | None = None
 
 
 class _ReelPlan(NamedTuple):
@@ -783,11 +783,14 @@ class _ReelPlan(NamedTuple):
         return _Piece(self.borders[number] + skip, shown, skip)
 
     def pieces_of_shot(self, number: int) -> list[_Piece]:
-        first, shown, skip, *_ = self.shot_span(number)
-        if not self.is_cut(number):
+        span = self.shot_span(number)
+        first, shown = span.first, span.frames
+        if not self.is_drawn_in_parts(number):
             return [
-                _Piece(first + done, frames, skip + done)
-                for done, frames in _pieces_of_shot(shown, self.in_pieces(number))
+                _Piece(first + done, frames, span.skip + done)
+                for done, frames in _pieces_of_shot(
+                    shown, self.has_reversed_footage(number)
+                )
             ]
         shortest_last = FRAMES_OF_A_PART // 2
         grid = range(FRAMES_OF_A_PART, shown - shortest_last + 1, FRAMES_OF_A_PART)
@@ -800,30 +803,31 @@ class _ReelPlan(NamedTuple):
             _Piece(
                 first + start,
                 stop - start,
-                skip + start,
+                span.skip + start,
                 first + start - begun[start],
                 range(first, first + shown),
             )
             for start, stop in pairwise([*begun, shown])
         ]
 
-    def is_cut(self, number: int) -> bool:
-        first, shown, *_ = self.shot_span(number)
+    def is_drawn_in_parts(self, number: int) -> bool:
+        span = self.shot_span(number)
         return (
             not self.shoot.final
-            and 2 * shown >= 3 * FRAMES_OF_A_PART
-            and not self.in_pieces(number)
+            and 2 * span.frames >= 3 * FRAMES_OF_A_PART
+            and not self.has_reversed_footage(number)
             and not self.shoot.cut.clips[number].steady
             and not self.reads_finished_shots()
-            and not _inset_slowed_as_it_is_drawn(self.shoot.layers, first, shown)
+            and not _inset_slowed_as_it_is_drawn(
+                self.shoot.layers, span.first, span.frames
+            )
         )
 
     def begins_drawing_at(self, number: int, frame: int) -> int | None:
         fps = self.shoot.style.fps
         shot_first = self.shot_span(number).first
         in_drawing_order = sorted(
-            self.shoot.uses,
-            key=lambda use: not use.settings.get("under_insets", False),
+            self.shoot.uses, key=lambda use: not _is_under_insets(use)
         )
         begins = frame
         for use in reversed(in_drawing_order):
@@ -845,10 +849,10 @@ class _ReelPlan(NamedTuple):
                 return True
         return False
 
-    def in_pieces(self, number: int) -> bool:
-        first, shown, *_ = self.shot_span(number)
+    def has_reversed_footage(self, number: int) -> bool:
+        span = self.shot_span(number)
         return self.shoot.cut.clips[number].reverse or _reversed_inset_over(
-            self.shoot.layers, first, shown
+            self.shoot.layers, span.first, span.frames
         )
 
     def piece(self, number: int, piece: _Piece) -> transitions.Finished:
@@ -1283,7 +1287,7 @@ def _stills_of_piece(
 ) -> dict[int, Still]:
     shoot = reel_plan.shoot
     video = None
-    if reel_plan.in_pieces(number):
+    if reel_plan.has_reversed_footage(number):
         video = shoot.shot(number, *piece, make=make)
     elif shared_with_drafts:
         video = _whole_piece(reel_plan, number, piece, len(wanted), make)
@@ -1306,7 +1310,7 @@ def _stills_of_piece(
                 frame - warm_up,
                 warm_up + 1,
                 skip,
-                of_shot=piece.of_shot,
+                whole_shot=piece.whole_shot,
                 make=make,
             )
             found[frame] = Still(video, warm_up)
@@ -1657,8 +1661,8 @@ def _inset_slowed_as_it_is_drawn(
     )
 
 
-def _pieces_of_shot(frames: int, in_pieces: bool) -> list[tuple[int, int]]:
-    step = REVERSED_PIECE_FRAMES if in_pieces else max(1, frames)
+def _pieces_of_shot(frames: int, has_reversed_footage: bool) -> list[tuple[int, int]]:
+    step = REVERSED_PIECE_FRAMES if has_reversed_footage else max(1, frames)
     return [(done, min(step, frames - done)) for done in range(0, frames, step)]
 
 
@@ -2180,6 +2184,10 @@ def _shows_in(use: effects.Use, piece: range, fps: float) -> bool:
     return bool(effects.overlap(covered, piece))
 
 
+def _is_under_insets(use: effects.Use) -> bool:
+    return bool(use.settings.get("under_insets", False))
+
+
 class Drawn(NamedTuple):
     under_insets: Sequence[str] = ()
     over_all: Sequence[str] = ()
@@ -2538,18 +2546,19 @@ class Shoot:
         frames: int,
         matte_of: Callable[[SoftObject], str] | None = None,
         plate_of: Callable[..., str] | None = None,
-        of_shot: range | None = None,
+        whole_shot: range | None = None,
     ) -> tuple[Drawn, dict[str, int | str]]:
         width, height = self.size
         fps = self.style.fps
         piece = range(first, first + frames)
         uses = [use for use in self.uses if _shows_in(use, piece, fps)]
         gathered = self._collages(first, frames, matte_of)
-        into_the_shot = 0 if of_shot is None else first - of_shot.start
-        if of_shot is None:
+        if whole_shot is None:
+            whole_shot_from = None
             begins_at = first if gathered else piece_begins_at(first, fps, uses)
         else:
-            begins_at = self._shot_begins_at(of_shot) + into_the_shot
+            whole_shot_from = self._shot_begins_at(whole_shot)
+            begins_at = whole_shot_from + first - whole_shot.start
         canvases = []
         for number, use in enumerate(uses):
             moved = moved_to_piece(use, first, begins_at, fps)
@@ -2567,14 +2576,14 @@ class Shoot:
                 partial(self._object_in_shot, use),
                 partial(self._scenery, use),
                 plate_of and partial(plate_of, f"effect{number}"),
-                None if of_shot is None else begins_at - into_the_shot,
+                whole_shot_from,
             )
             canvases.append((moved, canvas))
         under_insets, over_all = (
             [
                 effects.filters(use, canvas)
                 for use, canvas in canvases
-                if use.settings.get("under_insets", False) == under
+                if _is_under_insets(use) == under
             ]
             for under in (True, False)
         )
@@ -3139,7 +3148,7 @@ class Shoot:
         frames: int,
         skip: int,
         run_up: int = 0,
-        of_shot: range | None = None,
+        whole_shot: range | None = None,
         make: SegmentMaker | None = None,
     ) -> Path:
         shown = frames
@@ -3152,7 +3161,7 @@ class Shoot:
             self._object_matte, clip, file, playback, (skip, frames), stabilising
         )
         plate_of = partial(self._plate, number, clip, file, playback, (skip, frames))
-        drawn, versions = self._drawn(first, frames, matte_of, plate_of, of_shot)
+        drawn, versions = self._drawn(first, frames, matte_of, plate_of, whole_shot)
         over = compose.placed(self.layers, first, frames)
         versions |= _inset_matte_versions(over) | _zone_versions(
             clip, *(on.layer.inset for on in over)
@@ -3197,7 +3206,7 @@ class Shoot:
                 surround=self._surround(clip),
                 soft=clip.soft,
                 run_up=run_up,
-                into_the_shot=first - of_shot.start if of_shot else 0,
+                into_the_shot=first - whole_shot.start if whole_shot else 0,
             ),
             *self._encode(),
             *("-frames:v", str(shown)),
