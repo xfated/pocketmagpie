@@ -137,13 +137,18 @@ Other things you can ask for:
 
 Claude plans each video in one of four ways. Say which you want, or Claude asks:
 
-| | Story first | Editing first | Short film or music video | Like a great ad |
-|---|---|---|---|---|
-| Starts from | your best shots and what happened | one editing idea, such as places that arrive piece by piece | one visual idea that keeps coming back and grows | one idea that your clips already show, such as two people who always move together |
-| Then | tells a story, with a few big moments and clean cuts between | picks only the shots that suit the idea | sets rushes of quick glimpses against long looks, all in one look of its own | builds each picture around it: a person in front of big words, two moments side by side, a plain ground behind one runner |
-| Joins | mostly clean cuts | nearly all special, each one different, in time with the song | many quick cuts tied together by one material, such as burning light or handwriting, and a few bold moments | few tricks: the pictures themselves are the surprise, and quiet ones make the big ones hit |
-| Good for | memories, people, real moments | showing off a trip with an edit that people watch twice | a catchy video that people watch to the end, even without sound | a race, a sport or a trip that should look big. It has the feel of a great sports or phone ad, and sells nothing |
-| Needs | any clips | clips held still, with clear things in them: windows, boats, towers, people | many different clips. A song with quiet parts and a lift helps | clips in which people or things stand out clearly. A song with strong hits and quiet parts helps |
+- **Story first** tells a story from your best shots and what happened, with a few big moments and mostly clean cuts between. Good for
+  memories, people and real moments. Any clips will do.
+- **Editing first** runs one editing idea through the video, such as places that arrive piece by piece, and picks only the shots that suit it.
+  Nearly every join is special and different, in time with the song. Good for showing off a trip with an edit that people watch twice. It needs
+  clips held still, with clear things in them: windows, boats, towers, people.
+- **Short film or music video** has one visual idea that keeps coming back and grows, and sets rushes of quick glimpses against long looks, all
+  in one look of its own. Many quick cuts are tied together by one material, such as burning light or handwriting, with a few bold moments. Good
+  for a catchy video that people watch to the end, even without sound. It needs many different clips, and a song with quiet parts and a lift helps.
+- **Like a great ad** takes one idea that your clips already show, such as two people who always move together, and builds strong, simple pictures
+  around it: two moments side by side, one runner on a plain background, or several things in one picture, such as a person in front of big words.
+  It has few tricks, and quiet pictures make the big ones hit. Good for a race, a sport or a trip that should look big: it has the feel of a great
+  sports or phone ad, and sells nothing. It needs clips in which people or things stand out clearly, and a song with a strong beat and quiet parts helps.
 
 For a short film or music video, Claude first offers you up to three stories that your clips can show, such as the day as it was, a couple from
 first love to marriage, or a tale everybody knows. You pick one and change it together, and Claude builds only once you both like it.

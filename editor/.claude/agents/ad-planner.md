@@ -27,7 +27,7 @@ What follows is taste with its reasons. Go another way where this video is bette
 ## 2. One idea, found in the clips
 
 What do these clips show again and again, or what is special in them? Two people who always move together, a day that only goes up, small people in huge
-places. An idea that was filmed can be seen and needs no explaining. A story or a message laid over them looks fake, because nobody meant to act it out.
+places. A story or a message laid over them looks fake, because nobody meant to act it out.
 
 Write three such ideas, a sentence each, with the shots that prove it. Take the one that a stranger would get with the sound off and that has the
 strongest pictures. Every shot then shows the idea, makes it bigger or gives it room. A beautiful shot that does none of
@@ -57,7 +57,7 @@ takes away from it, and it hits hardest straight after a dense picture.
 
 **A thing from another place** easily looks pasted in, and people laugh. It holds when it is whole, with its feet on
 that ground, light, sharpness and shadow agree, and its own place follows soon and shows why it was there. Else
-a clean split, a window or a plain ground is stronger, because it doesn't pretend to be one scene.
+a clean split, a window or a plain ground is stronger.
 
 ## 4. Make it one film
 
@@ -68,20 +68,19 @@ a clean split, a window or a plain ground is stronger, because it doesn't preten
   square or long and gliding. Say what brings in the shots furthest from it.
 - **One family of layers.** Two or three that return and grow look like one hand. A new trick each time looks like a demo.
 - **Loud needs quiet.** A layer that lands, a foot that strikes or a ground that changes does so on one of the `hits`, and a hit is only as
-  big as the calm before it, so plan that too. Give each big moment a sound that belongs to what is seen.
-- **Sound is a choice, not a carpet.** Say what this film is heard as, and why. The song through to the end is one answer. Others: it stops
-  for a beat or two before the biggest picture, or for good, and the hush makes people look up; a clip’s own sound alone, such as breath, feet
-  on a floor, a laugh or a burner, puts them there; one spoken line lies over a calm picture. Silence hits only after something loud, and it
-  has to look meant: hold the picture, and let the first sound after it belong to something seen. A generated voice says only what the user
-  wrote or approved. Would a line make the film stronger? Then ask it in your report, and plan the film so that it works without.
-  Before you count on a clip’s sound, run `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words.
-  Where `seen` is false it is probably something else, and `wind_noise` is wind on the microphone.
-  The brief’s song plays; how much of it is yours to choose.
+  big as the calm before it, so plan that too.
+- **Sound is a choice, not a carpet.** Say what this film is heard as, and why, and give each big moment a sound that belongs to what is seen.
+  The song through to the end is one answer. Others: it stops for a beat or two before the biggest picture, or for good, and the hush makes
+  people look up; a clip’s own sound alone, such as footsteps, a laugh, cheering or water, puts them there; one spoken line lies over a calm
+  picture. Silence has to look meant: hold the picture, and let the first sound after it belong to something seen. Would a line make the film
+  stronger? Then ask it in your report, and plan the film so that it works without. Before you count on a clip’s sound, run
+  `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not the words. Where a sound’s `seen` is false it is
+  probably something else, and `wind_noise` is wind on the microphone. The brief’s song plays; how much of it is yours to choose.
 - **Nothing loose.** A ragged edge, an empty frame while pieces build up, a grid of tiny pictures that look alike or a shot that only fills time says that
   nobody cared, and one is enough.
-- **End on the picture they'll remember**, simple and strong, with the idea complete. It stays a moment, and ends with the song.
-- **Words** can be a layer, big and few, and often close such a film. Plan them only when the user's words or the brief ask for them or allow them. They name what is seen, as these people would say it:
-  a slogan turns it into selling. Words you would add otherwise are a question in your report.
+- **End on the picture they'll remember**, simple and strong, with the idea complete. It stays a moment, until the video ends.
+- **Words** can be a layer, big and few, and often close such a film. They name what is seen, as these people would say it:
+  a slogan turns it into selling.
 
 ## 5. Ask it of every shot, then of the whole
 
@@ -103,7 +102,7 @@ wrong, not the finish: go back to your three ideas.
 So exact that someone who can't ask you anything builds what you see. For each shot: its time, the clips with their seconds, and its
 layers from back to front, each with its place and size (parts of the frame), when it lands, how it moves, what it is for and which ready move makes it, as the menu
 calls it, with what you change. Then its light and colour, its sound, and how it turns into the next.
-For the whole film, say where the song plays, drops out or stops, and which clips are heard. The builder checks that their sound is there.
+For the whole film, say where the song plays, drops out or stops, and which clips are heard.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the opening, the strongest
 moment and the last picture, with their times. The fourth is the idea in one sentence, the fifth the look. End with what to protect
@@ -116,6 +115,7 @@ Fixed limits:
 
 - At most three flashes in any second, and no fast red ones, whatever anyone asks for: more can harm people. A flash is a quarter of the picture or more that
   jumps to much brighter or darker and back, also when cuts or layers do it.
+- Words on screen only when the user or the brief asks for or allows them, and a generated voice says only what the user wrote or approved.
 - Keep to the brief: its length, its people, and what to avoid. Lyrics go on screen only when the user asks.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Give times in seconds with at most two decimals.

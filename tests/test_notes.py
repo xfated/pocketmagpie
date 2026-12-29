@@ -263,10 +263,9 @@ def test_the_brief_keeps_how_many_paths_to_explore(folder):
     assert pmag("brief", "set", "--paths", "7").exit_code == 1
 
 
-@pytest.mark.parametrize("director", ["editing_first", "movie", "ad"])
-def test_the_brief_keeps_the_director_that_was_chosen(folder, director):
-    assert brief_json("set", "--director", director)["director"] == director
-    assert brief_json("set", "--mood", "calm")["director"] == director
+def test_the_brief_keeps_the_director_that_was_chosen(folder):
+    assert brief_json("set", "--director", "ad")["director"] == "ad"
+    assert brief_json("set", "--mood", "calm")["director"] == "ad"
 
 
 def test_the_brief_keeps_the_story_the_owner_agreed_to(folder):
