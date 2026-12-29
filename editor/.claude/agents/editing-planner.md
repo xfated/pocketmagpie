@@ -51,7 +51,7 @@ Then go through the clips again for what a join can be made of. Note clip, secon
   train or passers-by;
 - real lines that divide the picture, and openings to look through;
 - a movement that can start something: a hand, a turn, a flame, a door, a passer-by;
-- a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen. Slow drift shows only when you compare the first frame with the last;
+- a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen. A picture that arrives in pieces can rest until the last one lands, and start to move when it is whole. Slow drift shows only when you compare the first frame with the last;
 - what can't be cut into pieces: a close face, or leaves, grass, a crowd or rough water that fill the picture. They can carry
   a hold, or a move of the whole picture.
 
@@ -101,7 +101,8 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
 - **Light is part of the choice.** It carries a flow without a story: from bright to dark, from cool to warm, or a bright picture after a dark one that makes a hit open
   up. Look for it in what was filmed, and let it help decide the order where the pairs leave that open. Neighbours in the same light and colours blur into one, while a
   jump in light, or wide beside close, hits even without an effect. Say for each shot what the
-  eye goes to and whether its light stays as filmed, and name each join where light or colour should jump, because the grading evens out the others. A grade makes the choice visible: it quietens what surrounds the
+  eye goes to and whether its light stays as filmed, and name each join where light or colour should jump, because the grading evens out the others: shots from many places feel like one video
+  when their darks, their warmth and the strength of their colours agree. A grade makes the choice visible: it quietens what surrounds the
   subject, lets lamps glow, deepens a sky that still has detail. Pushed further than the picture can bear, white things, skin and shadows take on a colour and edges glow, and people feel a filter.
   What moves in a held shot, such as water or passers-by, has to stay visible after it.
 - **Time goes to what lives.** Give the long holds to shots with life in them and to the best trick. People leave at a still building that neither lets a hit sink in nor
