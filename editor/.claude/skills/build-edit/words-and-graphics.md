@@ -10,6 +10,10 @@ A search that finds many answers with names by kind and the moods to narrow it b
   titles, and one for captions and small text. `pairs` lists fonts that go together. Another
   style of the same family counts as the same font. Keep them for the whole video and note
   them. Leave a font whose `use` says "only when asked" unless the user asks for that look.
+- Lettering that looks made by a professional is calm: one well-drawn font, a size that leaves space around it, no thick outline, no
+  bounce. Playful letters only where the video or the user asks for them.
+- Words that are meant to sit in the middle sit there in every still, measured on the picture and not judged by eye. A line that comes in word by
+  word stands left of the middle until its last word is there: bring it in whole, or let each word or line stand in the middle by itself.
 - Cursive: one to three words, large, in mixed case. Never all capitals or letter-spaced (it
   breaks the joins), no `piece: letter`, and not for spoken captions.
 - Thin fonts, most cursive ones too, get lost over snow, leaves, rock and other busy or

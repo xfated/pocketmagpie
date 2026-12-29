@@ -77,13 +77,18 @@ Second by second in plain words, so exact that someone who can't ask you anythin
   shot, such as its own lights, edges and passers-by. Name the ready move or moves that make it, as the menu calls them, and what you change in them for this shot. Say what
   lets a stranger see what it is: a grid's lines, a window's edge, the torn rim of paper. A move that
   isn't in the menu is fine when you can say what it is put together from. A plain cut fits between held shots, where the calm
-  lets the next built join stand out, or in a very fast burst. Say which. Several in a
+  lets the next built join stand out, or in a very fast burst. Say which. A whole picture that is only pushed, pulled or faded in
+  is no built join: nothing in the shots is the reason for it. Several in a
   row outside a burst mean that a join is missing.
+- **It opens with a hook and a little context.** Within two seconds something happens that one wants to see through to its end, and it already
+  belongs to the idea. By its end a stranger knows what kind of day or journey this is, from the pictures, the words of the song or
+  words that the user gave. If a few words of theirs would make it clearer, say so in the plan.
 - **A small riddle, then its answer.** Where it can, a join lets a piece of the next shot show up first, so that one wonders for a
   moment, and the eye already rests where the answer comes. What only points and leads nowhere is decoration: leave it out.
 - **A few marks hold the video together:** one to three that suit the idea, such as a blink, a thin line or a colour. They
   come back at some of the joins, on the whole picture, on a part of it or on a single thing, and lead to something each
-  time. Their size and place change, their style doesn't, and they never replace the join's own move. The whole picture
+  time. Their size and place change, their style doesn't, and they never replace the join's own move. A mark that is
+  a colour is one colour that is really in the shot, and it spreads from there. Several at once look busy. The whole picture
   flashes at most three times in any second.
 - **Little happens at once.** Three layers at most, such as the pieces, their edges and a mark. Let the rest follow one after another.
 - **Where both shots move, movement goes on across the join:** what pushes in, turns or crosses in one shot carries on the same way in the next.
