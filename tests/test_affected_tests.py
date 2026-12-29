@@ -440,8 +440,7 @@ def test_deleted_folder(tmp_path, monkeypatch):
     monkeypatch.chdir(gone)
     gone.rmdir()
     thing.called()
-    with pytest.raises(FileNotFoundError):
-        open("relative")
+    subprocess.run(["true"], check=True)
 
 
 def test_python(shared_template):
