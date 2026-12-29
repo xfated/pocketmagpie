@@ -40,7 +40,7 @@ are covered by the automatic checks below.
 | playwright | Testing the UI in the installed Chrome | Microsoft | Apache 2.0; includes Node.js | Browser control |
 | mypy, ruff | Type checks, lint and format | Python, Astral | MIT | Standard tools |
 | pre-commit | Checks before each commit | pre-commit | MIT | Standard tool |
-| actions/checkout, astral-sh/setup-uv | CI setup | GitHub, Astral | MIT | Standard tools |
+| actions/checkout, actions/cache, actions/upload-artifact, actions/download-artifact, astral-sh/setup-uv | CI setup | GitHub, Astral | MIT | Standard tools |
 | **Homebrew** | | | | |
 | ffmpeg-full | Reading and writing video | FFmpeg | GPL; run as a separate program | Media formats |
 | node@24 | Runs the program that draws text, and npm installs it. Keg-only, so it never replaces a Node you have | OpenJS Foundation | MIT; run as a separate program | JavaScript runtime |
@@ -127,7 +127,7 @@ header.
    deprecated or abandoned. Then add it to the table.
 2. **Updating:** Dependabot opens PRs once a month. Read the release notes. Review a major
    version like a new package. It doesn't update uv in CI: pick a version at least 7 days
-   old, and in both jobs of `ci.yml` that set it up, put the version and the checksum for
+   old, and in every job of `ci.yml` that sets it up, put the version and the checksum for
    `uv-x86_64-unknown-linux-gnu.tar.gz` from its release.
 3. **Security fix less than 7 days old:** CI fails and names the package. Add `exclude-newer-package = { NAME = false }`
    under `[tool.uv]`, then run `uv lock --upgrade-package NAME`. Remove the line

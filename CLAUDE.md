@@ -10,8 +10,8 @@ into its skill, not here.
 
 Work side by side: start everything that doesn't wait on something else in one message. That goes for issues, for parts
 of a build that touch different files (each in its own git worktree and branch, merged into the issue's branch before the
-reviews) and for all reviews of a round. Fix the findings of a round together. PocketMagpie's full tests run on GitHub
-after merges, never in a session.
+reviews) and for all reviews of a round. Fix the findings of a round together. PocketMagpie's full tests never run in a
+session: after a merge GitHub runs those that the change can affect, and once a day all of them.
 
 - Never add a spec, design doc or plan to the repo, and never
   open a PR that only changes the spec: edit the Linear page instead. `README.md` is

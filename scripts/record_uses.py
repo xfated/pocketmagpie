@@ -12,7 +12,8 @@ import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 IGNORED = (".venv", ".git", ".pytest_cache", "mutants")
-RECORDER = sys.monitoring.PROFILER_ID
+# Debuggers, coverage and profilers have ids of their own, 0 to 2 and 5.
+RECORDER = 4
 FUNCTION_STARTS = sys.monitoring.events.PY_START
 # It is made once for all tests, because making it takes most of the time of a small test.
 STAYS_CACHED = "command_tree"
@@ -20,6 +21,7 @@ STAYS_CACHED = "command_tree"
 in_progress: list[set[str]] = []
 of_fixtures: dict[str, set[str]] = {}
 of_tests: dict[str, dict[str, Any]] = {}
+while_importing: set[str] = set()
 
 
 def note(use: str) -> None:
@@ -34,11 +36,13 @@ def in_repo(path: object) -> str | None:
     if not full.startswith(f"{REPO}{os.sep}"):
         return None
     inside = os.path.relpath(full, REPO)
-    return None if inside.split(os.sep)[0] in IGNORED else inside
+    parts = inside.split(os.sep)
+    return None if parts[0] in IGNORED or "__pycache__" in parts else inside
 
 
 def note_function(code: CodeType, _offset: int) -> object:
-    if path := in_repo(code.co_filename):
+    named = code.co_filename
+    if not named.startswith("<") and (path := in_repo(named)):
         note(f"{path}::{code.co_qualname}")
     return sys.monitoring.DISABLE
 
@@ -54,6 +58,8 @@ def note_file(event: str, args: tuple[Any, ...]) -> None:
             note(f"folder {path}")
     elif event == "subprocess.Popen":
         note_program(args[1])
+    elif event == "os.fork":
+        note("another python")
 
 
 def note_program(command: Any) -> None:
@@ -62,7 +68,11 @@ def note_program(command: Any) -> None:
     if program.startswith(("python", "pmag", "uv")):
         note("another python")
     for word in words:
-        if len(str(word)) < 500 and (path := in_repo(word)) and (REPO / path).is_file():
+        if (
+            len(str(word)) < 500
+            and (path := in_repo(word))
+            and os.path.isfile(REPO / path)
+        ):
             note(f"beside {path}")
 
 
@@ -96,6 +106,8 @@ def key(fixture: pytest.FixtureDef[Any]) -> str:
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_fixture_setup(fixturedef: pytest.FixtureDef[Any]) -> Iterator[None]:
+    if fixturedef.scope == "function":
+        return (yield)
     with Noting() as found:
         try:
             return (yield)
@@ -123,11 +135,24 @@ def pytest_runtest_protocol(item: pytest.Function) -> Iterator[None]:
             }
 
 
-def pytest_configure() -> None:
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_load_initial_conftests() -> Iterator[None]:
     sys.monitoring.use_tool_id(RECORDER, "record_uses")
     sys.monitoring.register_callback(RECORDER, FUNCTION_STARTS, note_function)
     sys.monitoring.set_events(RECORDER, FUNCTION_STARTS)
     sys.addaudithook(note_file)
+    in_progress.append(while_importing)
+    return (yield)
+
+
+def pytest_collection_finish() -> None:
+    in_progress.clear()
+
+
+# A code object that starts while Python shuts down would call into what is already gone.
+def pytest_unconfigure() -> None:
+    sys.monitoring.set_events(RECORDER, sys.monitoring.events.NO_EVENTS)
+    sys.monitoring.free_tool_id(RECORDER)
 
 
 def pytest_sessionfinish() -> None:
@@ -144,6 +169,7 @@ def pytest_sessionfinish() -> None:
             for test, found in of_tests.items()
         },
         "fixtures": {name: numbered(uses) for name, uses in of_fixtures.items()},
+        "at_import": numbered(while_importing),
     }
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True)
     folder = Path(os.environ["PMAG_TEST_USES"])
