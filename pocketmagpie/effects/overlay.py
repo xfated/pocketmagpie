@@ -140,6 +140,7 @@ def _whole_if_a_tilted_card_moves(settings: Any, fps: float) -> int | None:
 
 
 @effect(
+    version=2,
     run_up=_whole_if_a_tilted_card_moves,
     examples=[
         {"picture": "logo"},
