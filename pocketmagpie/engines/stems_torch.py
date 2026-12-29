@@ -13,7 +13,7 @@ from torch.nn import functional
 
 RATE = 44100
 # pocketmagpie/song_stems.py counts cells of half these windows: change both together.
-WINDOW_SAMPLES = {"kim": 352_800, "spleeter": 524_288}
+WINDOW_SAMPLES = {"kim": 352_800, "spleeter": 524_288, "deepfilter": 352_800}
 FADE_SHARE_OF_WINDOW = 0.1
 
 # Mel-Band RoFormer "Kim": the sizes its weights were trained with. The network is written
@@ -33,6 +33,14 @@ SPLEETER_FFT, SPLEETER_HOP, SPLEETER_FRAMES, SPLEETER_BINS = 4096, 1024, 512, 15
 DOWN_CHANNELS = (16, 32, 64, 128, 256, 512)
 UP_CHANNELS = (256, 128, 64, 32, 16, 1)
 GROWN_CHANNELS = (512, 512, 256, 128, 64, 32)
+
+# DeepFilterNet3: the sizes its weights were trained with. The network is written after
+# DeepFilterNet (Hendrik Schröter, MIT or Apache 2.0 licence).
+DEEPFILTER_RATE = 48000
+DEEPFILTER_FFT, DEEPFILTER_HOP = 960, 480
+DEEPFILTER_BINS, DEEPFILTER_TAPS, DEEPFILTER_FRAMES_AHEAD = 96, 5, 2
+DEEPFILTER_STATE_SIZE, DEEPFILTER_BANDS_SHAPE = 256, (8, 64)
+DEEPFILTER_AVERAGE_KEPT = 0.99
 
 Weights = dict[str, Any]
 Network = Callable[[Any], dict[str, Any]]
@@ -243,7 +251,201 @@ def spleeter_stems(weights: Weights, sound: Any) -> Any:
     return torch.stack(stems)
 
 
+def deepfilter_weights(path: Path) -> Weights:
+    # A safetensors file: the header's length in 8 bytes, a JSON header, then raw numbers.
+    data = path.read_bytes()
+    numbers_start = 8 + int.from_bytes(data[:8], "little")
+    weights = {}
+    for name, entry in json.loads(data[8:numbers_start]).items():
+        if name == "__metadata__" or entry["dtype"] != "F32":
+            continue
+        begin, end = entry["data_offsets"]
+        row = np.frombuffer(data, "<f4", (end - begin) // 4, numbers_start + begin)
+        weights[name] = torch.from_numpy(row.reshape(entry["shape"]).copy())
+    return weights
+
+
+def normalised(weights: Weights, name: str, x: Any) -> Any:
+    return functional.batch_norm(
+        x,
+        weights[f"{name}.running_mean"],
+        weights[f"{name}.running_var"],
+        weights[f"{name}.weight"],
+        weights[f"{name}.bias"],
+        eps=1e-5,
+    )
+
+
+def convolution_block(
+    weights: Weights,
+    name: str,
+    x: Any,
+    first: int = 0,
+    stride: int = 1,
+    upsample: bool = False,
+    activation: Callable[[Any], Any] = torch.relu,
+) -> Any:
+    kernel = weights[f"{name}.{first}.weight"]
+    frames, width = kernel.shape[2:]
+    x = functional.pad(x, (0, 0, frames - 1, 0))
+    side = (0, width // 2)
+    if upsample:
+        x = functional.conv_transpose2d(x, kernel, None, (1, 2), side, side, x.shape[1])
+    else:
+        groups = x.shape[1] // kernel.shape[1]
+        x = functional.conv2d(x, kernel, None, (1, stride), side, 1, groups)
+    following = first + 1
+    if f"{name}.{following}.running_mean" not in weights:
+        x = functional.conv2d(x, weights[f"{name}.{following}.weight"])
+        following += 1
+    return activation(normalised(weights, f"{name}.{following}", x))
+
+
+def grouped_linear(weights: Weights, name: str, x: Any) -> Any:
+    weight = weights[f"{name}.weight"]
+    groups = x.unflatten(-1, weight.shape[:2])
+    return torch.einsum("btgi,gih->btgh", groups, weight).flatten(2)
+
+
+def recurrent(weights: Weights, name: str, x: Any, layers: int) -> Any:
+    x = torch.relu(grouped_linear(weights, f"{name}.linear_in.0", x))
+    parameters = [
+        weights[f"{name}.gru.{kind}_l{layer}"]
+        for layer in range(layers)
+        for kind in ("weight_ih", "weight_hh", "bias_ih", "bias_hh")
+    ]
+    state = torch.zeros(layers, x.shape[0], DEEPFILTER_STATE_SIZE)
+    y = torch.gru(x, state, parameters, True, layers, 0.0, False, False, True)[0]
+    if f"{name}.linear_out.0.weight" not in weights:
+        return y
+    return torch.relu(grouped_linear(weights, f"{name}.linear_out.0", y))
+
+
+def running_average(x: Any, start: Any) -> Any:
+    average, averages = start.expand(x.shape[0], -1), []
+    for frame in x.unbind(1):
+        average = (
+            frame * (1 - DEEPFILTER_AVERAGE_KEPT) + average * DEEPFILTER_AVERAGE_KEPT
+        )
+        averages.append(average)
+    return torch.stack(averages, 1)
+
+
+def deepfilter_window() -> Any:
+    half_sine = torch.sin(
+        torch.pi * (torch.arange(DEEPFILTER_FFT) + 0.5) / DEEPFILTER_FFT
+    )
+    return torch.sin(torch.pi / 2 * half_sine**2)
+
+
+def deepfilter_spectrum(sound: Any) -> Any:
+    padded = functional.pad(sound, (DEEPFILTER_HOP, DEEPFILTER_FFT))
+    padded = functional.pad(padded, (0, -padded.shape[-1] % DEEPFILTER_HOP))
+    frames = padded.unfold(-1, DEEPFILTER_FFT, DEEPFILTER_HOP)
+    return torch.fft.rfft(frames * deepfilter_window()) / DEEPFILTER_FFT
+
+
+def sound_of_spectrum(spectrum: Any, length: int) -> Any:
+    frames = torch.fft.irfft(spectrum * DEEPFILTER_FFT, n=DEEPFILTER_FFT)
+    first, second = (frames * deepfilter_window()).split(DEEPFILTER_HOP, -1)
+    overlapped = functional.pad(first.flatten(1), (0, DEEPFILTER_HOP))
+    overlapped += functional.pad(second.flatten(1), (DEEPFILTER_HOP, 0))
+    return overlapped[:, DEEPFILTER_HOP : DEEPFILTER_HOP + length]
+
+
+def looking_ahead(features: Any) -> Any:
+    ahead = DEEPFILTER_FRAMES_AHEAD
+    return functional.pad(features, (0, 0, -ahead, ahead))
+
+
+def band_features(weights: Weights, spectrum: Any) -> Any:
+    decibels = 10 * torch.log10(spectrum.abs() ** 2 @ weights["erb_fb"] + 1e-10)
+    usual = running_average(decibels, torch.linspace(-60, -90, decibels.shape[-1]))
+    return looking_ahead(((decibels - usual) / 40)[:, None])
+
+
+def filtered_features(spectrum: Any) -> Any:
+    low = spectrum[..., :DEEPFILTER_BINS]
+    usual = running_average(low.abs(), torch.linspace(1e-3, 1e-4, DEEPFILTER_BINS))
+    levelled = torch.view_as_real(low / usual.sqrt())
+    return looking_ahead(levelled.permute(0, 3, 1, 2))
+
+
+def band_gains(weights: Weights, encoded: Any, skips: list[Any]) -> Any:
+    y = recurrent(weights, "erb_dec.emb_gru", encoded, 2)
+    y = y.unflatten(-1, DEEPFILTER_BANDS_SHAPE).permute(0, 3, 1, 2)
+    for level, skip in zip((3, 2, 1), reversed(skips[1:]), strict=True):
+        path = convolution_block(weights, f"erb_dec.conv{level}p", skip)
+        y = convolution_block(
+            weights, f"erb_dec.convt{level}", path + y, upsample=level < 3
+        )
+    path = convolution_block(weights, "erb_dec.conv0p", skips[0])
+    gains = convolution_block(
+        weights, "erb_dec.conv0_out", path + y, activation=torch.sigmoid
+    )
+    return gains[:, 0]
+
+
+def filter_taps(weights: Weights, encoded: Any, skip: Any) -> Any:
+    taps: Any = recurrent(weights, "df_dec.df_gru", encoded, 2)
+    taps = taps + grouped_linear(weights, "df_dec.df_skip", encoded)
+    taps = torch.tanh(grouped_linear(weights, "df_dec.df_out.0", taps))
+    shortcut = convolution_block(weights, "df_dec.df_convp", skip, first=1)
+    taps = taps.unflatten(-1, (DEEPFILTER_BINS, 2 * DEEPFILTER_TAPS))
+    taps = taps + shortcut.permute(0, 2, 3, 1)
+    pairs = taps.unflatten(-1, (DEEPFILTER_TAPS, 2))
+    return torch.view_as_complex(pairs.contiguous())
+
+
+def deep_filtered(spectrum: Any, taps: Any) -> Any:
+    ahead = DEEPFILTER_FRAMES_AHEAD
+    behind = DEEPFILTER_TAPS - 1 - ahead
+    low = functional.pad(spectrum[..., :DEEPFILTER_BINS], (0, 0, behind, ahead))
+    return (low.unfold(1, DEEPFILTER_TAPS, 1) * taps).sum(-1)
+
+
+def deepfilter_voice(weights: Weights, sound: Any) -> Any:
+    spectrum = deepfilter_spectrum(sound)
+    bands = [
+        convolution_block(
+            weights, "enc.erb_conv0", band_features(weights, spectrum), first=1
+        )
+    ]
+    for level, stride in ((1, 2), (2, 2), (3, 1)):
+        bands.append(
+            convolution_block(weights, f"enc.erb_conv{level}", bands[-1], stride=stride)
+        )
+    low = convolution_block(
+        weights, "enc.df_conv0", filtered_features(spectrum), first=1
+    )
+    narrowed = convolution_block(weights, "enc.df_conv1", low, stride=2)
+
+    def flat(x: Any) -> Any:
+        return x.permute(0, 2, 3, 1).flatten(2)
+
+    joined = torch.relu(grouped_linear(weights, "enc.df_fc_emb.0", flat(narrowed)))
+    encoded = recurrent(weights, "enc.emb_gru", flat(bands[-1]) + joined, 1)
+    gains = band_gains(weights, encoded, bands)
+    voice = spectrum * (gains @ weights["mask.erb_inv_fb"])
+    taps = filter_taps(weights, encoded, low)
+    voice[..., :DEEPFILTER_BINS] = deep_filtered(spectrum, taps)
+    return sound_of_spectrum(voice, sound.shape[-1])
+
+
+def deepfilter_network(weights: Weights) -> Network:
+    # Imported here so that splitting songs doesn't load it.
+    from torchaudio.functional import resample  # type: ignore[import-untyped]
+
+    def voice(sound: Any) -> dict[str, Any]:
+        heard = deepfilter_voice(weights, resample(sound, RATE, DEEPFILTER_RATE))
+        return {"voice": resample(heard, DEEPFILTER_RATE, RATE)[:, : sound.shape[1]]}
+
+    return voice
+
+
 def load_network(model: str, weights_path: Path) -> Network:
+    if model == "deepfilter":
+        return deepfilter_network(deepfilter_weights(weights_path))
     if model == "kim":
         kim = torch.load(weights_path, map_location="cpu", mmap=True, weights_only=True)
         return lambda sound: {"voice": kim_voice(kim, sound)}
