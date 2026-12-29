@@ -6,8 +6,8 @@
 `pmag fonts <mood, kind, language or paid name> --json`, such as `pmag fonts cursive --json`.
 A search that finds many answers with names by kind and the moods to narrow it by.
 
-- At most two fonts in a video: one for
-  titles, and one for captions and small text. `pairs` lists fonts that go together. Another
+- One font for titles and one for captions and small text make a video look like one hand made it. A third mostly looks like an accident,
+  unless changing fonts is the idea. `pairs` lists fonts that go together. Another
   style of the same family counts as the same font. Keep them for the whole video and note
   them. Leave a font whose `use` says "only when asked" unless the user asks for that look.
 - Words have class when they look made for this video, so ask what it feels like, from its footage, its song and its
