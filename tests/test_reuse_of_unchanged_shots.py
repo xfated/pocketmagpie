@@ -107,6 +107,35 @@ def test_an_effect_added_first_on_one_shot_leaves_the_other_pieces(folder):
     assert again == [15]
 
 
+def cell(lands, until):
+    box = {"x": 0.5, "y": 0.5, "width": 0.5, "height": 0.25}
+    return {"clip": "c002", "in": 0, "lands": lands, "until": until, "box": box}
+
+
+def windows(start, end, *cells):
+    return {"from": start, "to": end, "cells": list(cells)}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (
+            [windows(0, 1.7, cell(1.2, 1.6))],
+            [windows(0, 1.7, cell(0, 0.4), cell(1.2, 1.6))],
+        ),
+        (
+            [windows(1.1, 1.7, cell(1.2, 1.6))],
+            [windows(0, 0.4, cell(0, 0.4)), windows(1.1, 1.7, cell(1.2, 1.6))],
+        ),
+    ],
+)
+def test_an_earlier_window_does_not_redraw_the_shot_with_a_later_one(
+    folder, before, after
+):
+    again = drawn_again(folder, reel(collages=before), reel(collages=after))
+    assert again == [15]
+
+
 def fading_flat(start, end):
     opacity = [{"at": start, "value": 0}, {"at": end, "value": 1}]
     return effect("flat", start, end, opacity=opacity)

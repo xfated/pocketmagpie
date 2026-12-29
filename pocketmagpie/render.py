@@ -2492,7 +2492,7 @@ class Shoot:
         matte_of: Callable[[SoftObject], str] | None,
     ) -> list[str]:
         showing = []
-        for number, each in enumerate(self.cut.collages):
+        for each in self.cut.collages:
             whole = effects.Canvas(
                 *self.size,
                 self.style.fps,
@@ -2501,7 +2501,7 @@ class Shoot:
                 self.cache,
                 first,
                 frames,
-                f"collage{number}",
+                "collage",
             )
             if not effects.touches(whole):
                 continue
@@ -2509,24 +2509,28 @@ class Shoot:
                 (place, on)
                 for place, cell in enumerate(each.cells)
                 if effects.touches(
-                    on := whole._replace(
-                        start=cell.lands,
-                        end=collage.ends(each, cell),
-                        instance=f"collage{number}cell{place}",
-                    )
+                    on := whole._replace(start=cell.lands, end=collage.ends(each, cell))
                 )
             ]
-            showing.append((number, each, whole, places))
+            showing.append((each, whole, places))
         self._make_cells_at_once(
             [
                 (each, each.cells[place])
-                for _, each, _, places in showing
+                for each, _, places in showing
                 for place, _ in places
             ]
         )
         chains = []
-        for number, each, whole, places in showing:
-            cells = [self._laid_cell(on, each, place) for place, on in places]
+        collages_drawn = 0
+        for each, unnumbered, places in showing:
+            label = f"collage{collages_drawn}"
+            whole = unnumbered._replace(instance=label)
+            cells = [
+                self._laid_cell(
+                    on._replace(instance=f"{label}cell{shown}"), each, place
+                )
+                for shown, (place, on) in enumerate(places)
+            ]
             laid: list[str] = []
             if each.background:
                 background = collage.background_chain(
@@ -2534,13 +2538,12 @@ class Shoot:
                 )
                 laid.append(background)
             laid += cells
-            laid += self._opening(number, each, whole)
+            laid += self._opening(each, whole)
             if each.behind and laid:
-                on = whole._replace(
-                    instance=f"collage{number}behind", matte_of=matte_of
-                )
+                on = whole._replace(instance=f"{label}behind", matte_of=matte_of)
                 laid = [effects.behind_the_object(on, ",".join(laid), each.behind)]
             chains += laid
+            collages_drawn += bool(laid)
         return chains
 
     def room_in_collages(self) -> list[str]:
@@ -2647,14 +2650,12 @@ class Shoot:
             )
         return cell_edge(on, cell, size, grown, seen)
 
-    def _opening(
-        self, number: int, shown: collage.Collage, whole: effects.Canvas
-    ) -> list[str]:
+    def _opening(self, shown: collage.Collage, whole: effects.Canvas) -> list[str]:
         if not shown.opens:
             return []
         fps = self.style.fps
         frames = collage.opening_frames(shown, fps)
-        on = whole._replace(start=frames.start / fps, instance=f"collage{number}opens")
+        on = whole._replace(start=frames.start / fps, instance=f"{whole.instance}opens")
         if not effects.touches(on):
             return []
         cell = shown.cells[shown.opens.cell - 1]
