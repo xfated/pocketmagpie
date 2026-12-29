@@ -45,7 +45,7 @@ neighbouring frames show it.
 6. **Main moves.** What does each tell that a cut couldn't? Can a first-time viewer read it? A weak move needs a stronger version, not removal.
 7. **Making.** Rough or flickering edges, holes or leftovers in a cut-out, something pasted on that doesn't share the light of its scene, jumps, broken
    joins, a face or subject cut off, words that can't be read, words that miss the place they are meant for, even by a little, or slide off it
-   as the camera moves, words whose mood fights the film's without being asked to, more than three flashes within a second (they can harm people). A flash is the whole picture jumping to much
+   as the camera moves, a centred line that builds so slowly that it looks off the middle, words whose mood fights the film's without being asked to, more than three flashes within a second (they can harm people). A flash is the whole picture jumping to much
    brighter or darker and back, not a run of short pictures that are about as bright as each other. Check every shot for a
    subject cut off by the edge, also the short ones.
 
