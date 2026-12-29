@@ -2509,7 +2509,7 @@ def test_a_passing_letter_stays_as_narrow_as_its_slot(chrome, drawn, spacing):
     [box] = boxes_of(page, "#text .inner")
     gap = page.evaluate(
         "parseFloat(getComputedStyle(document.querySelector('#text .inner'))"
-        ".letterSpacing) || 0"
+        ".letterSpacing)"
     )
     for frame in range(4, 60, 4):
         inked = np.flatnonzero((picture(page, frame / FPS)[..., 3] > 40).any(axis=0))
