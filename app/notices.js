@@ -40,13 +40,20 @@ export async function prepare() {
 
 export const getReady = ({ target }) => whileBusy([target], prepare);
 
-export async function lookForNewClips() {
-  const before = await ask("/api/scenes");
-  if (!before || !(await prepare())) return null;
+export const idsOf = (scenes) => new Set(scenes.map((scene) => scene.id));
+export const countNew = (scenes, known) => scenes.filter((scene) => !known.has(scene.id)).length;
+
+export async function lookForNewClips(known) {
+  if (!known) {
+    const before = await ask("/api/scenes");
+    if (!before) return null;
+    known = idsOf(before.scenes);
+  }
+  const done = await prepare();
   const after = await ask("/api/scenes");
   if (!after) return null;
-  const known = new Set(before.scenes.map((scene) => scene.id));
-  return after.scenes.filter((scene) => !known.has(scene.id)).length;
+  const found = countNew(after.scenes, known);
+  return done || found ? found : null;
 }
 
 export const foundClips = (found) => (found ? `Found ${count(found, "new clip")}.` : "No new clips in the folder.");
@@ -54,10 +61,14 @@ export const foundClips = (found) => (found ? `Found ${count(found, "new clip")}
 export const sayFound = (found) =>
   say(found ? `${foundClips(found)} ${found === 1 ? "It’s" : "They’re"} in Clips.` : foundClips(found));
 
-export async function lookAndSay() {
-  const found = await lookForNewClips();
-  if (found !== null) sayFound(found);
-}
+export const LOOKING = "Looking. This can take a few minutes.";
+
+export const lookAndSay = ({ target }, words = LOOKING) =>
+  whileBusy([target], async () => {
+    say(words);
+    const found = await lookForNewClips();
+    if (found !== null) sayFound(found);
+  });
 
 export const progressWords = ({ ready, total }) => `${ready} of ${total} ready. It carries on if you look around.`;
 

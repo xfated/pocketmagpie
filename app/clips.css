@@ -1,6 +1,7 @@
 #clips:not([hidden]) { display: flex; flex-direction: column; gap: 16px; }
 #clips .head { margin: 0; }
 #clips > p a { font-weight: 650; }
+#clips .next a { display: inline-flex; align-items: center; min-height: 44px; }
 #clips .more:empty { display: none; }
 #clips .new-clips:has(p:empty) { position: absolute; }
 #clips .days { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
@@ -12,7 +13,6 @@
 #clips .upright .see img { aspect-ratio: 3 / 4; }
 #clips .see span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; padding: 0 4px; }
 #clips .see small { padding: 0 4px; color: var(--soft); font-size: 14px; }
-#sheet .part-place:not(:has(.part)) .unready { padding: 0; }
 #clips #unusable li { overflow-wrap: anywhere; }
 
 @media (max-width: 700px) {

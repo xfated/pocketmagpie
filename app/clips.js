@@ -1,7 +1,7 @@
 import { $, ask, button, clock, count, draw, el, longDate, post } from "./common.js";
 import { readScenes } from "./changes.js";
-import { clipsAreComing, foundClips, isLooking, lookForNewClips, lookingThroughFolder, noClips, notReady, prepare, progressWords, sayFound } from "./notices.js";
-import { arrange, mostAreUpright } from "./scene-groups.js";
+import { LOOKING, clipsAreComing, countNew, foundClips, idsOf, isLooking, lookForNewClips, lookingThroughFolder, noClips, notReady, prepare, progressWords, sayFound } from "./notices.js";
+import { arrange, keepingFocus, mostAreUpright } from "./scene-groups.js";
 import { sceneSheet } from "./scene-sheet.js";
 import { showStill, stillOf } from "./still.js";
 
@@ -10,10 +10,9 @@ let status = null;
 let asked = 0;
 let applied = 0;
 let view = null;
-let adding = false;
-let looking = false;
-let found = null;
-let shownFor = null;
+let knownWhenAdding = null;
+let lookingForNew = false;
+let newCount = null;
 const tiles = new Map();
 const days = new Map();
 
@@ -23,11 +22,6 @@ export async function refresh() {
   if (!read || !now) return false;
   if (mine < applied) return true;
   applied = mine;
-  if (now.folder !== shownFor) {
-    shownFor = now.folder;
-    adding = false;
-    found = null;
-  }
   data = read.error && !read.scenes.length && data ? { ...data, error: read.error } : read;
   status = now;
   render();
@@ -47,25 +41,33 @@ const sheet = sceneSheet({ sceneOf, clipsComing });
 
 async function addClips() {
   if (!(await post("/api/clips/show"))) return;
-  adding = true;
-  found = null;
+  knownWhenAdding = idsOf(data?.scenes ?? []);
+  newCount = null;
   render();
 }
 
 async function look() {
   $("add-clips").focus();
-  looking = true;
-  found = null;
-  const answer = lookForNewClips();
+  lookingForNew = true;
+  newCount = null;
+  const answer = lookForNewClips(knownWhenAdding);
   render();
   const number = await answer;
-  looking = false;
+  await refresh();
+  lookingForNew = false;
   if (number !== null) {
-    adding = false;
-    found = number;
+    knownWhenAdding = null;
+    newCount = number;
     if ($("clips").hidden) sayFound(number);
   }
   render();
+}
+
+function stopAskingOnceTheyAreHere(scenes) {
+  const arrived = knownWhenAdding && !lookingForNew ? countNew(scenes, knownWhenAdding) : 0;
+  if (!arrived) return;
+  knownWhenAdding = null;
+  newCount = arrived;
 }
 
 function getTheRest() {
@@ -83,7 +85,7 @@ function build() {
   const lookButton = button("go", "Look for new clips", look, { id: "look" });
   const newClips = el("div", { className: "row new-clips" }, said, lookButton);
   const list = el("div", { className: "days" });
-  const next = el("p", {}, el("a", { href: "#scenes" }, "Next: pick the ones for your video"));
+  const next = el("p", { className: "next" }, el("a", { href: "#scenes" }, "Next: pick the ones for your video"));
   const empty = el("div", { className: "empty" });
   const unusable = el("div");
   list.addEventListener(
@@ -103,9 +105,10 @@ function render() {
   view.problem.hidden = !data.error;
   view.problem.textContent = data.error ?? "";
   view.head.hidden = view.lead.hidden = view.next.hidden = !scenes.length;
+  stopAskingOnceTheyAreHere(scenes);
   renderLead(scenes);
-  renderProgress(scenes, coming);
-  renderNewClips(scenes, coming);
+  const canLook = renderNewClips(scenes, coming);
+  renderProgress(scenes, coming, canLook);
   renderDays(scenes, coming);
   renderEmpty(scenes);
   renderUnusable(status.project.unusable);
@@ -119,11 +122,11 @@ function renderLead(scenes) {
   draw(view.lead, held, () => [`${held}. Choose what goes in your video in `, el("a", { href: "#scenes" }, "Scenes"), "."]);
 }
 
-function renderProgress(scenes, coming) {
+function renderProgress(scenes, coming, canLook) {
   const unready = scenes.filter((scene) => !scene.proxy).length;
   const ready = scenes.length - unready;
-  draw(view.progress, [ready, unready, coming], () => {
-    if (!unready) return [];
+  draw(view.progress, [ready, unready, coming, canLook], () => {
+    if (!unready || (canLook && !coming)) return [];
     if (!coming) {
       return [el("div", { className: "row" }, el("p", {}, notReady(unready)), button("go", "Get the rest ready", getTheRest, { id: "get-rest" }))];
     }
@@ -136,9 +139,9 @@ function renderProgress(scenes, coming) {
 
 function newClipsWords(scenes, coming) {
   if (!scenes.length) return {};
-  if (looking) return { words: "Looking. This can take a few minutes." };
+  if (lookingForNew) return { words: LOOKING };
   const changed = status.steps.scan.status === "stale";
-  if (!adding && !changed) return { words: found === null ? "" : foundClips(found) };
+  if (!knownWhenAdding && !changed) return { words: newCount === null ? "" : foundClips(newCount) };
   if (coming) {
     const unready = scenes.some((scene) => !scene.proxy);
     return {
@@ -147,7 +150,7 @@ function newClipsWords(scenes, coming) {
         : "PocketMagpie is still busy. Look for new clips once it’s done.",
     };
   }
-  const words = adding ? "Put your clips in the folder that opened, then look for them." : "Something changed in your folder.";
+  const words = knownWhenAdding ? "Put your clips in the folder that opened, then look for them." : "Something changed in your folder.";
   return { words, canLook: true };
 }
 
@@ -155,6 +158,7 @@ function renderNewClips(scenes, coming) {
   const { words = "", canLook = false } = newClipsWords(scenes, coming);
   if (view.said.textContent !== words) view.said.textContent = words;
   view.lookButton.hidden = !canLook;
+  return canLook;
 }
 
 function newTile(id) {
@@ -194,6 +198,10 @@ function newDay(name) {
 }
 
 function renderDays(scenes, coming) {
+  keepingFocus(view.list, () => arrangeDays(scenes, coming));
+}
+
+function arrangeDays(scenes, coming) {
   const sections = [...Map.groupBy([...scenes].sort(inFilmingOrder), headingOf)].map(([name, mine]) => {
     if (!days.has(name)) days.set(name, newDay(name));
     const day = days.get(name);
@@ -206,10 +214,12 @@ function renderDays(scenes, coming) {
   arrange(view.list, sections);
 }
 
+const EMPTY = { looking: lookingThroughFolder, none: noClips };
+
 function renderEmpty(scenes) {
   const kind = scenes.length || data.error ? "" : isLooking(status) ? "looking" : "none";
   view.empty.hidden = !kind;
-  draw(view.empty, kind, () => (kind === "looking" ? lookingThroughFolder() : kind === "none" ? noClips() : []));
+  draw(view.empty, kind, () => EMPTY[kind]?.() ?? []);
 }
 
 function renderUnusable(names) {

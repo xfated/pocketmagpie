@@ -1,4 +1,4 @@
-import { ask, askAndWait, button, el, inShownPlace, named, post, refreshNow, say, shownFolder, whileBusy } from "./common.js";
+import { ask, askAndWait, button, el, inShownPlace, named, post, refreshNow, say, shownFolder } from "./common.js";
 import { lookAndSay } from "./notices.js";
 import { openSheet } from "./sheet.js";
 
@@ -24,11 +24,8 @@ export async function openAdd(hint) {
     say("Put the new clips in the folder that opened, then look for them.");
     look.hidden = false;
   };
-  const look = button("go", "Look for new clips", () =>
-    whileBusy([look], async () => {
-      say("Looking. This can take a few minutes, and you can close this.");
-      await lookAndSay();
-    }),
+  const look = button("go", "Look for new clips", (event) =>
+    lookAndSay(event, "Looking. This can take a few minutes, and you can close this."),
   );
   look.hidden = true;
   const entry = (title, text, onclick) =>

@@ -1248,6 +1248,10 @@ def test_home_says_the_clips_are_being_prepared(page, address, tmp_path, monkeyp
     expect(home).to_contain_text("0 of 1 ready")
     button(home, "Stop").click()
     expect(home).to_contain_text("Some clips aren’t ready")
+    button(home, "Get the rest ready").press("Enter")
+    expect(home.locator(".hello")).to_be_focused()
+    expect(home).to_contain_text("Getting your clips ready")
+    button(home, "Stop").click()
     button(home, "See your clips").click()
     expect(
         page.get_by_role("button", name=re.compile("^Play landscape.mp4, "))
@@ -1300,6 +1304,13 @@ def test_clips_shows_the_folder_by_day_under_the_files_own_names(
         ["Day 1, 12 October 2020", "Day 2, 13 October 2020", "No date"]
     )
     expect(clips.locator("li")).to_have_text(["c.mp40:03", "a.mp40:03", "b.mp40:03"])
+    tile = button(clips, "Play b.mp4, 0:03")
+    tile.focus()
+    taken["b.mp4"] = "2020-10-14T12:00:00+09:00"
+    taken_on(trip, {name: datetime.fromisoformat(at) for name, at in taken.items()})
+    expect(clips.get_by_role("heading", level=3)).to_have_count(3)
+    expect(clips).not_to_contain_text("No date")
+    expect(tile).to_be_focused()
     expect(clips).to_contain_text("3 videos. Choose what goes in your video in Scenes.")
     expect(clips.get_by_role("checkbox")).to_have_count(0)
 
@@ -1308,8 +1319,13 @@ def test_a_clip_opened_from_clips_plays_without_choosing(page, address, trip):
     visit(page, address)
     page.locator("#home").get_by_role("link", name="Clips", exact=True).click()
     tile = button(page, "Play a.mp4, 0:03")
+    button(page, "Play b.mp4, 0:03").dblclick(delay=150)
+    wait_for_in(
+        page, lambda: page.evaluate("!document.querySelector('#sheet video').paused")
+    )
+    page.keyboard.press("Escape")
 
-    tile.click()
+    tile.dblclick(position={"x": 5, "y": 5})
 
     expect(sheet(page).get_by_role("heading")).to_have_text("a.mp4")
     expect(sheet(page)).to_contain_text("0:03")
@@ -1322,14 +1338,14 @@ def test_a_clip_opened_from_clips_plays_without_choosing(page, address, trip):
     expect(sheet(page)).to_be_hidden()
     expect(tile).to_be_focused()
 
-    page.goto(f"http://{address}/#scenes")
+    page.get_by_role("link", name="Next: pick the ones for your video").click()
     page.get_by_role("button", name=re.compile("^Look at A quiet start")).click()
     expect(sheet(page).get_by_role("slider")).to_have_count(2)
     checkbox(sheet(page), "In the video").click()
     wait_for_in(page, lambda: not ticked(trip, "c001"))
 
 
-def test_scenes_and_clips_say_how_many_are_ready(page, address, trip):
+def test_clips_says_how_many_are_ready_and_gets_the_rest(page, address, trip):
     next((trip.analysis / "proxies").glob("*.mp4")).unlink()
     working = stub_preparing(page, working=True)
     visit(page, address, "clips")
@@ -1341,23 +1357,26 @@ def test_scenes_and_clips_say_how_many_are_ready(page, address, trip):
     video(trip.root / "d.mp4", "160x90", 1, hue=40)
     expect(clips).to_contain_text("Look for new clips once these are ready.")
     expect(button(clips, "Look for new clips")).to_have_count(0)
-    page.goto(f"http://{address}/#scenes")
-    expect(page.get_by_text("Still getting 1 clip ready")).to_be_visible()
     working["working"] = False
-    expect(page.get_by_text("Still getting")).to_have_count(0)
-    expect(page.locator("#scenes")).to_contain_text("1 clip isn’t ready.")
-    page.goto(f"http://{address}/#clips")
     expect(clips).to_contain_text("Something changed in your folder.")
     expect(button(clips, "Look for new clips")).to_be_visible()
+    expect(button(clips, "Get the rest ready")).to_have_count(0)
+    (trip.root / "d.mp4").unlink()
     expect(clips).to_contain_text("1 clip isn’t ready.")
     expect(button(clips, "Get the rest ready")).to_be_visible()
     expect(clips.locator("li").filter(has_text="not ready yet")).to_have_count(1)
+    preparing = Held(page, "**/api/prepare", answered=False)
+    preparing.holding = True
+    button(clips, "Get the rest ready").press("Enter")
+    expect(clips).to_contain_text("2 of 3 ready.")
+    expect(button(clips, "Add clips")).to_be_focused()
+    wait_for_in(page, lambda: preparing.routes)
 
 
 def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
     opened = []
     monkeypatch.setattr("pocketmagpie.server.open_in_finder", opened.append)
-    busy = {"ours": False}
+    busy = {}
     answer_with(
         page,
         "**/api/status",
@@ -1376,6 +1395,12 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
     (trip.root / "broken.mp4").write_bytes(b"not a video")
 
     preparing.holding = True
+    button(clips, "Look for new clips").click()
+    wait_for_in(page, lambda: preparing.routes)
+    route, _ = preparing.routes.pop()
+    route.fulfill(status=400, json={"error": "The disk is full."})
+    expect(page.get_by_text("The disk is full.")).to_be_visible()
+    expect(clips).to_contain_text("Put your clips in the folder that opened")
     button(clips, "Look for new clips").press("Enter")
     expect(button(page, "Add clips")).to_be_focused()
     page.goto(f"http://{address}/#scenes")
@@ -1396,7 +1421,26 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
     expect(clips.get_by_text("broken.mp4")).to_be_visible()
     button(clips, "Add clips").click()
     button(clips, "Look for new clips").click()
+    page.goto(f"http://{address}/#scenes")
+    expect(page.locator("#message")).to_have_text("No new clips in the folder.")
+    page.goto(f"http://{address}/#clips")
     expect(clips.get_by_text("No new clips in the folder.")).to_be_visible()
+    button(clips, "Add clips").click()
+    video(trip.root / "g.mp4", "160x90", 1, hue=120)
+    scan(trip)
+    expect(clips.get_by_text("Found 1 new clip.")).to_be_visible()
+    expect(button(clips, "Look for new clips")).to_have_count(0)
+    button(clips, "Add clips").click()
+    video(trip.root / "h.mp4", "160x90", 1, hue=160)
+    preparing.holding = True
+    button(clips, "Look for new clips").click()
+    wait_for_in(page, lambda: preparing.routes)
+    route, _ = preparing.routes.pop()
+    route.fetch()
+    route.fulfill(status=400, json={"error": "One file couldn’t be converted."})
+    expect(clips.get_by_text("Found 1 new clip.")).to_be_visible()
+    expect(clips).not_to_contain_text("Put your clips in the folder")
+    preparing.holding = False
     busy["ours"] = True
     video(trip.root / "f.mp4", "160x90", 1, hue=80)
     expect(clips).to_contain_text("PocketMagpie is still busy.")
@@ -1434,6 +1478,16 @@ OFF_THE_SIDE = """() => {
 }"""
 
 
+STOPS_THAT_TOUCH = """() => {
+    const parts = [...document.querySelectorAll('#home .stop')]
+        .map((stop) => [...stop.children].map((part) => part.getBoundingClientRect()));
+    const touch = (one, two) => one.right > two.left && two.right > one.left &&
+        one.bottom > two.top && two.bottom > one.top;
+    return parts.flatMap((mine, n) => parts.slice(n + 1)
+        .filter((others) => mine.some((one) => others.some((two) => touch(one, two)))));
+}"""
+
+
 def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     long_words(trip)
     workflows.new_workflow(trip.root, "W" * 40, copy=True, chat_running=False)
@@ -1455,6 +1509,13 @@ def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     button(panel(page), "Close").click()
     page.get_by_role("button", name=re.compile("^Look at a{20}")).click()
     expect(sheet(page)).to_be_visible()
+    assert page.evaluate(OFF_THE_SIDE) == []
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 240, "height": 740})
+    assert page.evaluate(OFF_THE_SIDE) == []
+    page.goto(f"http://{address}/#home")
+    expect(page.locator("#home .stop")).to_have_count(5)
+    wait_for_in(page, lambda: page.evaluate(STOPS_THAT_TOUCH) == [])
     assert page.evaluate(OFF_THE_SIDE) == []
 
 
@@ -1889,13 +1950,26 @@ def test_watch_asks_for_clips_when_there_are_none(page, address, tmp_path):
     visit(page, address, "watch")
     watch_page = page.locator("#watch")
     expect(watch_page).to_contain_text("No clips yet")
+    preparing = Held(page, "**/api/prepare", answered=False)
+    preparing.holding = True
+    look = button(watch_page, "Look for new clips")
+    look.click()
+    expect(look).to_be_disabled()
+    expect(page.locator("#message")).to_have_text(
+        "Looking. This can take a few minutes."
+    )
+    look.click(force=True)
+    wait_for_in(page, lambda: preparing.routes)
+    assert len(preparing.routes) == 1
     expect(button(watch_page, "Make the first draft")).to_have_count(0)
     page.goto(f"http://{address}/#clips")
     expect(page.locator("#clips")).to_contain_text("No clips yet")
 
 
 def test_warnings_from_getting_clips_ready_are_shown(page, address, trip):
-    found = colour.warnings(trip, proxies.clips(trip), {})
+    clips = proxies.clips(trip)
+    flat = colour.Tone(light=0.5, black=0.4, white=0.6)
+    found = colour.warnings(trip, clips, {clips[0].id: [flat]})
     warned = {"made": 0, "ready": 3, "warnings": found}
     page.route("**/api/prepare", lambda route: route.fulfill(json=warned))
     answer_with(
@@ -1907,7 +1981,8 @@ def test_warnings_from_getting_clips_ready_are_shown(page, address, trip):
     expect(
         page.get_by_text(
             "3 clips don’t say how their colours were recorded. "
-            "They’re treated as normal."
+            "They’re treated as normal. "
+            "1 clip: there is so little contrast that it may be log."
         )
     ).to_be_visible()
     expect(page.get_by_text("pmag")).to_have_count(0)

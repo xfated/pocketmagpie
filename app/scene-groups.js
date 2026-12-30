@@ -36,14 +36,19 @@ export function mostAreUpright(pictures) {
   return upright.length * 2 > loaded.length;
 }
 
-export function arrange(parent, wanted) {
+export function keepingFocus(parent, move) {
   const focused = document.activeElement;
-  wanted.forEach((node, at) => {
-    if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] ?? null);
-  });
-  while (parent.children.length > wanted.length) parent.lastChild.remove();
+  move();
   if (focused !== document.activeElement && parent.contains(focused)) focused.focus({ preventScroll: true });
 }
+
+export const arrange = (parent, wanted) =>
+  keepingFocus(parent, () => {
+    wanted.forEach((node, at) => {
+      if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] ?? null);
+    });
+    while (parent.children.length > wanted.length) parent.lastChild.remove();
+  });
 
 export function sceneGroups({ choose, sceneOf, open, changed }) {
   const list = el("div", { className: "groups" });

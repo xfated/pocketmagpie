@@ -82,7 +82,8 @@ function lookingNodes(made, about) {
   return [made.video ?? made.picture, made.place, el("p", { className: "soft" }, about)];
 }
 
-function choosingNodes(made, { id, kind, length }) {
+function choosingNodes(made, first) {
+  const { id, length } = first;
   made.ticked = el("input", { type: "checkbox", id: "sheet-in", onchange: () => choose([sceneOf(id)], made.ticked.checked) });
   made.good = button("chip", "★ Good moment", () => {
     const { clip, good } = sceneOf(id);
@@ -116,7 +117,7 @@ function choosingNodes(made, { id, kind, length }) {
     unsaved.tag.delete(id);
   };
   made.saw = el("div", { className: "more" });
-  made.place = placeOf(made, !isPhoto({ kind }) && partPicker(made, length, { sceneOf, choose }));
+  made.place = placeOf(made, !isPhoto(first) && partPicker(made, length, { sceneOf, choose }));
   return [
     made.video ?? made.picture,
     made.place,

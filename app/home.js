@@ -91,7 +91,13 @@ function happening(status, pitches, videos) {
   if (!clips.total) return NO_CLIPS;
   const next = nextStep(pitches, videos);
   const unready = clips.total - clips.ready;
-  const getTheRest = ["Get the rest ready", getReady];
+  const getTheRest = [
+    "Get the rest ready",
+    (event) => {
+      view.hello.focus({ preventScroll: true });
+      getReady(event);
+    },
+  ];
   if (unready && !next) {
     return {
       title: "Some clips aren’t ready",
@@ -131,7 +137,7 @@ function nextStep(pitches, videos) {
 const shortened = (text) => (text.length > WORDS_SHOWN ? `${text.slice(0, WORDS_SHOWN).trim()}…` : text);
 
 function build() {
-  const hello = el("div", { className: "hello" });
+  const hello = el("div", { className: "hello", tabIndex: -1 });
   const planet = el("div", { className: "planet" });
   const trips = button("plain", "Your trips", showTrips, { id: "home-trips" });
   const another = button("plain", "Make another video", openWorkflows, { id: "home-another" });
@@ -178,8 +184,9 @@ function stopsFor(draft, final) {
   const [first, second = first] = goodScenes();
   const poster = (video) => video && posterOf(video.name);
   const watch = draft ? `Draft ${draftNumber()}` : "Watch";
-  const seen = (scenes?.scenes ?? []).filter((scene) => scene.kind === "video" || scene.proxy);
-  const clip = seen.find((scene) => scene.id !== first?.id) ?? seen[0];
+  const withPicture = (scenes?.scenes ?? []).filter((scene) => scene.kind === "video" || scene.proxy);
+  const unlike = (...others) => withPicture.find((scene) => others.every((other) => scene.id !== other?.id));
+  const clip = unlike(first, second) ?? unlike(first) ?? withPicture[0];
   return [
     ["#clips", "Clips", clip && stillOf(clip)],
     ["#scenes", "Scenes", first && stillAddress(first)],
