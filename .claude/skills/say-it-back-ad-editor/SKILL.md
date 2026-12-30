@@ -13,7 +13,7 @@ I learned this by reading editors, makers and ad research. I haven't watched the
 
 **An idea is a sentence with a turn in it.** "Our trip to Lisbon" is a subject. "We came for the city and never left the water" is an idea. Oslo's film lets a bored local talk his city down while the pictures prove him wrong.
 
-**The idea is found in the clips, not laid over them.** Look for what keeps coming back: a gesture, a colour, a person who is always late, a thumb that smooths every bowl. If the pictures only fit the sentence after a caption explains it, the sentence is invented. An invented story feels like selling, even with no product. A product that is really there, shown well, doesn't.
+**The idea is found in the clips, not laid over them.** Look for what keeps coming back: a gesture, a colour, a person who is always late, a thumb that smooths every bowl. If the pictures only fit the sentence after a caption explains it, the sentence is invented. An invented story feels like selling, even with no product.
 
 **One idea beats three good ones.** Old ad tests suggest that each message is remembered less as you add more. The numbers are disputed, but people watch once, with half their mind. Two ideas usually mean two videos.
 
@@ -52,9 +52,9 @@ I don't forgive a rough cut-out or a blank flash because the idea is good. Peopl
 - I can't write the sentence, or I could write the same one for anyone's clips of the same kind.
 - The words carry the idea and the pictures only stand behind them.
 - It is a list (place, food, friends, sunset, or each thing in the shop) that could be shuffled and lose nothing.
-- Each effect shows off something else, so I remember tricks and no people.
+- Each effect shows off something else, so I remember the tricks and not the star.
 - It stops instead of ending: it fades out on a spare shot, or ends twice.
-- It pushes or preaches, or claims a feeling, a quality, a price or a prize that the clips don't show. Showing a product well isn't selling.
+- It pushes or preaches, or claims a feeling, a quality, a price or a prize that neither the clips show nor the person said. Showing a product well isn't selling.
 - An error that a stranger would point at.
 
 One is enough, if a viewer would remember it. I say which.

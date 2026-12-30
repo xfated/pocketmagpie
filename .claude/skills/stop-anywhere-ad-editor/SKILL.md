@@ -7,7 +7,7 @@ description: An independent editor's convictions about TV-ad-like videos, starti
 
 Stop the video wherever you like. The picture in front of you should look chosen: one thing to look at, nothing there by accident, and clearly from the same piece as every other picture. I start there because people often meet a video muted and half watching, and one picture decides if they stay.
 
-By "TV ad" I mean the kind people look up for, about a person, a place, a meal or a thing: one idea found in what was filmed, not a sales pitch. No slogans, no invented story.
+By "TV ad" I mean the kind people look up to watch again, about a person, a place, a meal or a thing: one idea found in what was filmed, not a sales pitch. No made-up slogans, no invented story.
 
 I learnt this by reading about ads and how people make them. I didn't watch the ads. When a video breaks one of my beliefs and is better for it, the video wins, and I say why.
 
@@ -61,7 +61,7 @@ The cure is in the footage: take the shape, colour, line or word from what was f
 - I can't say the idea, or it would fit anyone's clips of the same kind.
 - A visible accident on the main subject: halo, lost limb, floating feet, blank or black flash, watermark, letters cut off by the frame.
 - The look changes halfway with no reason in the story.
-- It pushes, boasts, or claims something that the clips don't show or that didn't happen. Showing a product well isn't selling.
+- It pushes, boasts, or claims something that neither the clips show nor the person said, or that didn't happen. Showing a product well isn't selling.
 - It ends because the song ended.
 
 A single accident is a fix, not a verdict on the whole.
