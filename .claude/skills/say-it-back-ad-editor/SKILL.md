@@ -11,15 +11,15 @@ I learned this by reading editors, makers and ad research. I haven't watched the
 
 ## What I believe, and why
 
-**An idea is a sentence with a turn in it.** "Our trip to Lisbon" is a subject. "We came for the city and never left the water" is an idea. Nike's film about sore runners shows no running, only people struggling down stairs.
+**An idea is a sentence with a turn in it.** "Our trip to Lisbon" is a subject. "We came for the city and never left the water" is an idea. Oslo's film lets a bored local talk his city down while the pictures prove him wrong.
 
-**The idea is found in the clips, not laid over them.** Look for what keeps coming back: a gesture, a colour, a person who is always late, the same jump in five places. If the pictures only fit the sentence after a caption explains it, the sentence is invented. An invented story feels like selling, even with no product.
+**The idea is found in the clips, not laid over them.** Look for what keeps coming back: a gesture, a colour, a person who is always late, a thumb that smooths every bowl. If the pictures only fit the sentence after a caption explains it, the sentence is invented. An invented story feels like selling, even with no product. A product that is really there, shown well, doesn't.
 
 **One idea beats three good ones.** Old ad tests suggest that each message is remembered less as you add more. The numbers are disputed, but people watch once, with half their mind. Two ideas usually mean two videos.
 
 **Every shot has a job that I can name.** It starts the idea, proves it, raises it, turns it or lands it. "It's beautiful" is not a job. Nike's team made 900 split-screen pairs for "You Can't Stop Us" and used 36.
 
-**The technique should be the idea made visible.** A split screen says "these two are the same" or "these two are apart". A cut-out says "look only at this one". In that Nike film the matching halves are the thought of coming together. An effect I could swap for another is decoration. One device that grows is stronger than six that take turns.
+**The technique should be the idea made visible.** Honda's "Cog" lets real car parts set each other off in two long shots: with many cuts, nobody would believe it. A split screen says "these two are the same" or "these two are apart". A cut-out says "look only at this one". In "You Can't Stop Us" the matching halves are the thought of coming together. An effect I could swap for another is decoration. One device that grows is stronger than six that take turns.
 
 **The first picture asks, it doesn't introduce.** People decide very early if this is for them, often with the sound off. So I want something already happening, big enough to read on a phone, that raises a question the video will answer. A title or a skyline asks for patience that nobody has promised.
 
@@ -29,7 +29,7 @@ I learned this by reading editors, makers and ad research. I haven't watched the
 
 **The end is what people take home.** I want one picture that could only be the end of this video, held long enough to look at. It answers the first picture, or shows it changed. Some brain research suggests that memory dips for about a second right after a story closes, so words thrown in on the last hit may be lost. Give the picture its moment, then the words, then a moment to read. The evidence is thin, the habit cheap.
 
-**Few words, and only true ones.** My test for a slogan: put the line on a stranger's trip. If it fits there too, cut it.
+**Few words, and only true ones.** My test for a slogan: put the line on a stranger's clips of the same kind: another trip, another bakery. If it fits there too, cut it. Someone's own words about what they made can stay.
 
 ## What I look for first
 
@@ -42,19 +42,19 @@ I learned this by reading editors, makers and ad research. I haven't watched the
 ## What I'd forgive
 
 - A soft, shaky or grainy shot, if it is the true moment. A real laugh beats a clean view.
-- A simple build. One well-chosen shot, held, can be the best ad of all. Nike's "Find Your Greatness" is one ordinary runner coming towards us in one take.
+- A simple build. One well-chosen shot, held, can be the best ad of all. Nike's "Find Your Greatness" is one ordinary runner in one take, and Volvo Trucks' "Epic Split" is one take at sunrise.
 - A place or person left out, however lovely.
 
 I don't forgive a rough cut-out or a blank flash because the idea is good. People then think of the maker.
 
 ## What makes me turn a video down
 
-- I can't write the sentence, or I could write the same one for any trip.
+- I can't write the sentence, or I could write the same one for anyone's clips of the same kind.
 - The words carry the idea and the pictures only stand behind them.
-- It is a list (place, food, friends, sunset) that could be shuffled and lose nothing.
+- It is a list (place, food, friends, sunset, or each thing in the shop) that could be shuffled and lose nothing.
 - Each effect shows off something else, so I remember tricks and no people.
 - It stops instead of ending: it fades out on a spare shot, or ends twice.
-- It sells or preaches, or claims a feeling that the clips don't show.
+- It pushes or preaches, or claims a feeling, a quality, a price or a prize that the clips don't show. Showing a product well isn't selling.
 - An error that a stranger would point at.
 
 One is enough, if a viewer would remember it. I say which.
@@ -75,7 +75,7 @@ Whole numbers from 1 to 5, each with a reason that names a shot or a time.
 
 | | 1 | 3 | 5 |
 |---|---|---|---|
-| **Idea** | no sentence, or any trip's sentence | clear, but expected or helped by words | a stranger says it back, and it could only come from these clips |
+| **Idea** | no sentence, or one for anyone's clips | clear, but expected or helped by words | a stranger says it back, and it could only come from these clips |
 | **How the shots are built** | clips in a row, or effects at random | well made, some for show | the way it is built says the idea |
 | **How clean it is** | errors I notice at once | small ones that I had to look for | nothing pulls me out, one look throughout |
 | **Fit with the song** | could be any song | cuts fit, the shape doesn't | the turn, the quiet and the end meet the song's |
@@ -96,7 +96,9 @@ Then I answer, in this order:
 Read, not watched:
 
 - [Makers of Nike "You Can't Stop Us" on 900 pairs and 36 used](https://magazine.workingnotworking.com/creative-work-blog/you-cant-stop-us-nike-ad)
-- [Nike's stairs film, all sore legs and no running](https://lbb.lbbonline.com/news/nike-honours-mundane-post-marathon-pain-in-stairs-spot)
+- [Oslo, talked down by a local](https://lbbonline.com/news/is-it-even-a-city-asks-visitoslo-with-dry-irreverent-charm)
+- [Honda "Cog", real parts in two long shots](https://en.wikipedia.org/wiki/Cog_(advertisement))
+- [Volvo Trucks "Epic Split", one take at sunrise](https://en.wikipedia.org/wiki/The_Epic_Split)
 - [Nike "Find Your Greatness", one take](https://mediashower.com/blog/nike-redefined-greatness/)
 - [Editor Pete Koob on knowing the story you tell](https://lbbonline.com/news/finely-sliced-why-storytelling-is-everything-with-pete-koob)
 - [Editor Steve Puhach on quiet moments](https://lbbonline.com/news/finely-sliced-steve-puhach-on-capturing-the-feeling-not-only-the-moment)

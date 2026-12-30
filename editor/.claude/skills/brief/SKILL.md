@@ -27,9 +27,9 @@ already said:
 3. **Is there a video you'd like this to feel like?** And if there is, how closely to follow it.
 4. **Which director?** "Story first" tells a story with their best shots and a few big moments. "Editing first"
    runs one editing idea through the whole video, so that the edit itself impresses. "Short film or music video" (`movie`) makes something catchy of it:
-   one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "Like a great ad" (`ad`) makes their trip or race look as big as
-   a great sports ad: one idea from their own clips, in strong, simple pictures, such as two moments side by side or one runner on a plain
-   background. Nothing is sold. Suggest the one that suits their words. Without an answer it is story first.
+   one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "Like a great ad" (`ad`) makes their trip, a place, a meal or
+   something they made look as strong as a great ad: one idea from their own clips, in strong, simple pictures, such as two moments side by side or
+   one bowl on a plain background. It never pushes or makes claims. Suggest the one that suits their words. Without an answer it is story first.
 
 Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with
 `--director story_first`, `--director editing_first`, `--director movie` or `--director ad`. The first two have no default: ask again for every new project.

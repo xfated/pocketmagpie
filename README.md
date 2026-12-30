@@ -146,9 +146,9 @@ Claude plans each video in one of four ways. Say which you want, or Claude asks:
   in one look of its own. Many quick cuts are tied together by one material, such as burning light or handwriting, with a few bold moments. Good
   for a catchy video that people watch to the end, even without sound. It needs many different clips, and a song with quiet parts and a lift helps.
 - **Like a great ad** takes one idea that your clips already show, such as two people who always move together, and builds strong, simple pictures
-  around it: two moments side by side, one runner on a plain background, or a person in front of big words. Good for a race, a sport or a trip that
-  should look as big as a great sports ad. Nothing is sold. It needs clips in which people or things stand out clearly, and a song with a strong beat
-  and quiet parts helps.
+  around it: two moments side by side, one bowl on a plain background, or a person in front of big words. Good for a trip, a place, a meal or
+  something you made that should look as strong as a great ad. It never pushes or makes claims. It needs clips in which people or things stand out
+  clearly, and a song with a strong beat and quiet parts helps.
 
 For a short film or music video, Claude first offers you up to three stories that your clips can show, such as the day as it was, a couple from
 first love to marriage, or a tale everybody knows. You pick one and change it together, and Claude builds only once you both like it.
