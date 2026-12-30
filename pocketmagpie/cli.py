@@ -2130,7 +2130,9 @@ def build(
     all times stay reel times. A clip's
     `sound` is the level in dB of its own sound, which drafts read from the original
     file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
-    `clean` (1 to 40) is the dB of noise taken out of it.
+    `clean` (1 to 40) is the dB of noise taken out of it. `voices`, with `sound`, is
+    "out", which takes voices out of it and needs `pmag models fetch stems`, or "only",
+    which keeps only a voice close to the camera and needs `pmag models fetch sounds`.
     A clip's `sound_before` is how long its own sound starts before its picture (a J cut)
     and `sound_after` how long it carries on after the picture (an L cut), in step with the
     picture; `sound_fade_in` and `sound_fade_out` fade it at the ends of what is heard.
@@ -2178,7 +2180,7 @@ def build(
     flicker where `pmag flicker` finds them, off, or the seconds of the clip that each
     picture is the mean of, 0.01 to 0.25.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
-    speed, freeze, sound, clean, low_cut, steady, remove_flicker, crops, moves, matte,
+    speed, freeze, sound, clean, low_cut, voices, steady, remove_flicker, crops, moves, matte,
     within, matte_over, window, fill, flash, shadow, paint, outline, blend, grade,
     print, in_shot, made_by}. `made_by` is written by pmag edit join and edit pop on their insets and grid lines, whose
     --replace takes out only the insets that carry it: give it back as printed, and leave
@@ -2247,8 +2249,8 @@ def build(
     torn paper, the higher the more ragged, wholly outside the matte. No line where the
     matte meets the edge of the box. It needs a matte, without soft.
     At most six insets can be on screen at once. An inset's `sound` is a level
-    in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
-    and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
+    in dB for its own sound, from the same part of its clip at its speed, with `low_cut`,
+    `clean` and `voices` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
     refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a
     matte from `pmag transitions` is white, drawn in its box over its own time, so a
     `shape` matte makes an iris, `soft` blurs its edge, as a part of the box's height, and
@@ -4239,7 +4241,7 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
 def sound_levels_(as_json: Json = False) -> None:
     """Measure whether each sound effect of the edit is lost under the rest or far louder than it, and how far the song is under each voice, without a render.
 
-    Each entry of sounds has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. A placed sound with voice doesn't count either, but the song is still ducked under it, and a voice is never called loud. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. voices lists what is known to be speech: each placed sound with voice, and each shot with sound whose words pmag captions has heard. Each has sound or shot (the number from 1), at (seconds of the reel), over_song and problem. over_song is how many dB the voice is over the song, as it dips, while words are heard (-60 to 60). problem is "song_near_voice" when that is under `checks.song_near_voice`, else null. The words come from the transcripts of pmag captions, which nothing here makes; insets are never listened to. warnings names the sounds that are left out or cut short, and the shots and insets that nobody looked for words in. The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
+    Each entry of sounds has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. A placed sound with voice doesn't count either, but the song is still ducked under it, and a voice is never called loud. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. voices lists what is known to be speech: each placed sound with voice, and each shot with sound whose words pmag captions has heard, but no shot with voices out. Each has sound or shot (the number from 1), at (seconds of the reel), over_song and problem. over_song is how many dB the voice is over the song, as it dips, while words are heard (-60 to 60). problem is "song_near_voice" when that is under `checks.song_near_voice`, else null. The words come from the transcripts of pmag captions, which nothing here makes; insets are never listened to. warnings names the sounds that are left out or cut short, and the shots and insets that nobody looked for words in (not those with voices out). The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
     """
     found = sound_levels(announced_folder())
     if as_json:
@@ -9586,12 +9588,12 @@ def fetch(
         _fetch_standout()
     elif what == "subjects":
         say("Nothing to fetch for subjects: a Mac uses Apple's own.")
-    if sys.platform != "darwin" and what in (None, "sounds"):
-        yamnet.fetch_model()
-        voice_check.fetch_model()
+    if what in (None, "sounds"):
+        song_stems.fetch_deepfilter()
+        if sys.platform != "darwin":
+            yamnet.fetch_model()
+            voice_check.fetch_model()
         say("The sound models are ready.")
-    elif what == "sounds":
-        say("Nothing to fetch for sounds: a Mac uses Apple's own.")
     if what is None:
         say(
             "Skipped the voice model, to save memory and disk. For voiceovers from "

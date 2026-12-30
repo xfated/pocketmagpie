@@ -9,7 +9,16 @@ from types import ModuleType, SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-from pocketmagpie import captions, eyes, health, localmodel, sam, subjects, text_engine
+from pocketmagpie import (
+    captions,
+    eyes,
+    health,
+    localmodel,
+    sam,
+    song_stems,
+    subjects,
+    text_engine,
+)
 from pocketmagpie.cli import app
 from pocketmagpie.eyes import Job, LocalWatcher
 from pocketmagpie.localmodel import ModelList
@@ -21,6 +30,7 @@ from pocketmagpie.state import Busy, Config, HealthSettings, UserError
 def no_other_downloads(monkeypatch):
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
+    monkeypatch.setattr(song_stems, "fetch_deepfilter", lambda: None)
     monkeypatch.setattr(yamnet, "fetch_model", lambda: None)
     monkeypatch.setattr(subjects, "fetch_model", lambda: None)
     monkeypatch.setattr(eyes, "fetch_llama_model", lambda settings: None)
@@ -167,6 +177,7 @@ def test_fetch_without_an_argument_fetches_a_pinned_model_too(mac, monkeypatch):
         "The parts that draw text are ready.",
         "The video model is ready.",
         "The cut-out model is ready.",
+        "The sound models are ready.",
         (
             "Skipped the voice model, to save memory and disk. For voiceovers from "
             "text: pmag models fetch voice"

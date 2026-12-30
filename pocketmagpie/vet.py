@@ -38,7 +38,10 @@ from pocketmagpie.windows import Joined, plan, shot_frames, used_versions, windo
 SPREAD_FRAMES = 3
 DRAWN_FRAMES = 4
 MOST_LANDINGS = 12
-UNSEEN_IN_A_PICTURE = ("why", "slot", "pinned", "then", "sound", "clean", "low_cut")
+UNSEEN_IN_A_PICTURE = (
+    *("why", "slot", "pinned", "then"),
+    *("sound", "clean", "low_cut", "voices"),
+)
 
 type Kind = Literal["cut", "transition", "drawn", "inset", "collage", "start", "end"]
 

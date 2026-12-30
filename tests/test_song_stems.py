@@ -8,12 +8,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 from typer.testing import CliRunner
 
 from pocketmagpie import cli, download, song_stems
 from pocketmagpie.engines import stems_torch
 from pocketmagpie.localmodel import ModelList
 from pocketmagpie.song_stems import SongSound, Wanted
+from pocketmagpie.sound import clip_voices
 from pocketmagpie.state import HealthSettings, UserError, file_sha256, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -22,7 +24,8 @@ SHARES = {"voice": 0.3, "drums": 0.2, "bass": 0.1, "other": 0.0}
 
 
 def install():
-    for path in song_stems.weights().values():
+    for model in song_stems.SONG_MODELS:
+        path = song_stems.weights()[model]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
 
@@ -207,9 +210,19 @@ def test_a_cell_crosses_from_one_window_to_the_next(tmp_path):
 def test_a_stem_louder_than_full_scale_is_clipped_not_wrapped(tmp_path):
     loud = np.array([[1.5, 1.5], [-1.5, -1.5]], np.float32)
     stems_torch.write_cell(tmp_path / "cell.wav", loud)
-    assert song_stems._read_cell(tmp_path / "cell.wav") == pytest.approx(
-        np.array([[1, -1], [1, -1]]), abs=1e-3
-    )
+    clip_voices._write_wav(str(tmp_path / "kept.wav"), loud.T)
+    for name in ("cell.wav", "kept.wav"):
+        assert song_stems._read_cell(tmp_path / name) == pytest.approx(
+            np.array([[1, -1], [1, -1]]), abs=1e-3
+        )
+
+
+def test_a_sound_survives_the_trip_through_its_spectrum():
+    noise = torch.rand(2, 10_001, generator=torch.Generator().manual_seed(0)) - 0.5
+    spectrum = stems_torch.deepfilter_spectrum(noise)
+    back = stems_torch.sound_of_spectrum(spectrum, noise.shape[-1])
+    assert back.shape == noise.shape
+    assert (back - noise).abs().max() < 1e-4
 
 
 def test_the_networks_fit_their_weights():
@@ -227,6 +240,11 @@ def test_missing_models_and_no_project_say_their_fix(folder, two_songs):
     wanted = [Wanted("one", "voice", 0, 1)]
     with pytest.raises(UserError, match="pmag models fetch stems"):
         split(folder, wanted, two_songs, FixedShareSplitter())
+    with pytest.raises(UserError, match="pmag models fetch sounds"):
+        song_stems.voice_of_part(
+            *(folder, two_songs["one"].path, 0, "clip", "deepfilter", 0, 1),
+            HealthSettings(),
+        )
     install()
     with pytest.raises(UserError, match="pmag open"):
         split(None, wanted, two_songs, FixedShareSplitter())

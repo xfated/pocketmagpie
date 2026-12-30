@@ -5,6 +5,7 @@ import pytest
 import test_transitions
 from helpers import build_two_shots, ffmpeg, pmag
 from test_captions import Fake, segments, spoken
+from test_sound import splitter_that_hears_no_voice_to_take_out_and_only_voice_to_keep
 from typer.testing import CliRunner
 
 from pocketmagpie import captions
@@ -303,11 +304,13 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
     monkeypatch.setitem(captions.TRANSCRIBERS, "fake", lambda settings: fake)
     Config(active_folder=folder.root, captions_transcriber="fake").save(config_path())
     noise_song(folder, monkeypatch)
+    splitter_that_hears_no_voice_to_take_out_and_only_voice_to_keep(monkeypatch)
 
-    def build(start=0.5, sounds=(), **mix):
+    def build(start=0.5, sounds=(), voices=None, first=("c001", 1), **mix):
+        kept = {"voices": voices} if voices else {}
         clips = [
-            {"clip": "c001", "in": 1, "until": 0.5, "sound": -20},
-            {"clip": "c002", "in": start, "until": 1.1, "sound": 0},
+            {"clip": first[0], "in": first[1], "until": 0.5, "sound": -20},
+            {"clip": "c002", "in": start, "until": 1.1, "sound": 0, **kept},
         ]
         more = {"clips": clips, "sounds": list(sounds), "mix": mix}
         build_two_shots(folder, monkeypatch, **more)
@@ -316,6 +319,8 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
     unheard = build()
     assert unheard["voices"] == []
     assert "sound of shots 1 and 2." in unheard["warnings"][0]
+    assert "sound of shot 1." in build(voices="out")["warnings"][0]
+    build()
 
     pmag("captions", "--language", "en")
     heard = pmag("sound-levels")
@@ -324,6 +329,10 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
     assert (shot["sound"], shot["shot"], shot["at"]) == (None, 2, 0.7)
     plain = CliRunner().invoke(app, ["sound-levels"]).stdout
     assert "shot 2 at 0.7 s: over_song" in plain and "no sound" not in plain
+    [same_clip_with_its_voice] = build(voices="out", first=("c002", 0.5))["voices"]
+    assert same_clip_with_its_voice["shot"] == 1
+    [only_the_voice] = build(voices="only")["voices"]
+    assert only_the_voice["shot"] == 2
 
     dip = [(0.55, 0), (0.6, -40), (1.05, -40), (1.1, 0)]
     [keyed] = build(song_volume=[{"at": at, "value": v} for at, v in dip])["voices"]
@@ -380,8 +389,13 @@ def test_the_pauses_between_words_do_not_count():
 
 def test_the_insets_and_shots_nobody_listened_to_are_named_in_one_warning():
     insets = [
-        SimpleNamespace(sound=sound, freeze=freeze)
-        for sound, freeze in [(0, False), (None, False), (0, True)]
+        SimpleNamespace(sound=sound, freeze=freeze, voices=voices)
+        for sound, freeze, voices in [
+            (0, False, None),
+            (None, False, None),
+            (0, True, None),
+            (0, False, "out"),
+        ]
     ]
     words = captions.KnownWords([], [2, 5], [])
     [warning] = standing._nobody_listened(SimpleNamespace(insets=insets), words)

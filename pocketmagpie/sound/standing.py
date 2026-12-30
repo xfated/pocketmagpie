@@ -257,7 +257,7 @@ def _nobody_listened(cut: Revision, words: KnownWords) -> list[str]:
     insets = [
         number
         for number, inset in enumerate(cut.insets, 1)
-        if inset.sound is not None and not inset.freeze
+        if inset.sound is not None and not inset.freeze and inset.voices != "out"
     ]
     named = []
     for noun, numbers in (("shot", words.not_listened), ("inset", insets)):

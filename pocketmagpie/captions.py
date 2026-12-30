@@ -583,6 +583,8 @@ def pending(
 
 
 def _with_a_word_in_the_shot(clip: Clip, segments: list[Segment]) -> list[Segment]:
+    if clip.voices == "out":
+        return []
     heard_from, heard_to = heard_footage(clip)
     return [
         segment
@@ -610,7 +612,9 @@ def known_words(folder: Folder, cut: Revision) -> KnownWords:
         cached = _cache_path(folder, key, transcriber, language)
         return Transcript.load(cached).segments if cached.exists() else None
 
-    sounding = [clip for clip in cut.clips if clip.sound is not None]
+    sounding = [
+        clip for clip in cut.clips if clip.sound is not None and clip.voices != "out"
+    ]
     heard, unknown = {}, set()
     for id, (file, _) in _cut_files(folder, sounding).items():
         lines = transcript(file.id)

@@ -603,7 +603,8 @@ but only to `~/Downloads`.
 downloaded once and then work offline. Run the check of your Mac again at any time with
 `just doctor`. `pmag models fetch` gets any model, or part that draws text, that is missing,
 except the voice model (`pmag models fetch voice`), the song splitting models
-(`pmag models fetch stems`, about 1 GB, for one song's voice over another's band) and the larger
+(`pmag models fetch stems`, about 1 GB, for one song's voice over another's band and for taking
+voices out of a clip's sound) and the larger
 cut-out model (`pmag models fetch cutouts-large`).
 
 <details>
@@ -628,7 +629,8 @@ cut-out model (`pmag models fetch cutouts-large`).
 | Subject finder and sound model (Linux only) | Find people and things, name sounds, and tell whether a clip has a voice; a Mac has Apple's own |
 | Stand-out model (Linux with 14 GB of memory or more) | Finds what stands out in a shot, such as a tree or a tower, to cut it out (about 1 GB) |
 | Voice model (only with `pmag models fetch voice`) | Says a text for a voiceover |
-| Song splitting models (only with `pmag models fetch stems`) | Split the voice, drums and bass off songs, when a mix uses two or more (about 1 GB) |
+| Voice cleaner | Keeps only a voice close to the camera in a clip's sound, and takes away hiss, hum and wind (about 9 MB) |
+| Song splitting models (only with `pmag models fetch stems`) | Split the voice, drums and bass off songs, when a mix uses two or more, and take voices out of a clip's own sound (about 1 GB) |
 | HyperFrames | Draws titles and other text, with a small browser of its own (about 400 MB together) |
 | Font set | Fonts for text, from Google Fonts (about 20 MB). Downloaded once into `~/.pocketmagpie/fonts`, not installed on your Mac |
 
