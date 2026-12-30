@@ -866,20 +866,121 @@ def test_the_clips_are_prepared_by_themselves_and_only_once(page, address, tmp_p
     assert len(asked) == 1
 
 
-def test_scenes_say_that_clips_are_coming_only_while_they_are_made(page, address, trip):
-    next((trip.analysis / "proxies").glob("*.mp4")).unlink()
+def take_copy_away(folder, clip):
+    [file] = [each for each in library(folder).files if each.clip == clip]
+    copy = proxies.proxy_path(folder, file)
+    aside = folder.root.parent / copy.name
+    copy.rename(aside)
+    return lambda: aside.rename(copy)
+
+
+def pretend_copies_are_made(page, *, working):
     page.route("**/api/prepare", lambda route: route.fulfill(json={"warnings": []}))
-    working = {"ready": 2, "total": 3, "working": True}
+    clips = {"ready": 2, "total": 3, "working": working}
     answer_with(
         page,
         "**/api/status",
-        lambda found: found | {"project": found["project"] | {"clips": working}},
+        lambda found: found | {"project": found["project"] | {"clips": clips}},
     )
+    return clips
+
+
+GETTING_READY = "This clip is still getting ready. It plays here as soon as it is."
+NOT_READY = "This clip isn’t ready, so it can’t play yet."
+
+
+def test_scenes_say_that_clips_are_coming_only_while_they_are_made(page, address, trip):
+    take_copy_away(trip, "c001")
+    working = pretend_copies_are_made(page, working=True)
     visit(page, address, "scenes")
     expect(page.get_by_text("Still getting 1 clip ready")).to_be_visible()
+    scene = open_start(page)
+    expect(scene.get_by_text(GETTING_READY)).to_be_visible()
     working["working"] = False
+    expect(scene.get_by_text(NOT_READY)).to_be_visible()
     expect(page.get_by_text("1 clip isn’t ready.")).to_be_visible()
     expect(page.get_by_text("Still getting")).to_have_count(0)
+    expect(scene.get_by_text(GETTING_READY)).to_have_count(0)
+
+
+def test_an_open_scene_plays_once_its_copy_is_made_and_keeps_what_is_typed(
+    page, address, trip
+):
+    bring_back = take_copy_away(trip, "c001")
+    pretend_copies_are_made(page, working=True)
+    visit(page, address, "scenes")
+    scene = open_start(page)
+    words, tag = scene.get_by_label("What is this?"), scene.get_by_label("Add a tag")
+    expect(scene.get_by_text(GETTING_READY)).to_be_visible()
+    words.fill("Half a description")
+    tag.press_sequentially("lan")
+
+    bring_back()
+
+    expect(scene.locator("video")).to_have_js_property("paused", False)
+    expect(scene.locator("img.big")).to_have_count(0)
+    expect(scene.get_by_text(GETTING_READY)).to_be_hidden()
+    expect(words).to_have_value("Half a description")
+    expect(tag).to_have_value("lan")
+    expect(tag).to_be_focused()
+
+
+def test_a_copy_made_while_a_part_is_dragged_waits_until_it_is_let_go(
+    page, address, trip
+):
+    bring_back = take_copy_away(trip, "c001")
+    pretend_copies_are_made(page, working=True)
+    visit(page, address, "scenes")
+    scene = open_start(page)
+    start = scene.get_by_role("slider", name="Where the part starts")
+    bar = start.locator("xpath=..").bounding_box()
+    middle = bar["y"] + bar["height"] / 2
+    page.mouse.move(bar["x"] + bar["width"] * 0.25, middle)
+    page.mouse.down()
+    page.mouse.move(bar["x"] + bar["width"] * 0.75, middle, steps=4)
+
+    def has_the_copy(response):
+        return response.url.endswith("/api/scenes") and all(
+            each["proxy"] for each in response.json()["scenes"]
+        )
+
+    bring_back()
+    for _ in range(2):
+        with page.expect_response(has_the_copy):
+            pass
+    expect(scene.locator("video")).to_have_count(0)
+    page.mouse.up()
+
+    expect(scene.locator("video")).to_have_js_property("paused", False)
+    [file] = [file for file, row in pick_rows(trip).items() if row.clip == "c001"]
+    wait_for_in(page, lambda: pick_rows(trip)[file].part)
+    assert pick_rows(trip)[file].part == pytest.approx((0.75, 2.25), abs=0.05)
+
+
+def test_a_photo_stays_a_picture(page, address, trip):
+    def as_a_photo(found):
+        [first, *rest] = found["scenes"]
+        return found | {"scenes": [first | {"kind": "photo"}, *rest]}
+
+    bring_back = take_copy_away(trip, "c001")
+    pretend_copies_are_made(page, working=True)
+    answer_with(page, "**/api/scenes", as_a_photo)
+    visit(page, address, "scenes")
+    scene = open_start(page)
+    picture = scene.locator("img.big")
+
+    def stays_a_picture():
+        expect(picture).to_be_visible()
+        expect(scene.locator("video")).to_have_count(0)
+        expect(scene.get_by_role("slider")).to_have_count(0)
+        expect(scene.get_by_text(GETTING_READY)).to_be_hidden()
+        expect(scene.get_by_text(NOT_READY)).to_be_hidden()
+
+    stays_a_picture()
+    expect(picture).to_have_attribute("src", re.compile("^/thumbnail/"))
+    bring_back()
+    expect(picture).to_have_attribute("src", re.compile("^/still/"))
+    stays_a_picture()
 
 
 def saved_final(folder, name, size, at):

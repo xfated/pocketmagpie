@@ -36,7 +36,8 @@ export async function refresh() {
 
 const scenes = () => data.scenes.map((scene) => ({ ...scene, ...pending.get(scene.id)?.shown }));
 const sceneOf = (id) => scenes().find((scene) => scene.id === id);
-const sheet = sceneSheet({ sceneOf, choose });
+const clipsComing = () => status && clipsAreComing(status);
+const sheet = sceneSheet({ sceneOf, choose, clipsComing });
 
 function choose(chosen, ticked, part) {
   const changing = chosen.filter((scene) => part || scene.ticked !== ticked);
@@ -156,8 +157,7 @@ function matches(all) {
 function renderEmpty(all, matching) {
   const unready = all.filter((scene) => !scene.proxy).length;
   view.preparing.hidden = !unready;
-  const coming = status && clipsAreComing(status);
-  view.preparing.textContent = coming
+  view.preparing.textContent = clipsComing()
     ? `Still getting ${count(unready, "clip")} ready. You can tick ${unready === 1 ? "it" : "them"} now.`
     : notReady(unready);
   view.title.hidden = view.tools.hidden = !all.length;

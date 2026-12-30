@@ -6,6 +6,7 @@ import { partPicker } from "./trim.js";
 
 let sceneOf = null;
 let choose = null;
+let clipsComing = null;
 let sheetView = null;
 const unsaved = { words: new Map(), tag: new Map() };
 
@@ -15,7 +16,7 @@ function remember(kept, id, typed, saved) {
 }
 
 export function sceneSheet(ticking) {
-  ({ sceneOf, choose } = ticking);
+  ({ sceneOf, choose, clipsComing } = ticking);
   return { open: openScene, refresh: () => sheetView && openedSheet() === `scene:${sheetView.id}` && updateSheet() };
 }
 
@@ -27,8 +28,11 @@ function openScene(id) {
   if (!prefersStillness()) sheetView.video?.play().catch(() => {});
 }
 
+const isPhoto = (scene) => scene.kind === "photo";
+const showsPicture = (scene) => isPhoto(scene) || !scene.proxy;
+
 function playerOf(scene) {
-  if (!scene.length || !scene.proxy) {
+  if (showsPicture(scene)) {
     const picture = el("img", { className: "big", alt: scene.name });
     showStill(picture, scene);
     return { picture };
@@ -83,9 +87,11 @@ function buildSheet(first) {
     unsaved.tag.delete(id);
   };
   made.saw = el("div", { className: "more" });
+  made.unready = el("p", { className: "soft", role: "status" });
   made.nodes = [
     made.video ?? made.picture,
-    length && partPicker(made, length, { sceneOf, choose }),
+    made.unready,
+    !isPhoto(first) && partPicker(made, length, { sceneOf, choose }),
     el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good),
     made.why,
     el(
@@ -117,8 +123,29 @@ function updateSheet() {
   made.save.disabled = made.words.value.trim() === description.trim();
   made.claudes.hidden = scene.described_by !== "you";
   renderSheetTags(scene);
+  showPlayer(scene);
+  sayUnready(scene);
   made.showPart?.(scene);
   renderSaw(scene);
+}
+
+function showPlayer(scene) {
+  const made = sheetView;
+  if (!made.picture) return;
+  if (showsPicture(scene)) return showStill(made.picture, scene);
+  if (made.dragging) return;
+  const { video, player } = playerOf(scene);
+  made.picture.replaceWith(video);
+  Object.assign(made, { video, player, picture: undefined });
+}
+
+function sayUnready(scene) {
+  const place = sheetView.unready;
+  place.hidden = isPhoto(scene) || scene.proxy;
+  const text = clipsComing()
+    ? "This clip is still getting ready. It plays here as soon as it is."
+    : "This clip isn’t ready, so it can’t play yet.";
+  if (place.textContent !== text) place.textContent = text;
 }
 
 function renderSheetTags(scene) {
