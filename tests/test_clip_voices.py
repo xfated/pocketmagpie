@@ -5,6 +5,7 @@ from pocketmagpie import song_stems, tools
 from pocketmagpie.sound import clip_voices
 from pocketmagpie.sound.clip_voices import Change, treated, warnings_of
 from pocketmagpie.sound.timeline import WINDOW_SECONDS, Window
+from pocketmagpie.state import UserError
 from tests.test_song_stems import FixedShareSplitter, folder, install, two_songs
 
 __all__ = ["folder", "two_songs"]
@@ -37,6 +38,14 @@ def test_a_clip_is_split_once_and_from_its_own_seconds(
     monkeypatch.setattr(tools, "run_program", fake)
     monkeypatch.setattr(clip_voices, "chosen_classifier", SpeechByLevel)
     source = two_songs["one"].path
+
+    def not_ready(self):
+        raise UserError("missing")
+
+    with monkeypatch.context() as unready:
+        unready.setattr(SpeechByLevel, "check_ready", not_ready)
+        unchecked = treated(folder, File(), source, 0, (13, 14.5), (13, 14.5), "out")
+        assert unchecked.change.before is None
 
     def without_voices(start, end):
         made = treated(folder, File(), source, 0, (start, end), (start, end), "out")

@@ -143,7 +143,7 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
     assert heard["between"] < 0.002
     assert heard["effect"] > 0.03
     assert heard["clip"] > 0.03
-    final = levels(pmag("render", "--final")["files"][0])
+    final = levels(finals["files"][0])
     assert final["before"] < 0.002
     assert final["effect"] > 0.03
     assert final["clip"] > 0.03
@@ -800,6 +800,7 @@ def test_voices_needs_its_model_and_is_kept_in_the_edit_of_a_shot_and_an_inset(
     assert shown["clips"][1]["voices"] == "only"
     assert shown["insets"][0]["voices"] == "out"
     assert load_revision(folder).fingerprinted()["clips"][1]["voices"] == "only"
+    assert "voices" in render.render_inputs(folder, load_revision(folder))
     splitter = FixedShareSplitter()
     monkeypatch.setattr(tools, "run_program", splitter)
     monkeypatch.setattr(yamnet, "MODEL", folder.root / "missing.tflite")
@@ -1248,7 +1249,10 @@ def test_a_sound_of_one_beat_fits_a_reel_cut_on_beats(folder, home, monkeypatch)
 
 
 @pytest.mark.parametrize(("others", "tail"), [(0, 0), (0, 0.5), (1, 0)])
-def test_a_clip_is_heard_on_the_track_beside_spatial_audio(tmp_path, others, tail):
+def test_a_clip_is_heard_on_the_track_beside_spatial_audio(
+    tmp_path, home, monkeypatch, others, tail
+):
+    splitter_that_hears_no_voice_to_take_out_and_only_voice_to_keep(monkeypatch)
     spatial_clip(tmp_path / "s.mov")
     folder = open_folder(tmp_path)
     scan(folder)
@@ -1261,6 +1265,11 @@ def test_a_clip_is_heard_on_the_track_beside_spatial_audio(tmp_path, others, tai
     graph = voices.filters(1.5 + tail, 0)
     ffmpeg(*voices.inputs, *graph, "-map", voices.output(0), heard)
     assert loudest_hertz(heard) == pytest.approx(PLAIN_HERTZ, abs=2)
+    mix.footage_source(
+        "Clip 1", folder, file, 0, 1, 0, None, (0, 1.5), [], voices="only"
+    )
+    [kept] = folder.state.glob("cache/clip-voices/*.wav")
+    assert loudest_hertz(kept) == pytest.approx(PLAIN_HERTZ, abs=2)
 
 
 def heard_at(video: str, hertz: int, start: float, end: float) -> float:
