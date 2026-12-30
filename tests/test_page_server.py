@@ -92,9 +92,10 @@ def test_status_names_files_that_cannot_be_used(address, empty):
     (root / "broken.mp4").write_bytes(b"not a video")
     (root / "link.mp4").symlink_to(root / "good.mp4")
     ffmpeg("-f", "lavfi", "-i", "sine=d=1", root / "song.m4a")
+    shutil.copy(root / "song.m4a", root / "no-picture.mp4")
     assert unusable() == []
     pmag("scan")
-    assert unusable() == ["broken.mp4", "link.mp4"]
+    assert unusable() == ["broken.mp4", "link.mp4", "no-picture.mp4"]
     (root / "later.mp4").write_bytes(b"not a video either")
     assert unusable() == []
 
