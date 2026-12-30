@@ -107,9 +107,9 @@ def scene_cards(
             {
                 "id": clip["id"],
                 "clip": clip["clip"],
+                "kind": clip["kind"],
                 **_words(clip, file_name),
                 "file": file_name,
-                "kind": clip["kind"],
                 "taken": at.isoformat() if at else None,
                 "length": clip["length"],
                 "proxy": clip["proxy"],
