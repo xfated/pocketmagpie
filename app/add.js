@@ -1,5 +1,5 @@
 import { ask, askAndWait, button, el, inShownPlace, named, post, refreshNow, say, shownFolder, whileBusy } from "./common.js";
-import { lookForNewClips } from "./notices.js";
+import { lookAndSay } from "./notices.js";
 import { openSheet } from "./sheet.js";
 
 const CHOOSE = "Choose it in the window on your Mac.";
@@ -27,7 +27,7 @@ export async function openAdd(hint) {
   const look = button("go", "Look for new clips", () =>
     whileBusy([look], async () => {
       say("Looking. This can take a few minutes, and you can close this.");
-      await lookForNewClips();
+      await lookAndSay();
     }),
   );
   look.hidden = true;

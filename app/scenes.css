@@ -41,7 +41,7 @@
 #scenes .on .tick { top: 12px; left: 12px; min-width: 0; height: 36px; padding: 0 11px 0 4px; border-radius: 11px; background: var(--pop); color: var(--on-pop); font-size: 15px; font-weight: 650; }
 #scenes .on .tick input { border-color: transparent; }
 #scenes .tick::before { content: ""; position: absolute; inset: -6px; }
-#scenes .empty { display: grid; gap: 12px; justify-items: start; }
+#scenes .empty, #clips .empty { display: grid; gap: 12px; justify-items: start; }
 
 #sheet .big { justify-self: center; width: min(100%, calc(46vh * var(--ratio, 16 / 9))); max-height: 46vh; aspect-ratio: var(--ratio, 16 / 9); border-radius: 20px; object-fit: contain; background: var(--ink); }
 #sheet .yes { margin-right: auto; font-weight: 700; }

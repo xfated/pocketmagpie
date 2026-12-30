@@ -1,6 +1,6 @@
-import { $, ask, button, clock, count, draw, el, longDate, post, say } from "./common.js";
+import { $, ask, button, clock, count, draw, el, longDate, post } from "./common.js";
 import { readScenes } from "./changes.js";
-import { clipsAreComing, isLooking, lookForNewClips, lookingThroughFolder, noClips, notReady, prepare } from "./notices.js";
+import { clipsAreComing, foundClips, isLooking, lookForNewClips, lookingThroughFolder, noClips, notReady, prepare, progressWords, sayFound } from "./notices.js";
 import { arrange, mostAreUpright } from "./scene-groups.js";
 import { sceneSheet } from "./scene-sheet.js";
 import { showStill, stillOf } from "./still.js";
@@ -12,16 +12,23 @@ let applied = 0;
 let view = null;
 let adding = false;
 let looking = false;
+let found = null;
+let shownFor = null;
 const tiles = new Map();
 const days = new Map();
 
 export async function refresh() {
   const mine = ++asked;
-  const [found, now] = await Promise.all([readScenes(), ask("/api/status")]);
-  if (!found || !now) return false;
+  const [read, now] = await Promise.all([readScenes(), ask("/api/status")]);
+  if (!read || !now) return false;
   if (mine < applied) return true;
   applied = mine;
-  data = found.error && !found.scenes.length && data ? { ...data, error: found.error } : found;
+  if (now.folder !== shownFor) {
+    shownFor = now.folder;
+    adding = false;
+    found = null;
+  }
+  data = read.error && !read.scenes.length && data ? { ...data, error: read.error } : read;
   status = now;
   render();
   return true;
@@ -41,15 +48,29 @@ const sheet = sceneSheet({ sceneOf, clipsComing });
 async function addClips() {
   if (!(await post("/api/clips/show"))) return;
   adding = true;
+  found = null;
   render();
 }
 
 async function look() {
+  $("add-clips").focus();
   looking = true;
-  say("Looking. This can take a few minutes.");
+  found = null;
+  const answer = lookForNewClips();
   render();
-  if (await lookForNewClips()) adding = false;
+  const number = await answer;
   looking = false;
+  if (number !== null) {
+    adding = false;
+    found = number;
+    if ($("clips").hidden) sayFound(number);
+  }
+  render();
+}
+
+function getTheRest() {
+  $("add-clips").focus();
+  prepare();
   render();
 }
 
@@ -57,9 +78,12 @@ function build() {
   const problem = el("p", { className: "warning", role: "alert" });
   const head = el("div", { className: "head" }, el("h2", {}, "Your clips"), button("plain", "Add clips", addClips, { id: "add-clips" }));
   const lead = el("p", { className: "soft" });
-  const coming = el("div", { className: "more", role: "status" });
-  const added = el("div", { className: "more" });
+  const progress = el("div", { className: "more", role: "status" });
+  const said = el("p", { role: "status" });
+  const lookButton = button("go", "Look for new clips", look, { id: "look" });
+  const newClips = el("div", { className: "row new-clips" }, said, lookButton);
   const list = el("div", { className: "days" });
+  const next = el("p", {}, el("a", { href: "#scenes" }, "Next: pick the ones for your video"));
   const empty = el("div", { className: "empty" });
   const unusable = el("div");
   list.addEventListener(
@@ -67,8 +91,8 @@ function build() {
     () => list.classList.toggle("upright", mostAreUpright([...tiles.values()].map(({ picture }) => picture))),
     true,
   );
-  $("clips").replaceChildren(problem, head, lead, coming, added, list, empty, unusable);
-  return { problem, head, lead, coming, added, list, empty, unusable };
+  $("clips").replaceChildren(problem, head, lead, progress, newClips, list, next, empty, unusable);
+  return { problem, head, lead, progress, newClips, said, lookButton, list, next, empty, unusable };
 }
 
 function render() {
@@ -78,10 +102,10 @@ function render() {
   const coming = clipsAreComing(status);
   view.problem.hidden = !data.error;
   view.problem.textContent = data.error ?? "";
-  view.head.hidden = view.lead.hidden = !scenes.length;
+  view.head.hidden = view.lead.hidden = view.next.hidden = !scenes.length;
   renderLead(scenes);
-  renderComing(scenes, coming);
-  renderAdded(scenes, coming);
+  renderProgress(scenes, coming);
+  renderNewClips(scenes, coming);
   renderDays(scenes, coming);
   renderEmpty(scenes);
   renderUnusable(status.project.unusable);
@@ -92,34 +116,45 @@ function renderLead(scenes) {
   const photos = scenes.filter((scene) => scene.kind === "photo").length;
   const videos = scenes.length - photos;
   const held = [videos && count(videos, "video"), photos && count(photos, "photo")].filter(Boolean).join(" and ");
-  draw(view.lead, held, () => [`${held}. Pick the ones for your video in `, el("a", { href: "#scenes" }, "Scenes"), "."]);
+  draw(view.lead, held, () => [`${held}. Choose what goes in your video in `, el("a", { href: "#scenes" }, "Scenes"), "."]);
 }
 
-function renderComing(scenes, coming) {
+function renderProgress(scenes, coming) {
   const unready = scenes.filter((scene) => !scene.proxy).length;
   const ready = scenes.length - unready;
-  draw(view.coming, [ready, unready, coming], () => {
+  draw(view.progress, [ready, unready, coming], () => {
     if (!unready) return [];
     if (!coming) {
-      return [el("div", { className: "row" }, el("p", {}, notReady(unready)), button("go", "Get the rest ready", prepare, { id: "get-rest" }))];
+      return [el("div", { className: "row" }, el("p", {}, notReady(unready)), button("go", "Get the rest ready", getTheRest, { id: "get-rest" }))];
     }
     return [
       el("progress", { value: ready, max: scenes.length, ariaLabel: "Clips ready" }),
-      el("p", { className: "soft" }, `${ready} of ${scenes.length} ready. It carries on if you look around.`),
+      el("p", { className: "soft" }, progressWords({ ready, total: scenes.length })),
     ];
   });
 }
 
-function renderAdded(scenes, coming) {
+function newClipsWords(scenes, coming) {
+  if (!scenes.length) return {};
+  if (looking) return { words: "Looking. This can take a few minutes." };
   const changed = status.steps.scan.status === "stale";
-  const wanted = Boolean(scenes.length) && (adding || changed);
-  const waiting = coming && !looking && scenes.some((scene) => !scene.proxy);
-  draw(view.added, [wanted, waiting, adding, looking], () => {
-    if (!wanted) return [];
-    if (waiting) return [el("p", {}, "Look for new clips once these are ready.")];
-    const words = adding ? "Put your clips in the folder that opened, then look for them." : "Something changed in your folder.";
-    return [el("div", { className: "row" }, el("p", {}, words), button("go", "Look for new clips", look, { id: "look", disabled: looking }))];
-  });
+  if (!adding && !changed) return { words: found === null ? "" : foundClips(found) };
+  if (coming) {
+    const unready = scenes.some((scene) => !scene.proxy);
+    return {
+      words: unready
+        ? "Look for new clips once these are ready."
+        : "PocketMagpie is still busy. Look for new clips once it’s done.",
+    };
+  }
+  const words = adding ? "Put your clips in the folder that opened, then look for them." : "Something changed in your folder.";
+  return { words, canLook: true };
+}
+
+function renderNewClips(scenes, coming) {
+  const { words = "", canLook = false } = newClipsWords(scenes, coming);
+  if (view.said.textContent !== words) view.said.textContent = words;
+  view.lookButton.hidden = !canLook;
 }
 
 function newTile(id) {
@@ -143,12 +178,14 @@ function updateTile(scene, coming) {
   tile.name.textContent = scene.file;
   tile.about.textContent = about;
   tile.see.title = scene.file;
-  tile.see.ariaLabel = `${scene.kind === "photo" ? "Look at" : "Play"} ${scene.file}`;
+  tile.see.ariaLabel = `${scene.kind === "photo" ? "Look at" : "Play"} ${scene.file}, ${about}`;
   return tile.item;
 }
 
 const filmedAt = (scene) => (scene.taken ? Date.parse(scene.taken) : Infinity);
-const inFilmingOrder = (one, two) => filmedAt(one) - filmedAt(two) || one.file.localeCompare(two.file, undefined, { numeric: true });
+const dayOf = (scene) => scene.day ?? Infinity;
+const inFilmingOrder = (one, two) =>
+  dayOf(one) - dayOf(two) || filmedAt(one) - filmedAt(two) || one.file.localeCompare(two.file, undefined, { numeric: true });
 const headingOf = (scene) => (scene.day ? `Day ${scene.day}, ${dateOf(scene)}` : "No date");
 
 function newDay(name) {
@@ -157,13 +194,7 @@ function newDay(name) {
 }
 
 function renderDays(scenes, coming) {
-  const found = new Map();
-  for (const scene of [...scenes].sort(inFilmingOrder)) {
-    const name = headingOf(scene);
-    if (!found.has(name)) found.set(name, []);
-    found.get(name).push(scene);
-  }
-  const sections = [...found].map(([name, mine]) => {
+  const sections = [...Map.groupBy([...scenes].sort(inFilmingOrder), headingOf)].map(([name, mine]) => {
     if (!days.has(name)) days.set(name, newDay(name));
     const day = days.get(name);
     arrange(

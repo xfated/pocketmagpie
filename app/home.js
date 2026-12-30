@@ -1,6 +1,6 @@
 import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
 import { changesWaiting, readScenes } from "./changes.js";
-import { NO_CLIPS, notReady, prepare } from "./notices.js";
+import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
 import { openSheet } from "./sheet.js";
 import { stillAddress, stillOf } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
@@ -74,7 +74,7 @@ function happening(status, pitches, videos) {
   if (status.steps.scan.status === "missing" || clips.working || (ours && clips.ready < clips.total)) {
     return {
       title: "Getting your clips ready",
-      text: clips.total ? `${clips.ready} of ${clips.total} ready. It carries on if you look around.` : "Looking through your folder.",
+      text: clips.total ? progressWords(clips) : "Looking through your folder.",
       progress: clips.total ? [clips.ready, clips.total] : null,
       buttons: clips.total ? [toClips, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
     };
@@ -90,7 +90,7 @@ function happening(status, pitches, videos) {
   if (!clips.total) return NO_CLIPS;
   const next = nextStep(pitches, videos);
   const unready = clips.total - clips.ready;
-  const getTheRest = ["Get the rest ready", prepare];
+  const getTheRest = ["Get the rest ready", getReady];
   if (unready && !next) {
     return {
       title: "Some clips aren’t ready",
@@ -170,23 +170,21 @@ async function choose() {
   }
 }
 
-const goodStills = () =>
-  (scenes?.scenes ?? [])
-    .filter((scene) => scene.proxy)
-    .sort((one, two) => two.good - one.good || two.ticked - one.ticked)
-    .map(stillAddress);
+const goodScenes = () =>
+  (scenes?.scenes ?? []).filter((scene) => scene.proxy).sort((one, two) => two.good - one.good || two.ticked - one.ticked);
 
 function stopsFor(draft, final) {
-  const [first, second = first] = goodStills();
+  const [first, second = first] = goodScenes();
   const poster = (video) => video && posterOf(video.name);
   const watch = draft ? `Draft ${draftNumber()}` : "Watch";
-  const clip = scenes?.scenes.find((scene) => scene.kind === "video" || scene.proxy);
+  const seen = (scenes?.scenes ?? []).filter((scene) => scene.kind === "video" || scene.proxy);
+  const clip = seen.find((scene) => scene.id !== first?.id) ?? seen[0];
   return [
     ["#clips", "Clips", clip && stillOf(clip)],
-    ["#scenes", "Scenes", first],
+    ["#scenes", "Scenes", first && stillAddress(first)],
     ["#watch", watch, poster(draft)],
     ["#finished", "Finished", poster(final)],
-    ["#style", "My style", second],
+    ["#style", "My style", second && stillAddress(second)],
   ];
 }
 

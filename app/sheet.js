@@ -33,7 +33,7 @@ const isOutside = ({ target, clientX, clientY }) => {
 };
 
 sheet.addEventListener("pointerdown", (event) => (pressedOutside = isOutside(event)));
-sheet.addEventListener("click", (event) => pressedOutside && isOutside(event) && closeSheet());
+sheet.addEventListener("click", (event) => event.detail < 2 && pressedOutside && isOutside(event) && closeSheet());
 function forgetWhatTheSheetSaid() {
   const said = $("sheet-said");
   if (said?.textContent && !said.classList.contains("failed") && $("message").textContent === said.textContent) say("");

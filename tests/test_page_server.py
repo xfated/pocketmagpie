@@ -70,7 +70,11 @@ def test_a_scene_says_its_name_who_described_it_and_whether_it_is_ticked(
     assert first["kind"] == "video"
     assert (second["ticked"], second["good"], second["tags"]) == (True, True, ["car"])
     assert third["name"] == third["file"] == "c.mp4"
-    assert (third["kind"], third["by"], third["changed"]) == ("video", "claude", "added")
+    assert (third["kind"], third["by"], third["changed"]) == (
+        "video",
+        "claude",
+        "added",
+    )
     assert (third["why"], third["day"]) == ("the view", None)
     facts = {name: value for name, value in found.items() if name != "scenes"}
     assert facts == {
@@ -99,6 +103,10 @@ def test_status_names_files_that_cannot_be_used(address, empty):
     assert unusable() == ["broken.mp4", "link.mp4", "no-picture.mp4"]
     (root / "later.mp4").write_bytes(b"not a video either")
     assert unusable() == []
+    for name in ("good.mp4", "copy.mp4"):
+        (root / name).write_bytes(b"half a copy")
+    pmag("scan")
+    assert {"good.mp4", "copy.mp4"} <= set(unusable())
 
 
 def test_the_page_ticks_marks_and_undoes(address, folder, monkeypatch):
