@@ -577,6 +577,53 @@ def pending(
     ] + [each.use.sound for each in unheard.values()]
 
 
+def _placed_captions(
+    voices: list[_Voice], lines_of: Callable[[_Voice], Sequence[Spoken]]
+) -> list[Caption]:
+    found = []
+    for voice in voices:
+        span = span_of(voice.use, voice.path)
+        found += _voice_captions(voice, span, lines_of(voice))
+    return found
+
+
+class KnownWords(NamedTuple):
+    lines: list[Caption]
+    not_listened: list[int]
+
+
+def known_words(folder: Folder, cut: Revision) -> KnownWords:
+    path = _captions_path(folder)
+    language = Captions.load(path).language if path.exists() else chosen_language(None)
+    transcriber = chosen_transcriber()
+
+    def transcript(key: str) -> list[Segment] | None:
+        cached = _cache_path(folder, key, transcriber, language)
+        return Transcript.load(cached).segments if cached.exists() else None
+
+    sounding = [clip for clip in cut.clips if clip.sound is not None]
+    heard, unknown = {}, set()
+    for id, (file, _) in _cut_files(folder, sounding).items():
+        lines = transcript(file.id)
+        if lines is not None:
+            heard[id] = lines
+        elif not _known_without_voice(folder, file):
+            unknown.add(id)
+    spoken = _placed_captions(
+        _placed_voices(cut),
+        lambda voice: voice.lines or transcript(voice.cache_key) or [],
+    )
+    silent_shots = {clip.slot for clip in cut.clips if clip.sound is None}
+    return KnownWords(
+        [
+            line
+            for line in to_reel(cut.clips, heard, spoken)
+            if line.clip not in silent_shots
+        ],
+        [clip.slot for clip in sounding if clip.file in unknown],
+    )
+
+
 def make_captions(
     folder: Folder,
     language: str | None = None,
@@ -656,15 +703,15 @@ def make_captions(
                 )
             for key, voice in unheard.items():
                 transcribe(key, voice.path, 0, read_sound(voice.path))
-    spoken = []
-    for voice in voices:
-        lines: Sequence[Spoken] = (
+    spoken = _placed_captions(
+        voices,
+        lambda voice: (
             voice.lines
             or Transcript.load(
                 _cache_path(folder, voice.cache_key, transcriber, language)
             ).segments
-        )
-        spoken += _voice_captions(voice, span_of(voice.use, voice.path), lines)
+        ),
+    )
     found = Captions(
         timing=_timing(cut.clips, voices),
         language=language,

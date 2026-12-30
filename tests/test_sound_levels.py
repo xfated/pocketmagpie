@@ -2,12 +2,14 @@ import numpy as np
 import pytest
 import test_transitions
 from helpers import build_two_shots, ffmpeg, pmag
+from test_captions import Fake, segments
 from typer.testing import CliRunner
 
+from pocketmagpie import captions
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
-from pocketmagpie.sound import standing
-from pocketmagpie.state import CheckSettings
+from pocketmagpie.sound import standing, voice_check
+from pocketmagpie.state import CheckSettings, Config, config_path
 from pocketmagpie.to_fix import to_fix
 
 trip = test_transitions.trip
@@ -93,6 +95,20 @@ def test_many_uses_of_a_sound_with_one_problem_are_one_entry(folder):
         update={"sound": "boom", "louder": 14, "problem": "loud"}
     )
     fine = ticks[0].model_copy(update={"sound": "pop", "problem": None})
+    near = [
+        standing.VoiceLevel(
+            sound=sound,
+            shot=shot,
+            at=moment,
+            over_song=over_song,
+            problem="song_near_voice",
+        )
+        for sound, shot, moment, over_song in [
+            (None, 2, 0.7, 8.3),
+            ("our_year", None, 0.2, 12),
+        ]
+    ]
+    clear = near[0].model_copy(update={"over_song": 18.7, "problem": None})
     cut = load_revision(folder)
     found = to_fix(
         cut,
@@ -105,7 +121,13 @@ def test_many_uses_of_a_sound_with_one_problem_are_one_entry(folder):
         cut_short=[],
         open_comments=[],
         sound_levels=[*ticks, loud, fine],
+        voice_levels=[*near, clear],
     )
+    [voices] = [each for each in found if each.what == "song_near_voice"]
+    assert (voices.at, voices.shots) == (0.2, [2])
+    assert voices.detail.startswith("2 voices: ")
+    assert "8.3 dB at worst, 15 wanted" in voices.detail
+    assert voices.detail.endswith("or say why.")
     buried, boom = [each for each in found if each.what.startswith("sound_")]
     assert (buried.what, buried.at) == ("sound_buried", 0.1)
     assert "tick, 9 uses" in buried.detail and "-19 dB" in buried.detail
@@ -171,7 +193,7 @@ def test_placed_sounds_do_not_cover_each_other(folder, tmp_path, monkeypatch):
         pmag("sounds", "make", kind, "--name", kind)
     noise_song(folder, monkeypatch)
     build_two_shots(folder, monkeypatch)
-    assert pmag("sound-levels") == {"sounds": [], "warnings": []}
+    assert pmag("sound-levels") == {"sounds": [], "voices": [], "warnings": []}
 
     tick = {"sound": "tick", "at": 0.6}
     build_two_shots(folder, monkeypatch, sounds=[tick])
@@ -240,8 +262,58 @@ def test_a_voice_is_measured_against_the_song_that_dips_under_it(
     for voice in (False, True):
         use = {"sound": "said", "at": 0.3, "volume": -6, "voice": voice}
         build_two_shots(folder, monkeypatch, sounds=[use], mix={"duck": duck})
-        [measured[voice]] = pmag("sound-levels")["sounds"]
+        found = pmag("sound-levels")
+        [measured[voice]] = found["sounds"]
+        assert bool(found["voices"]) == voice
     plain, spoken = measured[False], measured[True]
     assert spoken["stands_out"] > plain["stands_out"] + 6
     assert spoken["louder"] > CheckSettings().sound_loud
     assert spoken["problem"] is None
+
+    quiet = {"sound": "said", "at": 0.3, "volume": -6, "voice": True}
+    over = {}
+    for name, mix in (("flat", {}), ("dipped", {"duck": duck})):
+        build_two_shots(folder, monkeypatch, sounds=[quiet], mix=mix)
+        [over[name]] = pmag("sound-levels")["voices"]
+    assert over["dipped"]["over_song"] > over["flat"]["over_song"] + 6
+    assert over["flat"]["problem"] == "song_near_voice"
+    assert over["dipped"]["problem"] is None
+    assert (over["flat"]["sound"], over["flat"]["shot"]) == ("said", None)
+
+
+def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
+    folder, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(voice_check, "can_check", lambda: False)
+    fake = Fake({"a.mp4": [], "b.mov": segments((0.7, 0.9, "hello"))})
+    monkeypatch.setitem(captions.TRANSCRIBERS, "fake", lambda settings: fake)
+    Config(active_folder=folder.root, captions_transcriber="fake").save(config_path())
+    noise_song(folder, monkeypatch)
+
+    def build(start=0.5, **mix):
+        clips = [
+            {"clip": "c001", "in": 1, "until": 0.5},
+            {"clip": "c002", "in": start, "until": 1.1, "sound": 0},
+        ]
+        build_two_shots(folder, monkeypatch, clips=clips, mix=mix)
+        return pmag("sound-levels")
+
+    unheard = build()
+    assert unheard["voices"] == []
+    assert "sound of shot 2." in unheard["warnings"][0]
+
+    pmag("captions", "--language", "en")
+    heard = pmag("sound-levels")
+    assert heard["warnings"] == []
+    [shot] = heard["voices"]
+    assert (shot["sound"], shot["shot"], shot["at"]) == (None, 2, 0.7)
+    plain = CliRunner().invoke(app, ["sound-levels"]).stdout
+    assert "shot 2 at 0.7 s: over_song" in plain and "no sound" not in plain
+
+    dip = [(0.55, 0), (0.6, -40), (1.0, -40), (1.05, 0)]
+    [keyed] = build(song_volume=[{"at": at, "value": v} for at, v in dip])["voices"]
+    assert keyed["over_song"] > shot["over_song"] + 30
+
+    [trimmed] = build(start=0.55)["voices"]
+    assert (trimmed["shot"], trimmed["at"]) == (2, 0.65)
