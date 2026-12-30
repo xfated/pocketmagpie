@@ -18,6 +18,7 @@ EVERY_TEST = (
     ".python-version",
     "justfile",
     ".github/workflows/ci.yml",
+    ".github/actions/media-tools/action.yml",
     "scripts/record_uses.py",
     "scripts/affected_tests.py",
 )

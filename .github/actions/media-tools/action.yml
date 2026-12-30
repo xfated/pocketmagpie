@@ -1,0 +1,31 @@
+name: Media tools
+description: Install ffmpeg and exiftool
+runs:
+  using: composite
+  steps:
+    # On 29 and 30 December 2026, downloading these packages took 13 minutes or more in 3 of 36 jobs, and under a minute in the others.
+    # The daily run fetches them again, so that the newest ones are used.
+    - id: kept
+      if: github.event_name != 'schedule'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/media-tools
+        key: media-tools-
+        restore-keys: media-tools-
+    - if: steps.kept.outputs.cache-matched-key != ''
+      id: install
+      shell: bash
+      run: sudo apt-get install -qy --no-install-recommends "$RUNNER_TEMP"/media-tools/*.deb || echo "fetch=true" >> "$GITHUB_OUTPUT"
+    - if: steps.kept.outputs.cache-matched-key == '' || steps.install.outputs.fetch
+      id: fetch
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/media-tools/partial"
+        sudo apt-get update -q
+        sudo apt-get install -qy --no-install-recommends -o Dir::Cache::archives="$RUNNER_TEMP/media-tools" -o APT::Keep-Downloaded-Packages=true ffmpeg libimage-exiftool-perl
+        sudo rm -rf "$RUNNER_TEMP"/media-tools/{partial,lock}
+    - if: steps.fetch.outcome == 'success' && github.event_name != 'pull_request'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/media-tools
+        key: media-tools-${{ github.run_id }}
