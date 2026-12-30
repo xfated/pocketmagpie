@@ -135,13 +135,19 @@ def shared_template(tmp_path_factory, worker_id):
 
     def template(name: str, build) -> Path:
         folder, done = shared / f"template-{name}", shared / f"template-{name}.done"
+        builder = f"{build.__code__.co_filename}:{build.__code__.co_firstlineno}"
         with (shared / f"template-{name}.lock").open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if not done.exists():
                 shutil.rmtree(folder, ignore_errors=True)
                 folder.mkdir()
                 build(folder)
-                done.touch()
+                done.write_text(builder)
+            elif done.read_text() != builder:
+                raise ValueError(
+                    f"Two builders share the template name {name!r}: {builder} and "
+                    f"{done.read_text()}. Give one another name."
+                )
         return folder
 
     return template

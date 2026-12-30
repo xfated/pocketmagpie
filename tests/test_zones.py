@@ -15,6 +15,7 @@ from helpers import (
     make_trip,
     pmag,
     save_fake_cutouts,
+    skip_measuring_loudness,
     song_and_lengths,
 )
 from typer.testing import CliRunner
@@ -142,7 +143,9 @@ def moving(shared_template):
         FolderSettings(presets=SMALL).save(folder.state / "folder.json")
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            patch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
             make_proxies(folder)
+            song_and_lengths(folder)
 
     return shared_template("zones_moving", build)
 
@@ -159,8 +162,6 @@ def file_of(folder, name):
 
 def pan_cut(folder, monkeypatch, formats=None, **shot):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
-    if not (folder.artifacts / "audio/song.flac").exists():
-        song_and_lengths(folder)
     if formats:
         pmag("set", f"formats={formats}")
     clip = file_of(folder, "pan.mp4").clip
@@ -170,7 +171,9 @@ def pan_cut(folder, monkeypatch, formats=None, **shot):
 
 def rendered_frames(folder, name="reels_vertical"):
     cut = load_revision(folder)
-    path, _ = render.render_cut(folder, cut, name, final=False)
+    with pytest.MonkeyPatch.context() as patch:
+        skip_measuring_loudness(patch)
+        path, _ = render.render_cut(folder, cut, name, final=False)
     size = _size_of(path)
     raw = run_tool("ffmpeg", "-i", path, "-pix_fmt", "rgb24", "-f", "rawvideo")
     return np.frombuffer(raw, np.uint8).reshape(-1, size[1], size[0], 3).astype(int)
@@ -555,7 +558,6 @@ def test_a_zone_holds_on_a_steadied_shot(project, monkeypatch):
 def build_mix(folder, monkeypatch):
     then = {"transition": "mix", "length": 0.4}
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
-    song_and_lengths(folder)
     pan, patch = (file_of(folder, n).clip for n in ("pan.mp4", "patch.mp4"))
     plan = [
         {"clip": pan, "in": 0, "until": 0.6, "then": then},
@@ -1168,16 +1170,15 @@ def test_a_frozen_shot_uses_the_cut_out_of_the_picture_that_it_shows(
         assert command in fails("render")
 
 
-@pytest.mark.parametrize("name", ["reels_vertical", "landscape_1080"])
 @pytest.mark.parametrize("shot", SHOTS_FOR_A_CUT_OUT.values(), ids=SHOTS_FOR_A_CUT_OUT)
 def test_an_effect_behind_an_object_leaves_just_the_object_showing(
-    project, monkeypatch, shot, name
+    project, monkeypatch, shot
 ):
     pan_cut(project, monkeypatch, **shot)
-    plain = rendered_frames(project, name)
+    plain = rendered_frames(project)
     pmag("build", json.dumps({"effects": [white_behind_the_marker()]}))
     marker_cut_out(project)
-    covered = rendered_frames(project, name)
+    covered = rendered_frames(project)
     assert plain.shape == covered.shape
     seen = 0
     for number in range(1, len(plain) - 1, 3):

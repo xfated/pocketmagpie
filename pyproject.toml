@@ -75,7 +75,10 @@ testpaths = ["tests"]
 # tests/mattes/test_text.py, need importlib mode, which also stops tests/ going on sys.path.
 pythonpath = ["tests"]
 addopts = "--import-mode=importlib"
-markers = ["hardware: uses the video chip of the Mac"]
+markers = [
+    "hardware: uses the video chip of the Mac",
+    "real_stills: draws the stills that the other hard-move tests are given ready-made",
+]
 filterwarnings = ["error"] # Includes deprecation warnings.
 
 [tool.mutmut]

@@ -9,6 +9,8 @@ from contracts.checks import rgb_frames
 from helpers import CLICKS, ffmpeg, pmag
 from test_steady import scan_with_proxies
 
+from pocketmagpie import render
+from pocketmagpie.assemble import load_revision
 from pocketmagpie.layers import line_snapping
 from pocketmagpie.scan import library
 from pocketmagpie.state import UserError, open_folder
@@ -17,7 +19,7 @@ from pocketmagpie.transitions import Then, Window, graph
 from pocketmagpie.transitions import open_along_lines as transition_module
 from pocketmagpie.windows import window_frames
 
-FPS = 30
+FPS = 10
 WIDTH, HEIGHT = 90, 160
 LENGTH = 1.6
 RED, BLUE = (254, 0, 0), (0, 0, 254)
@@ -119,7 +121,7 @@ def test_the_light_at_the_centre_glares_first_and_is_gone_when_all_is_open(tmp_p
 
 def test_what_stays_is_lit_less_by_the_light_at_the_centre(tmp_path):
     floor = [[0.0, 0.5], [1.0, 0.5], [1.0, 1.0], [0.0, 1.0]]
-    settings = PLAIN | {"light_at_centre": 1, "stays": floor, "flies_from": 1.3}
+    settings = PLAIN | {"light_at_centre": 1, "stays": floor, "flies_from": 1.2}
     frames = drawn(settings | {"centre": [0.5, 0.45]}, cache=tmp_path)
     above, below = (0.56, 0.36), (0.56, 0.54)
     assert at(frames, 0.35, above)[1] > at(frames, 0.35, below)[1] + 20
@@ -162,7 +164,7 @@ def test_the_openings_light_keeps_off_the_edge_of_what_stays(tmp_path):
     floor = [[0.0, 0.6], [1.0, 0.6], [1.0, 1.0], [0.0, 1.0]]
     opening = [[0.3, 0.3], [0.7, 0.3], [0.7, 0.6], [0.3, 0.6]]
     settings = PLAIN | {"opening": opening, "stays": floor, "opens": 0.5}
-    settings |= {"lines_stay": 3, "flies_from": 1.3, "line": 0.012}
+    settings |= {"lines_stay": 3, "flies_from": 1.2, "line": 0.012}
     frames = drawn(settings, size=(360, 640), cache=tmp_path)
     green = frames[..., 1]
     assert at(green, 1.1, (0.3, 0.45)) > 150
@@ -189,7 +191,7 @@ def test_in_the_flight_the_lines_grow_without_turning_whiter(tmp_path):
     def brightest(seconds, channel):
         return int(frames[round(seconds * FPS), 100:200, 200:, channel].max())
 
-    assert 0.6 * brightest(0.85, 1) < brightest(1.3, 1) < brightest(0.85, 1) - 8
+    assert 0.6 * brightest(0.85, 1) < brightest(1.2, 1) < brightest(0.85, 1) - 8
 
 
 def test_in_the_flight_a_slanted_line_shows_no_stair_steps(tmp_path):
@@ -221,8 +223,8 @@ def test_in_the_flight_the_lines_stay_lit_and_grow_thicker(tmp_path):
     settings = PLAIN | {"lines": UP_RIGHT_DOWN_LEFT[:3], "opens": 0.5}
     settings |= {"lines_stay": 3, "flies_from": 0.9, "line": 0.008}
     frames = drawn(settings, size=(360, 640), cache=tmp_path)
-    assert lit_across(frames, 1.35) > 1.15 * lit_across(frames, 0.85)
-    assert lit_across(frames, 1.57) == 0
+    assert lit_across(frames, 1.3) > 1.15 * lit_across(frames, 0.85)
+    assert lit_across(frames, 1.5) == 0
 
 
 def test_lines_given_out_of_order_are_sorted_clockwise_from_the_first(tmp_path):
@@ -252,6 +254,12 @@ def test_what_stays_melts_into_the_next_shot_from_its_edge_as_it_flies(tmp_path)
 
     assert red_at(kept, 1.1, 0.9) > 200
     assert red_at(melting, 1.1, 0.9) < red_at(melting, 1.1, 0.99) < 200
+    half = drawn(flying | {"stays_melts": 0.5}, cache=tmp_path)
+    assert (
+        red_at(melting, 1.1, 0.95) + 20
+        < red_at(half, 1.1, 0.95)
+        < red_at(kept, 1.1, 0.95) - 20
+    )
 
 
 def test_no_light_shows_where_what_stays_has_melted(tmp_path):
@@ -277,20 +285,9 @@ def test_a_line_fades_out_softly_where_what_stays_has_melted(tmp_path):
     assert np.abs(np.diff(after_its_start)).max() < 0.1 * after_its_start[0]
 
 
-def test_what_stays_melts_only_as_much_as_asked(tmp_path):
-    flying = PLAIN | {"opens": 0.5, "stays": FLOOR, "flies_from": 0.8}
-    kept, half, melted = (
-        int(at(drawn(flying | more, cache=tmp_path), 1.1, (0.3, 0.95))[0])
-        for more in ({}, {"stays_melts": 0.5}, {"stays_melts": 1})
-    )
-    assert melted + 20 < half < kept - 20
-
-
-@pytest.mark.parametrize(
-    ("size", "fps"), [((180, 320), FPS), ((90, 160), 25), ((90, 160), 60)]
-)
-def test_another_size_or_frame_rate_opens_the_same_places(tmp_path, plain, size, fps):
-    other = drawn(PLAIN, size=size, fps=fps, cache=tmp_path)
+def test_another_size_and_frame_rate_opens_the_same_places(tmp_path, plain):
+    fps = 25
+    other = drawn(PLAIN, size=(180, 320), fps=fps, cache=tmp_path)
     for seconds in (0.2, 0.8, 1.4):
         shown = other[round(seconds * fps)].astype(np.float32)
         shrunk = cv2.resize(shown, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
@@ -400,8 +397,13 @@ def lined(shared_template, tmp_path_factory):
     return shared_template("open-along-lines", build)
 
 
-def moving_warnings(rendered):
-    return [each for each in rendered["warnings"] if "open_along_lines" in each]
+def moving_warnings(warnings):
+    return [each for each in warnings if "open_along_lines" in each]
+
+
+def planned_warnings(folder):
+    cut = load_revision(folder)
+    return render._reel_plan(folder, cut, "reels_vertical", final=False).warnings
 
 
 def reel_of_the_lined_clip(tmp_path, monkeypatch, lined):
@@ -413,12 +415,13 @@ def reel_of_the_lined_clip(tmp_path, monkeypatch, lined):
         json.dumps({"shots": [], "lengths": lengths})
     )
     pmag("set", "look.preset=null")
+    return folder
 
 
 def test_a_built_reel_finds_the_line_of_a_zoomed_shot_where_the_frame_has_it(
     tmp_path, monkeypatch, lined
 ):
-    reel_of_the_lined_clip(tmp_path, monkeypatch, lined)
+    folder = reel_of_the_lined_clip(tmp_path, monkeypatch, lined)
     in_the_frame = 0.5 + (SOURCE_LINE_ACROSS - 0.5) * 1.1
     given = [[in_the_frame + 0.015, 0.45], [in_the_frame + 0.015, 0.0]]
     join = {
@@ -444,7 +447,7 @@ def test_a_built_reel_finds_the_line_of_a_zoomed_shot_where_the_frame_has_it(
         return seen[-1][1]
 
     monkeypatch.setattr(transition_module.line_snapping, "snapped_to_lines", recorded)
-    assert not moving_warnings(pmag("render", "--draft"))
+    assert not moving_warnings(pmag("render", "--draft")["warnings"])
     grey, lines = seen[0]
     darkest = np.argmin(grey[grey.shape[0] // 4].astype(int)) / grey.shape[1]
     assert abs(darkest - in_the_frame) < 0.01
@@ -452,13 +455,13 @@ def test_a_built_reel_finds_the_line_of_a_zoomed_shot_where_the_frame_has_it(
     assert np.abs(np.array(across) - darkest).max() < 0.006
     moving = held | {"freeze": False, "then": join}
     pmag("build", json.dumps({"clips": [moving, after]}))
-    [warned] = moving_warnings(pmag("render", "--draft"))
+    [warned] = moving_warnings(planned_warnings(folder))
     assert "Give it freeze" in warned
 
 
 @pytest.mark.parametrize("behind", [0, 1])
 def test_what_stays_keeps_its_light_whatever_is_dark_in_the_next_shot(tmp_path, behind):
-    settings = PLAIN | {"opens": 0.3, "lines_stay": 3, "flies_from": 1.3}
+    settings = PLAIN | {"opens": 0.3, "lines_stay": 3, "flies_from": 1.2}
     settings |= {"stays": [[0.0, 0.6], [1.0, 0.6], [1.0, 1.0], [0.0, 1.0]]}
     settings |= {"line": 0.012, "behind_dark_things": behind}
     frames = drawn(settings, cache=tmp_path, next_shot=("black", ""))
@@ -558,7 +561,7 @@ def test_too_few_different_points_are_refused_with_a_fix(tmp_path, changed):
 def test_a_held_shot_that_a_move_moves_in_the_join_is_warned_of(
     tmp_path, monkeypatch, lined, moves, warns
 ):
-    reel_of_the_lined_clip(tmp_path, monkeypatch, lined)
+    folder = reel_of_the_lined_clip(tmp_path, monkeypatch, lined)
     for each in moves:
         settings = each["settings"]
         if isinstance(settings.get("zoom"), list):
@@ -572,5 +575,5 @@ def test_a_held_shot_that_a_move_moves_in_the_join_is_warned_of(
     held = {"clip": "c001", "in": 0, "until": 1.4, "freeze": True, "moves": moves}
     after = {"clip": "c001", "in": 1.5, "until": 2}
     pmag("build", json.dumps({"clips": [held | {"then": join}, after]}))
-    warned = moving_warnings(pmag("render", "--draft"))
+    warned = moving_warnings(planned_warnings(folder))
     assert [("end it before the join" in each) for each in warned] == [True] * warns

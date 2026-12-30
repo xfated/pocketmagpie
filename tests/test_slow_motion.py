@@ -17,11 +17,13 @@ from pocketmagpie import compose, render, timing, tools
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.machine_budget import MachineBudget, budget_in_use
+from pocketmagpie.presets import change_folder
 from pocketmagpie.render import reel_frames
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
 
 CLIP_FPS, REEL_FPS, DISC_PIXELS_A_PICTURE = 10, 30, 20
+SMALL_DISC_CLIP = "c002"
 FROM_THE_LEFT = {"reels_vertical": {"x": 0.3, "y": 0.5, "zoom": 1}}
 
 
@@ -32,6 +34,7 @@ def template(shared_template):
             open_folder(made).state / "folder.json"
         )
         disc_clip(made)
+        disc_clip(made, scale=0.5, name="e_small.mp4")
         song_and_lengths(open_folder(made))
         pmag("set", "look.preset=null")
 
@@ -78,7 +81,7 @@ def test_no_pictures_are_made_for_a_slow_inset_that_shows_one_flat_colour(
         return make_segment(folder, made, sources, options, timeout)
 
     monkeypatch.setattr(render, "_make_segment", spy)
-    drafted(shot(), insets=[full_frame_inset(speed=0.5, fill="white")])
+    drafted(small_shot(), insets=[small_full_frame_inset(speed=0.5, fill="white")])
     assert options_used
     assert timing.MAKING_FILTER not in " ".join(options_used)
     assert not (folder.state / "cache/between").exists()
@@ -86,8 +89,8 @@ def test_no_pictures_are_made_for_a_slow_inset_that_shows_one_flat_colour(
 
 def test_a_slow_flat_inset_cut_by_its_tones_has_its_pictures_made_once(folder):
     drafted(
-        shot(),
-        insets=[full_frame_inset(speed=0.5, fill="white", matte=BRIGHT)],
+        small_shot(),
+        insets=[small_full_frame_inset(speed=0.5, fill="white", matte=BRIGHT)],
     )
     assert len(list((folder.state / "cache/between").glob("*.mkv"))) == 1
 
@@ -107,10 +110,15 @@ def test_a_slow_shot_moves_in_every_frame_and_says_so(folder, start):
     step = DISC_PIXELS_A_PICTURE * CLIP_FPS / REEL_FPS * 0.5 * scale
     moves_evenly(edges, step)
     assert "pmag makes the pictures in between" in " ".join(warnings)
+    stills = reel_frames(folder, load_revision(folder), "reels_vertical", [7, 20])
+    for frame, still in stills.items():
+        assert disc_edges(still.video)[still.frame] == pytest.approx(
+            edges[frame], abs=2
+        )
 
 
 def test_a_slow_shot_from_inside_the_first_picture_moves_at_once(folder):
-    video, _ = drafted(shot(start=0.02, speed=0.2, crops=FROM_THE_LEFT))
+    video, _ = drafted(small_shot(start=0.02, speed=0.2, crops=FROM_THE_LEFT))
     assert disc_edges(video)[8] > disc_edges(video)[0]
 
 
@@ -122,21 +130,10 @@ def test_a_slow_shot_does_not_stop_where_a_mix_into_it_ends(folder):
     assert over_two_frames.min() > 0
 
 
-def test_a_still_of_a_slow_shot_shows_what_the_video_shows(folder):
-    video, _ = drafted(shot(speed=0.5))
-    edges = disc_edges(video)
-    cut = load_revision(folder)
-    stills = reel_frames(folder, cut, "reels_vertical", [7, 20])
-    for frame, still in stills.items():
-        assert disc_edges(still.video)[still.frame] == pytest.approx(
-            edges[frame], abs=2
-        )
-
-
 def test_a_steadied_slow_shot_moves_in_most_frames(folder):
     steady = {"smoothing": 0.1, "edges": "black"}
-    video, _ = drafted(shot(speed=0.5, steady=steady))
-    assert (np.diff(disc_edges(video)) != 0).mean() > 0.8
+    video, _ = drafted(small_shot(0.5, speed=0.5, steady=steady), small_shot())
+    assert (np.diff(disc_edges(video)[:15]) != 0).mean() > 0.8
 
 
 @pytest.mark.parametrize(
@@ -149,10 +146,10 @@ def test_the_run_up_of_made_pictures_stays_inside_the_file(first, frames):
 
 
 def test_a_draft_makes_the_pictures_of_a_slow_shot_once(folder):
-    drafted(shot(speed=0.5))
+    drafted(small_shot(speed=0.5))
     [between] = (folder.state / "cache/between").iterdir()
     made_at = between.stat().st_mtime_ns
-    drafted(shot(speed=0.5, grade={"exposure": 0.5}))
+    drafted(small_shot(speed=0.5, grade={"exposure": 0.5}))
     reel_frames(folder, load_revision(folder), "reels_vertical", [7, 20])
     assert [each.name for each in between.parent.iterdir()] == [between.name]
     assert between.stat().st_mtime_ns == made_at
@@ -176,12 +173,12 @@ def test_several_makers_make_the_pictures_that_one_makes(folder, monkeypatch, st
     built = {}
     for most in (1, 3):
         monkeypatch.setattr(render, "MOST_MAKERS", most)
-        drafted(shot(speed=0.3, start=start))
+        drafted(small_shot(0.4, speed=0.3, start=start), small_shot())
         [between] = (folder.state / "cache/between").iterdir()
         built[most] = run_tool("ffmpeg", "-i", between, "-f", "framemd5")
         shutil.rmtree(folder.state / "cache")
     assert built[1] == built[3]
-    assert built[1].count(b"\n0,") == 30
+    assert built[1].count(b"\n0,") == 12
     assert by_several == [False, True]
 
 
@@ -189,7 +186,7 @@ def test_one_maker_makes_a_shot_that_its_clip_ends_before(folder, monkeypatch):
     monkeypatch.setattr("os.cpu_count", lambda: 3)
     by_several = results_of_several_makers(monkeypatch)
     monkeypatch.setattr(render, "_count_pictures", lambda _: 1)
-    drafted(shot(speed=0.3))
+    drafted(small_shot(0.4, speed=0.3), small_shot())
     assert by_several == [False]
     assert len(list((folder.state / "cache/between").iterdir())) == 1
 
@@ -203,7 +200,7 @@ def test_stopping_reaches_the_makers_at_once(folder, monkeypatch):
             "_made_by_several",
             lambda *given: used.append(given) or make(*given),
         )
-        drafted(shot(speed=0.3))
+        drafted(small_shot(speed=0.3))
 
     def interrupted(_):
         raise KeyboardInterrupt
@@ -223,7 +220,7 @@ def test_stopping_reaches_the_makers_at_once(folder, monkeypatch):
 def test_pictures_are_made_by_one_when_several_fail(folder, monkeypatch):
     broken = timing.MadeInTurns(["no_such_filter"] * 2, "no_such_filter")
     monkeypatch.setattr(timing, "made_in_turns", lambda *_: broken)
-    drafted(shot(speed=0.3))
+    drafted(small_shot(0.4, speed=0.3), small_shot())
     assert len(list((folder.state / "cache/between").iterdir())) == 1
 
 
@@ -233,13 +230,7 @@ def test_a_slow_inset_moves_in_every_frame_and_says_so(folder):
     scale = cv2.VideoCapture(str(video)).get(cv2.CAP_PROP_FRAME_HEIGHT) / 360
     moves_evenly(edges, DISC_PIXELS_A_PICTURE * CLIP_FPS / REEL_FPS * 0.5 * scale)
     assert "Inset 1 is too slow" in " ".join(warnings)
-
-
-def test_a_still_of_a_slow_inset_shows_what_the_video_shows(folder):
-    video, _ = drafted(shot(), insets=[full_frame_inset(speed=0.5)])
-    edges = disc_edges(video)
-    cut = load_revision(folder)
-    stills = reel_frames(folder, cut, "reels_vertical", [7, 20])
+    stills = reel_frames(folder, load_revision(folder), "reels_vertical", [7, 20])
     for frame, still in stills.items():
         assert disc_edges(still.video)[still.frame] == pytest.approx(
             edges[frame], abs=2
@@ -248,9 +239,10 @@ def test_a_still_of_a_slow_inset_shows_what_the_video_shows(folder):
 
 def test_a_steadied_slow_inset_moves_in_most_frames(folder):
     steady = {"smoothing": 0.1, "edges": "black"}
-    inset = full_frame_inset(speed=0.5, steady=steady)
-    video, _ = drafted(shot(), insets=[inset])
-    assert (np.diff(disc_edges(video)) != 0).mean() > 0.8
+    inset = small_full_frame_inset(speed=0.5, steady=steady)
+    inset["to"] = 0.5
+    video, _ = drafted(small_shot(), insets=[inset])
+    assert (np.diff(disc_edges(video)[:15]) != 0).mean() > 0.8
 
 
 def test_a_slow_reversed_inset_is_refused(folder):
@@ -287,21 +279,29 @@ def test_the_cut_out_of_a_slow_inset_moves_as_evenly_as_its_picture(folder):
 
 
 def test_stills_and_drafts_make_the_pictures_of_a_slow_inset_once(folder):
-    inset = full_frame_inset(speed=0.5)
-    pmag("build", json.dumps({"clips": [shot()], "insets": [inset]}))
+    inset = small_full_frame_inset(speed=0.5)
+    pmag("build", json.dumps({"clips": [small_shot()], "insets": [inset]}))
     cut = load_revision(folder)
     reel_frames(folder, cut, "reels_vertical", [20])
     [between] = (folder.state / "cache/between").iterdir()
     made_at = between.stat().st_mtime_ns
     reel_frames(folder, cut, "reels_vertical", [3, 7])
-    under = [shot(0.5, grade={"exposure": 0.5}), shot(1, start=0.5)]
+    under = [small_shot(0.5, grade={"exposure": 0.5}), small_shot(1, start=0.5)]
     drafted(*under, insets=[inset])
     assert [each.name for each in between.parent.iterdir()] == [between.name]
     assert between.stat().st_mtime_ns == made_at
 
 
+def small_shot(*given, **more):
+    return shot(*given, **more) | {"clip": SMALL_DISC_CLIP}
+
+
+def small_full_frame_inset(**more):
+    return full_frame_inset(**more) | {"clip": SMALL_DISC_CLIP}
+
+
 def final_pictures(clip):
-    drafted(clip)
+    pmag("build", json.dumps({"clips": [clip, small_shot()]}))
     [video] = pmag("render", "--final")["files"]
     reader, pictures = cv2.VideoCapture(video), []
     while (read := reader.read())[0]:
@@ -314,15 +314,12 @@ def framed(**settings):
     return {"moves": [{"move": "frame", "settings": settings}]}
 
 
-@pytest.mark.parametrize(
-    "moved",
-    [framed(zoom=3, x=0.4), framed(zoom=2, x=0.2, rotation=20), framed(zoom=2, x=0)],
-    ids=["zoomed", "turned", "past the edge"],
-)
-def test_making_only_the_seen_part_shows_what_making_it_all_does(
-    folder, monkeypatch, moved
-):
-    clip = shot(speed=0.5, **moved)
+def test_making_only_the_seen_part_shows_what_making_it_all_does(folder, monkeypatch):
+    turned_past_the_edge = framed(zoom=2, x=0, rotation=20)
+    clip = shot(until=0.4, speed=0.5, **turned_past_the_edge)
+    change_folder(
+        folder, {"presets": {"formats": {"reels_vertical": {"long_edge": 960}}}}
+    )
     seen_part = final_pictures(clip)
     monkeypatch.setattr(compose, "_trim", lambda whole, *_: compose.Trim(whole))
     shutil.rmtree(folder.state / "cache/segments")

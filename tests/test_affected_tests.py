@@ -173,6 +173,7 @@ ALWAYS = [
     "tests/test_security.py::test_scan_skips_a_file_link_and_says_why",
     "tests/test_editor_permissions.py::test_attempt_is_refused_and_changes_nothing",
     "tests/test_claude_skill.py::test_every_command_the_skill_names_exists",
+    "tests/test_reel_frames.py::test_a_frame_drawn_alone_with_any_effect_is_the_drafts",
 ]
 EVERY = {*RAN, "skipped", "patch", "fixture", "template", "builds"}
 

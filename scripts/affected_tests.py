@@ -21,14 +21,15 @@ EVERY_TEST = (
     "scripts/record_uses.py",
     "scripts/affected_tests.py",
 )
-# Quick tests that read the whole program or go through a whole registry. A new or changed
+# Tests that read the whole program or go through a whole registry. A new or changed
 # entry of one changes what they check, and no recording of an earlier run shows that.
 ALWAYS_RUN = re.compile(
     r"tests/(test_(docs|help|cli|hygiene|security|effect_speed|editor\w*)\.py::"
     r"|contracts/test_\w+\.py::test_\w+_(is_listed_and_described|are_valid_and_)"
     r"|test_factory\.py::test_each_kind_finds"
     r"|test_samples\.py::test_no_name_is_both"
-    r"|test_claude_skill\.py::test_every_command)"
+    r"|test_claude_skill\.py::test_every_command"
+    r"|test_reel_frames\.py::test_a_frame_drawn_alone_with_any_effect)"
 )
 BARE_STATEMENT = "<statement>"
 

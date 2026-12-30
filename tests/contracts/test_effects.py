@@ -47,10 +47,28 @@ def test_a_key_changes_the_picture_on_the_frame_at_its_time(name, library):
 KEYED_EXAMPLES = [(name, n) for name, n in EXAMPLES if name in KEYED]
 
 
-@pytest.mark.parametrize(("name", "number"), KEYED_EXAMPLES)
-def test_a_keyed_constant_is_the_plain_value_in_every_example(name, number, library):
+CHECKED_SETTING_BY_SETTING = [
+    (name, n)
+    for name, n in KEYED_EXAMPLES
+    if n == 0 or name in ("overlay", "path", "shape")
+]
+CHECKED_WITH_ALL_SETTINGS_AT_ONCE = [
+    pair for pair in KEYED_EXAMPLES if pair not in CHECKED_SETTING_BY_SETTING
+]
+
+
+@pytest.mark.parametrize(("name", "number"), CHECKED_SETTING_BY_SETTING)
+def test_each_keyed_constant_is_the_plain_value(name, number, library):
     tool = effects.EFFECTS[name]
     checks.check_keyed_constant_equals_the_plain_value(
+        tool, tool.examples[number], library
+    )
+
+
+@pytest.mark.parametrize(("name", "number"), CHECKED_WITH_ALL_SETTINGS_AT_ONCE)
+def test_all_keyed_constants_at_once_are_the_plain_values(name, number, library):
+    tool = effects.EFFECTS[name]
+    checks.check_keyed_constants_together_equal_the_plain_values(
         tool, tool.examples[number], library
     )
 
