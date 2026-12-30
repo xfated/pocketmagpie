@@ -133,9 +133,9 @@ Other things you can ask for:
 - "Which song would suit this video?" Claude searches the web for songs by what they are about,
   their lyrics or what is trending. Put a recording of the one you like in your folder.
 
-## Four directors
+## Five directors
 
-Claude plans each video in one of four ways. Say which you want, or Claude asks:
+Claude plans each video in one of five ways. Say which you want, or Claude asks:
 
 - **Story first** tells a story from your best shots and what happened, with a few big moments and mostly clean cuts between. Good for
   memories, people and real moments. Any clips will do.
@@ -149,6 +149,9 @@ Claude plans each video in one of four ways. Say which you want, or Claude asks:
   around it: two moments side by side, one bowl on a plain background, or a person in front of big words. Good for a trip, a place, a meal or
   something you made that should look as strong as a great ad. It doesn't sell or boast. It needs clips in which people or things stand out
   clearly, and a song with a strong beat and quiet parts helps.
+- **Calm film** does little to your clips: only your most beautiful shots, the same colours throughout, as in a film, and mostly plain cuts
+  that follow the light of the day. Good for a quiet trip or day that should feel like a film. It needs clips held still with one clear thing in
+  them, best with soft or low light. Words are few.
 
 For a short film or music video, Claude first offers you up to three stories that your clips can show, such as the day as it was, a couple from
 first love to marriage, or a tale everybody knows. You pick one and change it together, and Claude builds only once you both like it.

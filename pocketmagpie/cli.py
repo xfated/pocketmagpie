@@ -7829,7 +7829,9 @@ def set_brief_(
             "a few big moments, `editing_first` runs one editing idea through the "
             "whole video and picks the shots that suit it, `movie` makes a catchy "
             "short film or music video of it, `ad` gives it the feel of a great ad: one "
-            "idea, with pictures composed in layers, and it doesn't sell or boast.",
+            "idea, with pictures composed in layers, and it doesn't sell or boast, `calm_film` lets "
+            "beautiful shots, one look and the light of the day carry a calm, cinematic "
+            "video of mostly plain cuts.",
         ),
     ] = None,
     story: Annotated[
