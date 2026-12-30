@@ -53,8 +53,10 @@ async function addClips() {
   render();
 }
 
+const focusTheHeading = () => view.head.querySelector("h2").focus();
+
 async function look() {
-  $("add-clips").focus();
+  focusTheHeading();
   lookingForNew = true;
   newCount = null;
   const answer = lookForNewClips(knownWhenAdding);
@@ -78,8 +80,7 @@ function keepCount(number) {
 }
 
 function forgetAnOutdatedCount() {
-  const isOutdated = newCount !== null && (folderChanged() || countNew(data.scenes, countedAmong));
-  if (isOutdated && !lookingForNew) newCount = null;
+  if (newCount !== null && (folderChanged() || countNew(data.scenes, countedAmong))) newCount = null;
 }
 
 function stopAskingOnceTheyAreHere(scenes) {
@@ -90,14 +91,14 @@ function stopAskingOnceTheyAreHere(scenes) {
 }
 
 function getTheRest() {
-  $("add-clips").focus();
+  focusTheHeading();
   prepare();
   render();
 }
 
 function build() {
   const problem = el("p", { className: "warning", role: "alert" });
-  const head = el("div", { className: "head" }, el("h2", {}, "Your clips"), button("plain", "Add clips", addClips, { id: "add-clips" }));
+  const head = el("div", { className: "head" }, el("h2", { tabIndex: -1 }, "Your clips"), button("plain", "Add clips", addClips, { id: "add-clips" }));
   const lead = el("p", { className: "soft" });
   const progress = el("div", { className: "more", role: "status" });
   const said = el("p", { role: "status" });
@@ -145,8 +146,8 @@ function renderLead(scenes) {
 function renderProgress(scenes, coming, canLook) {
   const unready = scenes.filter((scene) => !scene.proxy).length;
   const ready = scenes.length - unready;
-  draw(view.progress, [ready, unready, coming, canLook], () => {
-    if (!unready || (canLook && !coming)) return [];
+  draw(view.progress, [ready, unready, coming, canLook, lookingForNew], () => {
+    if (!unready || (!coming && (canLook || lookingForNew))) return [];
     if (!coming) {
       return [el("div", { className: "row" }, el("p", {}, notReady(unready)), button("go", "Get the rest ready", getTheRest, { id: "get-rest" }))];
     }
@@ -192,7 +193,7 @@ function newTile(id) {
 function updateTile(scene, coming) {
   if (!tiles.has(scene.id)) tiles.set(scene.id, newTile(scene.id));
   const tile = tiles.get(scene.id);
-  const unready = !scene.proxy && !isPhoto(scene) ? (coming ? "getting ready" : "not ready yet") : "";
+  const unready = !scene.proxy ? (coming ? "getting ready" : "not ready yet") : "";
   const about = [lengthOf(scene), unready].filter(Boolean).join(", ");
   const stamp = JSON.stringify([scene.file, scene.kind, about, stillOf(scene)]);
   if (tile.stamp === stamp) return tile.item;

@@ -1088,6 +1088,12 @@ def test_a_photo_stays_a_picture(page, address, trip):
     clips = stub_preparing(page)
     answer_with(page, "**/api/scenes", as_a_photo)
     page.set_viewport_size({"width": 390, "height": 844})
+    visit(page, address, "clips")
+    in_clips = page.locator("#clips").get_by_role("button", name=re.compile("^Look at"))
+    expect(in_clips).to_have_accessible_name(re.compile("Photo, getting ready$"))
+    clips["working"] = False
+    expect(in_clips).to_have_accessible_name(re.compile("Photo, not ready yet$"))
+    clips["working"] = True
     visit(page, address, "scenes")
     tile = page.get_by_role("button", name=re.compile("^Look at A quiet start"))
     expect(tile.locator("img")).not_to_have_attribute("src", re.compile("."))
@@ -1490,7 +1496,7 @@ def test_clips_says_how_many_are_ready_and_gets_the_rest(page, address, trip):
     preparing.holding = True
     button(clips, "Get the rest ready").press("Enter")
     expect(clips).to_contain_text("2 of 3 ready.")
-    expect(button(clips, "Add clips")).to_be_focused()
+    expect(clips.get_by_role("heading", name="Your clips")).to_be_focused()
     wait_for_in(page, lambda: preparing.routes)
 
 
@@ -1523,7 +1529,7 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
     expect(page.get_by_text("The disk is full.")).to_be_visible()
     expect(clips).to_contain_text("Put your clips in the folder that opened")
     button(clips, "Look for new clips").press("Enter")
-    expect(button(page, "Add clips")).to_be_focused()
+    expect(clips.get_by_role("heading", name="Your clips")).to_be_focused()
     page.goto(f"http://{address}/#scenes")
     page.goto(f"http://{address}/#clips")
     expect(clips).to_contain_text("Looking. This can take a few minutes.")
@@ -1557,18 +1563,31 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
     page.goto(f"http://{address}/#clips")
     expect(button(clips, "Play i.mp4, 0:01")).to_be_visible()
     expect(clips.get_by_text("No new clips in the folder.")).to_have_count(0)
-    (trip.root / "i.mp4").unlink()
-    expect(clips).to_contain_text("Something changed in your folder.")
-    scan(trip)
-    expect(button(clips, "Look for new clips")).to_have_count(0)
-    expect(clips.get_by_text("No new clips in the folder.")).to_have_count(0)
     button(clips, "Add clips").click()
     expect(clips).to_contain_text("Put your clips in the folder that opened")
     video(trip.root / "g.mp4", "160x90", 1, hue=120)
     scan(trip)
     expect(clips.get_by_text("Found 1 new clip.")).to_be_visible()
+    for _ in range(2):
+        with page.expect_response("**/api/scenes"):
+            pass
+    expect(clips.get_by_text("Found 1 new clip.")).to_be_visible()
     expect(button(clips, "Look for new clips")).to_have_count(0)
+    (trip.root / "g.mp4").unlink()
+    expect(clips).to_contain_text("Something changed in your folder.")
+    scan(trip)
+    expect(button(clips, "Look for new clips")).to_have_count(0)
+    expect(clips.get_by_text("Found 1 new clip.")).to_have_count(0)
+    looks = Held(page, "**/api/scenes")
+    looks.holding = True
+    wait_for_in(page, lambda: looks.routes)
+    video(trip.root / "g.mp4", "160x90", 1, hue=120)
+    scan(trip)
+    looks.holding = False
     button(clips, "Add clips").click()
+    expect(clips).to_contain_text("Put your clips in the folder that opened")
+    looks.release()
+    expect(button(clips, "Play g.mp4, 0:01")).to_be_visible()
     expect(clips).to_contain_text("Put your clips in the folder that opened")
     video(trip.root / "h.mp4", "160x90", 1, hue=160)
     preparing.holding = True

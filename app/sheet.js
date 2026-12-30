@@ -5,7 +5,6 @@ let shown = null;
 let pressedOutside = false;
 let opener = "";
 let openedAt = 0;
-let holding;
 
 const SECOND_CLICK_MILLISECONDS = 600;
 
@@ -33,9 +32,8 @@ export function openSheet(name, title, data, make) {
 // The second press of a double click would reach the part bar or the browser's own video buttons, which act before any click.
 function keepThePointerOffTheContentForAWhile() {
   const { style } = sheet.querySelector(".more");
-  clearTimeout(holding);
   style.pointerEvents = "none";
-  holding = setTimeout(() => (style.pointerEvents = ""), SECOND_CLICK_MILLISECONDS);
+  setTimeout(() => (style.pointerEvents = ""), SECOND_CLICK_MILLISECONDS);
 }
 
 export const closeSheet = () => sheet.close();
@@ -53,6 +51,7 @@ function ignoreTheRestOfTheDoubleClick(event) {
 }
 
 sheet.addEventListener("click", ignoreTheRestOfTheDoubleClick, true);
+sheet.addEventListener("mousedown", ignoreTheRestOfTheDoubleClick, true);
 sheet.addEventListener("pointerdown", (event) => (pressedOutside = isOutside(event)));
 sheet.addEventListener("click", (event) => pressedOutside && isOutside(event) && closeSheet());
 function forgetWhatTheSheetSaid() {
