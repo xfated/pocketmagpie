@@ -11,15 +11,16 @@ runs:
       with:
         path: ${{ runner.temp }}/media-tools
         key: media-tools-
-        restore-keys: media-tools-
     - if: steps.kept.outputs.cache-matched-key != ''
       id: install
+      continue-on-error: true
       shell: bash
-      run: sudo apt-get install -qy --no-install-recommends "$RUNNER_TEMP"/media-tools/*.deb || echo "fetch=true" >> "$GITHUB_OUTPUT"
-    - if: steps.kept.outputs.cache-matched-key == '' || steps.install.outputs.fetch
+      run: sudo apt-get install -qy --no-install-recommends "$RUNNER_TEMP"/media-tools/*.deb
+    - if: steps.install.outcome != 'success'
       id: fetch
       shell: bash
       run: |
+        rm -rf "$RUNNER_TEMP/media-tools"
         mkdir -p "$RUNNER_TEMP/media-tools/partial"
         sudo apt-get update -q
         sudo apt-get install -qy --no-install-recommends -o Dir::Cache::archives="$RUNNER_TEMP/media-tools" -o APT::Keep-Downloaded-Packages=true ffmpeg libimage-exiftool-perl
