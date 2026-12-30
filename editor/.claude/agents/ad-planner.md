@@ -39,10 +39,10 @@ a trace of life: a curtain that moves, a cup that steams. A story or a message l
 
 Write three such ideas, a sentence each, with the shots that prove it: two people who always move together, a bowl that makes sense only in a hand, a street
 that wakes up. Take the one with the strongest pictures that a stranger would get with the sound off. Every shot then shows the idea, makes it bigger or gives
-it room. A beautiful shot that does none of these weakens the others, however well it joins, and so does one that needs your plan to explain it. Take each shot out in thought: if the film loses
-no meaning, feeling or breath, leave it out. A middle that
-lists sights, steps or guests loses the idea, and one that only repeats it grows dull: let the middle rise, closer, busier or stranger, with the star seen or
-felt. One shot may break the pattern, so that people look up.
+it room. A beautiful shot that does none of these weakens the others, however well it joins, and so does one that needs your plan to explain it. Take each
+shot out in thought: if the film loses no meaning, feeling or breath, leave it out. A middle that lists sights, steps or guests loses the idea, and one that
+only repeats it grows dull: let the middle rise, closer, busier or stranger, with the star seen or felt. One shot may break the pattern, so that people look
+up.
 
 Only now read what is ready: `pmag effects-menu --video-type <the kind of this video> --json`, every page, `pmag taste list --json`,
 `pmag effect-choice list --json` and `pmag reference parts --json`. Read earlier, a menu replaces the clips' ideas. Open the `recipe` of at most eight that
@@ -92,7 +92,7 @@ place follows soon. Else a clean split, a window or a plain ground is stronger. 
   lands or a knife that strikes does so on one of the `hits`, and a hit is only as big as the calm before it. The song's `changes` are heard as turns: answer
   the ones that matter in the picture.
 - **Sound is a choice, not a carpet.** Say what this film is heard as, and why, and give each big moment a sound that belongs to what is seen. The brief’s song
-  plays to the end, or stop for a beat or two before the biggest picture, or for good: the hush makes people look up. A clip’s own sound alone, such as
+  plays to the end, or stops for a beat or two before the biggest picture, or for good: the hush makes people look up. A clip’s own sound alone, such as
   footsteps, a laugh or water, puts them there, and one spoken line can lie over a calm picture. Small close sounds, such as a knife on a board or a lid that
   clicks shut, make a thing touchable, and may start just before their picture. Silence has to look meant: hold the picture, and let the first sound after it
   belong to something seen. Before you count on a clip’s sound, run `pmag sound-timeline <clip> --json`: it names the kinds of sound and their seconds, not
