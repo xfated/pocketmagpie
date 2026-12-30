@@ -62,6 +62,7 @@ LANGUAGE_LINE = re.compile(r"auto-detected language: (\w+) \(p = ([\d.]+)\)")
 NOISE_MARKS = re.compile(r"^[\[(][^\])]*[\])]$")
 # On one sung song, held words last up to 1.6 s and pauses between lines from 1.8 s.
 LONGEST_WORD_SECONDS = 1.7
+WORD_GOING_ON_SECONDS = 0.3
 SPACELESS_LANGUAGES = {"zh", "ja", "th", "lo", "my", "yue"}
 DTW_PRESETS = (
     *("tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en"),
@@ -597,14 +598,17 @@ def _with_a_word_in_the_shot(clip: Clip, segments: list[Segment]) -> list[Segmen
         segment
         for segment in segments
         if not segment.words
-        or any(heard_from <= word.start < heard_to for word in segment.words)
+        or any(
+            heard_from - WORD_GOING_ON_SECONDS <= word.start < heard_to
+            for word in segment.words
+        )
     ]
 
 
 class KnownWords(NamedTuple):
     lines: list[Caption]
     not_listened: list[int]
-    sounds_with_lines: frozenset[str] = frozenset()
+    placed: list[list[Caption] | None]
 
 
 def known_words(folder: Folder, cut: Revision) -> KnownWords:
@@ -629,11 +633,15 @@ def known_words(folder: Folder, cut: Revision) -> KnownWords:
     def lines_of(voice: _Voice) -> Sequence[Spoken]:
         return voice.lines or transcript(voice.cache_key) or []
 
-    spoken = _placed_captions(voices, lines_of)
+    placed = [
+        _placed_captions([voice], lines_of) if lines_of(voice) else None
+        for voice in voices
+    ]
+    spoken = [line for lines in placed if lines for line in lines]
     return KnownWords(
         to_reel(cut.clips, heard, spoken, _with_a_word_in_the_shot),
         [clip.slot for clip in sounding if clip.file in unknown],
-        frozenset(voice.use.sound for voice in voices if lines_of(voice)),
+        placed,
     )
 
 

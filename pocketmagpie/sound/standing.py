@@ -10,11 +10,9 @@ from numpy.typing import NDArray
 from pocketmagpie.assemble import Revision, load_revision
 from pocketmagpie.captions import Caption, KnownWords, known_words
 from pocketmagpie.render import draft_reel
-from pocketmagpie.sound import Placed, mix
-from pocketmagpie.sound.library import sounds
+from pocketmagpie.sound import mix
 from pocketmagpie.sound.loudness import limiter
 from pocketmagpie.state import (
-    ROUNDED_TIME_SECONDS,
     CheckSettings,
     Folder,
     Seconds,
@@ -196,27 +194,15 @@ class _Speaking(NamedTuple):
     lines: list[Caption]
 
 
-def _lines_of_use(use: Placed, lines: list[Caption]) -> list[Caption]:
-    span = mix.span_of(use, sounds.check(use.sound))
-    first = span.begins - ROUNDED_TIME_SECONDS
-    last = span.begins + span.heard + ROUNDED_TIME_SECONDS
-    return [
-        line
-        for line in lines
-        if line.sound == use.sound and first <= line.start and line.end <= last
-    ]
-
-
 def _placed_speaking(
     cut: Revision, reel: mix.Reel, words: KnownWords
 ) -> list[_Speaking]:
+    uses = [(number, use) for number, use in enumerate(cut.sounds, 1) if use.voice]
     found = []
-    for number, use in enumerate(cut.sounds, 1):
-        if use.voice and (voice := mix.effect_voice_of(number, use, reel, [])):
-            said = _lines_of_use(use, words.lines)
-            if said or use.sound not in words.sounds_with_lines:
-                alone = mix.Voices([voice])
-                found.append(_Speaking(use.sound, None, use.at, alone, said))
+    for (number, use), said in zip(uses, words.placed, strict=True):
+        if said != [] and (voice := mix.effect_voice_of(number, use, reel, [])):
+            alone = mix.Voices([voice])
+            found.append(_Speaking(use.sound, None, use.at, alone, said or []))
     return found
 
 

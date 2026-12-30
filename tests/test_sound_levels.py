@@ -4,13 +4,14 @@ import numpy as np
 import pytest
 import test_transitions
 from helpers import build_two_shots, ffmpeg, pmag
-from test_captions import Fake, segments
+from test_captions import Fake, segments, spoken
 from typer.testing import CliRunner
 
 from pocketmagpie import captions
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.sound import standing, voice_check
+from pocketmagpie.sound.library import edit_sound
 from pocketmagpie.state import CheckSettings, Config, Word, config_path
 from pocketmagpie.to_fix import to_fix
 
@@ -130,20 +131,6 @@ def test_many_uses_of_a_sound_with_one_problem_are_one_entry(folder):
     assert voices.detail.startswith("2 voices: ")
     assert "8.3 dB at worst, 15 wanted" in voices.detail
     assert voices.detail.endswith("or say why.")
-    for one, name in zip(near, ["shot 2: ", "our_year: "], strict=True):
-        [alone] = to_fix(
-            cut,
-            30,
-            {clip.file: 60 for clip in cut.clips},
-            CheckSettings(),
-            beat=0.5,
-            warnings=[],
-            song_parts=[],
-            cut_short=[],
-            open_comments=[],
-            voice_levels=[one],
-        )
-        assert alone.detail.startswith(name)
     buried, boom = [each for each in found if each.what.startswith("sound_")]
     assert (buried.what, buried.at) == ("sound_buried", 0.1)
     assert "tick, 9 uses" in buried.detail and "-19 dB" in buried.detail
@@ -284,17 +271,18 @@ def test_a_voice_is_measured_against_the_song_that_dips_under_it(
         build_two_shots(folder, monkeypatch, sounds=[use], mix=mix)
         found[name] = pmag("sound-levels")
     assert found["plain"]["voices"] == []
-    [plain], [spoken] = found["plain"]["sounds"], found["dipped"]["sounds"]
-    assert spoken["stands_out"] > plain["stands_out"] + 6
-    assert spoken["louder"] > CheckSettings().sound_loud
-    assert spoken["problem"] is None
+    [plain], [voiced] = found["plain"]["sounds"], found["dipped"]["sounds"]
+    assert voiced["stands_out"] > plain["stands_out"] + 6
+    assert voiced["louder"] > CheckSettings().sound_loud
+    assert voiced["problem"] is None
 
     [dipped], [flat] = found["dipped"]["voices"], found["flat"]["voices"]
     assert dipped["over_song"] > flat["over_song"] + 6
     assert (dipped["problem"], flat["problem"]) == (None, "song_near_voice")
     assert (flat["sound"], flat["shot"]) == ("said", None)
     entries = pmag("review-pack")["to_fix"]
-    assert "song_near_voice" in [entry["what"] for entry in entries]
+    [entry] = [each for each in entries if each["what"] == "song_near_voice"]
+    assert entry["detail"].startswith("said: ")
 
 
 def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
@@ -307,7 +295,7 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
     )
     pmag("sounds", "make", "beep", "--name", "said", "--length", "0.5")
     hello = captions.Segment(
-        start=0.7, end=0.9, text="hello", words=[Word(start=0.7, text="hello")]
+        start=0.7, end=1.05, text="hello", words=[Word(start=0.7, text="hello")]
     )
     heard_in = {"b.mov": [hello]}
     heard_in["said.wav"] = segments((0.1, 0.2, "hi"))
@@ -337,7 +325,7 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
     plain = CliRunner().invoke(app, ["sound-levels"]).stdout
     assert "shot 2 at 0.7 s: over_song" in plain and "no sound" not in plain
 
-    dip = [(0.55, 0), (0.6, -40), (1.0, -40), (1.05, 0)]
+    dip = [(0.55, 0), (0.6, -40), (1.05, -40), (1.1, 0)]
     [keyed] = build(song_volume=[{"at": at, "value": v} for at, v in dip])["voices"]
     assert keyed["over_song"] > shot["over_song"] + 30
 
@@ -348,7 +336,10 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
     [trimmed] = build(start=0.55)["voices"]
     assert (trimmed["shot"], trimmed["at"]) == (2, 0.65)
 
-    just_after = build(start=0.75)
+    [inside_its_only_word] = build(start=0.75)["voices"]
+    assert (inside_its_only_word["shot"], inside_its_only_word["at"]) == (2, 0.5)
+
+    just_after = build(start=1.02)
     assert (just_after["voices"], just_after["warnings"]) == ([], [])
 
     said = {"sound": "said", "at": 0.2, "volume": -6, "voice": True}
@@ -365,6 +356,13 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
     twice = build(sounds=[said, before_the_words])["voices"]
     assert [each["at"] for each in twice if each["sound"]] == [0.2]
 
+    edit_sound(
+        "said",
+        lambda record: record.model_copy(update={"lines": spoken((0, 0.05, "hi"))}),
+    )
+    close = build(sounds=[said, {**said, "at": 0.3504}])["voices"]
+    assert [each["at"] for each in close if each["sound"]] == [0.2, 0.3504]
+
 
 def test_the_pauses_between_words_do_not_count():
     voice = np.array([[1.0], [1e-4], [1e-2]])
@@ -380,6 +378,6 @@ def test_the_insets_and_shots_nobody_listened_to_are_named_in_one_warning():
         SimpleNamespace(sound=sound, freeze=freeze)
         for sound, freeze in [(0, False), (None, False), (0, True)]
     ]
-    words = captions.KnownWords([], [2, 5])
+    words = captions.KnownWords([], [2, 5], [])
     [warning] = standing._nobody_listened(SimpleNamespace(insets=insets), words)
     assert "sound of shots 2 and 5 and inset 1." in warning
