@@ -877,16 +877,16 @@ def take_copy_away(folder, clip):
 def stub_preparing(page):
     page.route("**/api/prepare", lambda route: route.fulfill(json={"warnings": []}))
     clips = {"ready": 2, "total": 3, "working": True}
-    stub_status(page, clips)
-    return clips
-
-
-def stub_status(page, clips):
     answer_with(
         page,
         "**/api/status",
         lambda found: found | {"project": found["project"] | {"clips": clips}},
     )
+    return clips
+
+
+def lose_status(route):
+    route.abort()
 
 
 GETTING_READY = (
@@ -912,12 +912,11 @@ def test_an_open_scene_says_its_clip_is_not_ready_and_plays_it_once_it_is(
 ):
     bring_back = take_copy_away(trip, "c001")
     clips = stub_preparing(page)
-    page.route("**/api/status", lambda route: route.abort())
+    page.route("**/api/status", lose_status)
     visit(page, address, "scenes")
     scene = open_start(page)
     button(scene, "Get it ready").click()
-    page.unroute("**/api/status")
-    stub_status(page, clips)
+    page.unroute("**/api/status", lose_status)
     expect(page.get_by_text("Still getting 1 clip ready")).to_be_visible()
     words, tag = scene.get_by_label("What is this?"), scene.get_by_label("Add a tag")
     start = scene.get_by_role("slider", name="Where the part starts")
@@ -932,6 +931,7 @@ def test_an_open_scene_says_its_clip_is_not_ready_and_plays_it_once_it_is(
     words.fill("Half a description")
     tag.press_sequentially("lan")
 
+    wait_for_two_looks_at_the_missing_copy(page)
     clips["working"] = False
     expect(scene.get_by_text(NOT_READY)).to_be_visible()
     expect(page.get_by_text("1 clip isn’t ready.")).to_be_visible()
@@ -958,15 +958,14 @@ def test_an_open_scene_says_its_clip_is_not_ready_and_plays_it_once_it_is(
     def stop_the_app(route):
         clips["working"] = True
         wait_for_two_looks_at_the_missing_copy(page)
-        page.route("**/api/status", lambda each: each.abort())
+        page.route("**/api/status", lose_status)
         route.abort()
 
     answer(get_ready, refuse)
     expect(page.get_by_text("No proxy for c001.")).to_have_count(0)
     answer(again, lambda route: route.fulfill(json={"warnings": []}))
     answer(again, stop_the_app)
-    page.unroute("**/api/status")
-    stub_status(page, clips)
+    page.unroute("**/api/status", lose_status)
     expect(getting_ready).to_be_visible()
     expect(again).to_be_hidden()
     clips["working"] = False
@@ -1010,6 +1009,12 @@ def test_an_open_scene_says_its_clip_is_not_ready_and_plays_it_once_it_is(
     refuse(preparing.routes.pop()[0])
     expect(page.get_by_text("No proxy for c001.")).to_be_visible()
     open_start(page)
+    get_ready.click()
+    wait_for_in(page, lambda: preparing.routes)
+    button(scene, "Close").click()
+    open_start(page)
+    refuse(preparing.routes.pop()[0])
+    expect(scene.get_by_text("No proxy for c001.")).to_be_visible()
     answer(get_ready, refuse)
     ask_claude.click()
     expect(scene).to_be_hidden()
