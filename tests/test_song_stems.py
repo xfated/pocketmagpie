@@ -22,7 +22,8 @@ SHARES = {"voice": 0.3, "drums": 0.2, "bass": 0.1, "other": 0.0}
 
 
 def install():
-    for path in song_stems.weights().values():
+    for model in song_stems.SONG_MODELS:
+        path = song_stems.weights()[model]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
 
@@ -227,6 +228,11 @@ def test_missing_models_and_no_project_say_their_fix(folder, two_songs):
     wanted = [Wanted("one", "voice", 0, 1)]
     with pytest.raises(UserError, match="pmag models fetch stems"):
         split(folder, wanted, two_songs, FixedShareSplitter())
+    with pytest.raises(UserError, match="pmag models fetch sounds"):
+        song_stems.voice_of_part(
+            *(folder, two_songs["one"].path, 0, "clip", "deepfilter", 0, 1),
+            HealthSettings(),
+        )
     install()
     with pytest.raises(UserError, match="pmag open"):
         split(None, wanted, two_songs, FixedShareSplitter())
