@@ -55,9 +55,8 @@
 #sheet .stack { display: grid; }
 #sheet .stack > * { grid-area: 1 / 1; }
 #sheet .stack.waiting .part { visibility: hidden; }
-#sheet .stack.waiting img.big { background: none; border: 2px dashed var(--line); }
+#sheet img.big:not([src]) { content: linear-gradient(transparent, transparent); background: none; border: 2px dashed var(--line); }
 #sheet .unready { display: grid; gap: 8px; justify-items: start; align-content: start; padding: 0 10px; }
-#sheet .big + .unready { justify-self: center; align-self: center; justify-items: center; padding: 10px 20px; text-align: center; }
 #sheet .trim { position: relative; height: 56px; border-radius: 14px; background: var(--line); touch-action: none; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
 #sheet .trim i { position: absolute; inset-block: 0; border-radius: 12px; background: var(--pop); }
 #sheet .trim.off i { background: var(--soft); opacity: .45; }

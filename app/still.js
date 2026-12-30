@@ -8,10 +8,12 @@ const middleOfBestPart = (scene) => {
 
 export const stillAddress = (scene) => stillAt(scene.id, middleOfBestPart(scene).toFixed(1));
 
+export const isPhoto = (scene) => scene.kind === "photo";
+
 export const stillOf = (scene) => (scene.proxy ? stillAddress(scene) : `/thumbnail/${scene.id}`);
 
 export function showStill(picture, scene) {
-  if (scene.kind === "photo" && !scene.proxy) return;
+  if (isPhoto(scene) && !scene.proxy) return;
   const wanted = stillOf(scene);
   if (picture.wanted === wanted) return;
   picture.wanted = wanted;
