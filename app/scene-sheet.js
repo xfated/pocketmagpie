@@ -37,7 +37,9 @@ export function sceneSheet(scenesPage) {
   return { open: openScene, refresh };
 }
 
-const refresh = () => sheetView && openedSheet() === `scene:${sheetView.id}` && updateSheet();
+const isShown = (made) => made === sheetView && openedSheet() === `scene:${made.id}`;
+
+const refresh = () => sheetView && isShown(sheetView) && updateSheet();
 
 function openScene(id) {
   const scene = sceneOf(id);
@@ -110,7 +112,7 @@ function buildSheet(first) {
   made.getReady = button("plain", "", async () => {
     made.refused = false;
     made.hasNews = () => false;
-    const done = prepare({ quietly: () => sheetView === made && openedSheet() === `scene:${id}` });
+    const done = prepare({ quietly: () => isShown(made) });
     updateSheet();
     made.unreadyText.focus({ preventScroll: true });
     const worked = await done;

@@ -912,9 +912,13 @@ def test_an_open_scene_says_its_clip_is_not_ready_and_plays_it_once_it_is(
 ):
     bring_back = take_copy_away(trip, "c001")
     clips = stub_preparing(page)
+    page.route("**/api/status", lambda route: route.abort())
     visit(page, address, "scenes")
-    expect(page.get_by_text("Still getting 1 clip ready")).to_be_visible()
     scene = open_start(page)
+    button(scene, "Get it ready").click()
+    page.unroute("**/api/status")
+    stub_status(page, clips)
+    expect(page.get_by_text("Still getting 1 clip ready")).to_be_visible()
     words, tag = scene.get_by_label("What is this?"), scene.get_by_label("Add a tag")
     start = scene.get_by_role("slider", name="Where the part starts")
     get_ready, again = button(scene, "Get it ready"), button(scene, "Try again")
@@ -1029,6 +1033,7 @@ def test_the_video_takes_the_picture_s_place_without_moving_what_is_below(
     proxies.make_proxies(folder)
     bring_back = take_copy_away(folder, "c001")
     stub_preparing(page).update(ready=0, total=1)
+    page.route("**/thumbnail/**", lambda route: route.fulfill(status=404))
     visit(page, address, "scenes")
     look = page.get_by_role("button", name=re.compile("^Look at "))
     look.click()
@@ -1040,6 +1045,7 @@ def test_the_video_takes_the_picture_s_place_without_moving_what_is_below(
         return [each.bounding_box()["y"] for each in below]
 
     expect(picture).to_be_visible()
+    expect(picture).not_to_have_attribute("src", re.compile("."))
     assert has_the_shape(picture, "90x160")
     expect(scene.get_by_text(GETTING_READY)).to_be_visible()
     expect(scene.get_by_text("clips are ready")).to_be_hidden()
@@ -1092,11 +1098,13 @@ def test_a_photo_stays_a_picture(page, address, trip):
 
     expect(getting_ready).to_be_visible()
     is_no_video()
+    before = below.bounding_box()["y"]
     clips["working"] = False
     expect(not_ready).to_be_visible()
+    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
     button(scene, "Get it ready").click()
     expect(could_not).to_be_focused()
-    before = below.bounding_box()["y"]
+    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
 
     bring_back()
     expect(picture).to_have_attribute("src", re.compile("^/still/"))
