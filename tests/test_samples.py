@@ -20,6 +20,10 @@ HIDDEN_MORE = 0.5
 SAME_AFTER_MOTION = 5
 MIXED = 20
 PLAIN_FRAMES, EFFECT_FRAMES_AFTER = 10, 20
+# The contract tests draw every effect and transition. These are for what samples.py does.
+# A grey layer can make ffmpeg 8 write a full-range sample: tear draws grey layers.
+SAMPLED_EFFECTS = ["blur", "flat", "overlay", "vignette"]
+SAMPLED_TRANSITIONS = ["cut", "mix", "reveal", "tear", "wall"]
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +64,7 @@ def drawn_plain(picture, frames):
     return plain(picture, frames, samples.HEIGHT)
 
 
-@pytest.mark.parametrize("name", sorted(effects.EFFECTS))
+@pytest.mark.parametrize("name", SAMPLED_EFFECTS)
 def test_an_effect_sample_plays_and_changes_the_picture_only_after_it_starts(
     name, library
 ):
@@ -71,7 +75,7 @@ def test_an_effect_sample_plays_and_changes_the_picture_only_after_it_starts(
     assert during > SHOWN and during > before + HIDDEN_MORE
 
 
-@pytest.mark.parametrize("name", sorted(transitions.TRANSITIONS))
+@pytest.mark.parametrize("name", SAMPLED_TRANSITIONS)
 def test_a_transition_sample_plays_from_the_first_shot_to_the_next(name, library):
     played = frames_of(samples.sample(name))
     shot, window = samples.SHOT_FRAMES, samples.WINDOW_FRAMES

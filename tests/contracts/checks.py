@@ -16,6 +16,9 @@ from pocketmagpie.tools import ffmpeg_reads_options_from_files, find_tool
 from pocketmagpie.transitions.base import cut_frame, off_the_frame
 
 EDGE = 64
+PORTRAIT_WIDTH, PORTRAIT_HEIGHT = 54, 96
+# Mean levels of colour by which a frame inside a transition is unlike both shots.
+UNLIKE_EITHER_SHOT = 5
 FPS = 30
 CLIP_FRAMES = 30
 WINDOW_FRAMES = 12
@@ -103,8 +106,10 @@ def decode_gray(value: str, frames: int) -> list[int]:
     return list(raw[::3])
 
 
-def source(name: str, frames: int = CLIP_FRAMES) -> list[str]:
-    size = f"s={EDGE}x{EDGE}:r={FPS}:d={frames / FPS:.6f}"
+def source(
+    name: str, frames: int = CLIP_FRAMES, width: int = EDGE, height: int = EDGE
+) -> list[str]:
+    size = f"s={width}x{height}:r={FPS}:d={frames / FPS:.6f}"
     return ["-f", "lavfi", "-i", f"{SOURCES[name]}={size}"]
 
 
@@ -189,6 +194,29 @@ def keyed_canvas(tool: Tool, cache: Path) -> effects.Canvas:
         tool.settings.__name__, (KEYED_FROM, KEYED_TO)
     )
     return effect_canvas(cache)._replace(start=start, end=end)
+
+
+def portrait(args: list[str]) -> np.ndarray:
+    command = [*SINGLE_THREAD, *args]
+    return rgb_frames(command, PORTRAIT_WIDTH, PORTRAIT_HEIGHT).astype(int)
+
+
+def portrait_source(name: str, frames: int) -> list[str]:
+    return source(name, frames, PORTRAIT_WIDTH, PORTRAIT_HEIGHT)
+
+
+def run_portrait_effect(filter_text: str) -> np.ndarray:
+    size = (PORTRAIT_WIDTH, PORTRAIT_HEIGHT)
+    chain = effect_chain(filter_text)
+    args = [*portrait_source("a", CLIP_FRAMES), "-vf", chain]
+    return rgb_frames([*SINGLE_THREAD, *args], *size, CLIP_FRAMES).astype(int)
+
+
+@cache
+def untouched_portrait_clip() -> np.ndarray:
+    clip = run_portrait_effect("null")
+    clip.flags.writeable = False
+    return clip
 
 
 def frames_through(on: effects.Canvas) -> int:
@@ -364,16 +392,19 @@ def check_keyed_constants_together_equal_the_plain_values(
 
 
 def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path):
-    on = effect_canvas(cache, tool.settings.__name__)
-    changed = run_effect(tool.make(on, **settings_of(tool, example)))
-    plain = run_effect("null")
+    on = effect_canvas(cache, tool.settings.__name__)._replace(
+        width=PORTRAIT_WIDTH, height=PORTRAIT_HEIGHT
+    )
+    changed = run_portrait_effect(tool.make(on, **settings_of(tool, example)))
+    plain = untouched_portrait_clip()
     covered = list(effects.covered_frames(on))
     outside = [n for n in range(CLIP_FRAMES) if n not in covered]
-    assert changed.shape == plain.shape == (CLIP_FRAMES, EDGE, EDGE, 3)
+    assert changed.shape == (CLIP_FRAMES, PORTRAIT_HEIGHT, PORTRAIT_WIDTH, 3)
+    assert plain.shape == changed.shape
     assert np.abs(changed[outside] - plain[outside]).max() <= ROUNDING
     assert np.abs(changed[covered] - plain[covered]).max() > ROUNDING
     kept = cache_state(cache)
-    again = run_effect(tool.make(on, **settings_of(tool, example)))
+    again = run_portrait_effect(tool.make(on, **settings_of(tool, example)))
     assert (again == changed).all()
     assert cache_state(cache) == kept
 
@@ -382,10 +413,12 @@ def window_of(cache: Path) -> transitions.Window:
     return transitions.Window(EDGE, EDGE, FPS, WINDOW_FRAMES, cache)
 
 
-def finished_shots(count: int, cache: Path) -> tuple[transitions.Finished, ...]:
+def finished_portrait_shots(
+    count: int, cache: Path
+) -> tuple[transitions.Finished, ...]:
     cache.mkdir(parents=True, exist_ok=True)
     video = cache / "shot.mp4"
-    ffmpeg(*source("a", WINDOW_FRAMES), video)
+    ffmpeg(*portrait_source("a", WINDOW_FRAMES), video)
     return (transitions.Finished(video, WINDOW_FRAMES),) * count
 
 
@@ -393,20 +426,32 @@ def check_transition_goes_from_one_shot_to_the_next(
     tool: Tool, example: dict[str, Any], cache: Path
 ) -> None:
     needed = tool.extra["shots_needed"]
-    shots = finished_shots(needed, cache) if needed > 1 else ()
+    shots = finished_portrait_shots(needed, cache) if needed > 1 else ()
     window_frames = WINDOW_FRAMES_FOR_TIMES_IN_SECONDS.get(
         tool.make.__name__, WINDOW_FRAMES
     )
-    on = window_of(cache)._replace(shots_up_to_here=shots, frames=window_frames)
+    on = window_of(cache)._replace(
+        width=PORTRAIT_WIDTH,
+        height=PORTRAIT_HEIGHT,
+        shots_up_to_here=shots,
+        frames=window_frames,
+    )
     graph = tool.make(on, **settings_of(tool, example))
-    inputs = [*source("a", window_frames), *source("b", window_frames)]
+    sources = [portrait_source(name, window_frames) for name in ("a", "b")]
     prefix = "[0:v]format=gbrp,fps=30[a];[1:v]format=gbrp,fps=30[b];"
-    frames = decode([*inputs, "-filter_complex", prefix + graph])
-    shot_before = decode([*source("a", window_frames), "-vf", "format=gbrp"])
-    next_shot = decode([*source("b", window_frames), "-vf", "format=gbrp"])
-    assert frames.shape == (window_frames, EDGE, EDGE, 3)
+    frames = portrait([*sources[0], *sources[1], "-filter_complex", prefix + graph])
+    shot_before, next_shot = (
+        portrait([*each, "-vf", "format=gbrp"]) for each in sources
+    )
+    assert frames.shape == (window_frames, PORTRAIT_HEIGHT, PORTRAIT_WIDTH, 3)
     assert np.abs(frames[0] - shot_before[0]).max() <= ROUNDING
     assert np.abs(frames[-1] - next_shot[-1]).max() <= ROUNDING
+    if tool.make.__name__ != "cut":
+        apart = [
+            np.abs(frames - shot).mean(axis=(1, 2, 3))
+            for shot in (shot_before, next_shot)
+        ]
+        assert np.minimum(*apart).max() > UNLIKE_EITHER_SHOT, "only shows the shots"
 
 
 def check_transition_without_overlap_reads_no_spare_footage(
