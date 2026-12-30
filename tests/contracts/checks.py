@@ -21,7 +21,8 @@ from pocketmagpie.tools import (
 from pocketmagpie.transitions.base import cut_frame, off_the_frame
 
 EDGE = 64
-PORTRAIT_WIDTH, PORTRAIT_HEIGHT = 54, 96
+# ffmpeg 8 on x86 blackens the last columns of gbrp made from yuv at widths such as 54 and 360.
+PORTRAIT_WIDTH, PORTRAIT_HEIGHT = EDGE, 112
 LEVELS_UNLIKE_EITHER_SHOT = 5
 FPS = 30
 CLIP_FRAMES = 30
