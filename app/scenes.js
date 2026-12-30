@@ -37,7 +37,8 @@ export async function refresh() {
 const scenes = () => data.scenes.map((scene) => ({ ...scene, ...pending.get(scene.id)?.shown }));
 const sceneOf = (id) => scenes().find((scene) => scene.id === id);
 const clipsComing = () => status && clipsAreComing(status);
-const sheet = sceneSheet({ sceneOf, choose, clipsComing });
+const clipCounts = () => status.project.clips;
+const sheet = sceneSheet({ sceneOf, choose, clipsComing, clipCounts });
 
 function choose(chosen, ticked, part) {
   const changing = chosen.filter((scene) => part || scene.ticked !== ticked);
