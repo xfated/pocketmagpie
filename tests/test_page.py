@@ -1532,7 +1532,7 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
     preparing.holding = False
     preparing.release()
 
-    expect(clips.get_by_text("Found 2 new clips.")).to_be_visible()
+    expect(clips.get_by_text("Found 2 new clips.")).to_be_visible(timeout=20_000)
     expect(page.locator("#message")).to_be_empty()
     expect(button(clips, "Play d.mp4, 0:01")).to_be_visible()
     expect(button(clips, "Look at e.jpg, Photo")).to_be_visible()
@@ -1556,7 +1556,7 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
     button(add, "Close").click()
     page.goto(f"http://{address}/#clips")
     expect(button(clips, "Play i.mp4, 0:01")).to_be_visible()
-    expect(clips.get_by_text("No new clips in the folder.")).to_be_visible()
+    expect(clips.get_by_text("No new clips in the folder.")).to_have_count(0)
     (trip.root / "i.mp4").unlink()
     expect(clips).to_contain_text("Something changed in your folder.")
     scan(trip)

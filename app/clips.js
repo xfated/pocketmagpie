@@ -13,6 +13,7 @@ let view = null;
 let knownWhenAdding = null;
 let lookingForNew = false;
 let newCount = null;
+let countedAmong = null;
 const tiles = new Map();
 const days = new Map();
 
@@ -63,7 +64,7 @@ async function look() {
   lookingForNew = false;
   if (number !== null) {
     knownWhenAdding = null;
-    newCount = number;
+    keepCount(number);
     if ($("clips").hidden) sayFound(number);
   }
   render();
@@ -71,15 +72,21 @@ async function look() {
 
 const folderChanged = () => status.steps.scan.status === "stale";
 
+function keepCount(number) {
+  newCount = number;
+  countedAmong = idsOf(data.scenes);
+}
+
 function forgetAnOutdatedCount() {
-  if (folderChanged() && !lookingForNew) newCount = null;
+  const isOutdated = newCount !== null && (folderChanged() || countNew(data.scenes, countedAmong));
+  if (isOutdated && !lookingForNew) newCount = null;
 }
 
 function stopAskingOnceTheyAreHere(scenes) {
   const arrived = knownWhenAdding && !lookingForNew ? countNew(scenes, knownWhenAdding) : 0;
   if (!arrived) return;
   knownWhenAdding = null;
-  newCount = arrived;
+  keepCount(arrived);
 }
 
 function getTheRest() {
