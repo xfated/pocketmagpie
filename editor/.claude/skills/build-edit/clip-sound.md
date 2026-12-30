@@ -43,7 +43,25 @@
   pauses shorter than that. With a slow attack, a lead also makes the dip about 5 dB deeper: raise
   `threshold` if the song gets too quiet. Attack 0.05 with release 0.5 and no lead sounded abrupt.
   `attack` 1.5, `release` 1.5 and `lead` 0.5 sounded great under one voice, so start near them.
-  Where no line has to be heard clearly, a steady lower `song_volume` is enough.
+  That is the timing only. Where no line has to be heard clearly, a steady lower `song_volume`
+  is enough.
+- **How far the song goes down** is a choice apart from the timing. The viewer hears a line once,
+  with no second try, and a song hides words long before it drowns them. `over_song` in
+  `pmag sound-levels --json` is how many dB a voice is over the song while words are heard. 8 was
+  too loud a song for a viewer. `to_fix` names less than `checks.song_near_voice`.
+  - Set the voice's own level first (`volume`, or `sound` of the shot). The dip follows that
+    level, so a quieter voice also lowers the song less: at `ratio` 4, 1 dB less voice costs
+    about 1.75 dB of the gap.
+  - Then read `over_song` and move `threshold`: at `ratio` 4, 4 dB lower gives about 3 dB more.
+    Measure again, it needs no render. A threshold from another edit fits only a recording as
+    loud as that one.
+  - A steady lower `song_volume`, or keys under the line, works as well, and is calmer where
+    people talk most of the time or wind would drive the dip.
+  - Give more room when the song is sung there, as two sets of words compete. Words that are
+    only colour, such as a laugh or a call across a market, can sit closer: that is a reason to
+    leave the entry.
+  - Shots are measured once `pmag captions` has listened to them. Insets aren't measured: set a
+    talking one like a talking shot.
 - `song_muffled` (0 to 1, a number or keys in reel time) is the song as heard under water or
   behind a door: at 1 nothing above `muffled_above` (200 to 2000 Hz, default 500) is left. The
   clips' sound and the sound effects stay clear:

@@ -1114,6 +1114,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     except (Busy, ShortOfMemory) as error:
         warnings.append(f"The landings of the draft were not measured. {error}")
     scenes_may_return = brief(folder).director is not Director.story_first
+    levels = sound_levels(folder)
     return ReviewPack(
         picks=pick_gaps(folder, used_files(cut)),
         revision=f"{cut.revision}{cut.alternative}",
@@ -1133,7 +1134,8 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             vetted=vetted(folder),
             warning_shots={each.text: each.shots for each in soft},
             reference=reference,
-            sound_levels=sound_levels(folder).sounds,
+            sound_levels=levels.sounds,
+            voice_levels=levels.voices,
             brightness=light,
             landings=landings,
             scenes_may_return=scenes_may_return,
