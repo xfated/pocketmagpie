@@ -18,10 +18,10 @@ from helpers import (
 )
 from typer.testing import CliRunner
 
-from pocketmagpie import cli, download, watch
+from pocketmagpie import cli, download, song_stems, watch
 from pocketmagpie.cli import app
 from pocketmagpie.scan import library, scan
-from pocketmagpie.sound import sight, timeline, yamnet
+from pocketmagpie.sound import sight, timeline, voice_check, yamnet
 from pocketmagpie.sound.timeline import (
     AppleSoundAnalysis,
     Window,
@@ -338,19 +338,23 @@ def test_a_sound_model_that_is_not_the_pinned_one_is_not_kept(tmp_path, monkeypa
     assert not target.exists()
 
 
-def test_off_a_mac_fetch_gets_the_sound_model(monkeypatch):
+@pytest.mark.parametrize(
+    ("system", "expected"),
+    [("linux", ["cleaner", "sounds", "voice check"]), ("darwin", ["cleaner"])],
+)
+def test_fetch_gets_the_voice_cleaner_everywhere_and_the_sound_models_off_a_mac(
+    monkeypatch, system, expected
+):
     fetched = []
-    monkeypatch.setattr(yamnet, "fetch_model", lambda: fetched.append(True))
-    monkeypatch.setattr(cli.sys, "platform", "linux")
+    for module, name, what in [
+        (song_stems, "fetch_deepfilter", "cleaner"),
+        (yamnet, "fetch_model", "sounds"),
+        (voice_check, "fetch_model", "voice check"),
+    ]:
+        monkeypatch.setattr(module, name, lambda what=what: fetched.append(what))
+    monkeypatch.setattr(cli.sys, "platform", system)
     assert CliRunner().invoke(app, ["models", "fetch", "sounds"]).exit_code == 0
-    assert fetched == [True]
-
-
-def test_a_mac_fetches_no_sound_model_and_says_so_when_asked(monkeypatch):
-    monkeypatch.setattr(yamnet, "fetch_model", lambda: pytest.fail("fetched"))
-    monkeypatch.setattr(cli.sys, "platform", "darwin")
-    result = CliRunner().invoke(app, ["models", "fetch", "sounds"])
-    assert "a Mac uses Apple's own" in result.stdout
+    assert fetched == expected
 
 
 def test_all_clips_sum_each_kind_of_sound_in_clips_with_sound_that_are_kept(folder):

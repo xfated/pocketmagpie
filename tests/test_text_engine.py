@@ -7,7 +7,15 @@ import pytest
 from helpers import configure_text_parts, script
 from typer.testing import CliRunner
 
-from pocketmagpie import captions, eyes, localmodel, sam, subjects, text_engine
+from pocketmagpie import (
+    captions,
+    eyes,
+    localmodel,
+    sam,
+    song_stems,
+    subjects,
+    text_engine,
+)
 from pocketmagpie.cli import app
 from pocketmagpie.sound import voice_check, yamnet
 from pocketmagpie.state import Config, UserError, config_path
@@ -275,6 +283,7 @@ def test_models_fetch_gets_the_text_parts_on_every_computer(monkeypatch, args):
     monkeypatch.setattr(captions, "fetch_model", lambda settings: None)
     monkeypatch.setattr(localmodel, "on_apple_silicon", lambda: False)
     monkeypatch.setattr(sam, "fetch_model", lambda: None)
+    monkeypatch.setattr(song_stems, "fetch_deepfilter", lambda: None)
     monkeypatch.setattr(yamnet, "fetch_model", lambda: None)
     monkeypatch.setattr(voice_check, "fetch_model", lambda: None)
     monkeypatch.setattr(subjects, "fetch_model", lambda: None)
