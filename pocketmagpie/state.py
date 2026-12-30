@@ -1730,6 +1730,12 @@ class CheckSettings(State):
         "optional note on it. "
         "A viewer noticed a clip on its third time.",
     )
+    song_near_voice: float = Field(
+        default=15,
+        description="The draft check names a voice when the song is less than this "
+        "many dB under it while words are heard. 8 was too loud for a viewer, WCAG "
+        "1.4.7 asks for 20, and 15 is our choice between them.",
+    )
     sound_buried: float = Field(
         default=-6,
         description="The draft check names a sound effect as buried when nowhere in "

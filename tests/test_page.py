@@ -1183,6 +1183,8 @@ def test_every_control_is_reached_with_the_keyboard(page, address, trip):
         page.evaluate("document.activeElement?.blur()")
         reached = set()
         for _ in range(3 * len(wanted)):
+            if wanted <= reached:
+                break
             page.keyboard.press("Tab")
             reached.add(page.evaluate("document.activeElement.dataset.reach"))
         assert wanted - reached == set(), name
@@ -1430,13 +1432,20 @@ def with_job(found, **job):
     return found
 
 
-def test_a_failed_video_is_said_once_and_can_be_closed(page, address, trip):
-    answer_with(
-        page,
-        "**/api/status",
-        lambda found: with_job(found, reason="UserError: The disk is full."),
-    )
-    visit(page, address, "finished")
+def test_a_failed_video_is_said_until_it_is_closed_and_a_stopped_one_never(
+    page, address, trip
+):
+    job = {"reason": "Stopped.", "stopped": True}
+    answer_with(page, "**/api/status", lambda found: with_job(found, **job))
+    with page.expect_response("**/api/status"):
+        visit(page, address, "finished")
+    expect(page.get_by_text("Every video you’ve finished")).to_be_visible()
+    with page.expect_response("**/api/status"):
+        pass
+    with page.expect_response("**/api/status"):
+        pass
+    expect(page.get_by_text("Stopped.")).to_have_count(0)
+    job.update(reason="UserError: The disk is full.", stopped=False)
     said = page.get_by_text("The disk is full.")
     expect(said).to_have_count(1)
     button(page, "Close this notice").click()
@@ -1444,19 +1453,6 @@ def test_a_failed_video_is_said_once_and_can_be_closed(page, address, trip):
     page.reload()
     expect(page.get_by_text("Every video you’ve finished")).to_be_visible()
     expect(said).to_have_count(0)
-
-
-def test_a_stopped_video_is_not_a_problem(page, address, trip):
-    answer_with(
-        page,
-        "**/api/status",
-        lambda found: with_job(found, reason="Stopped.", stopped=True),
-    )
-    with page.expect_response("**/api/status"):
-        visit(page, address, "finished")
-    expect(page.get_by_text("Every video you’ve finished")).to_be_visible()
-    page.wait_for_timeout(300)
-    expect(page.get_by_text("Stopped.")).to_have_count(0)
 
 
 def test_a_side_request_that_failed_clears_its_message_once_it_works(
@@ -1518,12 +1514,48 @@ def test_a_stopped_app_is_said_once(page, address, trip):
     assert page.evaluate("window.rewrites") == 0
 
 
-def test_a_sheet_pauses_the_draft(page, address, trip):
+def expect_paused(video, paused):
+    expect(video).to_have_js_property("paused", paused)
+
+
+def test_space_plays_unless_tab_chose_a_control_and_sheets_pause(page, address, trip):
     draft = watch(page, address)
+    frames = page.get_by_role("region", name="Frame by frame")
+    link = page.get_by_role("button", name=re.compile("^Frame by frame"))
+    button(page, "Keyboard shortcuts ?").click()
+    page.keyboard.press("Escape")
+    link.click()
+    button(page, "Done").click()
     page.keyboard.press("Space")
-    expect(draft).to_have_js_property("paused", False)
+    expect_paused(draft, False)
     page.keyboard.press("?")
-    expect(draft).to_have_js_property("paused", True)
+    expect_paused(draft, True)
+    page.keyboard.press("Escape")
+
+    note_box(page).focus()
+    note_box(page).blur()
+    link.focus()
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    expect(link).to_be_focused()
+    page.keyboard.press("Space")
+    expect(frames).to_be_visible()
+    expect_paused(draft, True)
+
+    button(page, "Normal speed").click()
+    expect(button(page, "Half speed")).to_be_focused()
+    page.keyboard.press("Space")
+    expect_paused(draft, False)
+    page.keyboard.press("Space")
+    expect_paused(draft, True)
+    expect(button(page, "Half speed")).to_be_visible()
+
+    button(page, "Ask Claude").click()
+    message_box(page).press("Escape")
+    expect(panel(page)).to_be_hidden()
+    expect(frames).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(frames).to_be_hidden()
 
 
 def test_the_first_tap_places_a_spot_while_the_video_wakes(new_page, address, trip):
@@ -1534,34 +1566,6 @@ def test_the_first_tap_places_a_spot_while_the_video_wakes(new_page, address, tr
     draft = watch(page, address)
     draft.tap()
     expect(note_box(page)).to_be_focused()
-
-
-def test_one_escape_closes_claude_and_the_next_frame_by_frame(page, address, trip):
-    watch(page, address)
-    frames = page.get_by_role("region", name="Frame by frame")
-    page.keyboard.press("f")
-    button(page, "Ask Claude").click()
-    expect(panel(page)).to_be_visible()
-    message_box(page).press("Escape")
-    expect(panel(page)).to_be_hidden()
-    expect(frames).to_be_visible()
-    page.keyboard.press("Escape")
-    expect(frames).to_be_hidden()
-
-
-def test_space_presses_a_control_reached_with_tab(page, address, trip):
-    draft = watch(page, address)
-    frames = page.get_by_role("region", name="Frame by frame")
-    link = page.get_by_role("button", name=re.compile("^Frame by frame"))
-    note_box(page).focus()
-    note_box(page).blur()
-    link.focus()
-    page.keyboard.press("Shift+Tab")
-    page.keyboard.press("Tab")
-    expect(link).to_be_focused()
-    page.keyboard.press("Space")
-    expect(frames).to_be_visible()
-    expect(draft).to_have_js_property("paused", True)
 
 
 def test_notes_say_the_total_their_shape_and_can_be_kept_again(page, address, trip):
@@ -1608,31 +1612,6 @@ def test_warnings_from_getting_clips_ready_are_shown(page, address, trip):
 
 NONE_READY = {"ready": 0, "total": 3, "working": False}
 FLAT = "c001 looks flat."
-
-
-def test_space_plays_after_a_button_was_clicked(page, address, trip):
-    draft = watch(page, address)
-    button(page, "Keyboard shortcuts ?").click()
-    page.keyboard.press("Escape")
-    page.get_by_role("button", name=re.compile("^Frame by frame")).click()
-    button(page, "Done").click()
-    page.keyboard.press("Space")
-    expect(draft).to_have_js_property("paused", False)
-    page.keyboard.press("Space")
-    expect(draft).to_have_js_property("paused", True)
-
-
-def test_space_plays_with_the_focus_on_a_clicked_button(page, address, trip):
-    draft = watch(page, address)
-    page.keyboard.press("f")
-    speed = button(page, "Normal speed")
-    speed.click()
-    expect(button(page, "Half speed")).to_be_focused()
-    page.keyboard.press("Space")
-    expect(draft).to_have_js_property("paused", False)
-    page.keyboard.press("Space")
-    expect(draft).to_have_js_property("paused", True)
-    expect(button(page, "Half speed")).to_be_visible()
 
 
 def make_another_workflow(trip):
@@ -1862,25 +1841,20 @@ def test_a_second_video_is_started_and_workflows_are_switched(page, address, tri
     assert workflows.listing(trip.root)["workflows"][0]["current"]
 
 
-def test_a_new_workflow_can_begin_as_a_copy(page, address, trip):
+def test_a_taken_name_is_said_and_a_copy_begins_under_another(page, address, trip):
     visit(page, address)
     button(page, "Make another video").click()
-    sheet(page).get_by_label("Name of the new workflow").fill("Slower")
+    name = sheet(page).get_by_label("Name of the new workflow")
+    name.fill("first workflow")
+    button(sheet(page), "Start").click()
+    expect(sheet(page)).to_contain_text("Another workflow has that name already")
+    assert len(workflows.listing(trip.root)["workflows"]) == 1
+    name.fill("Slower")
     sheet(page).get_by_label("Begin with a copy").check()
     with page.expect_navigation():
         button(sheet(page), "Start").click()
     expect(workflows_button(page, "Slower")).to_be_visible()
-    copied = load_revision(Folder(trip.root, "slower"))
-    assert copied.clips == load_revision(trip).clips
-
-
-def test_a_workflow_name_that_is_taken_is_said_in_the_sheet(page, address, trip):
-    visit(page, address)
-    button(page, "Make another video").click()
-    sheet(page).get_by_label("Name of the new workflow").fill("first workflow")
-    button(sheet(page), "Start").click()
-    expect(sheet(page)).to_contain_text("Another workflow has that name already")
-    assert len(workflows.listing(trip.root)["workflows"]) == 1
+    assert load_revision(Folder(trip.root, "slower")).clips == load_revision(trip).clips
 
 
 def test_a_switch_leaves_the_old_draft_and_says_where_claude_carries_on(

@@ -18,7 +18,7 @@
   write it right in any title. Write short forms out (Saint Kilda, not St. Kilda). Put a name that a title shows in a sound of its own, so that
   you can place it to land on the title. A second announcer sound takes `--no-chime`.
 - Place it in `sounds` with `"voice": true`, so that the song is ducked under it (set `duck`
-  in `mix`) and `pmag captions` writes its words.
+  in `mix`, then its depth by `over_song`: `clip-sound.md`) and `pmag captions` writes its words.
 - Keep any treatment light, so that the voice stays clean. For the user's own
   recording, or for other settings than a style's, `pmag sounds treat <sound> --name <new>`
   makes a treated copy and keeps the original: `--low-cut` and `--high-cut` (Hz) trim the low and high
@@ -41,6 +41,7 @@ A recording of someone talking can arrive where songs do.
   <s> --end <s> --name <name>`, up to 10 minutes. Cut in the pauses that the lyric times show. If
   music follows the speech, end before it, or two songs play at once.
 - **Place it** with `"voice": true` and the dip from `clip-sound.md`.
-  A quiet recording may not reach `threshold`, so look at `pmag sound-levels`.
+  Recordings differ in loudness, so read `over_song` in `pmag sound-levels` and set the level
+  from it.
 - Let what is said meet what is seen. Leave out the clips' own speech under it, as two voices
   at once are not understood.

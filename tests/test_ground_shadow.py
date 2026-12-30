@@ -4,8 +4,8 @@ import shutil
 import cv2
 import numpy as np
 import pytest
-from helpers import fails, pmag
-from test_insets import GREEN, box, draft_frames, shots, trip
+from helpers import fails, pmag, skip_measuring_loudness
+from test_insets import BLUE, GREEN, box, draft_frames, shots, trip
 
 from pocketmagpie import compose
 from pocketmagpie.insets import Ground
@@ -141,43 +141,77 @@ RISEN = [{"at": 0.4, "value": 0.5}, {"at": 0.5, "value": 0}]
 CROSSED = [{"at": 0.2, "value": 0.1}, {"at": 0.4, "value": 0.9}]
 
 
-@pytest.mark.parametrize(
-    ("keyed", "blur", "falls"),
-    [
-        ({"scale": GROWN}, 0, (3, 2)),
-        ({"x": CROSSED, "motion_blur": 1}, 0, (3, 2)),
-        ({"y": CROSSED}, 0.1, (1, 2)),
-        ({"rotation": 40}, 0, (3, 2)),
-        ({"width": 0.0661, "scale": SLIGHTLY_GROWN}, 0, (3, 2)),
-        (
-            {"rotation": 90, "x": 0.5, "y": RISEN, "height": 0.4, "motion_blur": 1},
-            0,
-            (3, -0.3),
-        ),
-    ],
-    ids=["scale", "motion blur", "down", "turned", "narrow", "turned and smeared"],
-)
-def test_a_shadow_that_ends_past_the_frame_looks_as_if_it_went_on(
-    folder, monkeypatch, keyed, blur, falls
-):
-    right, down = falls
-    settings = {
-        "box": box(0.35, 0.4, 0.3, 0.3) | keyed,
-        "shadow": {
-            "size": blur,
-            "opacity": 1,
-            "ground": {"x": right, "y": down, "fade": 0},
-        },
-    }
-    cut = rendered(**settings)
-    monkeypatch.setattr(compose, "_room_to_the_frame", lambda *_: (9999, 9999))
-    whole = rendered(**settings)
-    solid = [
-        cv2.erode(np.uint8(frame.sum(axis=2) < 100), np.ones((5, 5))) > 0
-        for frame in whole
+ENDING_PAST_THE_FRAME = {
+    "scale": ({"scale": GROWN}, 0, (3, 2)),
+    "motion blur": ({"x": CROSSED, "motion_blur": 1}, 0, (3, 2)),
+    "down": ({"y": CROSSED}, 0.1, (1, 2)),
+    "turned": ({"rotation": 40}, 0, (3, 2)),
+    "narrow": ({"width": 0.0661, "scale": SLIGHTLY_GROWN}, 0, (3, 2)),
+    "turned and smeared": (
+        {"rotation": 90, "x": 0.5, "y": RISEN, "height": 0.4, "motion_blur": 1},
+        0,
+        (3, -0.3),
+    ),
+}
+SECONDS_BETWEEN_CASES = 0.6
+DRAFT_FPS = 30
+
+
+def later(value, seconds):
+    if not isinstance(value, list):
+        return value
+    return [key | {"at": round(key["at"] + seconds, 6)} for key in value]
+
+
+def one_after_another():
+    insets = []
+    for number, (keyed, blur, (right, down)) in enumerate(
+        ENDING_PAST_THE_FRAME.values()
+    ):
+        by = number * SECONDS_BETWEEN_CASES
+        moved = {name: later(value, by) for name, value in keyed.items()}
+        cast = {"x": right, "y": down, "fade": 0}
+        times = {"from": round(0.2 + by, 6), "to": round(0.8 + by, 6)}
+        insets.append(
+            inset(
+                box=box(0.35, 0.4, 0.3, 0.3) | moved,
+                shadow={"size": blur, "opacity": 1, "ground": cast},
+            )
+            | times
+        )
+    ends = [
+        round(0.5 + number * SECONDS_BETWEEN_CASES, 6) for number in range(len(insets))
     ]
-    assert any(each[:, -1].any() or each[-1].any() for each in solid)
-    assert np.abs(cut - whole)[solid].max() <= 12
+    ends.append(insets[-1]["to"])
+    clips = [{"clip": BLUE, "in": 0.5, "until": end} for end in ends]
+    return {"clips": clips, "insets": insets}
+
+
+def test_a_shadow_that_ends_past_the_frame_looks_as_if_it_went_on(folder, monkeypatch):
+    skip_measuring_loudness(monkeypatch)
+    plan = one_after_another()
+
+    def drawn():
+        pmag("build", json.dumps(plan))
+        return draft_frames().astype(int)
+
+    cut = drawn()
+    monkeypatch.setattr(compose, "_room_to_the_frame", lambda *_: (9999, 9999))
+    whole = drawn()
+
+    differ = {}
+    for name, shown in zip(ENDING_PAST_THE_FRAME, plan["insets"], strict=True):
+        frames = slice(round(shown["from"] * DRAFT_FPS), round(shown["to"] * DRAFT_FPS))
+        solid = np.array(
+            [
+                cv2.erode(np.uint8(frame.sum(axis=2) < 100), np.ones((5, 5))) > 0
+                for frame in whole[frames]
+            ]
+        )
+        assert solid[:, :, -1].any() or solid[:, -1].any(), name
+        differ[name] = int(np.abs(cut[frames] - whole[frames])[solid].max())
+
+    assert not {name: levels for name, levels in differ.items() if levels > 12}
 
 
 def test_a_frame_with_nothing_in_it_has_no_shadow(tmp_path):

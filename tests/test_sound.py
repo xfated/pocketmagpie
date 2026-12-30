@@ -19,20 +19,29 @@ from helpers import (
 )
 from typer.testing import CliRunner
 
-from pocketmagpie import edit, render
+from pocketmagpie import edit, render, song_stems, tools
 from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.engines import stems_torch
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
 from pocketmagpie.scan import library as scanned
 from pocketmagpie.scan import scan
-from pocketmagpie.sound import Placed, library, loudness, mix
+from pocketmagpie.sound import Placed, clip_voices, library, loudness, mix, yamnet
 from pocketmagpie.sound.tracks import probe_sound
-from pocketmagpie.state import UserError, file_hash, fingerprint, open_folder
+from pocketmagpie.state import (
+    FolderSettings,
+    UserError,
+    file_hash,
+    fingerprint,
+    open_folder,
+)
 from pocketmagpie.tools import run_tool
+from tests.test_clip_voices import SpeechByLevel
+from tests.test_song_stems import FixedShareSplitter
 
 RATE = 8000
 
@@ -105,6 +114,8 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
             {"sound": "blip", "at": 5},
         ],
     }
+    two = {"formats": ["reels_vertical", "square"]}
+    FolderSettings(presets={"defaults": two}).save(folder.state / "folder.json")
     build_two_shots(folder, monkeypatch)
     quiet_song(folder)
     assert CliRunner().invoke(app, ["sounds", "add", str(tone(tmp_path / "blip.wav"))])
@@ -124,12 +135,15 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
         "Sound 2, blip is left out: it starts after the reel ends"
         in drafted["warnings"][0]
     )
+    finals = pmag("render", "--final")
+    assert len(finals["files"]) == 2
+    assert len(finals["warnings"]) == len(set(finals["warnings"]))
     heard = levels(drafted["files"][0])
     assert heard["before"] < 0.002
     assert heard["between"] < 0.002
     assert heard["effect"] > 0.03
     assert heard["clip"] > 0.03
-    final = levels(pmag("render", "--final")["files"][0])
+    final = levels(finals["files"][0])
     assert final["before"] < 0.002
     assert final["effect"] > 0.03
     assert final["clip"] > 0.03
@@ -576,7 +590,8 @@ def test_a_cut_without_mix_or_clean_has_the_fingerprint_it_had_before(
     found = load_revision(folder)
     assert "mix" not in found.fingerprinted()
     assert all(
-        {"clean", "low_cut"}.isdisjoint(clip) for clip in found.fingerprinted()["clips"]
+        {"clean", "low_cut", "voices"}.isdisjoint(clip)
+        for clip in found.fingerprinted()["clips"]
     )
     found.clips[0].clean = 12
     found.clips[0].low_cut = 120
@@ -745,7 +760,7 @@ def test_a_cut_without_inset_sound_keeps_the_names_it_had(folder, home, monkeypa
     build_two_shots(folder, monkeypatch)
     pmag("build", plan_with_insets(TONE_INSET))
     [shown] = load_revision(folder).fingerprinted()["insets"]
-    assert not {"sound", "clean", "low_cut"} & shown.keys()
+    assert not {"sound", "clean", "low_cut", "voices"} & shown.keys()
 
 
 def test_low_cut_is_kept_in_the_printed_edit_of_a_shot_and_an_inset(
@@ -766,6 +781,39 @@ def test_low_cut_is_kept_in_the_printed_edit_of_a_shot_and_an_inset(
     ]
     assert sum("highpass=f=120" in chain for chain in chains) == 1
     assert sum("highpass=f=90" in chain for chain in chains) == 1
+
+
+def test_voices_needs_its_model_and_is_kept_in_the_edit_of_a_shot_and_an_inset(
+    folder, home, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    plan = json.loads(plan_with_insets(TONE_INSET | {"sound": 0, "voices": "out"}))
+    plan["clips"][1] |= {"sound": 0, "voices": "only"}
+    refused = CliRunner().invoke(app, ["build", json.dumps(plan), "--json"]).stderr
+    assert "pmag models fetch stems" in refused
+    assert "pmag models fetch sounds" in refused
+    for weights in song_stems.weights().values():
+        weights.parent.mkdir(parents=True, exist_ok=True)
+        weights.touch()
+    pmag("build", json.dumps(plan))
+    shown = pmag("build")
+    assert shown["clips"][1]["voices"] == "only"
+    assert shown["insets"][0]["voices"] == "out"
+    assert load_revision(folder).fingerprinted()["clips"][1]["voices"] == "only"
+    assert "voices" in render.render_inputs(folder, load_revision(folder))
+    splitter = FixedShareSplitter()
+    monkeypatch.setattr(tools, "run_program", splitter)
+    monkeypatch.setattr(yamnet, "MODEL", folder.root / "missing.tflite")
+    warnings = []
+    reel = inset_reel(folder, [(0, 0.5), (0.5, 1.1)], 1.1)
+    heard = mix.voices(load_revision(folder), reel, warnings).each
+    assert {model for asked in splitter.asked for model, *_ in asked} == {
+        "kim",
+        "deepfilter",
+    }
+    treated = {path.stem for path in folder.state.glob("cache/clip-voices/*.wav")}
+    assert len(treated) == 2 and treated <= {voice.hash for voice in heard}
+    assert "wasn't checked" in " ".join(warnings)
 
 
 def test_an_inset_without_sound_adds_no_voice(folder, home, monkeypatch):
@@ -882,6 +930,23 @@ def test_the_song_is_ducked_while_a_sound_leads_its_picture(folder, home, monkey
     assert song_in_the_lead(sound_before=0.4) < 0.5 * song_in_the_lead()
 
 
+def splitter_that_hears_no_voice_to_take_out_and_only_voice_to_keep(monkeypatch):
+    for model in ["kim", "deepfilter"]:
+        path = song_stems.weights()[model]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    def split(command, **_):
+        def load(model, weights):
+            share = {"kim": 0, "deepfilter": 1}[model]
+            return lambda sound: {"voice": sound * share}
+
+        stems_torch.split(Path(command[-1]), load)
+
+    monkeypatch.setattr(tools, "run_program", split)
+    monkeypatch.setattr(clip_voices, "chosen_classifier", SpeechByLevel)
+
+
 BEEP_AT_2_SECONDS = "if(between(t,2,2.1),sin(2*PI*1000*t),0)"
 
 
@@ -908,7 +973,7 @@ def heard_alone(folder, reel_span=(2, None), **facts):
     raw = run_tool(
         "ffmpeg",
         *voice.inputs,
-        *("-filter_complex", f"[0:a]{','.join(voice.chain)}[out]"),
+        *("-filter_complex", f"[0:a]{','.join([*voice.chain, mix.STEREO])}[out]"),
         *("-map", "[out]", "-ac", "1", "-ar", str(RATE), "-f", "f32le"),
     )
     return np.frombuffer(raw, np.float32).astype(np.float64), warnings
@@ -924,8 +989,9 @@ def heard_centre(samples):
     [(1, False, 2.55), (0.5, False, 3.1), (1, True, 2.75), (0.5, True, 3.5)],
 )
 def test_a_sound_stays_in_sync_with_its_picture(
-    tmp_path, speed, reverse, beep_in_the_reel
+    tmp_path, home, monkeypatch, speed, reverse, beep_in_the_reel
 ):
+    splitter_that_hears_no_voice_to_take_out_and_only_voice_to_keep(monkeypatch)
     footage_with_sound(tmp_path, BEEP_AT_2_SECONDS)
     facts = {"speed": speed, "reverse": reverse}
     plain, _ = heard_alone(tmp_path, **facts)
@@ -934,6 +1000,13 @@ def test_a_sound_stays_in_sync_with_its_picture(
     assert heard_centre(plain) == pytest.approx(beep_in_the_reel, abs=0.02)
     assert heard_centre(wider) == pytest.approx(heard_centre(plain), abs=0.005)
     assert len(wider) - len(plain) == pytest.approx(0.6 * RATE, abs=0.02 * RATE)
+    for voices in ["out", "only"]:
+        split, _ = heard_alone(
+            tmp_path, sound_before=0.4, sound_after=0.6, voices=voices, **facts
+        )
+        assert len(split) == len(wider)
+        assert heard_centre(split) == pytest.approx(heard_centre(wider), abs=0.005)
+        assert np.sum(split**2) == pytest.approx(np.sum(wider**2), rel=0.05)
 
 
 @pytest.mark.parametrize(
@@ -1176,19 +1249,25 @@ def test_a_sound_of_one_beat_fits_a_reel_cut_on_beats(folder, home, monkeypatch)
 
 
 @pytest.mark.parametrize(("others", "tail"), [(0, 0), (0, 0.5), (1, 0)])
-def test_a_clip_is_heard_on_the_track_beside_spatial_audio(tmp_path, others, tail):
+def test_a_clip_is_heard_on_the_track_beside_spatial_audio(
+    tmp_path, home, monkeypatch, others, tail
+):
+    splitter_that_hears_no_voice_to_take_out_and_only_voice_to_keep(monkeypatch)
     spatial_clip(tmp_path / "s.mov")
     folder = open_folder(tmp_path)
     scan(folder)
     [file] = scanned(folder).files
-    clip = mix.footage_source("Clip 1", folder, file, 0, 1, 0, None, (0, 1.5), [])
     silence = ["-f", "lavfi", "-t", "1.5", "-i", "anullsrc"]
     song = [mix.Voice(silence, ["anull"], "song")] * others
-    voices = mix.Voices([*song, *clip.each], tail=tail)
-    heard = tmp_path / "heard.wav"
-    graph = voices.filters(1.5 + tail, 0)
-    ffmpeg(*voices.inputs, *graph, "-map", voices.output(0), heard)
-    assert loudest_hertz(heard) == pytest.approx(PLAIN_HERTZ, abs=2)
+    for kept in [None, "only"]:
+        clip = mix.footage_source(
+            "Clip 1", folder, file, 0, 1, 0, None, (0, 1.5), [], voices=kept
+        )
+        voices = mix.Voices([*song, *clip.each], tail=tail)
+        heard = tmp_path / f"heard-{kept}.wav"
+        graph = voices.filters(1.5 + tail, 0)
+        ffmpeg(*voices.inputs, *graph, "-map", voices.output(0), heard)
+        assert loudest_hertz(heard) == pytest.approx(PLAIN_HERTZ, abs=2)
 
 
 def heard_at(video: str, hertz: int, start: float, end: float) -> float:

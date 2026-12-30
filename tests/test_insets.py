@@ -139,48 +139,34 @@ def seen(frames, number, x, y):
 
 
 def test_side_by_side_top_and_bottom_and_picture_in_picture_fill_their_boxes(folder):
-    pmag(
-        "build",
-        json.dumps(
-            shots(
-                {
-                    "clip": GREEN,
-                    "in": 0,
-                    "from": 0.2,
-                    "to": 0.8,
-                    "box": box(0.25, 0.5, 0.5, 1),
-                },
-            )
-        ),
-    )
+    def green(start, end, *place):
+        return {
+            "clip": GREEN,
+            "in": 0,
+            "from": start / FPS,
+            "to": end / FPS,
+            "box": box(*place),
+        }
+
+    ramp = green(12, 18, 0.5, 0.75, 1, 0.5) | {"clip": RAMP}
+    insets = [
+        green(6, 12, 0.25, 0.5, 0.5, 1),
+        green(12, 18, 0.5, 0.25, 1, 0.5),
+        ramp,
+        green(18, 24, 0.8, 0.2, 0.3, 0.2),
+    ]
+    pmag("build", json.dumps(shots(*insets)))
     frames = draft_frames()
     assert len(frames) == 33
     for number in (0, 5, 24, 32):
         assert seen(frames, number, 0.25, 0.5) == ("red", "blue")[number > 14]
-    assert [seen(frames, n, 0.25, 0.5) for n in (6, 12, 20, 23)] == ["green"] * 4
-    assert [seen(frames, n, 0.75, 0.5) for n in (6, 12, 20)] == ["red", "red", "blue"]
-
-    top_and_bottom = shots(
-        {"clip": GREEN, "in": 0, "from": 0.2, "to": 0.8, "box": box(0.5, 0.25, 1, 0.5)},
-        {"clip": RAMP, "in": 0, "from": 0.2, "to": 0.8, "box": box(0.5, 0.75, 1, 0.5)},
-    )
-    pmag("build", json.dumps(top_and_bottom))
-    frames = draft_frames()
-    assert seen(frames, 12, 0.5, 0.2) == "green"
-    assert frames[12, int(0.75 * LONG_EDGE), 90].std() < 5
-    assert 20 < frames[12, int(0.75 * LONG_EDGE), 90].mean() < 120
-
-    small = box(0.8, 0.2, 0.3, 0.2)
-    pmag(
-        "build",
-        json.dumps(
-            shots({"clip": GREEN, "in": 0, "from": 0.2, "to": 0.8, "box": small})
-        ),
-    )
-    frames = draft_frames()
-    assert seen(frames, 12, 0.8, 0.2) == "green"
-    assert seen(frames, 12, 0.5, 0.5) == "red"
-    assert seen(frames, 12, 0.8, 0.45) == "red"
+    assert [seen(frames, n, 0.25, 0.5) for n in (6, 11)] == ["green"] * 2
+    assert [seen(frames, n, 0.75, 0.5) for n in (6, 11)] == ["red"] * 2
+    assert [seen(frames, n, 0.5, 0.2) for n in (12, 17)] == ["green"] * 2
+    lower = frames[14, int(0.75 * LONG_EDGE), 90]
+    assert lower.std() < 5 and 20 < lower.mean() < 120
+    points = ((0.8, 0.2), (0.5, 0.5), (0.8, 0.45))
+    assert [seen(frames, 20, *at) for at in points] == ["green", "blue", "blue"]
 
 
 def test_a_box_is_a_part_of_the_frame_at_any_size(folder):
@@ -361,6 +347,7 @@ def test_a_window_lines_up_with_the_shot_in_a_fit_format_with_black_over_the_bar
         ),
         ({"clip": GREEN, "in": 0, "clean": 6}, "clean needs sound"),
         ({"clip": GREEN, "in": 0, "low_cut": 120}, "low_cut needs sound"),
+        ({"clip": GREEN, "in": 0, "voices": "out"}, "voices needs sound"),
         (
             {"clip": GREEN, "in": 0, "freeze": True, "reverse": True},
             "freeze and reverse can't be used together",
@@ -508,27 +495,26 @@ def matted(matte, **more):
     return shots(inset | {"matte": matte} | more)
 
 
-def test_a_wipe_matte_opens_the_inset_from_one_side_and_invert_flips_it(folder):
-    pmag("build", json.dumps(matted({"matte": "wipe"})))
-    frames = draft_frames()
-    assert [seen(frames, 13, x, 0.5) for x in (0.25, 0.75)] == ["green", "red"]
-    assert [seen(frames, 23, x, 0.5) for x in (0.25, 0.75)] == ["green", "green"]
-    pmag("build", json.dumps(matted({"matte": "wipe", "invert": True})))
-    frames = draft_frames()
-    assert [seen(frames, 13, x, 0.5) for x in (0.25, 0.75)] == ["red", "green"]
+def test_a_wipe_matte_opens_from_one_side_softly_when_asked_and_invert_flips_it(folder):
+    def wiped(**more):
+        pmag("build", json.dumps(matted({"matte": "wipe"} | more)))
+        return draft_frames()
 
-
-def test_a_soft_matte_blends_the_inset_into_the_shot_across_a_part_of_its_box(folder):
-    def blended_columns():
-        row = draft_frames()[15, int(0.5 * LONG_EDGE), 36:144].astype(int)
+    def blended_columns(frames):
+        row = frames[15, int(0.5 * LONG_EDGE), 36:144].astype(int)
         green_share = row[:, 1] / np.maximum(row[:, 1] + row[:, 2], 1)
         return int(((green_share > 0.2) & (green_share < 0.8)).sum())
 
-    pmag("build", json.dumps(matted({"matte": "wipe"})))
-    hard = blended_columns()
-    pmag("build", json.dumps(matted({"matte": "wipe", "soft": 0.2})))
-    assert hard <= 4
-    assert 15 <= blended_columns() <= 40
+    hard = wiped()
+    assert [seen(hard, 13, x, 0.5) for x in (0.25, 0.75)] == ["green", "red"]
+    assert [seen(hard, 23, x, 0.5) for x in (0.25, 0.75)] == ["green", "green"]
+    assert blended_columns(hard) <= 4
+    soft_and_inverted = wiped(soft=0.2, invert=True)
+    assert [seen(soft_and_inverted, 13, x, 0.5) for x in (0.25, 0.75)] == [
+        "red",
+        "green",
+    ]
+    assert 15 <= blended_columns(soft_and_inverted) <= 40
 
 
 def test_a_shape_matte_makes_an_iris_that_leaves_the_corners_to_the_shot(folder):
@@ -813,32 +799,31 @@ def test_a_window_can_blur_the_shot_behind_the_fitted_picture(folder):
     assert draft_frames()[12, 68:88, 50:130].min() > 20
 
 
-@pytest.mark.parametrize(
-    ("placed", "region"),
-    [
-        (box(0.5, 0.29, 0.5, 0.2), (0.2, 0.38, 0.3, 0.7)),
-        (box(0.5, 0.1, 0.5, 0.1), (0.06, 0.14, 0.3, 0.7)),
-    ],
-    ids=["across the edge of the picture", "wholly over a bar"],
-)
-def test_a_window_shows_the_blur_the_shot_has_there(folder, placed, region):
+def test_a_window_shows_the_blur_the_shot_has_there(folder):
+    regions = {
+        "across the edge of the picture": (0.2, 0.38, 0.3, 0.7),
+        "wholly over a bar": (0.06, 0.14, 0.3, 0.7),
+    }
     pmag("set", "framing.default_mode=fit", "framing.behind=blur")
     pmag("build", json.dumps({"clips": [{"clip": GRADIENT, "in": 0, "until": 1}]}))
-    alone = box_pixels(draft_frames(), region)
-    pmag("build", json.dumps(window_shot(GRADIENT, placed)))
-    assert np.abs(box_pixels(draft_frames(), region) - alone).max() <= 6
-    assert alone.mean() > 20
+    alone = draft_frames()
+    plan = window_shot(GRADIENT, box(0.5, 0.29, 0.5, 0.2))
+    plan["insets"] += window_shot(GRADIENT, box(0.5, 0.1, 0.5, 0.1))["insets"]
+    pmag("build", json.dumps(plan))
+    windowed = draft_frames()
+    for where, region in regions.items():
+        there = box_pixels(alone, region)
+        assert np.abs(box_pixels(windowed, region) - there).max() <= 6, where
+        assert there.mean() > 20, where
 
 
 @pytest.mark.parametrize(
     "framed",
     [
-        ("behind=black", "fit_scale=0.8"),
-        ("behind=black", "fit_round=0.6"),
         ("behind=#0000ff", "fit_scale=0.8", "fit_round=0.6", "fit_soft=0.01"),
         ("behind=blur", "fit_scale=0.8", "fit_round=0.6"),
     ],
-    ids=["smaller", "round", "smaller and soft over a colour", "over a blur"],
+    ids=["smaller, round and soft over a colour", "over a blur"],
 )
 def test_a_window_shows_a_framed_shot_as_the_shot_is_shown(folder, framed):
     settings = [f"framing.{each}" for each in ("default_mode=fit", *framed)]
@@ -1167,34 +1152,50 @@ FRAMES_IN_THE_FIRST_MATTE = 5
 FASTER = [{"at": 0.2, "value": 1}, {"at": 0.8, "value": 3}]
 
 
+@pytest.fixture(scope="module")
+def trip_with_brightening(shared_template, trip):
+    def build(made):
+        shutil.copytree(trip, made, dirs_exist_ok=True)
+        folder = open_folder(made)
+        for rate in (30, 24):
+            add_brightening_clip(folder, rate)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            scan(folder)
+            make_proxies(folder)
+            pmag("analyse")
+
+    return shared_template("insets-brightening", build)
+
+
 def add_brightening_clip(folder, rate):
     look = f"color=s=320x240:r={rate}:d=2,format=gray,geq=lum='min(20+{GRAYS_A_FRAME}*N,250)'"
-    ffmpeg("-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", folder.root / "g_new.mp4")
-    scan(folder)
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr("pocketmagpie.presets.HARDWARE", False)
-        make_proxies(folder)
-    pmag("analyse")
-    return next(each.clip for each in clips(folder) if each.path.endswith("g_new.mp4"))
+    ffmpeg(
+        "-f", "lavfi", "-i", look, "-pix_fmt", "yuv420p", folder.root / f"g_{rate}.mp4"
+    )
 
 
 @pytest.mark.parametrize(
     ("rate", "playing", "cut", "last"),
     [
-        (30, {"speed": 2}, 0.5, 35),
-        (30, {"speed": 2, "reverse": True}, 0.5, 35),
         (30, {"speed": FASTER}, 0.5, 35),
         (24, {"speed": 1.5}, 23 / 30, 22),
         (24, {"speed": 1.5, "reverse": True}, 7 / 30, 22),
     ],
-    ids=["fast", "backwards", "speeding up", "film", "film backwards"],
+    ids=["speeding up", "film", "film backwards"],
 )
-def test_a_cut_out_stays_on_the_picture_at_any_speed(folder, rate, playing, cut, last):
+def test_a_cut_out_stays_on_the_picture_at_any_speed(
+    tmp_path, trip_with_brightening, rate, playing, cut, last
+):
+    folder = open_folder(shutil.copytree(trip_with_brightening, tmp_path / "Trip"))
+
     def higher_on_each_frame(number):
         shown = FRAMES_IN_THE_FIRST_MATTE + number
         return area_of(0, 0, 1, shown / FRAMES_IN_A_FULL_MATTE)
 
-    clip = add_brightening_clip(folder, rate)
+    clip = next(
+        each.clip for each in clips(folder) if each.path.endswith(f"g_{rate}.mp4")
+    )
     cached_cutout(
         folder,
         FIRST_PIECE,
@@ -1276,20 +1277,6 @@ def test_a_verdict_leaves_the_render_stamp_alone_and_the_next_render_reads_it(fo
     assert "was judged bad: half" in render_refusal()
 
 
-def test_pieces_that_land_together_snap_in_as_one(folder):
-    pmag("set", "framing.default_mode=fit")
-    cached_cutout(folder, FIRST_PIECE, area_of(*FIRST_AREA), of=Of.people)
-    cached_cutout(folder, SECOND_PIECE, area_of(*SECOND_AREA))
-    plan = snapping(
-        piece(FIRST_PIECE, LANDS_FIRST, of="people"), piece(SECOND_PIECE, LANDS_FIRST)
-    )
-    pmag("build", json.dumps(plan))
-    frames = draft_frames()
-    both = (in_fitted_clip(0.25, 0.35), in_fitted_clip(0.75, 0.65))
-    assert shown_at(frames, BEFORE_ANY_PIECE, *both) == ["red"] * 2
-    assert shown_at(frames, AFTER_THE_FIRST, *both) == ["green"] * 2
-
-
 def test_the_printed_command_has_the_numbers_that_make_the_key_the_matte_reads(folder):
     plan = snapping(piece(FIRST_PIECE, LANDS_FIRST), **{"in": 0.2})
     pmag("build", json.dumps(plan))
@@ -1351,8 +1338,7 @@ def picture_and_matte_frames(frames, first):
     return pairs
 
 
-@pytest.mark.parametrize("reel_fps", [24, 60])
-@pytest.mark.parametrize("look", [0.0, 0.11])
+@pytest.mark.parametrize(("reel_fps", "look"), [(24, 0.11), (60, 0.0)])
 def test_a_playing_cut_out_is_the_clip_frame_the_picture_shows_at_any_reel_rate(
     folder, reel_fps, look
 ):

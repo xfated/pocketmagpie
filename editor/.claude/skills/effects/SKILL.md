@@ -63,7 +63,8 @@ A transition's whoosh or swish stays under the song: felt with the cut, not hear
 The volumes in the recipes are starting points. In `pmag sound-levels --json`, `louder` above
 0 means that it is over the reel's usual level: go lower, and lower still where the song is
 quiet. `problem` says `loud` only when it is far over. You can't hear them, so tell the user which
-moments got a sound and ask how they sound.
+moments got a sound and ask how they sound. This is for effects. A voice is meant to be over the
+song: read its `over_song`.
 
 ## Read before you use them
 

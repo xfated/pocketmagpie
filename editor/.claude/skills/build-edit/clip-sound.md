@@ -18,9 +18,25 @@
   before its level. You cannot listen, so ask the user how a draft sounds. On two ordinary
   talking clips no strength made an audible difference, so use it only when the user hears
   noise or `pmag sound-timeline` hears `wind_noise`.
-- Strangers' voices in a sound you want: `clean` and `low_cut` don't take them out. Use other seconds, another
-  clip, or, where the user can approve a download, a recording of the same thing (`pmag sounds find`) under the
-  picture that makes it, or let the song cover them.
+- `voices` (with `sound`) is `"out"` or `"only"`. Leave it out for most shots: a place sounds
+  real with a few people in it, and the song covers the rest.
+  - `"out"` takes voices out and keeps the place: for a sound that you want, such as waves or a
+    street, when someone who isn't in the video talks close to the camera. It can't take out a
+    crowd or people far away. Something with a beat, such as a train's puffs or steps, may go
+    with the voices, so don't use it when that is why the sound is there.
+  - `"only"` keeps someone who talks close to the camera and takes away hiss, hum and wind. It
+    is for words worth hearing. It takes the place away too, so a shot about the place loses
+    its life.
+  - The first draft takes a minute or two more for each shot with `"out"`. Read `warnings`:
+    when voices are left, choose other seconds, another clip, or a recording of the same thing
+    (`pmag sounds find`, where the user can approve a download), or let the song cover them.
+    Don't try it again on the same seconds.
+  - With `"out"`, `pmag captions` still lists what was said there: don't put those words on the
+    screen. `pmag sound-levels` measures no `over_song` for it, as no words are left. `duck`
+    still lowers the song while what is left is loud: for waves or a street, `song_volume` may
+    be the better way.
+  - With `"only"`, set the song under the words as for any line, by `over_song` (below).
+  - You can't listen, so ask the user how it sounds, with `"out"` and with `"only"`.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
   For the rumble of a car or the inside of a train, start at 200, unless that sound is part
   of the moment: then leave it in. Tell the user which you chose. For wind, start at 120, and
@@ -43,7 +59,25 @@
   pauses shorter than that. With a slow attack, a lead also makes the dip about 5 dB deeper: raise
   `threshold` if the song gets too quiet. Attack 0.05 with release 0.5 and no lead sounded abrupt.
   `attack` 1.5, `release` 1.5 and `lead` 0.5 sounded great under one voice, so start near them.
-  Where no line has to be heard clearly, a steady lower `song_volume` is enough.
+  That is the timing only. Where no line has to be heard clearly, a steady lower `song_volume`
+  is enough.
+- **How far the song goes down** is a choice apart from the timing. The viewer hears a line once,
+  with no second try, and a song hides words long before it drowns them. `over_song` in
+  `pmag sound-levels --json` is how many dB a voice is over the song while words are heard. 8 was
+  too loud a song for a viewer. `to_fix` names less than `checks.song_near_voice`.
+  - Set the voice's own level first (`volume`, or `sound` of the shot). The dip follows that
+    level, so a quieter voice also lowers the song less: at `ratio` 4, 1 dB less voice costs
+    about 1.75 dB of the gap.
+  - Then read `over_song` and move `threshold`: at `ratio` 4, 4 dB lower gives about 3 dB more.
+    Measure again, it needs no render. A threshold from another edit fits only a recording as
+    loud as that one.
+  - A steady lower `song_volume`, or keys under the line, works as well, and is calmer where
+    people talk most of the time or wind would drive the dip.
+  - Give more room when the song is sung there, as two sets of words compete. Words that are
+    only colour, such as a laugh or a call across a market, can sit closer: that is a reason to
+    leave the entry.
+  - Shots are measured once `pmag captions` has listened to them. Insets aren't measured: set a
+    talking one like a talking shot.
 - `song_muffled` (0 to 1, a number or keys in reel time) is the song as heard under water or
   behind a door: at 1 nothing above `muffled_above` (200 to 2000 Hz, default 500) is left. The
   clips' sound and the sound effects stay clear:

@@ -56,7 +56,9 @@ run `pmag vet --json` until `left` is 0.
      darker (`darker`: lift the reel, or say why this video should be dark), actions cut short,
      repeated footage (among `optional_notes` unless the brief's `director` is `story_first`: the others may
      bring a scene back on purpose), and sound effects lost under the rest or far louder than it (`sound_buried`, `sound_loud`;
-     `pmag sound-levels --json` measures every effect again with no render). Fix each one or
+     `pmag sound-levels --json` measures every effect again with no render), and a song too near to
+     words that should be understood (`song_near_voice`: leaving it needs a reason, such as words
+     that are only colour). Fix each one or
      have a reason for it, such as the plan's own choice;
    - `optional_notes`: counts that may be just what the video wants, in the same form: no look of
      its own, a run of plain cuts, cuts between beats, song hits in a row with no cut and nothing landing, an even

@@ -24,6 +24,7 @@ from pocketmagpie import (
     making_of,
     mattes,
     moves,
+    song_stems,
     timing,
     transitions,
 )
@@ -99,6 +100,8 @@ from pocketmagpie.sound import (
     QUIETEST_DECIBELS,
     Decibels,
     Placed,
+    VoicesKept,
+    clip_voices,
 )
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
@@ -130,6 +133,17 @@ Level = Annotated[
 ]
 Cleaning = Annotated[Decibels, Field(ge=1, le=40, strict=True)]
 LowCut = Annotated[float, Field(ge=40, le=300, strict=True)]
+
+VOICES_NEEDS: dict[VoicesKept, tuple[str, str]] = {
+    "out": (
+        "the models that split songs, about 1 GB",
+        f"ask the user, then run: {song_stems.FETCH_COMMAND}",
+    ),
+    "only": (
+        "the model that keeps a voice, about 9 MB",
+        song_stems.DEEPFILTER_FETCH_COMMAND,
+    ),
+}
 
 SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
@@ -200,6 +214,11 @@ class Part(State):
         default=None,
         description="Cut the shot's own sound below this many Hz, for wind and rumble.",
     )
+    voices: VoicesKept | None = Field(
+        default=None,
+        description="out: voices are taken out of the shot's own sound. only: only a "
+        "close voice is kept. Left out: the sound stays as filmed.",
+    )
     sound_before: Length | None = Field(
         default=None,
         description="How long the shot's own sound starts before its picture (a J "
@@ -257,6 +276,11 @@ class Laid(State):
     low_cut: LowCut | None = Field(
         default=None,
         description="Cut the inset's own sound below this many Hz, for wind and rumble.",
+    )
+    voices: VoicesKept | None = Field(
+        default=None,
+        description="out: voices are taken out of the inset's own sound. only: only a "
+        "close voice is kept. Left out: the sound stays as filmed.",
     )
     steady: Steadying | None = Field(
         default=None,
@@ -511,6 +535,7 @@ def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
                     "moves": [_shown(use, began, fps) for use in clip.moves],
                     "clean": clip.clean,
                     "low_cut": clip.low_cut,
+                    "voices": clip.voices,
                     "steady": clip.steady,
                     "remove_flicker": clip.remove_flicker,
                     **{name: getattr(clip, name) for name in SOUND_EDGES},
@@ -693,6 +718,7 @@ def _printed_inset(
         "sound": inset.sound,
         "clean": inset.clean,
         "low_cut": inset.low_cut,
+        "voices": inset.voices,
         "steady": inset.steady,
         "remove_flicker": inset.remove_flicker,
         "matte": inset.matte,
@@ -1222,7 +1248,7 @@ def _steady_problem(given: Part | Laid, label: str) -> str | None:
     return None
 
 
-PHOTO_UNSET = ("sound", "clean", "low_cut", "steady", *SOUND_EDGES)
+PHOTO_UNSET = ("sound", "clean", "low_cut", "voices", "steady", *SOUND_EDGES)
 
 
 def _hold_problem(
@@ -1267,7 +1293,7 @@ def _refused(each: Laid, label: str) -> str | None:
             "should sound when the speed changes is not measured yet. Fix: "
             "leave out sound"
         )
-    if problem := _needs_sound(each, label):
+    if problem := _needs_sound(each, label) or _voices_model_problem(each, label):
         return problem
     if each.freeze and each.reverse:
         return _freeze_with_reverse(label)
@@ -1598,6 +1624,7 @@ def _inset(
             "sound": each.sound,
             "clean": each.clean,
             "low_cut": each.low_cut,
+            "voices": each.voices,
             "steady": each.steady,
             "remove_flicker": each.remove_flicker,
             "matte": each.matte,
@@ -1696,6 +1723,7 @@ KEPT_ONLY_IF_GIVEN = (
     "remove_flicker",
     "clean",
     "low_cut",
+    "voices",
     *SOUND_EDGES,
 )
 
@@ -2044,6 +2072,7 @@ def _clips(
                         sound=part.sound,
                         clean=part.clean,
                         low_cut=part.low_cut,
+                        voices=part.voices,
                         **{name: getattr(part, name) for name in SOUND_EDGES},
                         steady=part.steady,
                         remove_flicker=part.remove_flicker,
@@ -2085,10 +2114,19 @@ def _moves(
 
 
 def _needs_sound(given: Part | Laid, label: str) -> str | None:
-    for name in ("clean", "low_cut", *SOUND_EDGES):
+    for name in ("clean", "low_cut", "voices", *SOUND_EDGES):
         if getattr(given, name, None) is not None and given.sound is None:
             return f"{label}: {name} needs sound. Fix: set sound, or leave out {name}"
     return None
+
+
+def _voices_model_problem(given: Part | Laid, label: str) -> str | None:
+    if given.voices is None:
+        return None
+    needed, fix = VOICES_NEEDS[given.voices]
+    if song_stems.weights()[clip_voices.MODELS[given.voices]].is_file():
+        return None
+    return f"{label}: voices {given.voices} needs {needed}. Fix: {fix}"
 
 
 def _moved_onto_edge(at: Seconds, start: Seconds, end: Seconds, fps: float) -> Seconds:
@@ -2165,7 +2203,7 @@ def _part_problem(
             "should sound when the speed changes is not measured yet. Fix: "
             "leave out sound"
         )
-    if problem := _needs_sound(part, label):
+    if problem := _needs_sound(part, label) or _voices_model_problem(part, label):
         return problem
     if part.in_ != "follow":
         return None

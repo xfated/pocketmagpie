@@ -88,8 +88,7 @@ jobs:
           checksum: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
       - name: Install exactly what uv.lock lists
         run: uv sync --locked
-      - name: Install ffmpeg and exiftool for the media tests
-        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg libimage-exiftool-perl
+      - uses: ./.github/actions/media-tools
       - name: Fetch what each test used at the last green commit
         # A part that ran all tests while the others left some out would leave tests in no part.
         if: needs.last-uses.outputs.key != ''
@@ -167,8 +166,7 @@ jobs:
           checksum: f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9
       - name: Install exactly what uv.lock lists
         run: uv sync --locked
-      - name: Install ffmpeg and exiftool
-        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg libimage-exiftool-perl
+      - uses: ./.github/actions/media-tools
       - run: uv run --no-sync python -m scripts.effect_speed
 
   # The check that main requires. GitHub counts a skipped required check as passed, so this

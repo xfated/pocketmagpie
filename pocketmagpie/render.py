@@ -138,7 +138,7 @@ from pocketmagpie.shot_object import (
 )
 from pocketmagpie.shrunk_copies import ClipRead, RoomOnDisk, ShrunkCopy
 from pocketmagpie.song import analysis_path, load_song, song_path
-from pocketmagpie.sound import mix
+from pocketmagpie.sound import clip_voices, mix
 from pocketmagpie.sound.library import sound_notes, used_hashes
 from pocketmagpie.state import (
     Busy,
@@ -252,6 +252,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
         **({"signoff": str(signoff.VERSION)} if found.signoff.end_card else {}),
         **({"paint": str(paint.VERSION)} if any(i.paint for i in cut.insets) else {}),
         **({"blend": str(DIFFERENCE_VERSION)} if "difference" in blends else {}),
+        **_voices_inputs(used),
         **_zone_inputs(folder, used),
         **_effect_object_inputs(folder, drawn, cut.collages),
         **_then_object_inputs(folder, cut.clips),
@@ -272,6 +273,13 @@ def _drawn_effects(cut: Revision, found: Presets, fps: float) -> list[effects.Us
 def _making_of_inputs(shown: list[Clip]) -> dict[str, str]:
     used = any(clip.making_of for clip in shown)
     return {"making_of": str(making_of.VERSION)} if used else {}
+
+
+def _voices_inputs(shown: list[Clip | Inset]) -> dict[str, str]:
+    kept = sorted({each.voices for each in shown if each.voices})
+    if not kept:
+        return {}
+    return {"voices": " ".join(clip_voices.version(voices) for voices in kept)}
 
 
 def _zone_inputs(folder: Folder, shown: list[Clip | Inset]) -> dict[str, str]:
@@ -458,7 +466,7 @@ def _rendered_now(
                     folder, cut, name, check, final=final, count=count
                 )
                 paths.append(path)
-                warnings += warning
+                warnings += [each for each in warning if each not in warnings]
                 warnings += _keep_recipe(folder, cut, name, path, final, inputs)
         warnings += [
             each.text

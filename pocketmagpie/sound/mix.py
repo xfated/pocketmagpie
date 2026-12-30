@@ -17,8 +17,9 @@ from pocketmagpie.insets import Inset
 from pocketmagpie.keys import expression
 from pocketmagpie.library import hash_of
 from pocketmagpie.scan import File, Video, original
-from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound import Decibels, Placed, VoicesKept
 from pocketmagpie.sound.cleanup import RESTART, clean_filters, low_cut_filters
+from pocketmagpie.sound.clip_voices import TREATED_RATE, treated, warnings_of
 from pocketmagpie.sound.levels import (
     MUFFLED,
     SONG_LEVEL,
@@ -216,6 +217,7 @@ def clip_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
                     clip.low_cut,
                     earlier=kept.in_ - heard_footage(kept)[0],
                     fades=(kept.sound_fade_in or 0, kept.sound_fade_out or 0),
+                    voices=clip.voices,
                 )
             )
     return join(*found)
@@ -260,6 +262,7 @@ def inset_voices(cut: Revision, reel: Reel, warnings: list[str]) -> Voices:
                     warnings,
                     inset.reverse,
                     inset.low_cut,
+                    voices=inset.voices,
                 )
             )
     return join(*found)
@@ -565,6 +568,7 @@ def footage_source(
     low_cut: float | None = None,
     earlier: Seconds = 0,
     fades: tuple[Seconds, Seconds] = (0, 0),
+    voices: VoicesKept | None = None,
 ) -> Voices:
     assert file.video
     source = original(folder, file)
@@ -576,10 +580,26 @@ def footage_source(
         warnings.append(f"{label} has keyed speed, so its sound is left out.")
         return Voices([])
     start = begin(in_, file.video) - earlier + file.video.start
+    rate, number, sound_hash = track.rate, track.number, file.id
+    if voices:
+        footage = (span[1] - span[0]) * speed
+        read_from, reach = _window_read(start, footage, reverse)
+        made = treated(
+            folder,
+            file,
+            source,
+            number,
+            (start, start + footage),
+            (read_from, read_from + reach),
+            voices,
+        )
+        warnings.extend(warnings_of(label, voices, made.change))
+        source, start = made.path, start - made.begins
+        rate, number, sound_hash = TREATED_RATE, 0, made.name
     inputs, chain = clip_voice(
-        source, track.rate, start, speed, span, sound, clean, reverse, low_cut, fades
+        source, rate, start, speed, span, sound, clean, reverse, low_cut, fades
     )
-    voice = Voice(inputs, chain, file.id, track.number)
+    voice = Voice(inputs, chain, sound_hash, number)
     return Voices([voice], keys=(voice,))
 
 

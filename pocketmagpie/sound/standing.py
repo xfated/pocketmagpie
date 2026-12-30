@@ -1,12 +1,14 @@
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from itertools import pairwise
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from numpy.typing import NDArray
 
 from pocketmagpie.assemble import Revision, load_revision
+from pocketmagpie.captions import Caption, KnownWords, known_words
 from pocketmagpie.render import draft_reel
 from pocketmagpie.sound import mix
 from pocketmagpie.sound.loudness import limiter
@@ -15,6 +17,7 @@ from pocketmagpie.state import (
     Folder,
     Seconds,
     State,
+    and_joined,
     folder_settings,
 )
 from pocketmagpie.tools import required_tools, run_tool
@@ -28,6 +31,9 @@ COUNTED_UNDER_STRONGEST_DECIBELS = 30
 SILENT_POWER = 1e-6
 MOST_DECIBELS = 60.0
 DECODED_AT_ONCE = 4
+# The owner's judgement of one voice over a song, 8 dB too loud, was measured over these
+# windows. The pauses between words must not count: there the song is meant to come back.
+WORDS_UNDER_LOUDEST_DECIBELS = 25
 
 Powers = NDArray[np.float64]
 Samples = NDArray[np.float32] | NDArray[np.float64]
@@ -43,8 +49,21 @@ class SoundLevel(State):
     problem: Problem | None
 
 
+class VoiceLevel(State):
+    sound: str | None
+    shot: int | None
+    at: Seconds
+    over_song: float
+    problem: Literal["song_near_voice"] | None
+
+    @property
+    def name(self) -> str:
+        return self.sound or f"shot {self.shot}"
+
+
 class SoundLevels(State):
     sounds: list[SoundLevel]
+    voices: list[VoiceLevel]
     warnings: list[str]
 
 
@@ -89,6 +108,21 @@ def compare(effect: Powers, under: Powers) -> tuple[float, float | None]:
     return _stands_out(effect, under), _louder(effect, under)
 
 
+def over_song(voice: Powers, song: Powers, lines: Sequence[Caption]) -> float | None:
+    spoken = voice.sum(axis=1)
+    middles = np.arange(len(spoken)) * HOP_SAMPLES / RATE
+    inside = np.full(len(spoken), not lines)
+    for line in lines:
+        inside |= (middles >= line.start) & (middles <= line.end)
+    loudest = spoken[inside].max(initial=0)
+    if loudest <= SILENT_POWER:
+        return None
+    floor = loudest * 10 ** (-WORDS_UNDER_LOUDEST_DECIBELS / 10)
+    words = inside & (spoken >= floor)
+    under = song.sum(axis=1)[words].mean() + SILENT_POWER
+    return _decibels(float(spoken[words].mean() / under))
+
+
 def problem(
     stands_out: float, louder: float | None, checks: CheckSettings
 ) -> Problem | None:
@@ -116,9 +150,14 @@ def _heard_powers(voices: mix.Voices, length: Seconds) -> Powers:
     return band_powers(left, samples) + band_powers(right, samples)
 
 
+def _all_heard_powers(heard: list[mix.Voices], length: Seconds) -> list[Powers]:
+    with ThreadPoolExecutor(DECODED_AT_ONCE) as pool:
+        return list(pool.map(lambda each: _heard_powers(each, length), heard))
+
+
 def measured_sounds(
     cut: Revision, reel: mix.Reel, checks: CheckSettings
-) -> SoundLevels:
+) -> tuple[list[SoundLevel], list[str]]:
     warnings: list[str] = []
     placed = [
         (number, use, voice)
@@ -130,11 +169,7 @@ def measured_sounds(
     everything_else = mix.voices(
         cut.model_copy(update={"sounds": []}), reel, []
     ).also_ducked_by(spoken)
-    with ThreadPoolExecutor(DECODED_AT_ONCE) as pool:
-        under, *alone = pool.map(
-            lambda heard: _heard_powers(heard, reel.length),
-            [everything_else, *each_alone],
-        )
+    under, *alone = _all_heard_powers([everything_else, *each_alone], reel.length)
     found = []
     for (number, use, _), effect in zip(placed, alone, strict=True):
         stands_out, louder = compare(effect, under)
@@ -148,13 +183,109 @@ def measured_sounds(
                 problem=problem(stands_out, None if use.voice else louder, checks),
             )
         )
-    return SoundLevels(sounds=found, warnings=warnings)
+    return found, warnings
+
+
+class _Speaking(NamedTuple):
+    sound: str | None
+    shot: int | None
+    at: Seconds
+    alone: mix.Voices
+    lines: list[Caption]
+
+
+def _placed_speaking(
+    cut: Revision, reel: mix.Reel, words: KnownWords
+) -> list[_Speaking]:
+    uses = [(number, use) for number, use in enumerate(cut.sounds, 1) if use.voice]
+    found = []
+    for (number, use), said in zip(uses, words.lines_by_voice, strict=True):
+        if said != [] and (voice := mix.effect_voice_of(number, use, reel, [])):
+            alone = mix.Voices([voice])
+            found.append(_Speaking(use.sound, None, use.at, alone, said or []))
+    return found
+
+
+def _talking_shots(
+    cut: Revision, reel: mix.Reel, lines: list[Caption]
+) -> list[_Speaking]:
+    found = []
+    for clip, span in zip(cut.clips, reel.spans, strict=True):
+        said = [line for line in lines if line.clip == clip.slot]
+        if not said:
+            continue
+        this_shot = cut.model_copy(update={"clips": [clip]})
+        alone = mix.clip_voices(this_shot, reel._replace(spans=[span]), [])
+        if alone.each:
+            found.append(_Speaking(None, clip.slot, said[0].start, alone, said))
+    return found
+
+
+def measured_voices(
+    cut: Revision, reel: mix.Reel, words: KnownWords, checks: CheckSettings
+) -> list[VoiceLevel]:
+    speaking = [
+        *_placed_speaking(cut, reel, words),
+        *_talking_shots(cut, reel, words.lines),
+    ]
+    if not speaking:
+        return []
+    keys = list(mix.voices(cut, reel, []).keys)
+    dipped = mix.song_voice(cut, reel, []).also_ducked_by(keys)
+    song, *alone = _all_heard_powers(
+        [dipped, *(each.alone for each in speaking)], reel.length
+    )
+    found = []
+    for each, voice in zip(speaking, alone, strict=True):
+        over = over_song(voice, song, each.lines)
+        if over is None:
+            continue
+        near = over < checks.song_near_voice
+        found.append(
+            VoiceLevel(
+                sound=each.sound,
+                shot=each.shot,
+                at=each.at,
+                over_song=over,
+                problem="song_near_voice" if near else None,
+            )
+        )
+    return found
+
+
+def _nobody_listened(cut: Revision, words: KnownWords) -> list[str]:
+    insets = [
+        number
+        for number, inset in enumerate(cut.insets, 1)
+        if inset.sound is not None and not inset.freeze and inset.voices != "out"
+    ]
+    named = []
+    for noun, numbers in (("shot", words.not_listened), ("inset", insets)):
+        if numbers:
+            plural = "s" if len(numbers) > 1 else ""
+            named.append(f"{noun}{plural} {and_joined(numbers)}")
+    if not named:
+        return []
+    warning = (
+        f"Nobody looked for words in the sound of {and_joined(named)}. If someone "
+        "talks in a shot, run pmag captions, then this again. Insets are never "
+        "listened to."
+    )
+    return [warning]
 
 
 def sound_levels(folder: Folder) -> SoundLevels:
     cut = load_revision(folder)
-    if not cut.sounds:
-        return SoundLevels(sounds=[], warnings=[])
+    words = known_words(folder, cut)
+    unheard = _nobody_listened(cut, words)
+    if not cut.sounds and not words.lines:
+        return SoundLevels(sounds=[], voices=[], warnings=unheard)
     required_tools("ffmpeg", "ffprobe")
     checks = folder_settings(folder).checks
-    return measured_sounds(cut, draft_reel(folder, cut), checks)
+    reel = draft_reel(folder, cut)
+    found, warnings = measured_sounds(cut, reel, checks) if cut.sounds else ([], [])
+    return SoundLevels(
+        sounds=found,
+        voices=measured_voices(cut, reel, words, checks),
+        warnings=warnings + unheard,
+    )

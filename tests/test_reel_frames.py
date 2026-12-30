@@ -23,12 +23,8 @@ folder = test_transitions.folder
 
 WIDTH, HEIGHT = 180, 320
 IN_THE_WINDOW_AND_THE_SECOND_SHOT = [13, 16, 21, 26, 30]
-
-
-def box_crossing_the_reel():
-    crossing = [{"at": 0, "value": 0.1}, {"at": 1.1, "value": 0.9}]
-    box = {"colour": "white", "x": crossing, "y": 0.5, "width": 0.3, "height": 0.2}
-    return {"effect": "flat", "from": 0, "to": 1.1, "settings": box}
+FPS, FRAMES_OF_A_SHOT = 30, 15
+FRAMES_CHECKED_IN_A_SHOT = [4, 6, 8, 11]
 
 
 def build(folder, monkeypatch, shots=({}, {}), effects=(), **more):
@@ -39,7 +35,7 @@ def build(folder, monkeypatch, shots=({}, {}), effects=(), **more):
     ]
     plan[0]["then"]["length"] = 0.2
     plan = [shot | change for shot, change in zip(plan, shots, strict=True)]
-    moving = [box_crossing_the_reel(), *effects]
+    moving = [box_crossing(0, 1.1), *effects]
     pmag("build", json.dumps({"clips": plan, "effects": moving} | more))
 
 
@@ -49,19 +45,28 @@ def pictures(video: Path):
     return np.frombuffer(raw, np.uint8).reshape(-1, HEIGHT, WIDTH, 3)
 
 
-def assert_drawn_as_in_the_draft(folder, frames):
+def frames_that_differ_from_the_draft(folder, frames):
     [video] = pmag("render", "--draft")["files"]
     cut = load_revision(folder)
 
     stills = reel_frames(folder, cut, "reels_vertical", frames)
 
-    for frame in frames:
-        alone = pictures(stills[frame].video)[stills[frame].frame]
-        assert changed_box(pictures(Path(video))[frame], alone) is None, frame
+    drafted = pictures(Path(video))
+    return [
+        frame
+        for frame in frames
+        if changed_box(
+            drafted[frame], pictures(stills[frame].video)[stills[frame].frame]
+        )
+        is not None
+    ]
 
 
-def on_the_second_shot(folder, monkeypatch, name, settings):
-    build(folder, monkeypatch)
+def assert_drawn_as_in_the_draft(folder, frames):
+    assert not frames_that_differ_from_the_draft(folder, frames)
+
+
+def save_cut_out_moving_across(folder, settings):
     file = next(each for each in clips(folder) if each.clip == "c002")
     proxy = read_video(ready_proxy(folder, file))
     shape = proxy.height, proxy.width
@@ -74,25 +79,48 @@ def on_the_second_shot(folder, monkeypatch, name, settings):
         return found
 
     of = Of(settings.get("object", settings.get("around")).get("of", "things"))
-    save_fake_cutouts(folder, "c002", 0.5, 1.1, of, (0.5, 0.5), shape, moving_across)
-    return {"effect": name, "from": 0.6, "to": 1.0, "settings": settings}
+    save_fake_cutouts(folder, "c002", 0.5, 1.0, of, (0.5, 0.5), shape, moving_across)
 
 
-@pytest.mark.parametrize("name", sorted(effects.EFFECTS))
-def test_a_frame_drawn_alone_with_an_effect_is_the_drafts(
-    folder, monkeypatch, library, name
+def box_crossing(start, end):
+    crossing = [{"at": start, "value": 0.1}, {"at": end, "value": 0.9}]
+    box = {"colour": "white", "x": crossing, "y": 0.5, "width": 0.3, "height": 0.2}
+    return {"effect": "flat", "from": start, "to": end, "settings": box}
+
+
+@pytest.mark.parametrize("half", [0, 1], ids=["first half", "second half"])
+def test_a_frame_drawn_alone_with_any_effect_is_the_drafts(
+    folder, monkeypatch, library, half
 ):
     map_data.install(monkeypatch)
     pmag("maps", "fetch")
-    settings = effects.find(name).examples[0]
-    if name == "map":
-        settings = {"show": ["Japan"]}
-    use = {"effect": name, "from": 0.3, "to": 1.0, "settings": settings}
-    if name in ("erase", "trace"):
-        use = on_the_second_shot(folder, monkeypatch, name, settings)
-    build(folder, monkeypatch, effects=[use])
+    build_two_shots(folder, monkeypatch)
+    plan, uses, wanted = [], [], {}
+    for n, name in enumerate(sorted(effects.EFFECTS)[half::2]):
+        first = n * FRAMES_OF_A_SHOT
+        start, stop = first / FPS, (first + FRAMES_OF_A_SHOT) / FPS
+        plan.append({"clip": "c002", "in": 0.5, "until": round(stop, 6)})
+        settings = effects.find(name).examples[0]
+        if name == "map":
+            settings = {"show": ["Japan"]}
+        stays_in_its_shot = name in ("erase", "trace")
+        if stays_in_its_shot:
+            save_cut_out_moving_across(folder, settings)
+        begins = start if stays_in_its_shot or not n else start - 0.2
+        uses.append(box_crossing(round(start, 6), round(stop, 6)))
+        times = {"from": round(begins, 6), "to": round(stop - 0.1, 6)}
+        uses.append({"effect": name, "settings": settings} | times)
+        wanted[name] = [first + each for each in FRAMES_CHECKED_IN_A_SHOT]
+    pmag("build", json.dumps({"clips": plan, "effects": uses}))
 
-    assert_drawn_as_in_the_draft(folder, IN_THE_WINDOW_AND_THE_SECOND_SHOT)
+    every = [frame for frames in wanted.values() for frame in frames]
+    differ = frames_that_differ_from_the_draft(folder, every)
+
+    assert not {
+        name: found
+        for name, frames in wanted.items()
+        if (found := [f for f in frames if f in differ])
+    }
 
 
 def held_cells():

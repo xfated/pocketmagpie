@@ -35,7 +35,7 @@ if TYPE_CHECKING:
         WordOff,
     )
     from pocketmagpie.sheets import CutShort, SongPart
-    from pocketmagpie.sound.standing import SoundLevel
+    from pocketmagpie.sound.standing import SoundLevel, VoiceLevel
     from pocketmagpie.vet import Vetted
 
 MOST_ENTRIES = 20
@@ -76,6 +76,7 @@ type What = Literal[
     "vetted_bad",
     "sound_buried",
     "sound_loud",
+    "song_near_voice",
     "more",
 ]
 
@@ -141,6 +142,7 @@ def to_fix(
     warning_shots: Mapping[str, Sequence[int]] | None = None,
     reference: ReferenceCheck | None = None,
     sound_levels: Sequence[SoundLevel] = (),
+    voice_levels: Sequence[VoiceLevel] = (),
     brightness: Brightness | None = None,
     landings: Landings | None = None,
     scenes_may_return: bool = False,
@@ -167,6 +169,7 @@ def to_fix(
             else _repeats_of_its_own(cut, starts, fps, reference, checks)
         ),
         *_sounds_off(sound_levels),
+        *_song_near_voices(voice_levels, checks.song_near_voice),
         *(
             _entry(
                 "cut_short",
@@ -440,6 +443,25 @@ def _sounds_off(levels: Sequence[SoundLevel]) -> Iterator[CheckEntry]:
                 "it down.",
                 uses[0].at,
             )
+
+
+def _song_near_voices(
+    levels: Sequence[VoiceLevel], wanted: float
+) -> Iterator[CheckEntry]:
+    near = [each for each in levels if each.problem]
+    if not near:
+        return
+    first = min(near, key=lambda level: level.at)
+    named = first.name if len(near) == 1 else f"{len(near)} voices"
+    worst = min(each.over_song for each in near)
+    yield _entry(
+        "song_near_voice",
+        f"{named}: the song is near the words, over_song {worst:g} dB at worst, "
+        f"{wanted:g} wanted. Lower it there or raise the voice (clip-sound.md), or "
+        "say why.",
+        first.at,
+        sorted({each.shot for each in near if each.shot is not None}),
+    )
 
 
 def _over_a_frame(fps: float) -> Seconds:
