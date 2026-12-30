@@ -608,7 +608,7 @@ def _with_a_word_in_the_shot(clip: Clip, segments: list[Segment]) -> list[Segmen
 class KnownWords(NamedTuple):
     lines: list[Caption]
     not_listened: list[int]
-    placed: list[list[Caption] | None]
+    lines_by_voice: list[list[Caption] | None]
 
 
 def known_words(folder: Folder, cut: Revision) -> KnownWords:
@@ -628,20 +628,19 @@ def known_words(folder: Folder, cut: Revision) -> KnownWords:
             heard[id] = lines
         elif not _known_without_voice(folder, file):
             unknown.add(id)
-    voices = _placed_voices(cut)
 
-    def lines_of(voice: _Voice) -> Sequence[Spoken]:
-        return voice.lines or transcript(voice.cache_key) or []
+    def captions_of(voice: _Voice) -> list[Caption] | None:
+        lines = voice.lines or transcript(voice.cache_key)
+        if not lines:
+            return None
+        return _voice_captions(voice, span_of(voice.use, voice.path), lines)
 
-    placed = [
-        _placed_captions([voice], lines_of) if lines_of(voice) else None
-        for voice in voices
-    ]
-    spoken = [line for lines in placed if lines for line in lines]
+    lines_by_voice = [captions_of(voice) for voice in _placed_voices(cut)]
+    spoken = [line for lines in lines_by_voice if lines for line in lines]
     return KnownWords(
         to_reel(cut.clips, heard, spoken, _with_a_word_in_the_shot),
         [clip.slot for clip in sounding if clip.file in unknown],
-        placed,
+        lines_by_voice,
     )
 
 

@@ -360,8 +360,13 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
         "said",
         lambda record: record.model_copy(update={"lines": spoken((0, 0.05, "hi"))}),
     )
-    close = build(sounds=[said, {**said, "at": 0.3504}])["voices"]
-    assert [each["at"] for each in close if each["sound"]] == [0.2, 0.3504]
+    dip = [(0.1, 0), (0.12, -40), (0.3, -40), (0.32, 0)]
+    keys = [{"at": at, "value": v} for at, v in dip]
+    first, second, _ = build(sounds=[said, {**said, "at": 0.3504}], song_volume=keys)[
+        "voices"
+    ]
+    assert (first["at"], second["at"]) == (0.2, 0.3504)
+    assert first["over_song"] > second["over_song"] + 30
 
 
 def test_the_pauses_between_words_do_not_count():

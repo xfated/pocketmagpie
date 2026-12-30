@@ -199,7 +199,7 @@ def _placed_speaking(
 ) -> list[_Speaking]:
     uses = [(number, use) for number, use in enumerate(cut.sounds, 1) if use.voice]
     found = []
-    for (number, use), said in zip(uses, words.placed, strict=True):
+    for (number, use), said in zip(uses, words.lines_by_voice, strict=True):
         if said != [] and (voice := mix.effect_voice_of(number, use, reel, [])):
             alone = mix.Voices([voice])
             found.append(_Speaking(use.sound, None, use.at, alone, said or []))
