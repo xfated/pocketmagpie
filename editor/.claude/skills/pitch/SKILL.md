@@ -18,7 +18,7 @@ list holds, so the plan is made by someone who hasn't seen it.
   it with `pmag set song.start=<s> length=<s>`: the planner gets beats, changes and words in seconds
   of the video.
 - Start one `planner` subagent for each pitch, or one `editing-planner` when the brief's `director` is
-  `editing_first`, or one `ad-planner` when it is `ad`, or one `movie-planner` when it is `movie` (read the movie skill first: the user agrees to a story before the planner starts). What this kit says about the planner holds for all of them. It reads `pmag highlights --json`: a picture of
+  `editing_first`, or one `ad-planner` when it is `ad`, or one `calm-film-planner` when it is `calm_film`, or one `movie-planner` when it is `movie` (read the movie skill first: the user agrees to a story before the planner starts). What this kit says about the planner holds for all of them. It reads `pmag highlights --json`: a picture of
   each clip, the notes and moments, what the video model saw, the song and the brief. It leaves
   out the clips the user unticked (pmag-driver, **Ticks**). With many clips it keeps the ticked
   ones, then those with a saved moment, then, after `pmag analyse`, up to `highlights.rough_clips`
@@ -42,7 +42,7 @@ the user dislikes. Follow a note with `video_types` only when this video is of t
 they like, like only sometimes (as the `condition` says) or don't want are in
 `pmag effect-choice --json`; one with a `guide` is made anew for this video. Then open the
 effects skill and run its menu (`menu.md`). A plan of the `editing-planner` or the `ad-planner` has already chosen its moves by
-name: skip the menu, and open the recipe of each. Go
+name: skip the menu, and open the recipe of each. The `calm-film-planner` describes its one or two effects in words: skip the menu for it too. Go
 through the plan move by move. For each one write
 down what makes it: an effect, a recipe, or several together. Cut-outs, drawn shapes, mattes, split
 pictures and animated positions combine into most of what a plan can ask for.

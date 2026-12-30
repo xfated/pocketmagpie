@@ -72,6 +72,7 @@ def test_each_subagent_keeps_the_kit_limits(agent):
         "editing-planner": "pitch",
         "movie-planner": "movie",
         "ad-planner": "pitch",
+        "calm-film-planner": "pitch",
         "movie-reviewer": "movie",
         "builder": "explore",
         "color-grader": "color-grader",
@@ -90,7 +91,7 @@ def test_every_place_that_picks_a_planner_knows_each_director():
     paths = ["CLAUDE.md", *(f".claude/skills/{skill}/SKILL.md" for skill in skills)]
     for director in set(Director) - {Director.story_first}:
         assert f"--director {director}`" in kit_text(".claude/skills/brief/SKILL.md")
-        planner = f"{director.removesuffix('_first')}-planner"
+        planner = f"{director.removesuffix('_first').replace('_', '-')}-planner"
         assert (ROOT / f"editor/.claude/agents/{planner}.md").exists()
         for path in paths:
             assert f"`{director}`" in kit_text(path), (path, director)

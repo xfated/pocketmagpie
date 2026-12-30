@@ -631,6 +631,7 @@ class Director(StrEnum):
     editing_first = "editing_first"
     movie = "movie"
     ad = "ad"
+    calm_film = "calm_film"
 
 
 MOST_PATHS = 6

@@ -264,8 +264,8 @@ def test_the_brief_keeps_how_many_paths_to_explore(folder):
 
 
 def test_the_brief_keeps_the_director_that_was_chosen(folder):
-    assert brief_json("set", "--director", "ad")["director"] == "ad"
-    assert brief_json("set", "--mood", "calm")["director"] == "ad"
+    assert brief_json("set", "--director", "calm_film")["director"] == "calm_film"
+    assert brief_json("set", "--mood", "calm")["director"] == "calm_film"
 
 
 def test_the_brief_keeps_the_story_the_owner_agreed_to(folder):

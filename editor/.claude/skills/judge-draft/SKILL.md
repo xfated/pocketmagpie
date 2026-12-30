@@ -10,8 +10,8 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 ## The plan first
 
 Read the pitch's plan again (`pmag plan show <id>`). Its second line is the goal: does the draft
-reach it, and will a stranger remember the star? Unless the user asked for something calmer or
-`follow` is `exactly`, will they also wonder how it was done? If not, that comes first. Then go
+reach it, and will a stranger remember the star? Unless `director` is `calm_film`, `follow` is `exactly` or the user asked for
+something calmer, will they also wonder how it was done? If not, that comes first. Then go
 through the plan move by move on the sheets below. Where a transition of the draft is plainer than
 the plan's, such as a blur, a fade or a plain cut that the plan doesn't have, make the planned one.
 For every other move: is it there, does it show what turns into what, and would a stranger get it? A
@@ -200,7 +200,7 @@ small change the user asked for.
 - Look at each fault it reports on the frames. Fix it, or write why it stays.
 - **Repair a main move before you give it up.** Try another way to make the same move first (effects). When
   none works, invent another one for these two shots that
-  you can make well, and tell the user. A plain cut there is no fix.
+  you can make well, and tell the user. A plain cut there is no fix, except in a `calm_film`.
 - Leave alone what it says works.
 - After the fixes, start one new `reviewer`, which hasn't heard of the first. Fix what is still broken, then
   show the draft. Two reviews are enough.

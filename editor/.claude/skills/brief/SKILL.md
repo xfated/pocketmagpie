@@ -29,10 +29,12 @@ already said:
    runs one editing idea through the whole video, so that the edit itself impresses. "Short film or music video" (`movie`) makes something catchy of it:
    one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "Like a great ad" (`ad`) makes their trip or race look as big as
    a great sports ad: one idea from their own clips, in strong, simple pictures, such as two moments side by side or one runner on a plain
-   background. Nothing is sold. Suggest the one that suits their words. Without an answer it is story first.
+   background. Nothing is sold. "Calm film" (`calm_film`) does little to their clips: only their most beautiful shots, the same
+   colours throughout, as in a film, and plain cuts that follow the light of the day. It suits quiet, beautiful clips, and you will say so
+   when theirs don't carry it. Suggest the one that suits their words. Without an answer it is story first.
 
 Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with
-`--director story_first`, `--director editing_first`, `--director movie` or `--director ad`. The first two have no default: ask again for every new project.
+`--director story_first`, `--director editing_first`, `--director movie`, `--director ad` or `--director calm_film`. The first two have no default: ask again for every new project.
 When they pick `ad`, save in `--mood` what they said about words on screen: "a few words are fine" when they said nothing, or "no words on screen" when they want none.
 With `movie`, say that you will offer up to three stories once you have seen the clips, and agree on one before you build (the movie skill's story.md).
 The director of an earlier video stays saved, so always save it for a new one, also when it is story first. So does its story: empty it with `--story ""`.
