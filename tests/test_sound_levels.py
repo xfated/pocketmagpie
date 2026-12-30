@@ -306,10 +306,10 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
     noise_song(folder, monkeypatch)
     splitter_that_hears_no_voice_to_take_out_and_only_voice_to_keep(monkeypatch)
 
-    def build(start=0.5, sounds=(), voices=None, **mix):
+    def build(start=0.5, sounds=(), voices=None, first=("c001", 1), **mix):
         kept = {"voices": voices} if voices else {}
         clips = [
-            {"clip": "c001", "in": 1, "until": 0.5, "sound": -20},
+            {"clip": first[0], "in": first[1], "until": 0.5, "sound": -20},
             {"clip": "c002", "in": start, "until": 1.1, "sound": 0, **kept},
         ]
         more = {"clips": clips, "sounds": list(sounds), "mix": mix}
@@ -329,7 +329,8 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
     assert (shot["sound"], shot["shot"], shot["at"]) == (None, 2, 0.7)
     plain = CliRunner().invoke(app, ["sound-levels"]).stdout
     assert "shot 2 at 0.7 s: over_song" in plain and "no sound" not in plain
-    assert build(voices="out")["voices"] == []
+    [same_clip_with_its_voice] = build(voices="out", first=("c002", 0.5))["voices"]
+    assert same_clip_with_its_voice["shot"] == 1
     [only_the_voice] = build(voices="only")["voices"]
     assert only_the_voice["shot"] == 2
 

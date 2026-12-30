@@ -35,8 +35,8 @@
     screen. `pmag sound-levels` measures no `over_song` for it, as no words are left. `duck`
     still lowers the song while what is left is loud: for waves or a street, `song_volume` may
     be the better way.
-  - With `"only"`, set the song under the words as for any line, by `over_song` (below). You
-    can't listen, so ask the user how it sounds, with `"out"` and with `"only"`.
+  - With `"only"`, set the song under the words as for any line, by `over_song` (below).
+  - You can't listen, so ask the user how it sounds, with `"out"` and with `"only"`.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
   For the rumble of a car or the inside of a train, start at 200, unless that sound is part
   of the moment: then leave it in. Tell the user which you chose. For wind, start at 120, and
@@ -76,8 +76,8 @@
   - Give more room when the song is sung there, as two sets of words compete. Words that are
     only colour, such as a laugh or a call across a market, can sit closer: that is a reason to
     leave the entry.
-  - Shots are measured once `pmag captions` has listened to them, except with `voices: "out"`.
-    Insets aren't measured: set a talking one like a talking shot.
+  - Shots are measured once `pmag captions` has listened to them. Insets aren't measured: set a
+    talking one like a talking shot.
 - `song_muffled` (0 to 1, a number or keys in reel time) is the song as heard under water or
   behind a door: at 1 nothing above `muffled_above` (200 to 2000 Hz, default 500) is left. The
   clips' sound and the sound effects stay clear:
