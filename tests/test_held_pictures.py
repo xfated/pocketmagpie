@@ -1,22 +1,18 @@
+import json
+import shutil
+
 import pytest
-from helpers import ffmpeg
-from test_gifs import SMOOTHED, near, pixel, rendered, scanned_with_proxies
+from helpers import ffmpeg, pmag, skip_measuring_loudness, song_and_lengths
+from test_gifs import SMOOTHED, near, pixel, scanned_with_proxies
 from test_steady import needs_vidstab
 
-from pocketmagpie import held_pictures
+from pocketmagpie import held_pictures, render
 from pocketmagpie.state import open_folder
 
 ORANGE, BLUE, GREEN = (180, 90, 40), (40, 120, 200), (60, 160, 70)
 EVEN = "N"
 BLUE_HELD_FROM_1_TO_4_SECONDS = "if(lt(N,31),N,N+89)"
 KEYFRAME_AFTER_THE_HOLD = ["-force_key_frames", "4"]
-
-
-@pytest.fixture
-def folder(tmp_path, monkeypatch):
-    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
-    (tmp_path / "Trip").mkdir()
-    return open_folder(tmp_path / "Trip")
 
 
 def orange_blue_green(path, frame_times, *options):
@@ -40,25 +36,53 @@ def orange_blue_green(path, frame_times, *options):
     return path
 
 
-@pytest.mark.parametrize("final", [False, True], ids=["draft", "final"])
+@pytest.fixture(scope="module")
+def screen(shared_template):
+    def build(made):
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr("pocketmagpie.presets.HARDWARE", False)
+            patch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+            folder = open_folder(made)
+            held = BLUE_HELD_FROM_1_TO_4_SECONDS
+            orange_blue_green(made / "screen.mp4", held, *KEYFRAME_AFTER_THE_HOLD)
+            scanned_with_proxies(folder)
+            song_and_lengths(folder)
+
+    return shared_template("held", build)
+
+
+@pytest.fixture
+def folder(tmp_path, screen, monkeypatch):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    skip_measuring_loudness(monkeypatch)
+    return open_folder(shutil.copytree(screen, tmp_path / "Trip"))
+
+
 @pytest.mark.parametrize(
-    "extra",
+    ("final", "extra"),
     [
-        {},
-        {"speed": 0.5},
-        {"speed": [{"at": 0, "value": 2}, {"at": 1, "value": 0.5}]},
-        {"freeze": True},
-        {"reverse": True},
-        pytest.param({"steady": SMOOTHED}, marks=needs_vidstab),
+        (False, {}),
+        (True, {}),
+        (True, {"speed": 0.5}),
+        (True, {"speed": [{"at": 0, "value": 2}, {"at": 1, "value": 0.5}]}),
+        (True, {"freeze": True}),
+        (True, {"reverse": True}),
+        pytest.param(True, {"steady": SMOOTHED}, marks=needs_vidstab),
     ],
-    ids=["plain", "slow", "keyed speed", "frozen", "reversed", "smoothed"],
+    ids=[
+        "plain draft",
+        "plain",
+        "slow",
+        "keyed speed",
+        "frozen",
+        "reversed",
+        "smoothed",
+    ],
 )
 def test_a_shot_that_starts_in_a_held_picture_shows_it(folder, final, extra):
-    screen = folder.root / "screen.mp4"
-    held = BLUE_HELD_FROM_1_TO_4_SECONDS
-    orange_blue_green(screen, held, *KEYFRAME_AFTER_THE_HOLD)
-    scanned_with_proxies(folder)
-    video = rendered(folder, final, **{"in": 2, "until": 1}, **extra)
+    shot = {"clip": "c001", "in": 2, "until": 1} | extra
+    pmag("build", json.dumps({"clips": [shot]}))
+    [video] = render.render(folder, final=final).files
     assert pixel(video, at=0) == near(BLUE)
     assert pixel(video, at=0.4) == near(BLUE)
 

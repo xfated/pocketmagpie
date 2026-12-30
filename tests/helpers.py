@@ -226,6 +226,10 @@ def song_and_lengths(folder):
     pmag("set", "look.preset=null")
 
 
+def skip_measuring_loudness(monkeypatch):
+    monkeypatch.setattr("pocketmagpie.render.mix.loudness", lambda *_: "volume=0dB")
+
+
 def build_two_shots(folder, monkeypatch, **more):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
     if not (folder.artifacts / "audio/song.flac").exists():
