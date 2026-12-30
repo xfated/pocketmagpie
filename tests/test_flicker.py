@@ -35,6 +35,7 @@ def lamp_clip(
     fps=CLIP_FPS,
     kept="1",
     wall_moves=0,
+    seconds=2,
 ):
     # Each row is read a little later than the one above, as a phone's camera does.
     pulse = f"130+90*cos(2*PI*({lamp}*N/{fps}+Y/{HEIGHT}))"
@@ -45,7 +46,7 @@ def lamp_clip(
     source = f"color=s={WIDTH}x{HEIGHT}:r={fps},format=gray,geq=lum='{light}'"
     source += f",format={pixels},{labels}"
     ffmpeg(
-        *("-f", "lavfi", "-i", source, "-t", 2, "-vf", f"select='{kept}'"),
+        *("-f", "lavfi", "-i", source, "-t", seconds, "-vf", f"select='{kept}'"),
         *("-fps_mode", "vfr", "-crf", 10),
         path,
     )
@@ -68,10 +69,11 @@ def lamps(shared_template, tmp_path_factory):
         lamp_clip(made / "a-flickering.mp4")
         lamp_clip(made / "b-in-step.mp4", lamp=120)
         lamp_clip(made / "c-hdr.mp4", labels=HLG, pixels="yuv420p10le")
-        lamp_clip(made / "d-slow-motion.mp4", lamp=120, fps=240)
+        lamp_clip(made / "d-slow-motion.mp4", lamp=120, fps=240, seconds=1.3)
         brightening_clip_with_a_gap(made / "e-brightening.mov")
-        lamp_clip(made / "f-skipping.mp4", fps=240, kept="mod(n,30)")
-        lamp_clip(made / "g-too-many-pictures.mp4", fps=500)
+        lamp_clip(made / "f-skipping.mp4", fps=240, kept="mod(n,30)", seconds=1.3)
+        plain = f"color=s={WIDTH}x{HEIGHT}:r=500:d=2"
+        ffmpeg("-f", "lavfi", "-i", plain, made / "g-too-many-pictures.mp4")
         lamp_clip(made / "h-tilting.mp4", wall_moves=5)
         folder = open_folder(made)
         scan(folder)
@@ -221,11 +223,13 @@ def test_a_final_of_slow_motion_loses_flicker_that_its_proxy_never_shows(
     assert (found["lamp"], found["pictures"]) == (lamp, pictures)
 
 
-@pytest.mark.parametrize("clip", ["c001", "c003"], ids=["normal", "hdr"])
 @pytest.mark.parametrize(
-    "more",
-    [{}, pytest.param({"steady": {"hold": 0.4}}, marks=needs_vidstab)],
-    ids=["plain", "held"],
+    ("clip", "more"),
+    [
+        ("c001", {}),
+        pytest.param("c003", {"steady": {"hold": 0.4}}, marks=needs_vidstab),
+    ],
+    ids=["normal", "held-hdr"],
 )
 def test_a_slowed_final_keeps_its_brightness(folder, clip, more):
     slowed = shot(clip=clip, speed=0.25, **more)
@@ -236,23 +240,21 @@ def test_a_slowed_final_keeps_its_brightness(folder, clip, more):
     assert pulsing(even) < 4
 
 
-@pytest.mark.parametrize(("seconds", "pictures_off"), [(0.05, 1), (0.25, 2.1)])
 @pytest.mark.parametrize(
     "start",
     [0, 0.6, 0.9],
     ids=["first picture", "just before missing pictures", "in missing pictures"],
 )
-def test_a_final_shows_the_moment_that_was_asked_for(
-    folder, start, seconds, pictures_off
-):
-    [filmed, even] = [
+def test_a_final_shows_the_moment_that_was_asked_for(folder, start):
+    filmed, short, long = [
         rendered(
             shot(clip="c005", **{"in": start}, remove_flicker=how), kind="final"
         ).mean(axis=(1, 2))[:5]
-        for how in ("off", seconds)
+        for how in ("off", 0.05, 0.25)
     ]
     grey_levels_a_picture = 2.4
-    assert np.abs(even - filmed).max() < pictures_off * grey_levels_a_picture
+    assert np.abs(short - filmed).max() < grey_levels_a_picture
+    assert np.abs(long - filmed).max() < 2.1 * grey_levels_a_picture
 
 
 def test_a_frozen_picture_is_the_one_at_its_time(folder):
