@@ -48,7 +48,9 @@ KEYED_EXAMPLES = [(name, n) for name, n in EXAMPLES if name in KEYED]
 
 
 CHECKED_SETTING_BY_SETTING = [
-    (name, n) for name, n in KEYED_EXAMPLES if n == 0 or name == "overlay"
+    (name, n)
+    for name, n in KEYED_EXAMPLES
+    if n == 0 or name in ("overlay", "path", "shape")
 ]
 CHECKED_WITH_ALL_SETTINGS_AT_ONCE = [
     pair for pair in KEYED_EXAMPLES if pair not in CHECKED_SETTING_BY_SETTING

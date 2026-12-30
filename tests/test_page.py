@@ -1514,7 +1514,7 @@ def test_a_stopped_app_is_said_once(page, address, trip):
     assert page.evaluate("window.rewrites") == 0
 
 
-def is_paused(video, paused):
+def expect_paused(video, paused):
     expect(video).to_have_js_property("paused", paused)
 
 
@@ -1527,9 +1527,9 @@ def test_space_plays_unless_tab_chose_a_control_and_sheets_pause(page, address, 
     link.click()
     button(page, "Done").click()
     page.keyboard.press("Space")
-    is_paused(draft, False)
+    expect_paused(draft, False)
     page.keyboard.press("?")
-    is_paused(draft, True)
+    expect_paused(draft, True)
     page.keyboard.press("Escape")
 
     note_box(page).focus()
@@ -1540,14 +1540,14 @@ def test_space_plays_unless_tab_chose_a_control_and_sheets_pause(page, address, 
     expect(link).to_be_focused()
     page.keyboard.press("Space")
     expect(frames).to_be_visible()
-    is_paused(draft, True)
+    expect_paused(draft, True)
 
     button(page, "Normal speed").click()
     expect(button(page, "Half speed")).to_be_focused()
     page.keyboard.press("Space")
-    is_paused(draft, False)
+    expect_paused(draft, False)
     page.keyboard.press("Space")
-    is_paused(draft, True)
+    expect_paused(draft, True)
     expect(button(page, "Half speed")).to_be_visible()
 
     button(page, "Ask Claude").click()

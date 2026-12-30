@@ -8,7 +8,7 @@ from threading import Event
 import cv2
 import numpy as np
 import pytest
-from helpers import disc_clip, ffmpeg, pmag, song_and_lengths
+from helpers import disc_clip, pmag, song_and_lengths
 from test_inset_tones import BRIGHT
 from test_insets import CUT_OUT_SHAPE, cached_cutout
 from typer.testing import CliRunner
@@ -19,25 +19,12 @@ from pocketmagpie.cli import app
 from pocketmagpie.machine_budget import MachineBudget, budget_in_use
 from pocketmagpie.presets import change_folder
 from pocketmagpie.render import reel_frames
-from pocketmagpie.scan import scan
 from pocketmagpie.state import FolderSettings, open_folder
 from pocketmagpie.tools import run_tool
 
 CLIP_FPS, REEL_FPS, DISC_PIXELS_A_PICTURE = 10, 30, 20
 SMALL_DISC_CLIP = "c002"
 FROM_THE_LEFT = {"reels_vertical": {"x": 0.3, "y": 0.5, "zoom": 1}}
-
-
-def small_disc_clip(folder):
-    centre = "hypot(X-(75+10*N)\\,Y-90)"
-    paint = ":".join(
-        f"{c}='if(lt({centre}\\,35)\\,{inside}\\,60)'"
-        for c, inside in zip("rgb", (255, 40, 20), strict=True)
-    )
-    source = f"color=c=0x3c3c3c:s=320x180:r={CLIP_FPS}:d=2,format=gbrp,geq={paint}"
-    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", folder / "e_small.mp4")
-    scan(open_folder(folder))
-    pmag("proxies")
 
 
 @pytest.fixture(scope="module")
@@ -47,7 +34,7 @@ def template(shared_template):
             open_folder(made).state / "folder.json"
         )
         disc_clip(made)
-        small_disc_clip(made)
+        disc_clip(made, scale=0.5, name="e_small.mp4")
         song_and_lengths(open_folder(made))
         pmag("set", "look.preset=null")
 
@@ -146,8 +133,7 @@ def test_a_slow_shot_does_not_stop_where_a_mix_into_it_ends(folder):
 def test_a_steadied_slow_shot_moves_in_most_frames(folder):
     steady = {"smoothing": 0.1, "edges": "black"}
     video, _ = drafted(small_shot(0.5, speed=0.5, steady=steady), small_shot())
-    [first, _] = np.split(disc_edges(video), [15])
-    assert (np.diff(first) != 0).mean() > 0.8
+    assert (np.diff(disc_edges(video)[:15]) != 0).mean() > 0.8
 
 
 @pytest.mark.parametrize(
@@ -328,15 +314,9 @@ def framed(**settings):
     return {"moves": [{"move": "frame", "settings": settings}]}
 
 
-@pytest.mark.parametrize(
-    "moved",
-    [framed(zoom=2, x=0, rotation=20)],
-    ids=["turned past the edge"],
-)
-def test_making_only_the_seen_part_shows_what_making_it_all_does(
-    folder, monkeypatch, moved
-):
-    clip = shot(until=0.4, speed=0.5, **moved)
+def test_making_only_the_seen_part_shows_what_making_it_all_does(folder, monkeypatch):
+    turned_past_the_edge = framed(zoom=2, x=0, rotation=20)
+    clip = shot(until=0.4, speed=0.5, **turned_past_the_edge)
     change_folder(
         folder, {"presets": {"formats": {"reels_vertical": {"long_edge": 960}}}}
     )

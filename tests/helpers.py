@@ -44,14 +44,17 @@ def ffmpeg(*args):
     subprocess.run([find_tool("ffmpeg"), "-v", "error", *map(str, args)], check=True)
 
 
-def disc_clip(folder):
-    centre = "hypot(X-(150+20*N)\\,Y-180)"
+def disc_clip(folder, scale=1, name="d.mp4"):
+    left, step, middle, radius = (round(each * scale) for each in (150, 20, 180, 70))
+    width, height = round(640 * scale), round(360 * scale)
+    centre = f"hypot(X-({left}+{step}*N)\\,Y-{middle})"
     paint = ":".join(
-        f"{c}='if(lt({centre}\\,70)\\,{inside}\\,60)'"
+        f"{c}='if(lt({centre}\\,{radius})\\,{inside}\\,60)'"
         for c, inside in zip("rgb", (255, 40, 20), strict=True)
     )
-    source = f"color=c=0x3c3c3c:s=640x360:r=10:d=2,format=gbrp,geq={paint}"
-    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", folder / "d.mp4")
+    size = f"s={width}x{height}"
+    source = f"color=c=0x3c3c3c:{size}:r=10:d=2,format=gbrp,geq={paint}"
+    ffmpeg("-f", "lavfi", "-i", source, "-pix_fmt", "yuv420p", folder / name)
     scan(open_folder(folder))
     pmag("proxies")
 

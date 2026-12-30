@@ -12,7 +12,12 @@ from typer.testing import CliRunner
 from pocketmagpie import effects, moves, transitions
 from pocketmagpie.cli import app
 from pocketmagpie.toolkit import Registry, Tool
-from pocketmagpie.tools import ffmpeg_reads_options_from_files, find_tool
+from pocketmagpie.tools import (
+    _again_if_aborted,
+    _run,
+    ffmpeg_reads_options_from_files,
+    find_tool,
+)
 from pocketmagpie.transitions.base import cut_frame, off_the_frame
 
 EDGE = 64
@@ -83,9 +88,14 @@ def rgb_frames(
     return np.frombuffer(raw, np.uint8).reshape(-1, height, width, 3)
 
 
-def decode(args: list[str], script: str | None = None) -> np.ndarray:
+def decode(
+    args: list[str],
+    script: str | None = None,
+    width: int = EDGE,
+    height: int = EDGE,
+) -> np.ndarray:
     fed = None if script is None else script.encode()
-    return rgb_frames([*SINGLE_THREAD, *args], EDGE, EDGE, fed=fed).astype(int)
+    return rgb_frames([*SINGLE_THREAD, *args], width, height, fed=fed).astype(int)
 
 
 def drawn(
@@ -153,37 +163,48 @@ def run_effect(filter_text: str, frames: int = CLIP_FRAMES) -> np.ndarray:
 
 
 def run_effects(filter_texts: list[str], frames: int) -> list[np.ndarray]:
+    chains = [effect_chain(filter_text) for filter_text in filter_texts]
+    return run_chains(source("a"), chains, frames)
+
+
+def run_chains(
+    source_args: list[str], chains: list[str], frames: int
+) -> list[np.ndarray]:
     """One ffmpeg for all of them, because starting it costs more than a clip of effect."""
-    with tempfile.TemporaryDirectory() as work:
-        command = [find_tool("ffmpeg"), "-v", "error", *SINGLE_THREAD, *source("a")]
-        paths = []
-        for number, filter_text in enumerate(filter_texts):
-            chain = effect_chain(filter_text)
-            paths.append(Path(work) / f"{number}.raw")
-            command += ["-vf", chain, "-frames:v", str(frames)]
-            command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24"]
-            command += ["-f", "rawvideo", str(paths[-1])]
-        subprocess.run(command, check=True, capture_output=True)
-        return [
-            np.frombuffer(path.read_bytes(), np.uint8)
-            .reshape(-1, EDGE, EDGE, 3)
-            .astype(int)
-            for path in paths
-        ]
+
+    def draw() -> list[np.ndarray]:
+        with tempfile.TemporaryDirectory() as work:
+            command = [find_tool("ffmpeg"), "-v", "error", *SINGLE_THREAD, *source_args]
+            paths = [Path(work) / f"{number}.raw" for number in range(len(chains))]
+            for chain, path in zip(chains, paths, strict=True):
+                command += ["-vf", chain, "-frames:v", str(frames)]
+                command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24"]
+                command += ["-f", "rawvideo", str(path)]
+            _run("ffmpeg", command, timeout=60)
+            return [
+                np.frombuffer(path.read_bytes(), np.uint8)
+                .reshape(-1, EDGE, EDGE, 3)
+                .astype(int)
+                for path in paths
+            ]
+
+    return _again_if_aborted(draw)
 
 
 def effect_chain(filter_text: str) -> str:
     return f"fps={FPS},format=gbrp,setpts=PTS+0,{filter_text},setpts=PTS-STARTPTS"
 
 
-def decode_effect(filter_text: str, frames: int) -> np.ndarray:
-    chain = effect_chain(filter_text)
-    return decode([*source("a"), "-vf", chain, "-frames:v", str(frames)])
+def decode_effect(
+    filter_text: str, frames: int, width: int = EDGE, height: int = EDGE
+) -> np.ndarray:
+    args = [*source("a", width=width, height=height), "-vf", effect_chain(filter_text)]
+    return decode([*args, "-frames:v", str(frames)], width=width, height=height)
 
 
 @cache
-def untouched_clip() -> np.ndarray:
-    clip = decode_effect("null", CLIP_FRAMES)
+def untouched_clip(width: int = EDGE, height: int = EDGE) -> np.ndarray:
+    clip = decode_effect("null", CLIP_FRAMES, width, height)
     clip.flags.writeable = False
     return clip
 
@@ -195,27 +216,8 @@ def keyed_canvas(tool: Tool, cache: Path) -> effects.Canvas:
     return effect_canvas(cache)._replace(start=start, end=end)
 
 
-def portrait(args: list[str]) -> np.ndarray:
-    command = [*SINGLE_THREAD, *args]
-    return rgb_frames(command, PORTRAIT_WIDTH, PORTRAIT_HEIGHT).astype(int)
-
-
 def portrait_source(name: str, frames: int) -> list[str]:
     return source(name, frames, PORTRAIT_WIDTH, PORTRAIT_HEIGHT)
-
-
-def run_portrait_effect(filter_text: str) -> np.ndarray:
-    size = (PORTRAIT_WIDTH, PORTRAIT_HEIGHT)
-    chain = effect_chain(filter_text)
-    args = [*portrait_source("a", CLIP_FRAMES), "-vf", chain]
-    return rgb_frames([*SINGLE_THREAD, *args], *size, CLIP_FRAMES).astype(int)
-
-
-@cache
-def untouched_portrait_clip() -> np.ndarray:
-    clip = run_portrait_effect("null")
-    clip.flags.writeable = False
-    return clip
 
 
 def frames_through(on: effects.Canvas) -> int:
@@ -387,6 +389,8 @@ def check_keyed_constants_together_equal_the_plain_values(
         tool.make(on, **settings_of(tool, example | given)) for given in (keys, apart)
     ]
     keyed, plain = run_effects(texts, frames_through(on))
+    untouched = run_effect("null")
+    assert np.abs(plain[covered] - untouched[covered]).max() > ROUNDING, "draws nothing"
     assert keyed_constant_matches_plain(keyed, plain, covered), [*apart]
 
 
@@ -394,8 +398,10 @@ def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path
     on = effect_canvas(cache, tool.settings.__name__)._replace(
         width=PORTRAIT_WIDTH, height=PORTRAIT_HEIGHT
     )
-    changed = run_portrait_effect(tool.make(on, **settings_of(tool, example)))
-    plain = untouched_portrait_clip()
+    size = (PORTRAIT_WIDTH, PORTRAIT_HEIGHT)
+    text = tool.make(on, **settings_of(tool, example))
+    changed = decode_effect(text, CLIP_FRAMES, *size)
+    plain = untouched_clip(*size)
     covered = list(effects.covered_frames(on))
     outside = [n for n in range(CLIP_FRAMES) if n not in covered]
     assert changed.shape == (CLIP_FRAMES, PORTRAIT_HEIGHT, PORTRAIT_WIDTH, 3)
@@ -403,7 +409,8 @@ def check_effect_keeps_its_time(tool: Tool, example: dict[str, Any], cache: Path
     assert np.abs(changed[outside] - plain[outside]).max() <= ROUNDING
     assert np.abs(changed[covered] - plain[covered]).max() > ROUNDING
     kept = cache_state(cache)
-    again = run_portrait_effect(tool.make(on, **settings_of(tool, example)))
+    text = tool.make(on, **settings_of(tool, example))
+    again = decode_effect(text, CLIP_FRAMES, *size)
     assert (again == changed).all()
     assert cache_state(cache) == kept
 
@@ -438,9 +445,11 @@ def check_transition_goes_from_one_shot_to_the_next(
     graph = tool.make(on, **settings_of(tool, example))
     sources = [portrait_source(name, window_frames) for name in ("a", "b")]
     prefix = "[0:v]format=gbrp,fps=30[a];[1:v]format=gbrp,fps=30[b];"
-    frames = portrait([*sources[0], *sources[1], "-filter_complex", prefix + graph])
+    size = {"width": PORTRAIT_WIDTH, "height": PORTRAIT_HEIGHT}
+    inputs = [*sources[0], *sources[1], "-filter_complex", prefix + graph]
+    frames = decode(inputs, **size)
     shot_before, next_shot = (
-        portrait([*each, "-vf", "format=gbrp"]) for each in sources
+        decode([*each, "-vf", "format=gbrp"], **size) for each in sources
     )
     assert frames.shape == (window_frames, PORTRAIT_HEIGHT, PORTRAIT_WIDTH, 3)
     assert np.abs(frames[0] - shot_before[0]).max() <= ROUNDING
@@ -450,9 +459,16 @@ def check_transition_goes_from_one_shot_to_the_next(
             np.abs(frames - shot).mean(axis=(1, 2, 3))
             for shot in (shot_before, next_shot)
         ]
-        assert np.minimum(*apart).max() > LEVELS_UNLIKE_EITHER_SHOT, (
-            "only shows the shots"
+        unlike_both = np.minimum(*apart)
+        moves_at_the_middle = tool.make.__name__ not in (
+            WINDOW_FRAMES_FOR_TIMES_IN_SECONDS
         )
+        seen = (
+            unlike_both[window_frames // 2]
+            if moves_at_the_middle
+            else unlike_both.max()
+        )
+        assert seen > LEVELS_UNLIKE_EITHER_SHOT, "only shows the shots"
 
 
 def check_transition_without_overlap_reads_no_spare_footage(

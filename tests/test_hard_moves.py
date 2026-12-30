@@ -22,6 +22,7 @@ from pocketmagpie.hard_moves import (
     shows,
     stretches_of,
 )
+from pocketmagpie.presets import change_folder
 from pocketmagpie.render import Still
 
 trip = test_transitions.trip
@@ -43,8 +44,14 @@ def quick_stills(request, monkeypatch):
     monkeypatch.setattr(sheets, "_sheet", lambda *_: np.zeros((8, 8, 3), np.uint8))
 
 
-def let_through(folder):
+def check_first_draft_is_let_through(folder):
     draft._require_hard_moves_viewed_before_a_first_draft(folder)
+
+
+def check_that_drawing_and_viewing_lets_the_draft_through(folder):
+    run_the_printed_commands(refused())
+    note_viewed(folder)
+    check_first_draft_is_let_through(folder)
 
 
 DROPS = {"transition": "drops", "length": 0.2}
@@ -149,7 +156,7 @@ def test_a_plain_join_is_no_hard_move(folder, monkeypatch, name):
     shots(folder, monkeypatch, then={"transition": name})
 
     assert moves(folder) == []
-    let_through(folder)
+    check_first_draft_is_let_through(folder)
 
 
 @pytest.mark.parametrize(
@@ -228,6 +235,8 @@ def test_running_the_printed_commands_lets_the_first_draft_through(folder, monke
         monkeypatch,
         effects=[white_box(0, 0.04), white_box(0.2, 1.45), white_box(1.46, 1.5)],
     )
+    sixty = {"presets": {"formats": {"reels_vertical": {"fps": 60}}}}
+    change_folder(folder, sixty)
 
     refusal = refused()
 
@@ -256,7 +265,7 @@ def test_a_changed_move_after_a_draft_is_not_refused(folder, monkeypatch):
 
     shots(folder, monkeypatch, then={"transition": "planet", "length": 0.2})
 
-    let_through(folder)
+    check_first_draft_is_let_through(folder)
 
 
 def test_a_move_that_only_shifts_in_time_stays_drawn(folder, monkeypatch):
@@ -282,7 +291,7 @@ def test_a_move_that_only_shifts_in_time_stays_drawn(folder, monkeypatch):
     assert keys(folder) == before
     assert "start one new viewer" in refused()
     note_viewed(folder)
-    let_through(folder)
+    check_first_draft_is_let_through(folder)
 
 
 def test_a_viewed_move_that_changes_is_drawn_and_viewed_again(folder, monkeypatch):
@@ -353,9 +362,7 @@ def test_a_cut_with_short_effects_at_it_is_a_hard_move(folder, monkeypatch):
     assert move.place.what == "cut from shot 2 to shot 3 with flat, blur"
     assert move.place.span == range(24, 33)
     assert "with flat, blur" in refused()
-    run_the_printed_commands(refused())
-    note_viewed(folder)
-    let_through(folder)
+    check_that_drawing_and_viewing_lets_the_draft_through(folder)
 
 
 @pytest.mark.parametrize(
@@ -412,9 +419,7 @@ def test_the_cut_of_a_long_join_by_hand_is_drawn_too(folder, monkeypatch):
     [move] = [each for each in moves(folder) if "to shot 3" in each.place.what]
 
     assert any(26 in each.move and 27 in each.move for each in move.stretches)
-    run_the_printed_commands(refused())
-    note_viewed(folder)
-    let_through(folder)
+    check_that_drawing_and_viewing_lets_the_draft_through(folder)
 
 
 def test_a_changed_move_has_to_be_drawn_again(folder, monkeypatch):
@@ -487,7 +492,7 @@ def test_a_copied_workflow_keeps_what_was_drawn_and_viewed(folder, monkeypatch, 
     pmag("workflow", "new", "Two", "--copy")
 
     if viewed:
-        let_through(folder)
+        check_first_draft_is_let_through(folder)
     else:
         assert "start one new viewer" in refused()
 
@@ -514,7 +519,7 @@ def test_a_rough_draft_after_a_real_one_does_not_close_the_gate(folder, monkeypa
     shots(folder, monkeypatch)
     pmag("draft", "--rough")
 
-    let_through(folder)
+    check_first_draft_is_let_through(folder)
 
 
 def test_a_draft_says_to_send_all_of_it_to_a_viewer(folder, monkeypatch):

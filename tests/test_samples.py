@@ -20,7 +20,6 @@ HIDDEN_MORE = 0.5
 SAME_AFTER_MOTION = 5
 MIXED = 20
 PLAIN_FRAMES, EFFECT_FRAMES_AFTER = 10, 20
-# The contract tests draw every effect and transition. These are for what samples.py does.
 # A grey layer can make ffmpeg 8 write a full-range sample: tear draws grey layers.
 SAMPLED_EFFECTS = ["blur", "flat", "overlay", "vignette"]
 SAMPLED_TRANSITIONS = ["cut", "mix", "reveal", "tear", "wall"]

@@ -24,13 +24,7 @@ folder = test_transitions.folder
 WIDTH, HEIGHT = 180, 320
 IN_THE_WINDOW_AND_THE_SECOND_SHOT = [13, 16, 21, 26, 30]
 FPS, FRAMES_OF_A_SHOT = 30, 15
-FRAMES_CHECKED_IN_A_SHOT = [6, 11]
-
-
-def box_crossing_the_reel():
-    crossing = [{"at": 0, "value": 0.1}, {"at": 1.1, "value": 0.9}]
-    box = {"colour": "white", "x": crossing, "y": 0.5, "width": 0.3, "height": 0.2}
-    return {"effect": "flat", "from": 0, "to": 1.1, "settings": box}
+FRAMES_CHECKED_IN_A_SHOT = [4, 6, 8]
 
 
 def build(folder, monkeypatch, shots=({}, {}), effects=(), **more):
@@ -41,7 +35,7 @@ def build(folder, monkeypatch, shots=({}, {}), effects=(), **more):
     ]
     plan[0]["then"]["length"] = 0.2
     plan = [shot | change for shot, change in zip(plan, shots, strict=True)]
-    moving = [box_crossing_the_reel(), *effects]
+    moving = [box_crossing(0, 1.1), *effects]
     pmag("build", json.dumps({"clips": plan, "effects": moving} | more))
 
 

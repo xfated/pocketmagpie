@@ -1,7 +1,5 @@
 import json
 import shutil
-import tempfile
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -21,7 +19,7 @@ from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.proxies import clips, make_proxies, ready_proxy
 from pocketmagpie.scan import read_video, scan
 from pocketmagpie.state import FolderSettings, open_folder
-from pocketmagpie.tools import ToolError, _again_if_aborted, _run, find_tool
+from pocketmagpie.tools import ToolError
 
 FPS = 30
 LONG_EDGE = 128
@@ -233,29 +231,6 @@ def chain_of(use, begins_at, cache):
     return f"fps={FPS},format=gbrp,{chain}"
 
 
-def drawn_by_one_ffmpeg(chains):
-    """Starting ffmpeg costs more than drawing the few frames of a case."""
-
-    def draw():
-        with tempfile.TemporaryDirectory() as work:
-            command = [find_tool("ffmpeg"), "-v", "error", *checks.SINGLE_THREAD]
-            command += ["-f", "lavfi", "-i", f"testsrc2=s={EDGE}x{EDGE}:r={FPS}"]
-            files = [Path(work) / f"{number}.raw" for number in range(len(chains))]
-            for chain, file in zip(chains, files, strict=True):
-                command += ["-vf", chain, "-frames:v", str(DRAWN_FRAMES)]
-                command += ["-fps_mode", "passthrough", "-pix_fmt", "rgb24"]
-                command += ["-f", "rawvideo", file]
-            _run("ffmpeg", command, timeout=60)
-            return [
-                np.frombuffer(file.read_bytes(), np.uint8)
-                .reshape(-1, EDGE, EDGE, 3)
-                .astype(int)
-                for file in files
-            ]
-
-    return _again_if_aborted(draw)
-
-
 def levels_apart_when_moved(uses, cache):
     chains = []
     for use in uses.values():
@@ -266,7 +241,7 @@ def levels_apart_when_moved(uses, cache):
             chain_of(use, FIRST_FRAME, cache),
             chain_of(moved, begins_at, cache),
         ]
-    drawn = drawn_by_one_ffmpeg(chains)
+    drawn = checks.run_chains(checks.source("a"), chains, DRAWN_FRAMES)
     assert all(len(each) == DRAWN_FRAMES for each in drawn)
     pairs = zip(uses, drawn[::2], drawn[1::2], strict=True)
     return {case: np.abs(there - moved).max() for case, there, moved in pairs}

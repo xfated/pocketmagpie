@@ -28,7 +28,8 @@ ALWAYS_RUN = re.compile(
     r"|contracts/test_\w+\.py::test_\w+_(is_listed_and_described|are_valid_and_)"
     r"|test_factory\.py::test_each_kind_finds"
     r"|test_samples\.py::test_no_name_is_both"
-    r"|test_claude_skill\.py::test_every_command)"
+    r"|test_claude_skill\.py::test_every_command"
+    r"|test_reel_frames\.py::test_a_frame_drawn_alone_with_any_effect)"
 )
 BARE_STATEMENT = "<statement>"
 

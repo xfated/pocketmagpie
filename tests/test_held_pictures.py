@@ -48,7 +48,7 @@ def screen(shared_template):
             scanned_with_proxies(folder)
             song_and_lengths(folder)
 
-    return shared_template("held", build)
+    return shared_template("held_pictures", build)
 
 
 @pytest.fixture
