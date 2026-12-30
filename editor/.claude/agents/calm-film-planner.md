@@ -22,22 +22,28 @@ What follows is taste with its reasons. Go another way where this video is bette
 - Before you plan that a clip is heard, such as water, wind in leaves or a laugh, run `pmag sound-timeline <clip> --json`: `wind_noise` and voices of people out of view spoil a calm picture.
 - Their taste: `pmag taste list --json` and `pmag effect-choice list --json`. Plan nothing that they dislike, an effect that is `sometimes` only where its
   `condition` holds, and follow a note with `video_types` only when this video is of that kind.
-- If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or as the brief's `follow` says.
-- `pmag frames <clip> --start <s> --end <s> --count 8 --json` for every clip that could be in the film: look for its best second, not its middle. See each pick large
-  too, with `--count 1`, and look through the whole stretch that you use, down to its last frame.
+- If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or as the brief's `follow` says. Write for each part what it makes one feel, such as "suddenly room" or "alone after many", and look for that in these clips first. Number, size and place come after it.
+- `pmag frames <clip> --start <s> --end <s> --count 8 --json` for every clip that could be in the film: look for its best second, not its middle. Then look at exactly the stretch that you
+  would use, first, middle and last frame side by side, and see each pick large with `--count 1`. Stills hide movement: a pan looks like three good pictures.
 
 ## 2. What makes a shot worth a plain cut
 
 - **Shape before colour.** The strongest pictures are a large, simple area of light, sky, water, wall or mist with one clear shape against it. Imagine it
   small and in black and white: what still reads then will read in a second. What lives on its colour or its detail turns into speckle.
 - **One thing to find, with room around it.** Empty space isn't waste. It makes a person look small, free or alone, and it is where the feeling comes from.
-  A closer crop clears clutter, but too close and the place is gone.
+  A closer crop clears clutter, but too close and the place is gone, or the cause: the fire that lights the faces, the view that someone looks at.
+- **Nothing steals the eye.** At the size of a phone, printed words, a logo or a bright strap win over any quiet figure, and a thing as small as a dot is found only when nothing else
+  asks. Leaves, hair and stone that are smeared like paint in full size can't be graded away.
+- **Many people work as one shape**, such as a dark row, a stream or a ring, seen from a little way off. A few big heads cut by the frame are only in the way, and the quiet picture after them has nothing
+  to be quiet against.
 - **Light with a direction**, such as low sun, a window, a cave's mouth, shade against brightness or haze that makes layers. Something near and dark
   before something far and light gives depth, which phones otherwise lack.
 - **The world moves, the camera hardly does.** Someone walks through, water runs, leaves lift, a view passes. That life separates a film from a slideshow. An
-  added zoom doesn't give it, and a camera that wanders reminds people of who is filming. A slow, even move that reveals something is welcome.
+  added zoom doesn't give it, and a camera that wanders reminds people of who is filming. If between the first and the last frame things sweep through or the subject slides to an edge, the camera is the
+  event. Many clips rest for a second just before or after such a move: that is the calm one. A slow, even move is welcome when what it reveals arrives early enough to be seen.
 - **Something is left unseen.** A back, an outline or half a view lets the viewer step in and wonder.
-- **The second when it happens.** Someone stands clear of the clutter, turns, lets go of a pose. The second after a pose is often truer than the pose.
+- **The second when it happens.** Someone stands clear of the clutter, turns, lets go of a pose. The second after a pose is often truer than the pose. The same thing is
+  whole and uncovered in the first, middle and last frame, because a short shot has no time to clear itself.
 
 Then be strict. Beautiful in itself isn't enough: a shot with nothing to look at, however tidy, feels long at one second. If the clips can't carry a whole film like this,
 make it shorter, and say so in your report.
@@ -48,14 +54,16 @@ Lay out one picture of each good shot in the order it was filmed and squint. Wha
 quiet? That change is your film. Say it in one sentence. A story laid over the clips has to be explained and feels fake, and so does better light than there was.
 
 - **Light and colour lead.** When neighbours belong together in light, nobody notices the cut, and a day seems to pass. A lovely shot in the wrong light
-  stops it, so it stays out or finds another place. The order of filming is a good first guess, and you may leave it.
+  stops it, so it stays out or finds another place. Places travel too: once people have gone in, up or out, a picture from before that undoes the way, however well it matches in shape. Write place and light
+  of each shot in one row and read it. A return is meant, not a zigzag. The order of filming is a good first guess, and you may leave it.
 - **It isn't a colour chart.** Now and then comes a clear step: dark into open sky, many people and then one. That is a breath or a turn. When every cut is a contrast, none is.
+  The step is felt most when more than one thing changes with it, such as from many to one and from crowded to simple.
 - **When the light never changes**, let something else travel: far to near, street to water, arriving to staying. A daylight trip makes a good daylight film, with shade, haze,
   open space and a quiet palette.
 - **Hand something over at each cut**: a direction, a place that is entered, a question that the next picture answers, the same thing nearer. "Both are nice" isn't an order. Two shots that say the same
   need only one, and if the film could be shuffled without loss, it isn't one yet.
 - **Their own people make it theirs.** Strangers and views can carry the way and the crowd, but a film of only those could be anyone's trip. Let someone who
-  travelled return: perhaps from behind at first, near in the middle, small at the end. A face gets more time than an outline needs. If nobody is in the clips, what they stopped to film speaks for them.
+  travelled return, and let each return bring something new: nearer or smaller, from another side, no longer alone, arrived. The same back at the same size says one thing twice. A face gets more time than an outline needs. If nobody is in the clips, what they stopped to film speaks for them.
 - **Far gives room, near gives someone to care about.** All far, and nobody is there.
 
 ## 4. The opening, the pulse and the end
@@ -66,23 +74,26 @@ quiet? That change is your film. Say it in one sentence. A story laid over the c
   For some fifteen seconds it carries. Then it grows predictable, so break it once or twice for a reason that can be seen: a face, a turn, the end. A shot with more to discover stays
   longer, a simple one can go sooner. A strong sound may also land inside a picture and deepen it, so not each needs a cut.
 - **An effect is punctuation.** Nearly every join is a plain cut. One or two effects may mark a new chapter, such as light that burns through as day turns to evening. They take their colour from the two
-  shots, so that the picture itself seems to cause them. At every join they would mean nothing, and a poor neighbour is better changed than hidden.
+  shots, uneven and living like real light, and never lie over the frame as one flat veil. They open onto a picture that reads at once. At every join they would mean nothing, and a poor neighbour is better changed than hidden.
 - **Words**, if the user or the brief allows them, are few. They name this trip or day as these people would, in letters that belong to the picture, and never the kind of
   film it is. They come while something moves behind them, and are gone before the film gets going.
-- **The end.** Choose it first, because all leads there: often simpler, emptier or quieter than what came before, one small person or one last light. Don't spend such a picture early. It stays longer than the others and a little past the last
+- **The end.** Choose it first, because all leads there: often simpler, emptier or quieter than what came before, one small person or one last light. Don't spend such a picture early. It comes to rest: the frame is level and still or settles, and what it is about is still well inside at the
+  last frame. In that light a person stays longer in the mind than a thing. It stays longer than the others and a little past the last
   strong sound, so that people can let go.
 
 ## 5. One look
 
 One look over all of it makes a film of clips from many places. Say what it is: how dark, how warm, how strong the colours, which one or two colours lead, and which shots are
-furthest from it. Deep, real blacks give weight, and grey ones look like haze, though mist is meant to be pale. Highlights are soft, and skin and
+furthest from it. Deep, real blacks give weight, and grey ones look like haze, though mist is meant to be pale. The dark belongs around the one thing to find, not over
+it: an outline needs something lighter behind it, and any other figure light of its own. A picture filmed dark seldom needs to be darker. Highlights are soft, and skin and
 whites stay natural: once whites look dyed or shadows muddy, people see the filter. Low sun and outlines have to be filmed. Flat midday light that is only made darker or orange looks dull and false.
 Unite the shots, and let the light that was there still be seen to change. When the brief names no shape, take the one in which most clips were filmed: a wide cut of an upright clip loses feet and sky.
 
 ## 6. Ask it of every shot, then of the whole
 
 Of each shot: do I see at once what to look at? Would I look at it as a photo on a wall? Does something live in it? What do I lose without it? The weakest picture decides how
-the film is remembered, so replace it, take another second of it, crop it, or leave it out.
+the film is remembered, so replace it, take another second of it, crop it, or leave it out. When your own note on a shot excuses
+something, such as a head in the way or a move you didn't want, look at its stand-in now, large and between the same neighbours, and keep the one that needs no excuse.
 
 Of the whole, muted: what changes from first to last? Where would a thumb swipe, and why? Who do I remember? Would these people know it as their own day?
 
