@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 import test_transitions
@@ -128,6 +130,20 @@ def test_many_uses_of_a_sound_with_one_problem_are_one_entry(folder):
     assert voices.detail.startswith("2 voices: ")
     assert "8.3 dB at worst, 15 wanted" in voices.detail
     assert voices.detail.endswith("or say why.")
+    for one, name in zip(near, ["shot 2: ", "our_year: "], strict=True):
+        [alone] = to_fix(
+            cut,
+            30,
+            {clip.file: 60 for clip in cut.clips},
+            CheckSettings(),
+            beat=0.5,
+            warnings=[],
+            song_parts=[],
+            cut_short=[],
+            open_comments=[],
+            voice_levels=[one],
+        )
+        assert alone.detail.startswith(name)
     buried, boom = [each for each in found if each.what.startswith("sound_")]
     assert (buried.what, buried.at) == ("sound_buried", 0.1)
     assert "tick, 9 uses" in buried.detail and "-19 dB" in buried.detail
@@ -286,17 +302,21 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
 ):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setattr(voice_check, "can_check", lambda: False)
-    fake = Fake({"a.mp4": [], "b.mov": segments((0.7, 0.9, "hello"))})
+    pmag("sounds", "make", "beep", "--name", "said", "--length", "0.5")
+    heard_in = {"b.mov": segments((0.7, 0.9, "hello"))}
+    heard_in["said.wav"] = segments((0.1, 0.2, "hi"))
+    fake = Fake({"a.mp4": [], **heard_in})
     monkeypatch.setitem(captions.TRANSCRIBERS, "fake", lambda settings: fake)
     Config(active_folder=folder.root, captions_transcriber="fake").save(config_path())
     noise_song(folder, monkeypatch)
 
-    def build(start=0.5, **mix):
+    def build(start=0.5, sounds=(), **mix):
         clips = [
             {"clip": "c001", "in": 1, "until": 0.5},
             {"clip": "c002", "in": start, "until": 1.1, "sound": 0},
         ]
-        build_two_shots(folder, monkeypatch, clips=clips, mix=mix)
+        more = {"clips": clips, "sounds": list(sounds), "mix": mix}
+        build_two_shots(folder, monkeypatch, **more)
         return pmag("sound-levels")
 
     unheard = build()
@@ -317,3 +337,29 @@ def test_the_words_of_a_shot_are_measured_once_captions_has_listened_to_it(
 
     [trimmed] = build(start=0.55)["voices"]
     assert (trimmed["shot"], trimmed["at"]) == (2, 0.65)
+
+    said = {"sound": "said", "at": 0.2, "volume": -6, "voice": True}
+    build(sounds=[said])
+    pmag("captions", "--language", "en")
+    [placed, _] = pmag("sound-levels")["voices"]
+    assert (placed["sound"], placed["at"]) == ("said", 0.2)
+    dip = [(0.2, 0), (0.25, -40), (0.45, -40), (0.5, 0)]
+    keys = [{"at": at, "value": v} for at, v in dip]
+    [under_line, _] = build(sounds=[said], song_volume=keys)["voices"]
+    assert under_line["over_song"] > placed["over_song"] + 30
+
+
+def test_the_pauses_between_words_do_not_count():
+    voice = np.array([[1.0], [1e-4], [1e-2]])
+    song = np.array([[0.1], [10.0], [0.1]])
+    assert standing.over_song(voice, song, []) == pytest.approx(7.0, abs=0.1)
+
+
+def test_the_insets_and_shots_nobody_listened_to_are_named_in_one_warning():
+    insets = [
+        SimpleNamespace(sound=sound, freeze=freeze)
+        for sound, freeze in [(0, False), (None, False), (0, True)]
+    ]
+    words = captions.KnownWords([], [2, 5])
+    [warning] = standing._nobody_listened(SimpleNamespace(insets=insets), words)
+    assert "sound of shots 2 and 5 and inset 1." in warning
