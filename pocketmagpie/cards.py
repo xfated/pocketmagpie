@@ -105,6 +105,8 @@ def scene_cards(
             {
                 "id": clip["id"],
                 "clip": clip["clip"],
+                "kind": clip["kind"],
+                "shape": clip["shape"],
                 **_words(clip),
                 "length": clip["length"],
                 "proxy": clip["proxy"],

@@ -866,20 +866,267 @@ def test_the_clips_are_prepared_by_themselves_and_only_once(page, address, tmp_p
     assert len(asked) == 1
 
 
-def test_scenes_say_that_clips_are_coming_only_while_they_are_made(page, address, trip):
-    next((trip.analysis / "proxies").glob("*.mp4")).unlink()
+def take_copy_away(folder, clip):
+    [file] = [each for each in library(folder).files if each.clip == clip]
+    copy = proxies.proxy_path(folder, file)
+    aside = folder.root.parent / copy.name
+    copy.rename(aside)
+    return lambda: aside.rename(copy)
+
+
+def stub_preparing(page):
     page.route("**/api/prepare", lambda route: route.fulfill(json={"warnings": []}))
-    working = {"ready": 2, "total": 3, "working": True}
+    clips = {"ready": 2, "total": 3, "working": True}
     answer_with(
         page,
         "**/api/status",
-        lambda found: found | {"project": found["project"] | {"clips": working}},
+        lambda found: found | {"project": found["project"] | {"clips": clips}},
     )
+    return clips
+
+
+def lose_status(route):
+    route.abort()
+
+
+GETTING_READY = (
+    "This clip is still getting ready. You can watch it here as soon as it is."
+)
+NOT_READY = "This clip isn’t ready to play."
+COULD_NOT = "We couldn’t get this clip ready."
+
+
+def wait_for_two_looks_at_the_missing_copy(page):
+    def has_looked(response):
+        return response.url.endswith("/api/scenes") and not all(
+            each["proxy"] for each in response.json()["scenes"]
+        )
+
+    for _ in range(2):
+        with page.expect_response(has_looked):
+            pass
+
+
+def test_an_open_scene_says_its_clip_is_not_ready_and_plays_it_once_it_is(
+    page, address, trip
+):
+    bring_back = take_copy_away(trip, "c001")
+    clips = stub_preparing(page)
+    page.route("**/api/status", lose_status)
     visit(page, address, "scenes")
+    scene = open_start(page)
+    button(scene, "Get it ready").click()
+    page.unroute("**/api/status", lose_status)
     expect(page.get_by_text("Still getting 1 clip ready")).to_be_visible()
-    working["working"] = False
+    words, tag = scene.get_by_label("What is this?"), scene.get_by_label("Add a tag")
+    start = scene.get_by_role("slider", name="Where the part starts")
+    get_ready, again = button(scene, "Get it ready"), button(scene, "Try again")
+    ask_claude = button(scene, "Ask Claude")
+    getting_ready = scene.get_by_role("status").filter(has_text=GETTING_READY)
+    so_far = scene.get_by_text("2 of 3 clips are ready.")
+    expect(getting_ready).to_have_text(GETTING_READY)
+    expect(so_far).to_be_visible()
+    expect(get_ready).to_be_hidden()
+    expect(start).to_be_hidden()
+    words.fill("Half a description")
+    tag.press_sequentially("lan")
+
+    wait_for_two_looks_at_the_missing_copy(page)
+    clips["working"] = False
+    expect(scene.get_by_text(NOT_READY)).to_be_visible()
     expect(page.get_by_text("1 clip isn’t ready.")).to_be_visible()
     expect(page.get_by_text("Still getting")).to_have_count(0)
+    expect(scene.get_by_text(GETTING_READY)).to_have_count(0)
+    expect(so_far).to_be_hidden()
+    expect(ask_claude).to_be_hidden()
+
+    preparing = Held(page, "**/api/prepare", answered=False)
+    preparing.holding = True
+
+    def answer(press, how):
+        press.click()
+        expect(getting_ready).to_be_focused()
+        wait_for_in(page, lambda: preparing.routes)
+        how(preparing.routes.pop()[0])
+        expect(scene.get_by_text(COULD_NOT)).to_be_visible()
+        expect(again).to_be_visible()
+        expect(ask_claude).to_be_visible()
+
+    def refuse(route):
+        route.fulfill(status=400, json={"error": "No proxy for c001."})
+
+    def stop_the_app(route):
+        clips["working"] = True
+        wait_for_two_looks_at_the_missing_copy(page)
+        page.route("**/api/status", lose_status)
+        route.abort()
+
+    answer(get_ready, refuse)
+    expect(page.get_by_text("No proxy for c001.")).to_have_count(0)
+    answer(again, lambda route: route.fulfill(json={"warnings": []}))
+    answer(again, stop_the_app)
+    page.unroute("**/api/status", lose_status)
+    expect(getting_ready).to_be_visible()
+    expect(again).to_be_hidden()
+    clips["working"] = False
+    expect(scene.get_by_text(NOT_READY)).to_be_visible()
+    expect(so_far).to_be_hidden()
+
+    get_ready.click()
+    expect(getting_ready).to_be_focused()
+    bring_back()
+    expect(scene.locator("video")).to_have_js_property("paused", False)
+    expect(scene.locator("video")).to_be_focused()
+    expect(scene.locator("img.big")).to_have_count(0)
+    expect(scene.get_by_text(COULD_NOT)).to_be_hidden()
+    expect(again).to_be_hidden()
+    expect(words).to_have_value("Half a description")
+    expect(tag).to_have_value("lan")
+    preparing.holding = False
+    preparing.routes.pop()[0].fulfill(json={"warnings": []})
+
+    start.focus()
+    page.keyboard.down("ArrowRight")
+    expect(scene.locator("video")).to_have_js_property("paused", True)
+    wait_for_in(
+        page,
+        lambda: time_of(scene.locator("video")) == pytest.approx(0.5, abs=0.05),
+    )
+    page.keyboard.up("ArrowRight")
+
+    take_copy_away(trip, "c001")
+    wait_for_two_looks_at_the_missing_copy(page)
+    expect(scene.get_by_text(COULD_NOT)).to_be_hidden()
+    expect(start).to_be_visible()
+
+    button(scene, "Close").click()
+    open_start(page)
+    expect(scene.get_by_text(NOT_READY)).to_be_visible()
+    preparing.holding = True
+    get_ready.click()
+    wait_for_in(page, lambda: preparing.routes)
+    button(scene, "Close").click()
+    refuse(preparing.routes.pop()[0])
+    expect(page.get_by_text("No proxy for c001.")).to_be_visible()
+    open_start(page)
+    get_ready.click()
+    wait_for_in(page, lambda: preparing.routes)
+    button(scene, "Close").click()
+    open_start(page)
+    refuse(preparing.routes.pop()[0])
+    expect(scene.get_by_text("No proxy for c001.")).to_be_visible()
+    answer(get_ready, refuse)
+    ask_claude.click()
+    expect(scene).to_be_hidden()
+    expect(message_box(page)).to_have_value(
+        "Getting c001 ready didn’t work. Can you fix it?"
+    )
+
+
+def has_the_shape(picture, size):
+    width, height = map(int, size.split("x"))
+    box = picture.bounding_box()
+    return box["width"] / box["height"] == pytest.approx(width / height, 0.02)
+
+
+def test_the_video_takes_the_picture_s_place_without_moving_what_is_below(
+    page, address, tmp_path
+):
+    video(tmp_path / "Shape" / "a.mp4", "90x160", 3)
+    folder = open_folder(tmp_path / "Shape")
+    scan(folder)
+    proxies.make_proxies(folder)
+    bring_back = take_copy_away(folder, "c001")
+    stub_preparing(page).update(ready=0, total=1)
+    page.route("**/thumbnail/**", lambda route: route.fulfill(status=404))
+    visit(page, address, "scenes")
+    look = page.get_by_role("button", name=re.compile("^Look at "))
+    look.click()
+    scene = sheet(page)
+    below = [checkbox(scene, "In the video"), scene.get_by_label("What is this?")]
+    picture, player = scene.locator("img.big"), scene.locator("video")
+
+    def tops():
+        return [each.bounding_box()["y"] for each in below]
+
+    expect(picture).to_be_visible()
+    expect(picture).not_to_have_attribute("src", re.compile("."))
+    assert has_the_shape(picture, "90x160")
+    expect(scene.get_by_text(GETTING_READY)).to_be_visible()
+    expect(scene.get_by_text("clips are ready")).to_be_hidden()
+    below[1].evaluate("box => box.focus({ preventScroll: true })")
+    before = tops()
+    loading = Held(page, "**/video/*", answered=False)
+    loading.holding = True
+
+    bring_back()
+
+    expect(player).to_have_js_property("readyState", 0)
+    assert tops() == pytest.approx(before, abs=1)
+    loading.holding = False
+    while loading.routes:
+        loading.release()
+    expect(player).to_have_js_property("readyState", 4)
+    assert tops() == pytest.approx(before, abs=1)
+    expect(below[1]).to_be_focused()
+
+    button(scene, "Close").click()
+    look.click()
+    expect(player).to_be_visible()
+    assert has_the_shape(player, "90x160")
+
+
+def test_a_photo_stays_a_picture(page, address, trip):
+    def as_a_photo(found):
+        [first, *rest] = found["scenes"]
+        return found | {"scenes": [first | {"kind": "photo"}, *rest]}
+
+    bring_back = take_copy_away(trip, "c001")
+    clips = stub_preparing(page)
+    answer_with(page, "**/api/scenes", as_a_photo)
+    page.set_viewport_size({"width": 390, "height": 844})
+    visit(page, address, "scenes")
+    tile = page.get_by_role("button", name=re.compile("^Look at A quiet start"))
+    expect(tile.locator("img")).not_to_have_attribute("src", re.compile("."))
+    scene = open_start(page)
+    picture = scene.locator("img.big")
+    getting_ready = scene.get_by_text(
+        "This photo is still getting ready. It shows up here as soon as it is."
+    )
+    not_ready = scene.get_by_text("This photo isn’t ready.")
+    could_not = scene.get_by_text("We couldn’t get this photo ready.")
+    below = checkbox(scene, "In the video")
+
+    def is_no_video():
+        expect(scene.locator("video")).to_have_count(0)
+        expect(scene.locator("[role=slider]")).to_have_count(0)
+
+    expect(getting_ready).to_be_visible()
+    is_no_video()
+    before = below.bounding_box()["y"]
+    clips["working"] = False
+    expect(not_ready).to_be_visible()
+    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    button(scene, "Get it ready").click()
+    expect(could_not).to_be_focused()
+    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+
+    bring_back()
+    expect(picture).to_have_attribute("src", re.compile("^/still/"))
+    expect(tile.locator("img")).to_have_attribute("src", re.compile("^/still/"))
+    expect(could_not).to_be_hidden()
+    expect(picture).to_have_accessible_name("A quiet start")
+    expect(picture).to_be_focused()
+    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    is_no_video()
+
+    button(scene, "Close").click()
+    open_start(page)
+    expect(picture).to_have_attribute("src", re.compile("^/still/"))
+    expect(not_ready).to_be_hidden()
+    expect(picture).not_to_be_focused()
+    assert below.bounding_box()["y"] < before - 20
+    is_no_video()
 
 
 def saved_final(folder, name, size, at):
@@ -1599,15 +1846,34 @@ def test_watch_asks_for_clips_when_there_are_none(page, address, tmp_path):
 
 def test_warnings_from_getting_clips_ready_are_shown(page, address, trip):
     warned = {"made": 0, "ready": 3, "warnings": [FLAT + " To correct it: pmag luts"]}
-    page.route("**/api/prepare", lambda route: route.fulfill(json=warned))
+    preparing = Held(page, "**/api/prepare", answered=False)
+    preparing.holding = True
     answer_with(
         page,
         "**/api/status",
         lambda found: found | {"project": found["project"] | {"clips": NONE_READY}},
     )
     visit(page, address, "scenes")
+    wait_for_in(page, lambda: preparing.routes)
+    preparing.routes.pop()[0].fulfill(json=warned)
     expect(page.get_by_text(FLAT)).to_be_visible()
     expect(page.get_by_text("pmag")).to_have_count(0)
+
+    page.evaluate("sessionStorage.clear()")
+    page.reload()
+    scene = open_start(page)
+    wait_for_in(page, lambda: preparing.routes)
+    with page.expect_response("**/api/prepare"):
+        preparing.routes.pop()[0].fulfill(status=400, json={"error": "No room."})
+    page.wait_for_timeout(200)
+    expect(page.get_by_text("No room.")).to_have_count(0)
+
+    button(scene, "Close").click()
+    visit(page, address)
+    button(page.locator("#home"), "Get the rest ready").click()
+    wait_for_in(page, lambda: preparing.routes)
+    preparing.routes.pop()[0].fulfill(status=400, json={"error": "No room."})
+    expect(page.get_by_text("No room.")).to_be_visible()
 
 
 NONE_READY = {"ready": 0, "total": 3, "working": False}

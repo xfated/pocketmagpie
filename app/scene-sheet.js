@@ -1,23 +1,45 @@
 import { $, change, button, clock, el, facts, prefersStillness } from "./common.js";
+import { prepare } from "./notices.js";
 import { player } from "./player.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
-import { showStill, stillOf } from "./still.js";
+import { isPhoto, showStill, stillOf } from "./still.js";
+import { openTalk } from "./talk.js";
 import { partPicker } from "./trim.js";
 
 let sceneOf = null;
 let choose = null;
+let clipsComing = null;
+let clipCounts = null;
+let watchForNews = null;
 let sheetView = null;
 const unsaved = { words: new Map(), tag: new Map() };
+
+const UNREADY = {
+  clip: {
+    coming: "This clip is still getting ready. You can watch it here as soon as it is.",
+    idle: "This clip isn’t ready to play.",
+    failed: "We couldn’t get this clip ready.",
+  },
+  photo: {
+    coming: "This photo is still getting ready. It shows up here as soon as it is.",
+    idle: "This photo isn’t ready.",
+    failed: "We couldn’t get this photo ready.",
+  },
+};
 
 function remember(kept, id, typed, saved) {
   if (typed === saved) kept.delete(id);
   else kept.set(id, typed);
 }
 
-export function sceneSheet(ticking) {
-  ({ sceneOf, choose } = ticking);
-  return { open: openScene, refresh: () => sheetView && openedSheet() === `scene:${sheetView.id}` && updateSheet() };
+export function sceneSheet(scenesPage) {
+  ({ sceneOf, choose, clipsComing, clipCounts, watchForNews } = scenesPage);
+  return { open: openScene, refresh };
 }
+
+const isShown = (made) => made === sheetView && openedSheet() === `scene:${made.id}`;
+
+const refresh = () => sheetView && isShown(sheetView) && updateSheet();
 
 function openScene(id) {
   const scene = sceneOf(id);
@@ -27,12 +49,15 @@ function openScene(id) {
   if (!prefersStillness()) sheetView.video?.play().catch(() => {});
 }
 
+const showsPicture = (scene) => isPhoto(scene) || !scene.proxy;
+
+function shaped(element, scene) {
+  element.style.setProperty("--ratio", scene.shape);
+  return element;
+}
+
 function playerOf(scene) {
-  if (!scene.length || !scene.proxy) {
-    const picture = el("img", { className: "big", alt: scene.name });
-    showStill(picture, scene);
-    return { picture };
-  }
+  if (showsPicture(scene)) return { picture: shaped(el("img", { className: "big" }), scene) };
   const video = el("video", {
     className: "big",
     src: `/video/${scene.id}`,
@@ -43,8 +68,7 @@ function playerOf(scene) {
     autoplay: !prefersStillness(),
     playsInline: true,
   });
-  video.onloadedmetadata = () => video.style.setProperty("--ratio", video.videoWidth / video.videoHeight);
-  return { video, player: player(video, { silent: true }) };
+  return { video: shaped(video, scene), player: player(video, { silent: true }) };
 }
 
 function buildSheet(first) {
@@ -83,9 +107,31 @@ function buildSheet(first) {
     unsaved.tag.delete(id);
   };
   made.saw = el("div", { className: "more" });
+  made.unreadyText = el("p", { className: "soft", role: "status", tabIndex: -1 });
+  made.soFar = el("p", { className: "soft" });
+  made.getReady = button("plain", "", async () => {
+    made.refused = false;
+    made.hasNews = () => false;
+    const done = prepare({ quietly: () => isShown(made) });
+    updateSheet();
+    made.unreadyText.focus({ preventScroll: true });
+    const worked = await done;
+    made.hasNews = watchForNews();
+    made.refused = !worked;
+    refresh();
+  });
+  made.askClaude = button("plain", "Ask Claude", () => {
+    closeSheet();
+    openTalk(`Getting ${sceneOf(id).clip} ready didn’t work. Can you fix it?`);
+  });
+  made.answers = el("div", { className: "row" }, made.getReady, made.askClaude);
+  made.unready = el("div", { className: "unready" }, made.unreadyText, made.soFar, made.answers);
+  const belowThePicture = isPhoto(first)
+    ? made.unready
+    : el("div", { className: "stack" }, partPicker(made, length, { sceneOf, choose }), made.unready);
   made.nodes = [
     made.video ?? made.picture,
-    length && partPicker(made, length, { sceneOf, choose }),
+    belowThePicture,
     el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good),
     made.why,
     el(
@@ -117,8 +163,58 @@ function updateSheet() {
   made.save.disabled = made.words.value.trim() === description.trim();
   made.claudes.hidden = scene.described_by !== "you";
   renderSheetTags(scene);
+  updatePicture(scene);
+  showUnready(scene);
   made.showPart?.(scene);
   renderSaw(scene);
+}
+
+function updatePicture(scene) {
+  const made = sheetView;
+  if (!made.picture) return;
+  if (showsPicture(scene)) return showStill(made.picture, scene);
+  const shown = playerOf(scene);
+  made.picture.replaceWith(shown.video);
+  Object.assign(made, shown, { picture: null });
+  handOverFocus(shown.video);
+}
+
+function handOverFocus(to) {
+  if (sheetView.unready.contains(document.activeElement)) to.focus({ preventScroll: true });
+}
+
+function showUnready(scene) {
+  const made = sheetView;
+  const photo = isPhoto(scene);
+  const waiting = photo ? !made.picture.wanted : !made.video;
+  if (made.picture) made.picture.alt = photo && waiting ? "" : scene.name;
+  if (photo && !waiting) {
+    made.picture.tabIndex = -1;
+    handOverFocus(made.picture);
+  }
+  made.waited ||= waiting;
+  made.unready.closest(".stack")?.classList.toggle("waiting", waiting);
+  made.unready.hidden = !waiting && !(photo && made.waited);
+  made.unready.style.visibility = waiting ? "" : "hidden";
+  if (!waiting) return;
+  const coming = clipsComing();
+  const news = made.hasNews?.();
+  if (news && coming) {
+    made.hasNews = null;
+    made.refused = false;
+  }
+  const failed = made.refused || (news && !coming);
+  const state = failed ? "failed" : coming || (made.hasNews && !news) ? "coming" : "idle";
+  const text = UNREADY[photo ? "photo" : "clip"][state];
+  if (made.unreadyText.textContent !== text) made.unreadyText.textContent = text;
+  made.soFar.hidden = state !== "coming" || clipCounts().total < 2;
+  if (state === "coming") {
+    const { ready, total } = clipCounts();
+    made.soFar.textContent = `${ready} of ${total} clips are ready.`;
+  }
+  made.answers.hidden = state === "coming";
+  made.getReady.textContent = failed ? "Try again" : "Get it ready";
+  made.askClaude.hidden = !failed;
 }
 
 function renderSheetTags(scene) {

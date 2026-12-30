@@ -1390,6 +1390,7 @@ def _clip_facts(folder: Folder, read: Reading = strictly) -> list[dict[str, Any]
             "left_out": file.clip in left_out,
             "watch_failed": failed.get(file.clip or ""),
             "length": file.video and round(file.video.duration, 2),
+            "shape": file.video and file.video.width / file.video.height,
             "proxy": proxy_path(folder, file, setup).is_file(),
             "note": notes[file.id].model_dump(
                 mode="json", include={"text", "actor", "at"}

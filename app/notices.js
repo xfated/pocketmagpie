@@ -1,4 +1,4 @@
-import { $, ask, button, change, count, draw, el, plainReason, post, refreshNow, say, whileBusy } from "./common.js";
+import { $, answerOf, ask, button, change, count, draw, el, inShownPlace, plainReason, post, refreshNow, say, whileBusy } from "./common.js";
 import { openTalk } from "./talk.js";
 
 export const JOBS = {
@@ -19,10 +19,11 @@ let warnings = [];
 // pocketmagpie/colour.py ends a colour warning with a command, and the page never asks for one. Change both together.
 const withoutCommands = (warning) => warning.split(" To correct it: ")[0];
 
-export async function prepare() {
+export async function prepare({ quietly = () => false } = {}) {
   preparing++;
-  const done = await post("/api/prepare");
+  const { result: done, error } = await answerOf("/api/prepare", inShownPlace({}));
   preparing--;
+  if (error && !quietly()) say(error, true);
   if (done) warnings = (done.warnings ?? []).map(withoutCommands);
   refreshNow();
   return done;
@@ -47,7 +48,7 @@ const triedKey = (folder) => `prepared:${folder}`;
 const clipsReady = ({ ready, total }) => `${ready}/${total}`;
 
 async function prepareOnce(folder) {
-  await prepare();
+  await prepare({ quietly: () => $("sheet").open });
   const found = await ask("/api/status");
   if (found) sessionStorage.setItem(triedKey(folder), clipsReady(found.project.clips));
 }
