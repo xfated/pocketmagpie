@@ -18,7 +18,7 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
   lists below say an effect is for is a use that worked, not a limit.
 - Make the plan's special moments as they are described, from **The parts** when no recipe does it, and look at
   them. Never swap one for a blur, a fade or a plain cut because that is easier. For the rest, ready
-  transitions are fine, but not in a `calm_film`.
+  transitions are fine (a `calm_film` keeps plain cuts).
 - Put sounds only where they belong (see **When a sound belongs**). `"align": "peak"` on
   a whoosh, a riser, a whoomp or any kit sound lands its `peak` on `at`.
 - Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a

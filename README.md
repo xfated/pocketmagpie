@@ -149,7 +149,7 @@ Claude plans each video in one of five ways. Say which you want, or Claude asks:
   around it: two moments side by side, one runner on a plain background, or a person in front of big words. Good for a race, a sport or a trip that
   should look as big as a great sports ad. Nothing is sold. It needs clips in which people or things stand out clearly, and a song with a strong beat
   and quiet parts helps.
-- **Calm film** does little to your clips and lets the best ones speak: a few beautiful shots, one look like in the cinema, and mostly plain cuts
+- **Calm film** does little to your clips: a few of your most beautiful shots, the same colours throughout, as in a film, and mostly plain cuts
   that follow the light of the day. Good for a quiet trip or day that should feel like a film. It needs clips held still with one clear thing in
   them, best with soft or low light. Words are few.
 
