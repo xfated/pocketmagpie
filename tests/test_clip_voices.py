@@ -46,7 +46,9 @@ def test_a_clip_is_split_once_and_from_its_own_seconds(
     assert np.abs(sound - 0.7 * whole[13 * RATE : int(14.5 * RATE)]).max() < 1e-4
     assert made.change.after == pytest.approx(0.7 * made.change.before, abs=0.01)
     assert made.change.quieter_by == pytest.approx(3.1)
+    written = made.path.stat().st_ino
     assert without_voices(13.0, 14.5)[0] == made
+    assert made.path.stat().st_ino == written
     without_voices(12.5, 15.0)
     assert fake.asked == [[("kim", 1, ["voice"])]]
     place = song_stems.cache_place(folder, "b2:clip-0", "kim")
@@ -57,6 +59,8 @@ def test_a_clip_is_split_once_and_from_its_own_seconds(
         "voice-00003.wav",
         "voice-00004.wav",
     ]
+    heard_after_it = treated(folder, File(), source, 0, (21, 22), (19, 25), "out")
+    assert heard_after_it.change.before == 0
 
 
 def test_the_warnings_on_the_measured_clips():
