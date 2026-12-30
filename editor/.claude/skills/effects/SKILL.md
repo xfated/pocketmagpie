@@ -12,13 +12,13 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 
 ## How to choose
 
-- The plan's goal comes first: what the video is for, and its star. Run the effects menu once (`menu.md`), unless an `editing-planner` or `ad-planner` made the plan:
+- The plan's goal comes first: what the video is for, and its star. Run the effects menu once (`menu.md`), unless an `editing-planner`, `ad-planner` or `calm-film-planner` made the plan:
   something on it may make the star bigger.
 - Then go through the plan one move at a time: what turns into what, and what carries the eye? What the
   lists below say an effect is for is a use that worked, not a limit.
 - Make the plan's special moments as they are described, from **The parts** when no recipe does it, and look at
   them. Never swap one for a blur, a fade or a plain cut because that is easier. For the rest, ready
-  transitions are fine.
+  transitions are fine, but not in a `calm_film`.
 - Put sounds only where they belong (see **When a sound belongs**). `"align": "peak"` on
   a whoosh, a riser, a whoomp or any kit sound lands its `peak` on `at`.
 - Prefer cleared sounds (`cleared` in `pmag sounds list --json`). Render warns about a

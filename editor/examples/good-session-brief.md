@@ -18,7 +18,8 @@ footage yet.
 >    on one editing idea. "Short film or music video" makes it catchy, with one visual idea that keeps
 >    coming back. "Like a great ad" makes the evening
 >    look as big as a great sports ad: one idea from your clips, in strong, simple pictures, such as two
->    moments side by side. Nothing is sold. For a birthday I'd take story first.
+>    moments side by side. Nothing is sold. "Calm film" lets a few beautiful shots speak, with one look and
+>    plain cuts. For a birthday I'd take story first.
 
 **User:** Slow, warm, then it kicks in, like that wedding teaser I added, `teaser`. Its scenes too. Just
 one video, story first.

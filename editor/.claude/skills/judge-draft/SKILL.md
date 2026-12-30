@@ -10,7 +10,7 @@ Check the draft yourself first. The user's time is the scarcest thing in the pro
 ## The plan first
 
 Read the pitch's plan again (`pmag plan show <id>`). Its second line is the goal: does the draft
-reach it, and will a stranger remember the star? Unless the user asked for something calmer or
+reach it, and will a stranger remember the star? Unless the user asked for something calmer, `director` is `calm_film` or
 `follow` is `exactly`, will they also wonder how it was done? If not, that comes first. Then go
 through the plan move by move on the sheets below. Where a transition of the draft is plainer than
 the plan's, such as a blur, a fade or a plain cut that the plan doesn't have, make the planned one.
