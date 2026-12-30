@@ -17,8 +17,7 @@ from pocketmagpie.transitions.base import cut_frame, off_the_frame
 
 EDGE = 64
 PORTRAIT_WIDTH, PORTRAIT_HEIGHT = 54, 96
-# Mean levels of colour by which a frame inside a transition is unlike both shots.
-UNLIKE_EITHER_SHOT = 5
+LEVELS_UNLIKE_EITHER_SHOT = 5
 FPS = 30
 CLIP_FRAMES = 30
 WINDOW_FRAMES = 12
@@ -451,7 +450,9 @@ def check_transition_goes_from_one_shot_to_the_next(
             np.abs(frames - shot).mean(axis=(1, 2, 3))
             for shot in (shot_before, next_shot)
         ]
-        assert np.minimum(*apart).max() > UNLIKE_EITHER_SHOT, "only shows the shots"
+        assert np.minimum(*apart).max() > LEVELS_UNLIKE_EITHER_SHOT, (
+            "only shows the shots"
+        )
 
 
 def check_transition_without_overlap_reads_no_spare_footage(
