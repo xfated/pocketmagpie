@@ -19,7 +19,7 @@ from helpers import (
 )
 from typer.testing import CliRunner
 
-from pocketmagpie import edit, render
+from pocketmagpie import edit, render, song_stems
 from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
@@ -576,7 +576,8 @@ def test_a_cut_without_mix_or_clean_has_the_fingerprint_it_had_before(
     found = load_revision(folder)
     assert "mix" not in found.fingerprinted()
     assert all(
-        {"clean", "low_cut"}.isdisjoint(clip) for clip in found.fingerprinted()["clips"]
+        {"clean", "low_cut", "voices"}.isdisjoint(clip)
+        for clip in found.fingerprinted()["clips"]
     )
     found.clips[0].clean = 12
     found.clips[0].low_cut = 120
@@ -766,6 +767,25 @@ def test_low_cut_is_kept_in_the_printed_edit_of_a_shot_and_an_inset(
     ]
     assert sum("highpass=f=120" in chain for chain in chains) == 1
     assert sum("highpass=f=90" in chain for chain in chains) == 1
+
+
+def test_voices_needs_its_model_and_is_kept_in_the_edit_of_a_shot_and_an_inset(
+    folder, home, monkeypatch
+):
+    build_two_shots(folder, monkeypatch)
+    plan = json.loads(plan_with_insets(TONE_INSET | {"sound": 0, "voices": "out"}))
+    plan["clips"][1] |= {"sound": 0, "voices": "only"}
+    refused = CliRunner().invoke(app, ["build", json.dumps(plan), "--json"]).stderr
+    assert "pmag models fetch stems" in refused
+    assert "pmag models fetch sounds" in refused
+    for weights in song_stems.weights().values():
+        weights.parent.mkdir(parents=True, exist_ok=True)
+        weights.touch()
+    pmag("build", json.dumps(plan))
+    shown = pmag("build")
+    assert shown["clips"][1]["voices"] == "only"
+    assert shown["insets"][0]["voices"] == "out"
+    assert load_revision(folder).fingerprinted()["clips"][1]["voices"] == "only"
 
 
 def test_an_inset_without_sound_adds_no_voice(folder, home, monkeypatch):

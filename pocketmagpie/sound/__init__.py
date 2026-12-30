@@ -20,6 +20,7 @@ MEASURED_SECONDS = 30
 
 
 Align = Literal["start", "peak"]
+VoicesKept = Literal["out", "only"]
 
 PanPosition = Annotated[float, Field(ge=-1, le=1, strict=True)]
 PanPath = Annotated[list[PanPosition], Field(min_length=2, max_length=2)]
