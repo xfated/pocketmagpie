@@ -42,9 +42,9 @@ SAME_LEVELS_IN_RGB = "zscale=min=gbr:m=gbr:rin=full:r=full:d=none"
 WARMTH_STOPS = 0.4
 TINT_STOPS = 0.3
 FROM_709 = f"zscale={AS_709}:{RGB},format=gbrpf32le"
-# ffmpeg 8.0.1's `zscale` empties the frame store that a `movie` right before it still decodes
-# into: 13 of 72 runs with ten films drew wrong colours, crashed or hung. With `null` between
-# them, 0 of 144.
+# On processors without AVX-512, ffmpeg 8.0.1's `zscale` empties the frame store that a `movie`
+# right before it still decodes into: 13 of 72 runs with ten films drew wrong colours, crashed
+# or hung. With `null` between them, 0 of 144.
 MOVIE_FROM_709 = f"null,{FROM_709}"
 
 MOST_LIGHT = 0.08
