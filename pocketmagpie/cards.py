@@ -101,8 +101,8 @@ def scene_cards(
     found_tags = {each.clip: [tag.tag for tag in each.tags] for each in tagged}
     cards = []
     for clip in facts:
-        file_name = Path(files[clip["id"]].path).name
-        at = files[clip["id"]].taken
+        file = files[clip["id"]]
+        file_name = Path(file.path).name
         cards.append(
             {
                 "id": clip["id"],
@@ -110,10 +110,10 @@ def scene_cards(
                 "kind": clip["kind"],
                 **_words(clip, file_name),
                 "file": file_name,
-                "taken": at.isoformat() if at else None,
+                "taken": file.taken.isoformat() if file.taken else None,
                 "length": clip["length"],
                 "proxy": clip["proxy"],
-                "day": days.index(at.date()) + 1 if at else None,
+                "day": days.index(file.taken.date()) + 1 if file.taken else None,
                 **rows[clip["id"]].model_dump(mode="json", exclude={"clip"}),
                 "tags": found_tags.get(clip["clip"], []),
                 "moments": clip["moments"],

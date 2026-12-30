@@ -1,4 +1,5 @@
 import { $, change, button, clock, el, facts, prefersStillness } from "./common.js";
+import { prepare } from "./notices.js";
 import { player } from "./player.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 import { showStill, stillOf } from "./still.js";
@@ -6,8 +7,20 @@ import { partPicker } from "./trim.js";
 
 let sceneOf = null;
 let choose = null;
+let clipsComing = null;
 let sheetView = null;
 const unsaved = { words: new Map(), tag: new Map() };
+
+const UNREADY = {
+  clip: {
+    coming: "This clip is still getting ready. You can watch it here as soon as it is.",
+    stuck: "This clip isn’t ready to play.",
+  },
+  photo: {
+    coming: "This photo is still getting ready. It shows up here as soon as it is.",
+    stuck: "This photo isn’t ready.",
+  },
+};
 
 function remember(kept, id, typed, saved) {
   if (typed === saved) kept.delete(id);
@@ -19,7 +32,7 @@ export function sceneSheet(page) {
 }
 
 function openScene(id, page) {
-  ({ sceneOf, choose } = page);
+  ({ sceneOf, choose, clipsComing } = page);
   const scene = sceneOf(id);
   sheetView = buildSheet(scene);
   openSheet(`scene:${id}`, scene.name, id, () => sheetView.nodes);
@@ -27,10 +40,13 @@ function openScene(id, page) {
   if (!prefersStillness()) sheetView.video?.play().catch(() => {});
 }
 
+const isPhoto = (scene) => scene.kind === "photo";
+const keepShape = (place, width, height) => place.style.setProperty("--ratio", width / height);
+
 function playerOf(scene) {
-  if (!scene.length || !scene.proxy) {
+  if (isPhoto(scene) || !scene.proxy) {
     const picture = el("img", { className: "big", alt: scene.name });
-    showStill(picture, scene);
+    picture.onload = () => keepShape(picture, picture.naturalWidth, picture.naturalHeight);
     return { picture };
   }
   const video = el("video", {
@@ -43,13 +59,30 @@ function playerOf(scene) {
     autoplay: !prefersStillness(),
     playsInline: true,
   });
-  video.onloadedmetadata = () => video.style.setProperty("--ratio", video.videoWidth / video.videoHeight);
+  video.onloadedmetadata = () => keepShape(video, video.videoWidth, video.videoHeight);
   return { video, player: player(video, { silent: true }) };
 }
 
 function buildSheet(first) {
-  const { id, length } = first;
-  const made = { id, dragging: null, ...playerOf(first) };
+  const made = { id: first.id, dragging: null, ...playerOf(first) };
+  made.unreadyText = el("p", { className: "soft", role: "status" });
+  made.getReady = button("plain", "Get it ready", () => {
+    prepare();
+    updateSheet();
+  });
+  made.unready = el("div", { className: "unready" }, made.unreadyText, made.getReady);
+  made.nodes = choose ? choosingNodes(made, first) : lookingNodes(made, first.about);
+  return made;
+}
+
+const placeOf = (made, ...parts) => el("div", { className: "part-place" }, ...parts, made.unready);
+
+function lookingNodes(made, about) {
+  made.place = placeOf(made);
+  return [made.video ?? made.picture, made.place, el("p", { className: "soft" }, about)];
+}
+
+function choosingNodes(made, { id, kind, length }) {
   made.ticked = el("input", { type: "checkbox", id: "sheet-in", onchange: () => choose([sceneOf(id)], made.ticked.checked) });
   made.good = button("chip", "★ Good moment", () => {
     const { clip, good } = sceneOf(id);
@@ -83,9 +116,10 @@ function buildSheet(first) {
     unsaved.tag.delete(id);
   };
   made.saw = el("div", { className: "more" });
-  made.nodes = [
+  made.place = placeOf(made, !isPhoto({ kind }) && partPicker(made, length, { sceneOf, choose }));
+  return [
     made.video ?? made.picture,
-    choose && length && partPicker(made, length, { sceneOf, choose }),
+    made.place,
     el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good),
     made.why,
     el(
@@ -98,15 +132,20 @@ function buildSheet(first) {
     el("div", { className: "row scene-tags" }, made.tags, addTag),
     el("details", {}, el("summary", {}, "What Claude saw"), made.saw),
   ];
-  if (!choose) made.nodes = [made.nodes[0], el("p", { className: "soft" }, first.about)];
-  return made;
 }
 
 function updateSheet() {
   const scene = sceneOf(sheetView.id);
   if (!scene) return closeSheet();
-  const made = sheetView;
   $("sheet").querySelector("h2").textContent = scene.name;
+  if (choose) updateChoices(sheetView, scene);
+  updatePicture(scene);
+  sayUnready(scene);
+  sheetView.showPart?.(scene);
+  if (choose) renderSaw(scene);
+}
+
+function updateChoices(made, scene) {
   made.ticked.checked = scene.ticked;
   made.good.ariaPressed = String(scene.good);
   made.why.textContent = scene.why ?? "";
@@ -118,8 +157,34 @@ function updateSheet() {
   made.save.disabled = made.words.value.trim() === description.trim();
   made.claudes.hidden = scene.described_by !== "you";
   renderSheetTags(scene);
-  made.showPart?.(scene);
-  renderSaw(scene);
+}
+
+function updatePicture(scene) {
+  const made = sheetView;
+  if (!made.picture) return;
+  if (!isPhoto(scene) && scene.proxy) {
+    const shown = playerOf(scene);
+    shown.video.style.cssText = made.picture.style.cssText;
+    made.picture.replaceWith(shown.video);
+    Object.assign(made, shown, { picture: null });
+    return;
+  }
+  if (!isPhoto(scene) || scene.proxy) showStill(made.picture, scene);
+  made.picture.hidden = !made.picture.wanted;
+}
+
+function sayUnready(scene) {
+  const made = sheetView;
+  const photo = isPhoto(scene);
+  const waiting = Boolean(made.picture) && !(photo && made.picture.wanted);
+  made.place.hidden = !waiting && (photo || !choose);
+  made.place.classList.toggle("waiting", waiting);
+  made.unready.hidden = !waiting;
+  if (!waiting) return;
+  const coming = clipsComing();
+  const text = UNREADY[photo ? "photo" : "clip"][coming ? "coming" : "stuck"];
+  if (made.unreadyText.textContent !== text) made.unreadyText.textContent = text;
+  made.getReady.hidden = coming;
 }
 
 function renderSheetTags(scene) {

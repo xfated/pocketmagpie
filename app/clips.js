@@ -35,7 +35,8 @@ function sceneOf(id) {
   return scene && { ...scene, name: scene.file, about: [dateOf(scene), lengthOf(scene)].filter(Boolean).join(", ") };
 }
 
-const sheet = sceneSheet({ sceneOf });
+const clipsComing = () => status && clipsAreComing(status);
+const sheet = sceneSheet({ sceneOf, clipsComing });
 
 async function addClips() {
   if (!(await post("/api/clips/show"))) return;
