@@ -136,7 +136,7 @@ progress::-webkit-progress-value { background: var(--pop); }
   #workflow { order: 2; width: 100%; }
   #open-workflows { max-width: 100%; }
   #tabs { order: 3; width: 100%; }
-  #tabs a { flex: 1; padding: 0; font-size: 15px; }
+  #tabs a { flex: 1 0 auto; padding: 0; font-size: 14px; }
   #open-talk { margin-left: auto; }
   kbd { display: none; }
   .changes { padding: 10px 10px 10px 16px; border-radius: 22px; }

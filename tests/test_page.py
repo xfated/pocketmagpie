@@ -856,7 +856,8 @@ def test_the_clips_are_prepared_by_themselves_and_only_once(page, address, tmp_p
 
     visit(page, address, "scenes")
 
-    expect(checkbox(page, "c001 is in the video")).to_be_visible()
+    expect(checkbox(page, "landscape.mp4 is in the video")).to_be_visible()
+    expect(page.get_by_role("heading", name="All clips")).to_be_visible()
     wait_for_in(page, lambda: list((folder.analysis / "proxies").glob("*.mp4")))
     for proxy in (folder.analysis / "proxies").glob("*.mp4"):
         proxy.unlink()
@@ -1118,9 +1119,92 @@ def long_words(trip):
     saved_final(trip, "trip-reels_vertical-r2-2222bbbb.mp4", "90x160", 5)
 
 
-PAGES = ["home", "scenes", "watch", "ideas", "finished", "style"]
+def taken_on(folder, taken):
+    held = library(folder)
+    for file in held.files:
+        file.taken = taken.get(file.path)
+    held.save(folder.analysis / "library.json")
+
+
+def test_clips_shows_the_folder_by_day_under_the_files_own_names(page, address, trip):
+    taken = {"c.mp4": "2020-10-12T23:30:00+09:00", "a.mp4": "2020-10-13T08:00:00+09:00"}
+    taken_on(trip, {name: datetime.fromisoformat(at) for name, at in taken.items()})
+
+    visit(page, address, "clips")
+
+    clips = page.locator("#clips")
+    expect(clips.get_by_role("heading", level=3)).to_have_text(
+        ["Day 1, 12 October 2020", "Day 2, 13 October 2020", "No date"]
+    )
+    expect(clips.locator("li")).to_have_text(["c.mp40:03", "a.mp40:03", "b.mp40:03"])
+    expect(clips).to_contain_text("3 videos. Pick the ones for your video in Scenes.")
+    expect(clips.get_by_role("checkbox")).to_have_count(0)
+
+
+def test_a_clip_opened_from_clips_plays_without_choosing(page, address, trip):
+    visit(page, address, "clips")
+    tile = button(page, "Play a.mp4")
+
+    tile.click()
+
+    expect(sheet(page).get_by_role("heading")).to_have_text("a.mp4")
+    expect(sheet(page)).to_contain_text("0:03")
+    wait_for_in(page, lambda: page.evaluate("!document.querySelector('#sheet video').paused"))
+    expect(sheet(page).get_by_role("checkbox")).to_have_count(0)
+    expect(sheet(page).get_by_role("slider")).to_have_count(0)
+    page.keyboard.press("Escape")
+    expect(sheet(page)).to_be_hidden()
+    expect(tile).to_be_focused()
+
+    page.goto(f"http://{address}/#scenes")
+    page.get_by_role("button", name=re.compile("^Look at A quiet start")).click()
+    expect(sheet(page).get_by_role("slider")).to_have_count(2)
+    checkbox(sheet(page), "In the video").click()
+    wait_for_in(page, lambda: not ticked(trip, "c001"))
+
+
+def test_clips_says_how_many_are_ready(page, address, trip):
+    next((trip.analysis / "proxies").glob("*.mp4")).unlink()
+    page.route("**/api/prepare", lambda route: route.fulfill(json={"warnings": []}))
+    working = {"ready": 2, "total": 3, "working": True}
+    answer_with(
+        page,
+        "**/api/status",
+        lambda found: found | {"project": found["project"] | {"clips": working}},
+    )
+    visit(page, address, "clips")
+    clips = page.locator("#clips")
+    expect(clips).to_contain_text("2 of 3 ready. It carries on if you look around.")
+    expect(clips.locator("li").filter(has_text="getting ready")).to_have_count(1)
+    working["working"] = False
+    expect(clips).to_contain_text("1 clip isn’t ready.")
+    expect(button(clips, "Get the rest ready")).to_be_visible()
+    expect(clips.locator("li").filter(has_text="not ready yet")).to_have_count(1)
+
+
+def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
+    opened = []
+    monkeypatch.setattr("pocketmagpie.server.open_in_finder", opened.append)
+    visit(page, address, "clips")
+    clips = page.locator("#clips")
+    button(clips, "Add clips").click()
+    expect(clips).to_contain_text("Put your clips in the folder that opened")
+    assert opened == [trip.root]
+    video(trip.root / "d.mp4", "160x90", 1, hue=40)
+
+    button(clips, "Look for new clips").click()
+
+    expect(page.get_by_text("Found 1 new clip. It’s in Clips.")).to_be_visible()
+    expect(button(clips, "Play d.mp4")).to_be_visible()
+    button(clips, "Add clips").click()
+    button(clips, "Look for new clips").click()
+    expect(page.get_by_text("No new clips in the folder.")).to_be_visible()
+
+
+PAGES = ["home", "clips", "scenes", "watch", "ideas", "finished", "style"]
 SHOWN_BY_EACH = {
     "home": "#home a",
+    "clips": "#clips li",
     "scenes": "#scenes li",
     "watch": "#watch li",
     "ideas": "#ideas button",

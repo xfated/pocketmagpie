@@ -14,12 +14,12 @@ function remember(kept, id, typed, saved) {
   else kept.set(id, typed);
 }
 
-export function sceneSheet(ticking) {
-  ({ sceneOf, choose } = ticking);
-  return { open: openScene, refresh: () => sheetView && openedSheet() === `scene:${sheetView.id}` && updateSheet() };
+export function sceneSheet(page) {
+  return { open: (id) => openScene(id, page), refresh: () => sheetView && openedSheet() === `scene:${sheetView.id}` && updateSheet() };
 }
 
-function openScene(id) {
+function openScene(id, page) {
+  ({ sceneOf, choose } = page);
   const scene = sceneOf(id);
   sheetView = buildSheet(scene);
   openSheet(`scene:${id}`, scene.name, id, () => sheetView.nodes);
@@ -85,7 +85,7 @@ function buildSheet(first) {
   made.saw = el("div", { className: "more" });
   made.nodes = [
     made.video ?? made.picture,
-    length && partPicker(made, length, { sceneOf, choose }),
+    choose && length && partPicker(made, length, { sceneOf, choose }),
     el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good),
     made.why,
     el(
@@ -98,6 +98,7 @@ function buildSheet(first) {
     el("div", { className: "row scene-tags" }, made.tags, addTag),
     el("details", {}, el("summary", {}, "What Claude saw"), made.saw),
   ];
+  if (!choose) made.nodes = [made.nodes[0], el("p", { className: "soft" }, first.about)];
   return made;
 }
 

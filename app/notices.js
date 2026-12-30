@@ -28,12 +28,23 @@ export async function prepare() {
   return done;
 }
 
+export async function lookForNewClips() {
+  const before = await ask("/api/scenes");
+  if (!before || !(await prepare())) return false;
+  const after = await ask("/api/scenes");
+  if (!after) return false;
+  const known = new Set(before.scenes.map((scene) => scene.id));
+  const found = after.scenes.filter((scene) => !known.has(scene.id)).length;
+  say(found ? `Found ${count(found, "new clip")}. ${found === 1 ? "It’s" : "They’re"} in Clips.` : "No new clips in the folder.");
+  return true;
+}
+
 export const NO_CLIPS = {
   title: "No clips yet",
   text: "Put your videos and photos in this trip’s folder, then look again.",
   buttons: [
     ["Open the folder", () => change("/api/clips/show")],
-    ["Look for new clips", prepare, "plain"],
+    ["Look for new clips", lookForNewClips, "plain"],
   ],
 };
 
@@ -41,6 +52,14 @@ export const noClips = () => [
   el("h2", {}, NO_CLIPS.title),
   el("p", {}, NO_CLIPS.text),
   el("div", { className: "row" }, ...NO_CLIPS.buttons.map(([text, onclick, kind = "go"]) => button(kind, text, onclick))),
+];
+
+export const isLooking = (status) =>
+  status.steps.scan.status === "missing" || status.project.clips.working || status.project.ours;
+
+export const lookingThroughFolder = () => [
+  el("h2", {}, "Looking through your folder"),
+  el("p", {}, "Your clips are still getting ready. They show up here as soon as they’re found."),
 ];
 
 const triedKey = (folder) => `prepared:${folder}`;

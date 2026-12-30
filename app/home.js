@@ -2,7 +2,7 @@ import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, f
 import { changesWaiting, readScenes } from "./changes.js";
 import { NO_CLIPS, notReady, prepare } from "./notices.js";
 import { openSheet } from "./sheet.js";
-import { stillAddress } from "./still.js";
+import { stillAddress, stillOf } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
 import { openWorkflows } from "./workflows.js";
 
@@ -70,12 +70,13 @@ function sinceTheDraft() {
 function happening(status, pitches, videos) {
   const { clips, ours } = status.project;
   const toScenes = ["See your scenes", () => (location.hash = "#scenes")];
+  const toClips = ["See your clips", () => (location.hash = "#clips")];
   if (status.steps.scan.status === "missing" || clips.working || (ours && clips.ready < clips.total)) {
     return {
       title: "Getting your clips ready",
       text: clips.total ? `${clips.ready} of ${clips.total} ready. It carries on if you look around.` : "Looking through your folder.",
       progress: clips.total ? [clips.ready, clips.total] : null,
-      buttons: clips.total ? [toScenes, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
+      buttons: clips.total ? [toClips, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
     };
   }
   if (talkIsWorking() || status.claude) {
@@ -94,7 +95,7 @@ function happening(status, pitches, videos) {
     return {
       title: "Some clips aren’t ready",
       text: `${clips.ready} of ${clips.total} are ready.`,
-      buttons: [getTheRest, [...toScenes, "plain"]],
+      buttons: [getTheRest, [...toClips, "plain"]],
     };
   }
   if (unready) return { ...next, aside: [notReady(unready), ...getTheRest] };
@@ -179,7 +180,9 @@ function stopsFor(draft, final) {
   const [first, second = first] = goodStills();
   const poster = (video) => video && posterOf(video.name);
   const watch = draft ? `Draft ${draftNumber()}` : "Watch";
+  const clip = scenes?.scenes.find((scene) => scene.kind === "video" || scene.proxy);
   return [
+    ["#clips", "Clips", clip && stillOf(clip)],
     ["#scenes", "Scenes", first],
     ["#watch", watch, poster(draft)],
     ["#finished", "Finished", poster(final)],
@@ -230,7 +233,7 @@ function drawPlanet() {
     road("#f4d9a0", small ? 26 : 36),
     road("#fffaf0", 4, { "stroke-dasharray": "2 16" }),
   );
-  const spots = small ? [-21, -7.5, 7.5, 21] : [-24, -8, 8, 24];
+  const spots = small ? [-22, -11, 0, 11, 22] : [-26, -13, 0, 13, 26];
   const focused = box.contains(document.activeElement) && document.activeElement.hash;
   const links = stops.map(([hash, text, picture], which) => {
     const circle = el("i", {}, picture ? el("img", { src: picture, alt: "" }) : icon("mark"));
