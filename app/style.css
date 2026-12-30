@@ -67,7 +67,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; pa
 #open-workflows { max-width: 240px; padding: 0 12px 0 20px; }
 #open-workflows span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #open-workflows .icon { flex: none; width: 18px; height: 18px; }
-#tabs { display: flex; margin-inline: auto; padding: 4px; background: var(--card); border-radius: 99px; }
+#tabs { display: flex; flex-wrap: wrap; justify-content: center; margin-inline: auto; padding: 4px; background: var(--card); border-radius: 26px; }
 #tabs a { display: grid; place-items: center; min-height: 44px; padding: 0 19px; border-radius: 99px; text-decoration: none; white-space: nowrap; }
 #tabs [aria-current] { background: var(--ink); color: var(--card); }
 [data-page="home"] #tabs, .no-folder #tabs, .no-folder #open-talk { display: none; }
@@ -136,7 +136,7 @@ progress::-webkit-progress-value { background: var(--pop); }
   #workflow { order: 2; width: 100%; }
   #open-workflows { max-width: 100%; }
   #tabs { order: 3; width: 100%; }
-  #tabs a { flex: 1 0 auto; padding: 0; font-size: 14px; }
+  #tabs a { flex: 1 0 auto; padding: 0 4px; font-size: 14px; }
   #open-talk { margin-left: auto; }
   kbd { display: none; }
   .changes { padding: 10px 10px 10px 16px; border-radius: 22px; }

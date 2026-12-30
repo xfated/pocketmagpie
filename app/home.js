@@ -9,6 +9,7 @@ import { openWorkflows } from "./workflows.js";
 const SCENES_EVERY = 5;
 const NARROW_PIXELS = 700;
 const WORDS_SHOWN = 160;
+const HALF_A_STOP_PIXELS = 36;
 
 let view = null;
 let scenes = null;
@@ -196,6 +197,18 @@ function placeStops(wanted) {
   drawPlanet();
 }
 
+const degreesTo = (across, radius) => (Math.asin(Math.min(1, across / radius)) * 180) / Math.PI;
+
+function runIntoEachOther(links) {
+  const drawn = links.map((link) => [...link.children].map((part) => part.getBoundingClientRect()));
+  const touch = (one, two) => one.right > two.left && two.right > one.left && one.bottom > two.top && two.bottom > one.top;
+  return drawn.some((parts, which) =>
+    parts.some(
+      (one) => one.left < 0 || one.right > document.documentElement.clientWidth || drawn[which + 1]?.some((two) => touch(one, two)),
+    ),
+  );
+}
+
 function drawPlanet() {
   const box = view.planet;
   const width = box.clientWidth;
@@ -231,7 +244,8 @@ function drawPlanet() {
     road("#f4d9a0", small ? 26 : 36),
     road("#fffaf0", 4, { "stroke-dasharray": "2 16" }),
   );
-  const spots = small ? [-22, -11, 0, 11, 22] : [-26, -13, 0, 13, 26];
+  const widest = small ? Math.min(22, degreesTo(middle - HALF_A_STOP_PIXELS, radius - 40)) : 26;
+  const spots = [-widest, -widest / 2, 0, widest / 2, widest];
   const focused = box.contains(document.activeElement) && document.activeElement.hash;
   const links = stops.map(([hash, text, picture], which) => {
     const circle = el("i", {}, picture ? el("img", { src: picture, alt: "" }) : icon("mark"));
@@ -242,7 +256,9 @@ function drawPlanet() {
     link.style.top = `${y}px`;
     return link;
   });
+  box.classList.remove("crowded");
   box.replaceChildren(land, ...links);
+  box.classList.toggle("crowded", runIntoEachOther(links));
   if (focused) links.find((link) => link.hash === focused)?.focus({ preventScroll: true });
 }
 

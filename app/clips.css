@@ -12,6 +12,7 @@
 #clips .upright .see img { aspect-ratio: 3 / 4; }
 #clips .see span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; padding: 0 4px; }
 #clips .see small { padding: 0 4px; color: var(--soft); font-size: 14px; }
+#sheet .part-place:not(:has(.part)) .unready { padding: 0; }
 #clips #unusable li { overflow-wrap: anywhere; }
 
 @media (max-width: 700px) {
