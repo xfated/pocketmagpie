@@ -24,6 +24,9 @@ want it in theirs.
 
 Every sentence must also be true. Check it against what the app does.
 
+Does it name one kind of video or subject where the feature takes many? Then most people think it isn't for them. Name a few that differ,
+or none.
+
 ## Flow
 
 - What do you see first, and is it the most important thing?

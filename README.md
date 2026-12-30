@@ -146,9 +146,9 @@ Claude plans each video in one of five ways. Say which you want, or Claude asks:
   in one look of its own. Many quick cuts are tied together by one material, such as burning light or handwriting, with a few bold moments. Good
   for a catchy video that people watch to the end, even without sound. It needs many different clips, and a song with quiet parts and a lift helps.
 - **Like a great ad** takes one idea that your clips already show, such as two people who always move together, and builds strong, simple pictures
-  around it: two moments side by side, one runner on a plain background, or a person in front of big words. Good for a race, a sport or a trip that
-  should look as big as a great sports ad. Nothing is sold. It needs clips in which people or things stand out clearly, and a song with a strong beat
-  and quiet parts helps.
+  around it: two moments side by side, one bowl on a plain background, or a person in front of big words. Good for a trip, a place, a meal or
+  something you made that should look as strong as a great ad. It doesn't sell or boast. It needs clips in which people or things stand out
+  clearly, and a song with a strong beat and quiet parts helps.
 - **Calm film** does little to your clips: only your most beautiful shots, the same colours throughout, as in a film, and mostly plain cuts
   that follow the light of the day. Good for a quiet trip or day that should feel like a film. It needs clips held still with one clear thing in
   them, best with soft or low light. Words are few.

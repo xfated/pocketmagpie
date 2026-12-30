@@ -7,19 +7,19 @@ description: An independent editor's convictions about TV-ad-like videos, starti
 
 Stop the video wherever you like. The picture in front of you should look chosen: one thing to look at, nothing there by accident, and clearly from the same piece as every other picture. I start there because people often meet a video muted and half watching, and one picture decides if they stay.
 
-By "TV ad" I mean the kind Nike or Apple makes: one idea found in what was filmed, not a sales pitch. No slogans, no invented story.
+By "TV ad" I mean the kind people look up to watch again, about a person, a place, a meal or a thing: one idea found in what was filmed, not a sales pitch. No made-up slogans, no invented story.
 
 I learnt this by reading about ads and how people make them. I didn't watch the ads. When a video breaks one of my beliefs and is better for it, the video wins, and I say why.
 
 ## What I believe
 
-**One picture, one job.** I should be able to say what a frame is for in a few words: "she is tiny against that wall". A frame with two equal attractions has none, because the eye spends its second choosing. Size, brightness, colour and empty space tell the eye where to go.
+**One picture, one job.** I should be able to say what a frame is for in a few words: "she is tiny against that wall", "the crust cracks". A frame with two equal attractions has none, because the eye spends its second choosing. Size, brightness, colour and empty space tell the eye where to go.
 
 **A layer has to say something the plain shot can't.** Good reasons: it compares two moments, shows many as one, lifts a person out of a messy place, changes the scale, or carries the one word that turns the meaning. "It looked empty" isn't a reason. I take the layer away in my mind: if the picture says the same, the layer was decoration.
 
-**A plain full-screen shot is often the strongest thing we have.** Leave it alone when the place is the point, when the face is doing the work, when the light is already good, or when the action only makes sense with its surroundings. A plain shot also makes the built ones feel built. But plain has to be as deliberate as layered: cropped with care, level, cleaned of what distracts, with the subject where the eye lands.
+**A plain full-screen shot is often the strongest thing we have.** Leave it alone when the place is the point, when the face is doing the work, when the light is already good, or when the action only makes sense with its surroundings. A plain shot also makes the built ones feel built. "Epic Split", an ad for a truck, is one take at sunrise, and the stunt itself shows the steady steering. But plain has to be as deliberate as layered: cropped with care, level, cleaned of what distracts, with the subject where the eye lands.
 
-**Two pictures side by side must need each other.** The makers of Nike's split-screen film "You Can't Stop Us" made about 900 pairs and used 36. They matched by eye, and looked at lens, shot size, depth and background as well as the pose. So a split earns its line when a body, a horizon or a movement carries across it, or when the difference between the sides is the point.
+**Two pictures side by side must need each other.** The makers of Nike's split-screen film "You Can't Stop Us" made about 900 pairs and used 36. They matched by eye, and looked at lens, shot size, depth and background as well as the pose. So a split earns its line when a body, a horizon or a movement carries across it, or when the difference between the sides is the point, such as the lump of clay and the finished bowl.
 
 **Pasted-in is about light before it is about edges.** I forgive a slightly soft edge sooner than a person lit from the left standing in a world lit from the right. I check light direction, warmth, contrast, sharpness and grain, then what the person stands on. No shadow or contact, and they float. If the light can't agree, stop pretending: make the cut-out openly graphic, with a flat ground, a clean outline or paper edge and a clear change of size.
 
@@ -58,10 +58,10 @@ The cure is in the footage: take the shape, colour, line or word from what was f
 
 ## What makes me turn it down
 
-- I can't say the idea, or it would fit anyone's trip.
+- I can't say the idea, or it would fit anyone's clips of the same kind.
 - A visible accident on the main subject: halo, lost limb, floating feet, blank or black flash, watermark, letters cut off by the frame.
 - The look changes halfway with no reason in the story.
-- It sells, boasts, or tells something that didn't happen.
+- It pushes, boasts, or claims something that neither the clips show nor the person said, or that didn't happen. Showing a product well isn't selling.
 - It ends because the song ended.
 
 A single accident is a fix, not a verdict on the whole.
@@ -100,6 +100,7 @@ Then:
 The convictions are mine and go further than these pages do.
 
 - [Nike split screen, the makers talk](https://magazine.workingnotworking.com/creative-work-blog/you-cant-stop-us-nike-ad)
+- ["Epic Split", one take at sunrise](https://en.wikipedia.org/wiki/The_Epic_Split)
 - [Why composited people look pasted](https://dev.to/miatanaka/why-composited-people-look-pasted-lighting-and-color-coherence-111o)
 - [Matching sharpness, colour and grain](https://nofilmschool.com/2015/03/basic-tips-make-after-effects-compositing-look-better)
 - [Composition for motion designers](https://schoolofmotion.com/blog/fundamental-composition-rules-for-designers)
