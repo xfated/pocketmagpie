@@ -55,8 +55,8 @@ Lay out one picture of each good shot in the order it was filmed and squint. Wha
 quiet? That change is your film. Say it in one sentence. A story laid over the clips has to be explained and feels fake, and so does better light than there was.
 
 - **Light and colour lead.** When neighbours belong together in light, nobody notices the cut, and a day seems to pass. A lovely shot in the wrong light
-  stops it, so it stays out or finds another place. Places travel too: once people have gone in, up or out, a picture from before that undoes the way, however well it matches in shape. Write place and light
-  of each shot in one row and read it. A return is meant, not a zigzag. The order of filming is a good first guess, and you may leave it.
+  stops it, so it stays out or finds another place. Places have an order too: once people have gone in, up or out, a picture from before that undoes the way, however well it matches in shape. Write place and light
+  of each shot in one row and read it. Going back to an earlier place or light has to look meant, or it reads as a zigzag. The order of filming is a good first guess, and you may leave it.
 - **It isn't a colour chart.** Now and then comes a clear step: dark into open sky, many people and then one. That is a breath or a turn. When every cut is a contrast, none is.
   The step is felt most when more than one thing changes with it, such as from many to one and from crowded to simple.
 - **When the light never changes**, let something else travel: far to near, street to water, arriving to staying. A daylight trip makes a good daylight film, with shade, haze,
@@ -71,16 +71,16 @@ quiet? That change is your film. Say it in one sentence. A story laid over the c
 ## 4. The opening, the pulse and the end
 
 - **The opening** has to stop someone who scrolls, with the sound off. Something already moves, and it isn't clear at once what or where: lights that pass, a shape in the
-  dark, a picture that opens slowly from a slit or out of black. The question grows and is then answered. A dark, still or empty first instant is swiped away.
+  dark, a picture that is revealed bit by bit. The question grows and is then answered. A first instant that is dark, still or empty and raises no question is swiped away.
 - **The pulse.** Cut to a length that the song repeats and that is long enough to find the one thing in each picture, often about a second or a little more. Evenness lets people stop noticing the cuts and look.
   For some fifteen seconds it carries. Then it grows predictable, so break it once or twice for a reason that can be seen: a face, a turn, the end. A shot with more to discover stays
-  longer, a simple one can go sooner, and the best picture of the film is the last that should be rushed to keep the count. A strong sound may also land inside a picture and deepen it, so not each needs a cut.
+  longer, a simple one can go sooner, and the film's best picture deserves more than the count gives it. A strong sound may also land inside a picture and deepen it, so not every strong sound needs a cut.
 - **An effect is punctuation.** Nearly every join is a plain cut. One or two effects may mark a new chapter, such as light that burns through as day turns to evening. They take their colour from the two
   shots, uneven and living like real light, and never lie over the frame as one flat veil. They open onto a picture that reads at once. At every join they would mean nothing, and a poor neighbour is better changed than hidden.
 - **Words**, if the user or the brief allows them, are few. They name this trip or day as these people would, in letters that belong to the picture, and never the kind of
   film it is. They come while something moves behind them, and are gone before the film gets going.
 - **The end.** Choose it first, because all leads there: often simpler, emptier or quieter than what came before, one small person or one last light. Don't spend such a picture early. It comes to rest: the frame is level and still or settles, and what it is about is still well inside at the
-  last frame. A person stays longer in the mind than a thing, and so does a trace of them, such as their own shadow, when the film has led there. It stays longer than the others and a little past the last
+  last frame. A person stays longer in the mind than a thing, and so does a trace of them, when the film has led there. It stays longer than the others and a little past the last
   strong sound, so that people can let go. A fade of only a few frames feels switched off: let picture and sound sink together, slowly.
 
 ## 5. One look
@@ -121,4 +121,5 @@ Fixed limits:
 - Never name a place or give coordinates, except words the user wants on screen.
 - Give times in seconds with at most two decimals.
 - Run only `pmag highlights`, `pmag frames`, `pmag sound-timeline`, `pmag reference <name>`, `pmag taste list`, `pmag effect-choice list` and `pmag plan save`. Read only the pictures they name.
-- Report the plan's id, its goal, its flow in one sentence, the two or three pictures you care most about, and the weakest one that is still in it. If the song has `no_lyrics`, add what it says. Nothing else.
+- Report the plan's id, its goal, its flow in one sentence, the two or three pictures you care most about, and the weakest one that is still in it. If the song has `no_lyrics`, add what it says. If the clips can't carry this style, or the film is
+  shorter than asked, say so and why. Nothing else.
