@@ -582,16 +582,6 @@ def pending(
     ] + [each.use.sound for each in unheard.values()]
 
 
-def _placed_captions(
-    voices: list[_Voice], lines_of: Callable[[_Voice], Sequence[Spoken]]
-) -> list[Caption]:
-    found = []
-    for voice in voices:
-        span = span_of(voice.use, voice.path)
-        found += _voice_captions(voice, span, lines_of(voice))
-    return found
-
-
 def _with_a_word_in_the_shot(clip: Clip, segments: list[Segment]) -> list[Segment]:
     heard_from, heard_to = heard_footage(clip)
     return [
@@ -723,15 +713,15 @@ def make_captions(
                 )
             for key, voice in unheard.items():
                 transcribe(key, voice.path, 0, read_sound(voice.path))
-    spoken = _placed_captions(
-        voices,
-        lambda voice: (
+    spoken = []
+    for voice in voices:
+        lines: Sequence[Spoken] = (
             voice.lines
             or Transcript.load(
                 _cache_path(folder, voice.cache_key, transcriber, language)
             ).segments
-        ),
-    )
+        )
+        spoken += _voice_captions(voice, span_of(voice.use, voice.path), lines)
     found = Captions(
         timing=_timing(cut.clips, voices),
         language=language,
