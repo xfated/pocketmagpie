@@ -19,8 +19,10 @@ What follows is taste with its reasons. Go another way where this video is bette
   (`file`) of every clip: it is right where the words (`seen`) are wrong. `left_out` lists the clips that aren't shown. Ask by name for more of
   them, so that the film doesn't reuse a few. A clip with `must_use` has to be in it. Give the command a timeout of 10 minutes.
 - The song in the same answer: `hits` are what is really heard, `beats` and `changes` give the grid, and the loudness of each bar shows
-  where it builds, drops and rests. Go against none of its `lyrics`.
-- If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or as the brief's `follow` says.
+  where it builds, drops and rests. Go against none of its `lyrics`. These cover the part that is set for this video. When another part would carry the film
+  better, say which second the song should start at, and why.
+- If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or as the brief's
+  `follow` says.
 - Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything, above all before a cut-out: hair against leaves,
   hands cut by the picture's edge, people who overlap, glass and steam leave ragged edges. Look through the whole stretch that you use, down to its last frame
   and with a higher `--count` for a face: a blink or a head that turns away spoils it. See each pick large, with `--count 1`: no clever join rescues smeared
@@ -75,8 +77,10 @@ place follows soon. Else a clean split, a window or a plain ground is stronger. 
   street. A film that peaks on its hardest cut-out falls with it. Save that sight for this moment, or show it early so that it means more when it returns.
 - **Each shot hands over to the next.** Best is something carried over the cut: an action begun in one shot and finished in the next, or a direction or a
   shape. Let one thing lead to the next, as flour to dough or a path to a door, rather than follow the clock. Change the distance: hands show what, a face
-  why, the whole where. Come in late and leave early, and let only the biggest moment play out. In fast parts keep the subject in the same area of the frame,
-  and the pictures simple, or the eye arrives after the cut.
+  why, the whole where. Come in late and leave early, and let only the biggest moment play out. A long hold shows every
+  weakness, so give time to the strong pictures and little to a weak one that you need. In fast parts keep the subject in the same area of the frame,
+  and the pictures simple, or the eye arrives after the cut. Neighbours agree on light and time of day, and after the biggest moment nothing steps back to
+  where the film has already been.
 - **One look.** Clips from many hours feel like leftovers until they share something: darkness, warmth, one leading colour that is really in the clips, one
   kind of lettering, one way of moving, such as hard and square or long and gliding. Say what brings in the shots furthest from it. Keep a clear change for
   the moment the idea changes.
@@ -98,10 +102,14 @@ place follows soon. Else a clean split, a window or a plain ground is stronger. 
   still be real, from people out of view. Strangers heard and never seen pull a viewer out, most of all where the song stops; a laugh of their own behind the
   camera can belong. In a crowd it may name only `speech` and miss the thing you see: say in the plan that this sound is unsure, for the user to listen.
 - **Nothing loose.** One ragged edge, empty frame while pieces build up, grid of tiny look-alikes or shot that only fills time says that nobody cared.
-- **End on the picture they'll remember**, simple and strong, with the idea complete. Let it land whole, with everyone and everything that matters. Give
-  people a moment with it before any word, and time to read the word. The picture stays until the video ends.
-- **Words** can be a layer, big and few. They name what is seen, as these people would say it. A line of the person's own is stronger than any
-  you could write: let it land once. If a name or a line would help, plan a film that works without it. Words that explain the idea early take the last picture's strength.
+- **End on the picture they'll remember**, simple and strong, with the idea complete. Choose it early, before the shots that lead to it: it is held longest
+  and taken home, so it is the strongest you have, not just the last step. Glass still swelling in the fire can end better than the finished goblet on a dim
+  shelf. Let it land whole, with everyone and everything that matters. Give people a moment with it before any word, and time to read the word. The picture
+  stays until the video ends.
+- **Words** can be a layer, big and few. They name what is seen, as these people would say it, and each promises a picture: when the eye doesn't find that
+  thing at once, change the shot or drop the word. Give big letters calm ground, since leaves and patterns fight them, and let the subject touch them, such as
+  a wave that climbs over their feet. Then they stand in the place. A line of the person's own is stronger than any you could write: let it land once. If a
+  name or a line would help, plan a film that works without it. Words that explain the idea early take the last picture's strength.
 
 ## 5. Ask it of every shot, then of the whole
 
