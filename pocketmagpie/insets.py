@@ -14,7 +14,7 @@ from pocketmagpie.framing import Crop, TrackPoint
 from pocketmagpie.keys import Key, Keyed, check_within
 from pocketmagpie.moves import Use as Moved
 from pocketmagpie.order import Seed
-from pocketmagpie.sound import Decibels
+from pocketmagpie.sound import Decibels, VoicesKept
 from pocketmagpie.state import Seconds, State, frame_at
 from pocketmagpie.steady import Steadying
 from pocketmagpie.timing import Playback, Speed
@@ -285,6 +285,9 @@ class Inset(State):
     sound: Decibels | None = None
     clean: Decibels | None = None
     low_cut: float | None = None
+    voices: VoicesKept | None = Field(
+        default=None, exclude_if=lambda kept: kept is None
+    )
     crops: dict[str, Crop] = Field(default_factory=dict)
     moves: list[Moved] = Field(default_factory=list)
     subject: Subject | None = None

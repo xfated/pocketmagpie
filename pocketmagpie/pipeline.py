@@ -331,6 +331,9 @@ SOUND_EDGE_LINES = {
 }
 
 
+VOICES_LINES = {"out": "voices taken out", "only": "only the voice kept"}
+
+
 def _sound_lines(folder: Folder) -> list[str]:
     with suppress(UserError):
         cut = load_revision(folder)
@@ -347,6 +350,11 @@ def _sound_lines(folder: Folder) -> list[str]:
             for c in cut.clips
             if c.low_cut is not None
         ]
+        voiced = [
+            f"clip {c.slot}: {VOICES_LINES[c.voices]}"
+            for c in cut.clips
+            if c.voices is not None
+        ]
         edges = [
             f"clip {c.slot}: sound {words.format(f'{seconds:g}')}"
             for c in cut.clips
@@ -354,7 +362,7 @@ def _sound_lines(folder: Folder) -> list[str]:
             if (seconds := getattr(c, name)) is not None
         ]
         heard = [f"{use.sound} at {use.at:g} s" for use in cut.sounds]
-        return own + cleaned + cut_low + edges + heard + _mix_lines(cut.mix)
+        return own + cleaned + cut_low + voiced + edges + heard + _mix_lines(cut.mix)
     return []
 
 

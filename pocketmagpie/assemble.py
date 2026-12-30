@@ -41,7 +41,7 @@ from pocketmagpie.scan import File, Video
 from pocketmagpie.song import Band, Song, analyse_song, load_song, song_path, song_step
 from pocketmagpie.song_changes import song_changes
 from pocketmagpie.songs import known_beats
-from pocketmagpie.sound import Decibels, Placed
+from pocketmagpie.sound import Decibels, Placed, VoicesKept
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import (
     Folder,
@@ -93,6 +93,9 @@ class Clip(State):
     sound: Decibels | None = None
     clean: Decibels | None = None
     low_cut: float | None = None
+    voices: VoicesKept | None = Field(
+        default=None, exclude_if=lambda kept: kept is None
+    )
     sound_before: Seconds | None = None
     sound_after: Seconds | None = None
     sound_fade_in: Seconds | None = None
