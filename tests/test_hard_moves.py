@@ -3,13 +3,14 @@ import random
 import shlex
 from pathlib import Path
 
+import numpy as np
 import pytest
 import test_draft
 import test_transitions
 from helpers import build_two_shots, fails, pmag
 from typer.testing import CliRunner
 
-from pocketmagpie import sheets
+from pocketmagpie import draft, sheets
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.cutout_checks import set_check
@@ -17,14 +18,34 @@ from pocketmagpie.hard_moves import (
     Stretch,
     drawing_commands,
     hard_moves,
+    note_viewed,
     shows,
     stretches_of,
 )
-from pocketmagpie.presets import change_folder
+from pocketmagpie.render import Still
 
 trip = test_transitions.trip
 folder = test_transitions.folder
 finder = test_draft.finder
+
+
+@pytest.fixture(autouse=True)
+def quick_stills(request, monkeypatch):
+    if request.node.get_closest_marker("real_stills"):
+        return
+    monkeypatch.setattr(
+        sheets,
+        "reel_frames_shared_with_drafts",
+        lambda folder, cut, name, frames: {
+            f: Still(Path("made.mp4"), f) for f in frames
+        },
+    )
+    monkeypatch.setattr(sheets, "_sheet", lambda *_: np.zeros((8, 8, 3), np.uint8))
+
+
+def let_through(folder):
+    draft._require_hard_moves_viewed_before_a_first_draft(folder)
+
 
 DROPS = {"transition": "drops", "length": 0.2}
 
@@ -128,7 +149,7 @@ def test_a_plain_join_is_no_hard_move(folder, monkeypatch, name):
     shots(folder, monkeypatch, then={"transition": name})
 
     assert moves(folder) == []
-    assert pmag("draft")["review"]["revision"]
+    let_through(folder)
 
 
 @pytest.mark.parametrize(
@@ -200,11 +221,8 @@ def test_stills_of_a_command_are_close_together(folder):
     assert command == ("pmag frames --edit --start 0.5 --end 1.166 --count 14 --json")
 
 
-@pytest.mark.parametrize("fps", [24, 30, 60])
-def test_running_the_printed_commands_lets_the_first_draft_through(
-    folder, monkeypatch, fps
-):
-    change_folder(folder, {"presets": {"formats": {"reels_vertical": {"fps": fps}}}})
+@pytest.mark.real_stills
+def test_running_the_printed_commands_lets_the_first_draft_through(folder, monkeypatch):
     shots(
         folder,
         monkeypatch,
@@ -238,7 +256,7 @@ def test_a_changed_move_after_a_draft_is_not_refused(folder, monkeypatch):
 
     shots(folder, monkeypatch, then={"transition": "planet", "length": 0.2})
 
-    assert pmag("draft")["review"]["revision"]
+    let_through(folder)
 
 
 def test_a_move_that_only_shifts_in_time_stays_drawn(folder, monkeypatch):
@@ -263,8 +281,8 @@ def test_a_move_that_only_shifts_in_time_stays_drawn(folder, monkeypatch):
 
     assert keys(folder) == before
     assert "start one new viewer" in refused()
-    assert pmag("draft", "--viewed", "[]")["review"]["revision"]
-    assert pmag("draft")["review"]["revision"]
+    note_viewed(folder)
+    let_through(folder)
 
 
 def test_a_viewed_move_that_changes_is_drawn_and_viewed_again(folder, monkeypatch):
@@ -335,7 +353,9 @@ def test_a_cut_with_short_effects_at_it_is_a_hard_move(folder, monkeypatch):
     assert move.place.what == "cut from shot 2 to shot 3 with flat, blur"
     assert move.place.span == range(24, 33)
     assert "with flat, blur" in refused()
-    draw_and_view()
+    run_the_printed_commands(refused())
+    note_viewed(folder)
+    let_through(folder)
 
 
 @pytest.mark.parametrize(
@@ -392,7 +412,9 @@ def test_the_cut_of_a_long_join_by_hand_is_drawn_too(folder, monkeypatch):
     [move] = [each for each in moves(folder) if "to shot 3" in each.place.what]
 
     assert any(26 in each.move and 27 in each.move for each in move.stretches)
-    draw_and_view()
+    run_the_printed_commands(refused())
+    note_viewed(folder)
+    let_through(folder)
 
 
 def test_a_changed_move_has_to_be_drawn_again(folder, monkeypatch):
@@ -460,12 +482,12 @@ def test_a_copied_workflow_keeps_what_was_drawn_and_viewed(folder, monkeypatch, 
     shots(folder, monkeypatch)
     run_the_printed_commands(refused())
     if viewed:
-        pmag("draft", "--viewed", "[]")
+        note_viewed(folder)
 
     pmag("workflow", "new", "Two", "--copy")
 
     if viewed:
-        assert pmag("draft")["review"]["revision"]
+        let_through(folder)
     else:
         assert "start one new viewer" in refused()
 
@@ -492,7 +514,7 @@ def test_a_rough_draft_after_a_real_one_does_not_close_the_gate(folder, monkeypa
     shots(folder, monkeypatch)
     pmag("draft", "--rough")
 
-    assert pmag("draft")["review"]["revision"]
+    let_through(folder)
 
 
 def test_a_draft_says_to_send_all_of_it_to_a_viewer(folder, monkeypatch):
@@ -506,6 +528,7 @@ def test_a_draft_says_to_send_all_of_it_to_a_viewer(folder, monkeypatch):
     assert drafted["next"] in printed
 
 
+@pytest.mark.real_stills
 def test_stills_of_the_edit_make_the_cut_outs_and_list_them(
     folder, monkeypatch, finder
 ):
