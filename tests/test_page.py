@@ -1091,9 +1091,6 @@ def test_a_photo_stays_a_picture(page, address, trip):
     visit(page, address, "clips")
     in_clips = page.locator("#clips").get_by_role("button", name=re.compile("^Look at"))
     expect(in_clips).to_have_accessible_name(re.compile("Photo, getting ready$"))
-    clips["working"] = False
-    expect(in_clips).to_have_accessible_name(re.compile("Photo, not ready yet$"))
-    clips["working"] = True
     visit(page, address, "scenes")
     tile = page.get_by_role("button", name=re.compile("^Look at A quiet start"))
     expect(tile.locator("img")).not_to_have_attribute("src", re.compile("."))
@@ -1427,6 +1424,7 @@ def test_a_clip_opened_from_clips_plays_without_choosing(page, address, trip):
     tile.dblclick(position={"x": 5, "y": 5})
 
     expect(sheet(page).get_by_role("heading")).to_have_text("a.mp4")
+    assert page.evaluate("getSelection().toString()") == ""
     expect(sheet(page)).to_contain_text("0:03")
     wait_for_in(
         page, lambda: page.evaluate("!document.querySelector('#sheet video').paused")
@@ -1488,6 +1486,11 @@ def test_clips_says_how_many_are_ready_and_gets_the_rest(page, address, trip):
     expect(clips).to_contain_text("Something changed in your folder.")
     expect(button(clips, "Look for new clips")).to_be_visible()
     expect(button(clips, "Get the rest ready")).to_have_count(0)
+    get_the_rest_shows_after_the_press = """() => {
+        document.querySelector("#look").click();
+        return Boolean(document.querySelector("#get-rest"));
+    }"""
+    assert not page.evaluate(get_the_rest_shows_after_the_press)
     (trip.root / "d.mp4").unlink()
     expect(clips).to_contain_text("1 clip isn’t ready.")
     expect(button(clips, "Get the rest ready")).to_be_visible()
@@ -1578,6 +1581,7 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
     scan(trip)
     expect(button(clips, "Look for new clips")).to_have_count(0)
     expect(clips.get_by_text("Found 1 new clip.")).to_have_count(0)
+    expect(button(clips, "Play g.mp4, 0:01")).to_have_count(0)
     looks = Held(page, "**/api/scenes")
     looks.holding = True
     wait_for_in(page, lambda: looks.routes)

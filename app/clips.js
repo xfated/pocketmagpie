@@ -193,7 +193,7 @@ function newTile(id) {
 function updateTile(scene, coming) {
   if (!tiles.has(scene.id)) tiles.set(scene.id, newTile(scene.id));
   const tile = tiles.get(scene.id);
-  const unready = !scene.proxy ? (coming ? "getting ready" : "not ready yet") : "";
+  const unready = scene.proxy ? "" : coming ? "getting ready" : "not ready yet";
   const about = [lengthOf(scene), unready].filter(Boolean).join(", ");
   const stamp = JSON.stringify([scene.file, scene.kind, about, stillOf(scene)]);
   if (tile.stamp === stamp) return tile.item;
