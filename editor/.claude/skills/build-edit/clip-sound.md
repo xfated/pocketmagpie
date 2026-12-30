@@ -18,9 +18,21 @@
   before its level. You cannot listen, so ask the user how a draft sounds. On two ordinary
   talking clips no strength made an audible difference, so use it only when the user hears
   noise or `pmag sound-timeline` hears `wind_noise`.
-- Strangers' voices in a sound you want: `clean` and `low_cut` don't take them out. Use other seconds, another
-  clip, or, where the user can approve a download, a recording of the same thing (`pmag sounds find`) under the
-  picture that makes it, or let the song cover them.
+- `voices` (with `sound`) is `"out"` or `"only"`. Leave it out for most shots: a place sounds
+  real with a few people in it, and the song covers the rest.
+  - `"out"` takes voices out and keeps the place: for a sound that you want, such as waves or a
+    street, when someone who isn't in the video talks close to the camera. It can't take out a
+    crowd or people far away. Something with a beat, such as a train's puffs or steps, may go
+    with the voices, so don't use it when that is why the sound is there.
+  - `"only"` keeps someone who talks close to the camera and takes away hiss, hum and wind. It
+    is for words worth hearing. It takes the place away too, so a shot about the place loses
+    its life.
+  - The first draft takes a minute or two more for each shot with `"out"`. Read `warnings`:
+    when voices are left, choose other seconds, another clip, or a recording of the same thing
+    (`pmag sounds find`, where the user can approve a download), or let the song cover them.
+    Don't try it again on the same seconds.
+  - `pmag captions` still lists what was said there: don't put those words on the screen. You
+    can't listen, so ask the user how it sounds.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
   For the rumble of a car or the inside of a train, start at 200, unless that sound is part
   of the moment: then leave it in. Tell the user which you chose. For wind, start at 120, and
