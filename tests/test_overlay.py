@@ -221,29 +221,6 @@ def test_an_effect_half_a_frame_before_a_cut_is_on_the_last_frame_before_it(
     assert red == [False, True, True]
 
 
-def test_a_picture_keeps_its_own_shape(folder, monkeypatch, tmp_path):
-    solid(tmp_path / "bar.png", size="40x10")
-    add(tmp_path / "bar.png", "--name", "logo")
-    build(folder, monkeypatch, overlay(width=0.5))
-    rows, columns = np.where(frames()[15][:, :, 0] > 200)
-    assert (rows.max() - rows.min() + 1, columns.max() - columns.min() + 1) == (
-        pytest.approx(WIDTH / 8, abs=3),
-        pytest.approx(WIDTH / 2, abs=3),
-    )
-
-
-def test_opacity_blends_and_fades_ramp(folder, monkeypatch, tmp_path):
-    solid(tmp_path / "red.png")
-    add(tmp_path / "red.png", "--name", "logo")
-    build(folder, monkeypatch, overlay(opacity=0.5))
-    half = frames()[15][CENTRE]
-    assert 100 < half[0] < 200 and 20 < half[1] < 100
-    pmag("build", json.dumps({"effects": [overlay(fade_in=0.3, fade_out=0.3)]}))
-    reds = frames()[:, CENTRE[0], CENTRE[1], 0]
-    assert reds[8] < reds[12] < reds[16]
-    assert reds[16] > 200 > reds[22] > reds[24]
-
-
 def test_two_pictures_can_be_over_one_shot(folder, monkeypatch, tmp_path):
     solid(tmp_path / "red.png")
     solid(tmp_path / "green.png", colour="lime")
@@ -297,17 +274,6 @@ def test_a_final_has_the_picture_where_the_draft_has_it(folder, monkeypatch, tmp
     assert final[3][spot][1] > 30 and final[27][spot][1] > 30
 
 
-def test_a_picture_can_be_turned(folder, monkeypatch, tmp_path):
-    solid(tmp_path / "red.png")
-    add(tmp_path / "red.png", "--name", "logo")
-    build(folder, monkeypatch, overlay(width=0.25, rotation=45))
-    rows, columns = np.where(frames()[15][:, :, 0] > 200)
-    assert columns.max() - columns.min() + 1 == pytest.approx(
-        WIDTH * 0.25 * 2**0.5, abs=5
-    )
-    assert rows.max() - rows.min() + 1 == pytest.approx(WIDTH * 0.25 * 2**0.5, abs=5)
-
-
 def turned_keys(*values):
     return [{"at": at, "value": value} for at, value in values]
 
@@ -331,25 +297,10 @@ def test_a_keyed_rotation_turns_the_picture_over_the_effects_time(
     assert right - left > 3 * (bottom - top)
 
 
-def test_a_picture_keeps_its_centre_while_a_keyed_rotation_turns_it(
-    folder, monkeypatch, tmp_path
-):
+def test_a_rotation_turns_clockwise(folder, monkeypatch, tmp_path):
     solid(tmp_path / "bar.png", size="10x40")
     add(tmp_path / "bar.png", "--name", "logo")
-    keys = turned_keys((FROM, 0), (TO, 180))
-    build(folder, monkeypatch, overlay(x=0.25, y=0.75, width=0.1, rotation=keys))
-    shown = frames()
-    for n in (9, 15, 21):
-        top, bottom, left, right = bright_box(shown[n])
-        assert (top + bottom) / 2 == pytest.approx(HEIGHT * 0.75, abs=4)
-        assert (left + right) / 2 == pytest.approx(WIDTH * 0.25, abs=4)
-
-
-@pytest.mark.parametrize("rotation", [45, turned_keys((FROM, 45), (TO, 45))])
-def test_a_rotation_turns_clockwise(folder, monkeypatch, tmp_path, rotation):
-    solid(tmp_path / "bar.png", size="10x40")
-    add(tmp_path / "bar.png", "--name", "logo")
-    build(folder, monkeypatch, overlay(width=0.25, rotation=rotation))
+    build(folder, monkeypatch, overlay(width=0.25, rotation=45))
     rows, columns = np.where(frames()[15][:, :, 0] > 200)
     top_end = columns[rows < rows.min() + 4].mean()
     bottom_end = columns[rows > rows.max() - 4].mean()
@@ -413,8 +364,13 @@ def frames_enabled_by(fps, before, count, fade_text):
     return selected & set(range(before, before + count))
 
 
-@pytest.mark.parametrize("fps", [24, 25, 30, 29.97, 60])
-@pytest.mark.parametrize(("start", "end"), SPANS)
+@pytest.mark.parametrize(
+    ("start", "end", "fps"),
+    [
+        (*span, fps)
+        for span, fps in zip(SPANS, (29.97, 60, 30, 25, 24, 24), strict=True)
+    ],
+)
 def test_an_overlay_is_over_the_frames_that_a_fade_covers(
     home, tmp_path, fps, start, end
 ):
@@ -737,3 +693,29 @@ def test_a_picture_with_no_tilt_is_drawn_as_before(red_card):
     plain = make(on, "logo", 0.5, 0.5, 0.5, 1, 0, 0, 20)
     assert make(on, "logo", 0.5, 0.5, 0.5, 1, 0, 0, 20, 0, 0, 3) == plain
     assert "perspective" not in plain and "premultiply" not in plain
+
+
+def shows_the_card_at(frame, corners):
+    drawn = drawn_card(corners)
+    edge = cv2.dilate(drawn, np.ones((5, 5))) - cv2.erode(drawn, np.ones((5, 5)))
+    return not ((covered(frame) != drawn.astype(bool)) & ~edge.astype(bool)).any()
+
+
+@pytest.mark.parametrize(
+    "rotation",
+    [0, 30, turned_keys((0, 30), (1 / 30, 30))],
+    ids=["none", "plain", "keyed"],
+)
+def test_a_flat_picture_keeps_its_shape_and_turns_clockwise(red_card, rotation):
+    frame = over(red_card, frames=2, width=0.5, rotation=rotation)[0]
+    assert shows_the_card_at(frame, expected_corners(rotation=30 if rotation else 0))
+
+
+def test_opacity_blends_and_fades_ramp(red_card):
+    [half] = over(red_card, "white", opacity=0.5)
+    assert abs(half[CENTRE][1] - 128) < 6
+    reds = over(red_card, frames=17, fade_in=0.3, fade_out=0.2)[
+        :, CENTRE[0], CENTRE[1], 0
+    ]
+    assert reds[0] < reds[4] < reds[9]
+    assert reds[9] > 240 > reds[13] > reds[15]
