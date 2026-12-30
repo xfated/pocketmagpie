@@ -19,20 +19,22 @@ from helpers import (
 )
 from typer.testing import CliRunner
 
-from pocketmagpie import edit, render, song_stems
+from pocketmagpie import edit, render, song_stems, tools
 from pocketmagpie.analyse import Scores, Shot, Shots, load_shots
 from pocketmagpie.assemble import Clip, load_revision
 from pocketmagpie.cli import app
+from pocketmagpie.engines import stems_torch
 from pocketmagpie.keys import Key
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
 from pocketmagpie.scan import library as scanned
 from pocketmagpie.scan import scan
-from pocketmagpie.sound import Placed, library, loudness, mix
+from pocketmagpie.sound import Placed, clip_voices, library, loudness, mix
 from pocketmagpie.sound.tracks import probe_sound
 from pocketmagpie.state import UserError, file_hash, fingerprint, open_folder
 from pocketmagpie.tools import run_tool
+from tests.test_clip_voices import SpeechByLevel
 
 RATE = 8000
 
@@ -902,6 +904,23 @@ def test_the_song_is_ducked_while_a_sound_leads_its_picture(folder, home, monkey
     assert song_in_the_lead(sound_before=0.4) < 0.5 * song_in_the_lead()
 
 
+def splitter_that_hears_no_voice_to_take_out_and_only_voice_to_keep(monkeypatch):
+    for model in ["kim", "deepfilter"]:
+        path = song_stems.weights()[model]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+
+    def split(command, **_):
+        def load(model, weights):
+            share = {"kim": 0, "deepfilter": 1}[model]
+            return lambda sound: {"voice": sound * share}
+
+        stems_torch.split(Path(command[-1]), load)
+
+    monkeypatch.setattr(tools, "run_program", split)
+    monkeypatch.setattr(clip_voices, "chosen_classifier", SpeechByLevel)
+
+
 BEEP_AT_2_SECONDS = "if(between(t,2,2.1),sin(2*PI*1000*t),0)"
 
 
@@ -928,7 +947,7 @@ def heard_alone(folder, reel_span=(2, None), **facts):
     raw = run_tool(
         "ffmpeg",
         *voice.inputs,
-        *("-filter_complex", f"[0:a]{','.join(voice.chain)}[out]"),
+        *("-filter_complex", f"[0:a]{','.join([*voice.chain, mix.STEREO])}[out]"),
         *("-map", "[out]", "-ac", "1", "-ar", str(RATE), "-f", "f32le"),
     )
     return np.frombuffer(raw, np.float32).astype(np.float64), warnings
@@ -944,8 +963,9 @@ def heard_centre(samples):
     [(1, False, 2.55), (0.5, False, 3.1), (1, True, 2.75), (0.5, True, 3.5)],
 )
 def test_a_sound_stays_in_sync_with_its_picture(
-    tmp_path, speed, reverse, beep_in_the_reel
+    tmp_path, home, monkeypatch, speed, reverse, beep_in_the_reel
 ):
+    splitter_that_hears_no_voice_to_take_out_and_only_voice_to_keep(monkeypatch)
     footage_with_sound(tmp_path, BEEP_AT_2_SECONDS)
     facts = {"speed": speed, "reverse": reverse}
     plain, _ = heard_alone(tmp_path, **facts)
@@ -954,6 +974,13 @@ def test_a_sound_stays_in_sync_with_its_picture(
     assert heard_centre(plain) == pytest.approx(beep_in_the_reel, abs=0.02)
     assert heard_centre(wider) == pytest.approx(heard_centre(plain), abs=0.005)
     assert len(wider) - len(plain) == pytest.approx(0.6 * RATE, abs=0.02 * RATE)
+    for voices in ["out", "only"]:
+        split, _ = heard_alone(
+            tmp_path, sound_before=0.4, sound_after=0.6, voices=voices, **facts
+        )
+        assert len(split) == len(wider)
+        assert heard_centre(split) == pytest.approx(heard_centre(wider), abs=0.005)
+        assert np.sum(split**2) == pytest.approx(np.sum(wider**2), rel=0.05)
 
 
 @pytest.mark.parametrize(
