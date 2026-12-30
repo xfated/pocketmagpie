@@ -79,8 +79,8 @@ quiet? That change is your film. Say it in one sentence. A story laid over the c
   shots, uneven and living like real light, and never lie over the frame as one flat veil. They open onto a picture that reads at once. At every join they would mean nothing, and a poor neighbour is better changed than hidden.
 - **Words**, if the user or the brief allows them, are few. They name this trip or day as these people would, in letters that belong to the picture, and never the kind of
   film it is. They come while something moves behind them, and are gone before the film gets going.
-- **The end.** Choose it first, because all leads there: often simpler, emptier or quieter than what came before, one small person or one last light. Don't spend such a picture early. It comes to rest: the frame is level and still or settles, and what it is about is still well inside at the
-  last frame. A person stays longer in the mind than a thing, and so does a trace of them, when the film has led there. It stays longer than the others and a little past the last
+- **The end.** Choose it first, because all leads there: often simpler, emptier or quieter than what came before, one small person or one last light. Don't spend such a picture early. The last shot comes to rest: the frame is level, and still or
+  settling, and its subject is well inside it to the last frame. A person stays longer in the mind than a thing, and so does a trace of them, when the film has led there. It stays longer than the others and a little past the last
   strong sound, so that people can let go. A fade of only a few frames feels switched off: let picture and sound sink together, slowly.
 
 ## 5. One look
@@ -88,7 +88,7 @@ quiet? That change is your film. Say it in one sentence. A story laid over the c
 One look over all of it makes a film of clips from many places. Say what it is: how dark, how warm, how strong the colours, which one or two colours lead, and which shots are
 furthest from it. Look for a stretch that belongs to another film, often the bright middle of the day between a dark opening and a golden end: hard blue, vivid grass and crisp ground say
 "phone" at once. Calm its colours and its contrast towards the strongest part, or choose shade, haze and wide simple ground there. Deep, real blacks give weight, and grey ones look like haze, though mist is meant to be pale. The dark belongs around the one thing to find, not over
-it: an outline needs something lighter behind it, and any other figure light of its own. A picture filmed dark seldom needs to be darker. Highlights are soft, and skin and
+it: an outline needs something lighter behind it, and any other figure needs light falling on it. A picture filmed dark seldom needs to be darker. Highlights are soft, and skin and
 whites stay natural: once whites look dyed or shadows muddy, people see the filter. Low sun and outlines have to be filmed. Flat midday light that is only made darker or orange looks dull and false.
 Unite the shots, and let the light that was there still be seen to change. When the brief names no shape, take the one in which most clips were filmed: a wide cut of an upright clip loses feet and sky.
 
