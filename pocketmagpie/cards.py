@@ -108,6 +108,7 @@ def scene_cards(
                 "id": clip["id"],
                 "clip": clip["clip"],
                 "kind": clip["kind"],
+                "shape": clip["shape"],
                 **_words(clip, file_name),
                 "file": file_name,
                 "taken": file.taken.isoformat() if file.taken else None,

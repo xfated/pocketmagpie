@@ -68,6 +68,7 @@ def test_a_scene_says_its_name_who_described_it_and_whether_it_is_ticked(
     assert (first["name"], first["described_by"]) == ("A street at Mt. Fuji", "claude")
     assert (second["name"], second["described_by"]) == ("A car passes", None)
     assert first["kind"] == "video"
+    assert first["shape"] == pytest.approx(16 / 9, 0.01)
     assert (second["ticked"], second["good"], second["tags"]) == (True, True, ["car"])
     assert third["name"] == third["file"] == "c.mp4"
     assert (third["kind"], third["by"], third["changed"]) == (

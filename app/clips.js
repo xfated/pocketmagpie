@@ -37,7 +37,12 @@ function sceneOf(id) {
 }
 
 const clipsComing = () => status && clipsAreComing(status);
-const sheet = sceneSheet({ sceneOf, clipsComing });
+const clipCounts = () => status.project.clips;
+const watchForNews = () => {
+  const before = asked;
+  return () => applied > before;
+};
+const sheet = sceneSheet({ sceneOf, clipsComing, clipCounts, watchForNews });
 
 async function addClips() {
   if (!(await post("/api/clips/show"))) return;

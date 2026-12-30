@@ -1,4 +1,4 @@
-import { $, ask, button, change, count, draw, el, plainReason, post, refreshNow, say, whileBusy } from "./common.js";
+import { $, answerOf, ask, button, change, count, draw, el, inShownPlace, plainReason, post, refreshNow, say, whileBusy } from "./common.js";
 import { openTalk } from "./talk.js";
 
 export const JOBS = {
@@ -29,10 +29,11 @@ function forThePage(warning) {
   return `${clips} clips don’t say how their colours were recorded. They’re treated as normal.`;
 }
 
-export async function prepare() {
+export async function prepare({ quietly = () => false } = {}) {
   preparing++;
-  const done = await post("/api/prepare");
+  const { result: done, error } = await answerOf("/api/prepare", inShownPlace({}));
   preparing--;
+  if (error && !quietly()) say(error, true);
   if (done) warnings = (done.warnings ?? []).map(forThePage);
   refreshNow();
   return done;
@@ -99,7 +100,7 @@ const triedKey = (folder) => `prepared:${folder}`;
 const clipsReady = ({ ready, total }) => `${ready}/${total}`;
 
 async function prepareOnce(folder) {
-  await prepare();
+  await prepare({ quietly: () => $("sheet").open });
   const found = await ask("/api/status");
   if (found) sessionStorage.setItem(triedKey(folder), clipsReady(found.project.clips));
 }

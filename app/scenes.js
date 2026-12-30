@@ -11,6 +11,7 @@ let data = null;
 let status = null;
 let asked = 0;
 let applied = 0;
+let statusAt = 0;
 let view = null;
 let shown = "all";
 let finding = false;
@@ -23,11 +24,14 @@ export async function refresh() {
   const mine = ++asked;
   const found = await readScenes();
   if (!found) return false;
-  if (!found.scenes.length || found.scenes.some((scene) => !scene.proxy)) {
-    status = await ask("/api/status");
-  }
+  const unready = !found.scenes.length || found.scenes.some((scene) => !scene.proxy);
+  const newStatus = unready && (await ask("/api/status"));
   if (mine < applied) return true;
   applied = mine;
+  if (newStatus) {
+    status = newStatus;
+    statusAt = mine;
+  }
   data = found.error && !found.scenes.length && data ? { ...data, error: found.error } : found;
   for (const [id, wanted] of pending) if (wanted.after !== null && mine > wanted.after) pending.delete(id);
   render();
@@ -37,7 +41,12 @@ export async function refresh() {
 const scenes = () => data.scenes.map((scene) => ({ ...scene, ...pending.get(scene.id)?.shown }));
 const sceneOf = (id) => scenes().find((scene) => scene.id === id);
 const clipsComing = () => status && clipsAreComing(status);
-const sheet = sceneSheet({ sceneOf, choose, clipsComing });
+const clipCounts = () => status?.project.clips ?? { ready: 0, total: 0 };
+const watchForNews = () => {
+  const before = asked;
+  return () => statusAt > before;
+};
+const sheet = sceneSheet({ sceneOf, choose, clipsComing, clipCounts, watchForNews });
 
 function choose(chosen, ticked, part) {
   const changing = chosen.filter((scene) => part || scene.ticked !== ticked);
