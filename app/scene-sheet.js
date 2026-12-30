@@ -32,16 +32,16 @@ function remember(kept, id, typed, saved) {
   else kept.set(id, typed);
 }
 
-export function sceneSheet(scenesPage) {
-  ({ sceneOf, choose, clipsComing, clipCounts, watchForNews } = scenesPage);
-  return { open: openScene, refresh };
+export function sceneSheet(page) {
+  return { open: (id) => openScene(id, page), refresh };
 }
 
 const isShown = (made) => made === sheetView && openedSheet() === `scene:${made.id}`;
 
 const refresh = () => sheetView && isShown(sheetView) && updateSheet();
 
-function openScene(id) {
+function openScene(id, page) {
+  ({ sceneOf, choose, clipsComing, clipCounts, watchForNews } = page);
   const scene = sceneOf(id);
   sheetView = buildSheet(scene);
   openSheet(`scene:${id}`, scene.name, id, () => sheetView.nodes);
@@ -72,8 +72,39 @@ function playerOf(scene) {
 }
 
 function buildSheet(first) {
+  const made = { id: first.id, dragging: null, ...playerOf(first) };
+  made.unready = unreadyOf(made);
+  made.nodes = choose ? choosingNodes(made, first) : lookingNodes(made, first.about);
+  return made;
+}
+
+function unreadyOf(made) {
+  const { id } = made;
+  made.unreadyText = el("p", { className: "soft", role: "status", tabIndex: -1 });
+  made.soFar = el("p", { className: "soft" });
+  made.getReady = button("plain", "", async () => {
+    made.refused = false;
+    made.hasNews = () => false;
+    const done = prepare({ quietly: () => isShown(made) });
+    updateSheet();
+    made.unreadyText.focus({ preventScroll: true });
+    const worked = await done;
+    made.hasNews = watchForNews();
+    made.refused = !worked;
+    refresh();
+  });
+  made.askClaude = button("plain", "Ask Claude", () => {
+    closeSheet();
+    openTalk(`Getting ${sceneOf(id).clip} ready didn’t work. Can you fix it?`);
+  });
+  made.answers = el("div", { className: "row" }, made.getReady, made.askClaude);
+  return el("div", { className: "unready" }, made.unreadyText, made.soFar, made.answers);
+}
+
+const lookingNodes = (made, about) => [made.video ?? made.picture, made.unready, el("p", { className: "soft" }, about)];
+
+function choosingNodes(made, first) {
   const { id, length } = first;
-  const made = { id, dragging: null, ...playerOf(first) };
   made.ticked = el("input", { type: "checkbox", id: "sheet-in", onchange: () => choose([sceneOf(id)], made.ticked.checked) });
   made.good = button("chip", "★ Good moment", () => {
     const { clip, good } = sceneOf(id);
@@ -107,31 +138,9 @@ function buildSheet(first) {
     unsaved.tag.delete(id);
   };
   made.saw = el("div", { className: "more" });
-  made.unreadyText = el("p", { className: "soft", role: "status", tabIndex: -1 });
-  made.soFar = el("p", { className: "soft" });
-  made.getReady = button("plain", "", async () => {
-    made.refused = false;
-    made.hasNews = () => false;
-    const done = prepare({ quietly: () => isShown(made) });
-    updateSheet();
-    made.unreadyText.focus({ preventScroll: true });
-    const worked = await done;
-    made.hasNews = watchForNews();
-    made.refused = !worked;
-    refresh();
-  });
-  made.askClaude = button("plain", "Ask Claude", () => {
-    closeSheet();
-    openTalk(`Getting ${sceneOf(id).clip} ready didn’t work. Can you fix it?`);
-  });
-  made.answers = el("div", { className: "row" }, made.getReady, made.askClaude);
-  made.unready = el("div", { className: "unready" }, made.unreadyText, made.soFar, made.answers);
-  const belowThePicture = isPhoto(first)
-    ? made.unready
-    : el("div", { className: "stack" }, partPicker(made, length, { sceneOf, choose }), made.unready);
-  made.nodes = [
+  return [
     made.video ?? made.picture,
-    belowThePicture,
+    isPhoto(first) ? made.unready : el("div", { className: "stack" }, partPicker(made, length, { sceneOf, choose }), made.unready),
     el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good),
     made.why,
     el(
@@ -144,14 +153,20 @@ function buildSheet(first) {
     el("div", { className: "row scene-tags" }, made.tags, addTag),
     el("details", {}, el("summary", {}, "What Claude saw"), made.saw),
   ];
-  return made;
 }
 
 function updateSheet() {
   const scene = sceneOf(sheetView.id);
   if (!scene) return closeSheet();
-  const made = sheetView;
   $("sheet").querySelector("h2").textContent = scene.name;
+  if (choose) updateChoices(sheetView, scene);
+  updatePicture(scene);
+  showUnready(scene);
+  sheetView.showPart?.(scene);
+  if (choose) renderSaw(scene);
+}
+
+function updateChoices(made, scene) {
   made.ticked.checked = scene.ticked;
   made.good.ariaPressed = String(scene.good);
   made.why.textContent = scene.why ?? "";
@@ -163,10 +178,6 @@ function updateSheet() {
   made.save.disabled = made.words.value.trim() === description.trim();
   made.claudes.hidden = scene.described_by !== "you";
   renderSheetTags(scene);
-  updatePicture(scene);
-  showUnready(scene);
-  made.showPart?.(scene);
-  renderSaw(scene);
 }
 
 function updatePicture(scene) {
@@ -194,7 +205,7 @@ function showUnready(scene) {
   }
   made.waited ||= waiting;
   made.unready.closest(".stack")?.classList.toggle("waiting", waiting);
-  made.unready.hidden = !waiting && !(photo && made.waited);
+  made.unready.hidden = !waiting && !(made.waited && (photo || !choose));
   made.unready.style.visibility = waiting ? "" : "hidden";
   if (!waiting) return;
   const coming = clipsComing();

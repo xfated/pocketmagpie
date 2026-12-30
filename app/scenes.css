@@ -41,7 +41,7 @@
 #scenes .on .tick { top: 12px; left: 12px; min-width: 0; height: 36px; padding: 0 11px 0 4px; border-radius: 11px; background: var(--pop); color: var(--on-pop); font-size: 15px; font-weight: 650; }
 #scenes .on .tick input { border-color: transparent; }
 #scenes .tick::before { content: ""; position: absolute; inset: -6px; }
-#scenes .empty { display: grid; gap: 12px; justify-items: start; }
+#scenes .empty, #clips .empty { display: grid; gap: 12px; justify-items: start; }
 
 #sheet .big { justify-self: center; width: min(100%, calc(46vh * var(--ratio, 16 / 9))); max-height: 46vh; aspect-ratio: var(--ratio, 16 / 9); border-radius: 20px; object-fit: contain; background: var(--ink); }
 #sheet .yes { margin-right: auto; font-weight: 700; }
@@ -56,11 +56,12 @@
 #sheet .stack > * { grid-area: 1 / 1; }
 #sheet .stack.waiting .part { visibility: hidden; }
 /* Chrome draws its own grey frame around an image without a src; content replaces it. */
-#sheet img.big:not([src]), #scenes .see img:not([src]) { content: linear-gradient(transparent, transparent); }
+#sheet img.big:not([src]), #scenes .see img:not([src]), #clips .see img:not([src]) { content: linear-gradient(transparent, transparent); }
 #sheet img.big:not([src]) { background: none; border: 2px dashed var(--line); }
 #sheet .unready { display: grid; gap: 8px; justify-items: start; align-content: start; padding: 0 10px; }
 /* The tallest of a waiting photo's messages, measured at 390 and 1280 px, so that nothing below moves between them. */
 #sheet .more > .unready { min-height: 85px; }
+#sheet .unready:has(+ p) { padding: 0; }
 #sheet .trim { position: relative; height: 56px; border-radius: 14px; background: var(--line); touch-action: none; cursor: ew-resize; user-select: none; -webkit-user-select: none; }
 #sheet .trim i { position: absolute; inset-block: 0; border-radius: 12px; background: var(--pop); }
 #sheet .trim.off i { background: var(--soft); opacity: .45; }

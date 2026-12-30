@@ -1,5 +1,6 @@
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from pocketmagpie import tags
@@ -68,7 +69,7 @@ def _model_words(watched: list[dict[str, Any]]) -> str | None:
     )
 
 
-def _words(clip: dict[str, Any]) -> dict[str, Any]:
+def _words(clip: dict[str, Any], file_name: str) -> dict[str, Any]:
     note = clip["note"]
     owner = note["text"] if note and note["actor"] in OWNER_ACTORS else None
     claude = note["text"] if note and not owner else None
@@ -84,7 +85,7 @@ def _words(clip: dict[str, Any]) -> dict[str, Any]:
     )
     name = owner or moment or claude or model
     return {
-        "name": short_name(name) if name else clip["clip"],
+        "name": short_name(name) if name else file_name,
         "described_by": described[0],
         "description": described[1],
     }
@@ -94,23 +95,26 @@ def scene_cards(
     folder: Folder, facts: list[dict[str, Any]], read: Reading
 ) -> list[dict[str, Any]]:
     rows = pick_rows(folder, read)
-    taken = {file.id: file.taken for file in library(folder).files}
-    days = sorted({at.date() for clip in facts if (at := taken[clip["id"]])})
+    files = {file.id: file for file in library(folder).files}
+    days = sorted({at.date() for clip in facts if (at := files[clip["id"]].taken)})
     tagged = read(lambda: tags.tagged_clips(folder), [])
     found_tags = {each.clip: [tag.tag for tag in each.tags] for each in tagged}
     cards = []
     for clip in facts:
-        at = taken[clip["id"]]
+        file = files[clip["id"]]
+        file_name = Path(file.path).name
         cards.append(
             {
                 "id": clip["id"],
                 "clip": clip["clip"],
                 "kind": clip["kind"],
                 "shape": clip["shape"],
-                **_words(clip),
+                **_words(clip, file_name),
+                "file": file_name,
+                "taken": file.taken.isoformat() if file.taken else None,
                 "length": clip["length"],
                 "proxy": clip["proxy"],
-                "day": days.index(at.date()) + 1 if at else None,
+                "day": days.index(file.taken.date()) + 1 if file.taken else None,
                 **rows[clip["id"]].model_dump(mode="json", exclude={"clip"}),
                 "tags": found_tags.get(clip["clip"], []),
                 "moments": clip["moments"],

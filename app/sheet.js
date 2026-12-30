@@ -4,6 +4,9 @@ const sheet = $("sheet");
 let shown = null;
 let pressedOutside = false;
 let opener = "";
+let openedAt = 0;
+
+const SECOND_CLICK_MILLISECONDS = 600;
 
 export function openSheet(name, title, data, make) {
   if (!sheet.open) opener = document.activeElement?.id;
@@ -20,8 +23,17 @@ export function openSheet(name, title, data, make) {
   if (!sheet.open) {
     window.dispatchEvent(new Event("pmag:sheet"));
     sheet.showModal();
+    openedAt = performance.now();
+    keepThePointerOffTheContentForAWhile();
   }
   return changed;
+}
+
+// The second press of a double click would reach the part bar or the browser's own video buttons, which act before any click.
+function keepThePointerOffTheContentForAWhile() {
+  const { style } = sheet.querySelector(".more");
+  style.pointerEvents = "none";
+  setTimeout(() => (style.pointerEvents = ""), SECOND_CLICK_MILLISECONDS);
 }
 
 export const closeSheet = () => sheet.close();
@@ -32,6 +44,14 @@ const isOutside = ({ target, clientX, clientY }) => {
   return target === sheet && (clientX < left || clientX > right || clientY < top || clientY > bottom);
 };
 
+function ignoreTheRestOfTheDoubleClick(event) {
+  if (event.detail < 2 || performance.now() - openedAt > SECOND_CLICK_MILLISECONDS) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}
+
+sheet.addEventListener("click", ignoreTheRestOfTheDoubleClick, true);
+sheet.addEventListener("mousedown", ignoreTheRestOfTheDoubleClick, true);
 sheet.addEventListener("pointerdown", (event) => (pressedOutside = isOutside(event)));
 sheet.addEventListener("click", (event) => pressedOutside && isOutside(event) && closeSheet());
 function forgetWhatTheSheetSaid() {

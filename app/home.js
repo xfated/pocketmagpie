@@ -1,14 +1,15 @@
 import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
 import { changesWaiting, readScenes } from "./changes.js";
-import { NO_CLIPS, notReady, prepare } from "./notices.js";
+import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
 import { openSheet } from "./sheet.js";
-import { stillAddress } from "./still.js";
+import { stillAddress, stillOf } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
 import { openWorkflows } from "./workflows.js";
 
 const SCENES_EVERY = 5;
 const NARROW_PIXELS = 700;
 const WORDS_SHOWN = 160;
+const HALF_A_STOP_PIXELS = 36;
 
 let view = null;
 let scenes = null;
@@ -70,12 +71,13 @@ function sinceTheDraft() {
 function happening(status, pitches, videos) {
   const { clips, ours } = status.project;
   const toScenes = ["See your scenes", () => (location.hash = "#scenes")];
+  const toClips = ["See your clips", () => (location.hash = "#clips")];
   if (status.steps.scan.status === "missing" || clips.working || (ours && clips.ready < clips.total)) {
     return {
       title: "Getting your clips ready",
-      text: clips.total ? `${clips.ready} of ${clips.total} ready. It carries on if you look around.` : "Looking through your folder.",
+      text: clips.total ? progressWords(clips) : "Looking through your folder.",
       progress: clips.total ? [clips.ready, clips.total] : null,
-      buttons: clips.total ? [toScenes, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
+      buttons: clips.total ? [toClips, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
     };
   }
   if (talkIsWorking() || status.claude) {
@@ -89,12 +91,18 @@ function happening(status, pitches, videos) {
   if (!clips.total) return NO_CLIPS;
   const next = nextStep(pitches, videos);
   const unready = clips.total - clips.ready;
-  const getTheRest = ["Get the rest ready", prepare];
+  const getTheRest = [
+    "Get the rest ready",
+    (event) => {
+      view.hello.focus({ preventScroll: true });
+      getReady(event);
+    },
+  ];
   if (unready && !next) {
     return {
       title: "Some clips aren’t ready",
       text: `${clips.ready} of ${clips.total} are ready.`,
-      buttons: [getTheRest, [...toScenes, "plain"]],
+      buttons: [getTheRest, [...toClips, "plain"]],
     };
   }
   if (unready) return { ...next, aside: [notReady(unready), ...getTheRest] };
@@ -129,7 +137,7 @@ function nextStep(pitches, videos) {
 const shortened = (text) => (text.length > WORDS_SHOWN ? `${text.slice(0, WORDS_SHOWN).trim()}…` : text);
 
 function build() {
-  const hello = el("div", { className: "hello" });
+  const hello = el("div", { className: "hello", tabIndex: -1 });
   const planet = el("div", { className: "planet" });
   const trips = button("plain", "Your trips", showTrips, { id: "home-trips" });
   const another = button("plain", "Make another video", openWorkflows, { id: "home-another" });
@@ -169,21 +177,22 @@ async function choose() {
   }
 }
 
-const goodStills = () =>
-  (scenes?.scenes ?? [])
-    .filter((scene) => scene.proxy)
-    .sort((one, two) => two.good - one.good || two.ticked - one.ticked)
-    .map(stillAddress);
+const goodScenes = () =>
+  (scenes?.scenes ?? []).filter((scene) => scene.proxy).sort((one, two) => two.good - one.good || two.ticked - one.ticked);
 
 function stopsFor(draft, final) {
-  const [first, second = first] = goodStills();
+  const [first, second = first] = goodScenes();
   const poster = (video) => video && posterOf(video.name);
   const watch = draft ? `Draft ${draftNumber()}` : "Watch";
+  const withPicture = (scenes?.scenes ?? []).filter((scene) => scene.kind === "video" || scene.proxy);
+  const unlike = (...others) => withPicture.find((scene) => others.every((other) => scene.id !== other?.id));
+  const clip = unlike(first, second) ?? unlike(first) ?? withPicture[0];
   return [
-    ["#scenes", "Scenes", first],
+    ["#clips", "Clips", clip && stillOf(clip)],
+    ["#scenes", "Scenes", first && stillAddress(first)],
     ["#watch", watch, poster(draft)],
     ["#finished", "Finished", poster(final)],
-    ["#style", "My style", second],
+    ["#style", "My style", second && stillAddress(second)],
   ];
 }
 
@@ -193,6 +202,18 @@ function placeStops(wanted) {
   view.planet.drawn = key;
   stops = wanted;
   drawPlanet();
+}
+
+const degreesTo = (across, radius) => (Math.asin(Math.min(1, across / radius)) * 180) / Math.PI;
+
+function runIntoEachOther(links) {
+  const drawn = links.map((link) => [...link.children].map((part) => part.getBoundingClientRect()));
+  const touch = (one, two) => one.right > two.left && two.right > one.left && one.bottom > two.top && two.bottom > one.top;
+  return drawn.some((parts, which) =>
+    parts.some(
+      (one) => one.left < 0 || one.right > document.documentElement.clientWidth || drawn[which + 1]?.some((two) => touch(one, two)),
+    ),
+  );
 }
 
 function drawPlanet() {
@@ -230,7 +251,8 @@ function drawPlanet() {
     road("#f4d9a0", small ? 26 : 36),
     road("#fffaf0", 4, { "stroke-dasharray": "2 16" }),
   );
-  const spots = small ? [-21, -7.5, 7.5, 21] : [-24, -8, 8, 24];
+  const widest = small ? Math.min(22, degreesTo(middle - HALF_A_STOP_PIXELS, radius - 40)) : 26;
+  const spots = [-widest, -widest / 2, 0, widest / 2, widest];
   const focused = box.contains(document.activeElement) && document.activeElement.hash;
   const links = stops.map(([hash, text, picture], which) => {
     const circle = el("i", {}, picture ? el("img", { src: picture, alt: "" }) : icon("mark"));
@@ -241,7 +263,9 @@ function drawPlanet() {
     link.style.top = `${y}px`;
     return link;
   });
+  box.classList.remove("crowded");
   box.replaceChildren(land, ...links);
+  box.classList.toggle("crowded", runIntoEachOther(links));
   if (focused) links.find((link) => link.hash === focused)?.focus({ preventScroll: true });
 }
 

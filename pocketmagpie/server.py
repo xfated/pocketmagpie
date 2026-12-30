@@ -106,7 +106,14 @@ from pocketmagpie.reference import (
     references_folder,
 )
 from pocketmagpie.render import Made, render, rendered
-from pocketmagpie.scan import File, Video, library, scan, scan_step
+from pocketmagpie.scan import (
+    File,
+    Video,
+    files_without_a_clip,
+    library,
+    scan,
+    scan_step,
+)
 from pocketmagpie.song import (
     analyse_song,
     load_song,
@@ -427,6 +434,9 @@ def _status(request: Request) -> Response:
         "ours": folder.analysis in _stops,
         "videos": [video.model_dump(mode="json") for video in videos],
         "cut": cut and _cut(folder, *cut),
+        "unusable": files_without_a_clip(folder)
+        if found.steps["scan"].status == "ready"
+        else [],
     }
     return JSONResponse(
         {

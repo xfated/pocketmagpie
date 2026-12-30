@@ -225,6 +225,12 @@ This uses your own Claude Code, so sign in to it once first. If Claude is open i
 it answers there. To move the conversation to the page instead, press **Bring Claude here**: Claude
 then stops in Terminal.
 
+### Clips: everything in your folder
+
+Every video and photo in your folder, by the day it was filmed and under its own file name, with
+what is still getting ready and which files can't be used. Press one to play it. **Add clips** opens
+the folder, and **Look for new clips** then finds what you put there.
+
 ### Scenes: choose what goes in
 
 Every scene of your trip, grouped by what is in it. A tick means that it is in the video, and a ★
@@ -440,7 +446,7 @@ pmag app
 ```
 
 The app opens in Chrome on your project. Go to **Watch** to play the draft, step through it shot by
-shot, and see why each shot was chosen. **Scenes** shows all your clips.
+shot, and see why each shot was chosen. **Clips** shows everything in your folder.
 
 **3. Change what you don't like.** For example:
 

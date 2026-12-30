@@ -4,7 +4,6 @@ import { showStill, stillOf } from "./still.js";
 
 const NARROWEST_TILE_PIXELS = 172;
 const FEWEST_COLUMNS = 2;
-const UNTAGGED = "The rest";
 
 const foldKey = () => `folded:${shownFolder()}`;
 
@@ -16,29 +15,40 @@ function savedFolds() {
   }
 }
 
-const mostShared = (counts) => (scene) =>
-  scene.tags.reduce((best, tag) => (counts.get(tag) > counts.get(best) ? tag : best), scene.tags[0]) ?? UNTAGGED;
+const mostShared = (counts, untagged) => (scene) =>
+  scene.tags.reduce((best, tag) => (counts.get(tag) > counts.get(best) ? tag : best), scene.tags[0]) ?? untagged;
 
 const dayOf = (scene) => (scene.day ? `Day ${scene.day}` : "No date");
 const dayNumber = (name) => Number(name.slice("Day ".length)) || Infinity;
 
-function ordered(names, byDay) {
+function ordered(names, byDay, untagged) {
   const sizes = new Map();
   for (const name of names) sizes.set(name, (sizes.get(name) ?? 0) + 1);
   return [...sizes.keys()].sort((one, two) => {
     if (byDay) return dayNumber(one) - dayNumber(two);
-    return (one === UNTAGGED) - (two === UNTAGGED) || sizes.get(two) - sizes.get(one) || one.localeCompare(two);
+    return (one === untagged) - (two === untagged) || sizes.get(two) - sizes.get(one) || one.localeCompare(two);
   });
 }
 
-function arrange(parent, wanted) {
+export function mostAreUpright(pictures) {
+  const loaded = pictures.filter((picture) => picture.naturalWidth);
+  const upright = loaded.filter((picture) => picture.naturalHeight > picture.naturalWidth);
+  return upright.length * 2 > loaded.length;
+}
+
+export function keepingFocus(parent, move) {
   const focused = document.activeElement;
-  wanted.forEach((node, at) => {
-    if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] ?? null);
-  });
-  while (parent.children.length > wanted.length) parent.lastChild.remove();
+  move();
   if (focused !== document.activeElement && parent.contains(focused)) focused.focus({ preventScroll: true });
 }
+
+export const arrange = (parent, wanted) =>
+  keepingFocus(parent, () => {
+    wanted.forEach((node, at) => {
+      if (parent.children[at] !== node) parent.insertBefore(node, parent.children[at] ?? null);
+    });
+    while (parent.children.length > wanted.length) parent.lastChild.remove();
+  });
 
 export function sceneGroups({ choose, sceneOf, open, changed }) {
   const list = el("div", { className: "groups" });
@@ -69,9 +79,7 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
   list.addEventListener("load", shapeTiles, true);
 
   function shapeTiles() {
-    const loaded = [...tiles.values()].map(({ picture }) => picture).filter((picture) => picture.naturalWidth);
-    const upright = loaded.filter((picture) => picture.naturalHeight > picture.naturalWidth);
-    list.classList.toggle("upright", upright.length * 2 > loaded.length);
+    list.classList.toggle("upright", mostAreUpright([...tiles.values()].map(({ picture }) => picture)));
   }
 
   function newGroup(name) {
@@ -152,13 +160,14 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
       fold(names, names.some((name) => !folds().has(name)));
     },
     show(all, matching, byDay) {
-      const groupOf = byDay ? dayOf : mostShared(tagCounts(all));
+      const untagged = all.some((scene) => scene.tags.length) ? "The rest" : "All clips";
+      const groupOf = byDay ? dayOf : mostShared(tagCounts(all), untagged);
       const found = new Map();
       for (const scene of matching) {
         if (!found.has(groupOf(scene))) found.set(groupOf(scene), []);
         found.get(groupOf(scene)).push(scene);
       }
-      const names = ordered(all.map(groupOf), byDay).filter((name) => found.has(name));
+      const names = ordered(all.map(groupOf), byDay, untagged).filter((name) => found.has(name));
       arrange(list, names.map((name) => updateGroup(name, found.get(name))));
       fillRows();
     },

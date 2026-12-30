@@ -16,25 +16,69 @@ let preparedFor = null;
 let preparing = 0;
 let warnings = [];
 
-// pocketmagpie/colour.py ends a colour warning with a command, and the page never asks for one. Change both together.
-const withoutCommands = (warning) => warning.split(" To correct it: ")[0];
+// pocketmagpie/colour.py words a colour warning for Claude: clip numbers, then a command. The page shows neither. Change both together.
+const NO_COLOUR = "the file doesn't say how its colour was recorded, so it is treated as normal.";
+
+function forThePage(warning) {
+  const [said] = warning.split(" To correct it: ");
+  const [, numbers, problem] = said.match(/^((?:c\d+, )*c\d+): (.*)$/) ?? [];
+  if (!numbers) return said;
+  const clips = numbers.split(", ").length;
+  if (problem !== NO_COLOUR) return `${count(clips, "clip")}: ${problem}`;
+  if (clips === 1) return "1 clip doesn’t say how its colour was recorded. It’s treated as normal.";
+  return `${clips} clips don’t say how their colours were recorded. They’re treated as normal.`;
+}
 
 export async function prepare({ quietly = () => false } = {}) {
   preparing++;
   const { result: done, error } = await answerOf("/api/prepare", inShownPlace({}));
   preparing--;
   if (error && !quietly()) say(error, true);
-  if (done) warnings = (done.warnings ?? []).map(withoutCommands);
+  if (done) warnings = (done.warnings ?? []).map(forThePage);
   refreshNow();
   return done;
 }
+
+export const getReady = ({ target }) => whileBusy([target], prepare);
+
+export const idsOf = (scenes) => new Set(scenes.map((scene) => scene.id));
+export const countNew = (scenes, known) => scenes.filter((scene) => !known.has(scene.id)).length;
+
+export async function lookForNewClips(known) {
+  if (!known) {
+    const before = await ask("/api/scenes");
+    if (!before) return null;
+    known = idsOf(before.scenes);
+  }
+  const done = await prepare();
+  const after = await ask("/api/scenes");
+  if (!after) return null;
+  const found = countNew(after.scenes, known);
+  return done || found ? found : null;
+}
+
+export const foundClips = (found) => (found ? `Found ${count(found, "new clip")}.` : "No new clips in the folder.");
+
+export const sayFound = (found) =>
+  say(found ? `${foundClips(found)} ${found === 1 ? "It’s" : "They’re"} in Clips.` : foundClips(found));
+
+export const LOOKING = "Looking. This can take a few minutes.";
+
+export const lookAndSay = ({ target }, words = LOOKING) =>
+  whileBusy([target], async () => {
+    say(words);
+    const found = await lookForNewClips();
+    if (found !== null) sayFound(found);
+  });
+
+export const progressWords = ({ ready, total }) => `${ready} of ${total} ready. It carries on if you look around.`;
 
 export const NO_CLIPS = {
   title: "No clips yet",
   text: "Put your videos and photos in this trip’s folder, then look again.",
   buttons: [
     ["Open the folder", () => change("/api/clips/show")],
-    ["Look for new clips", prepare, "plain"],
+    ["Look for new clips", lookAndSay, "plain"],
   ],
 };
 
@@ -42,6 +86,14 @@ export const noClips = () => [
   el("h2", {}, NO_CLIPS.title),
   el("p", {}, NO_CLIPS.text),
   el("div", { className: "row" }, ...NO_CLIPS.buttons.map(([text, onclick, kind = "go"]) => button(kind, text, onclick))),
+];
+
+export const isLooking = (status) =>
+  status.steps.scan.status === "missing" || status.project.clips.working || status.project.ours;
+
+export const lookingThroughFolder = () => [
+  el("h2", {}, "Looking through your folder"),
+  el("p", {}, "Your clips are still getting ready. They show up here as soon as they’re found."),
 ];
 
 const triedKey = (folder) => `prepared:${folder}`;

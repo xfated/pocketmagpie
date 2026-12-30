@@ -1,6 +1,6 @@
 import { $, ask, button, change, count, el, icon, post, refreshNow } from "./common.js";
 import { drawChanges, readScenes } from "./changes.js";
-import { clipsAreComing, noClips, notReady } from "./notices.js";
+import { clipsAreComing, isLooking, lookingThroughFolder, noClips, notReady } from "./notices.js";
 import { sceneGroups } from "./scene-groups.js";
 import { sceneSheet } from "./scene-sheet.js";
 import { drawTagChips } from "./scene-tags.js";
@@ -159,7 +159,7 @@ function matches(all) {
     (scene) =>
       (shown === "all" || (shown === "in" ? scene.ticked : scene.good)) &&
       [...picked].every((tag) => scene.tags.includes(tag)) &&
-      (!word || [scene.name, scene.description, ...scene.tags].join(" ").toLowerCase().includes(word)),
+      (!word || [scene.name, scene.clip, scene.file, scene.description, ...scene.tags].join(" ").toLowerCase().includes(word)),
   );
 }
 
@@ -171,8 +171,7 @@ function renderEmpty(all, matching) {
     : notReady(unready);
   view.title.hidden = view.tools.hidden = !all.length;
   if (!all.length) view.tags.hidden = view.findRow.hidden = true;
-  const clips = status?.project.clips;
-  const looking = !all.length && (status?.steps.scan.status === "missing" || clips?.working || status?.project.ours);
+  const looking = !all.length && status && isLooking(status);
   const kind = all.length ? (matching.length ? "" : "nothing") : data.error ? "" : looking ? "looking" : "none";
   view.empty.hidden = !kind;
   if (view.empty.drawn === kind) return;
@@ -189,9 +188,6 @@ function showEverything() {
 
 const EMPTY = {
   nothing: () => [el("p", {}, "No scenes like that."), button("plain", "Show everything", showEverything)],
-  looking: () => [
-    el("h2", {}, "Looking through your folder"),
-    el("p", {}, "Your clips are still getting ready. They show up here as soon as they’re found."),
-  ],
+  looking: lookingThroughFolder,
   none: () => noClips(),
 };

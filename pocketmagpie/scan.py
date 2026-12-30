@@ -115,6 +115,22 @@ def scan(folder: Folder) -> ScanResult:
     return scan_step(folder).run(lambda: _scan(folder))
 
 
+def files_without_a_clip(folder: Folder) -> list[str]:
+    readable = {
+        path
+        for file in library(folder).files
+        if file.video and not file.missing
+        for path in (file.path, *file.copies)
+    }
+    media, links = folder.media_and_links()
+    names = {
+        str(path.relative_to(folder.root))
+        for path in (*media, *links)
+        if path.suffix.lower() not in AUDIO
+    }
+    return sorted(names - readable)
+
+
 def original(folder: Folder, file: File) -> Path:
     path = folder.root / file.path
     if path.is_symlink() or not path.resolve().is_relative_to(folder.root.resolve()):

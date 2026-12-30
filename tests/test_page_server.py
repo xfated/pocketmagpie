@@ -70,7 +70,12 @@ def test_a_scene_says_its_name_who_described_it_and_whether_it_is_ticked(
     assert first["kind"] == "video"
     assert first["shape"] == pytest.approx(16 / 9, 0.01)
     assert (second["ticked"], second["good"], second["tags"]) == (True, True, ["car"])
-    assert (third["name"], third["by"], third["changed"]) == ("c003", "claude", "added")
+    assert third["name"] == third["file"] == "c.mp4"
+    assert (third["kind"], third["by"], third["changed"]) == (
+        "video",
+        "claude",
+        "added",
+    )
     assert (third["why"], third["day"]) == ("the view", None)
     facts = {name: value for name, value in found.items() if name != "scenes"}
     assert facts == {
@@ -81,6 +86,28 @@ def test_a_scene_says_its_name_who_described_it_and_whether_it_is_ticked(
         "next_draft": 1,
         "has_cut": False,
     }
+
+
+def test_status_names_files_that_cannot_be_used(address, empty):
+    def unusable():
+        return got(address, "/api/status")["project"]["unusable"]
+
+    root = empty.root
+    shutil.copy(SYNTHETIC / "landscape.mp4", root / "good.mp4")
+    shutil.copy(SYNTHETIC / "landscape.mp4", root / "copy.mp4")
+    (root / "broken.mp4").write_bytes(b"not a video")
+    (root / "link.mp4").symlink_to(root / "good.mp4")
+    ffmpeg("-f", "lavfi", "-i", "sine=d=1", root / "song.m4a")
+    shutil.copy(root / "song.m4a", root / "no-picture.mp4")
+    assert unusable() == []
+    pmag("scan")
+    assert unusable() == ["broken.mp4", "link.mp4", "no-picture.mp4"]
+    (root / "later.mp4").write_bytes(b"not a video either")
+    assert unusable() == []
+    for name in ("good.mp4", "copy.mp4"):
+        (root / name).write_bytes(b"half a copy")
+    pmag("scan")
+    assert {"good.mp4", "copy.mp4"} <= set(unusable())
 
 
 def test_the_page_ticks_marks_and_undoes(address, folder, monkeypatch):
