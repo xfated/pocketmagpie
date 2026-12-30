@@ -24,7 +24,7 @@ folder = test_transitions.folder
 WIDTH, HEIGHT = 180, 320
 IN_THE_WINDOW_AND_THE_SECOND_SHOT = [13, 16, 21, 26, 30]
 FPS, FRAMES_OF_A_SHOT = 30, 15
-FRAMES_CHECKED_IN_A_SHOT = [4, 6, 8]
+FRAMES_CHECKED_IN_A_SHOT = [4, 6, 8, 11]
 
 
 def build(folder, monkeypatch, shots=({}, {}), effects=(), **more):

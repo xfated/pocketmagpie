@@ -460,13 +460,9 @@ def check_transition_goes_from_one_shot_to_the_next(
             for shot in (shot_before, next_shot)
         ]
         unlike_both = np.minimum(*apart)
-        moves_at_the_middle = tool.make.__name__ not in (
-            WINDOW_FRAMES_FOR_TIMES_IN_SECONDS
-        )
+        times_in_seconds = tool.make.__name__ in WINDOW_FRAMES_FOR_TIMES_IN_SECONDS
         seen = (
-            unlike_both[window_frames // 2]
-            if moves_at_the_middle
-            else unlike_both.max()
+            unlike_both.max() if times_in_seconds else unlike_both[window_frames // 2]
         )
         assert seen > LEVELS_UNLIKE_EITHER_SHOT, "only shows the shots"
 

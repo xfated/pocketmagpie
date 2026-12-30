@@ -21,7 +21,7 @@ EVERY_TEST = (
     "scripts/record_uses.py",
     "scripts/affected_tests.py",
 )
-# Quick tests that read the whole program or go through a whole registry. A new or changed
+# Tests that read the whole program or go through a whole registry. A new or changed
 # entry of one changes what they check, and no recording of an earlier run shows that.
 ALWAYS_RUN = re.compile(
     r"tests/(test_(docs|help|cli|hygiene|security|effect_speed|editor\w*)\.py::"

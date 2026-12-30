@@ -184,7 +184,6 @@ def test_a_shot_that_needs_the_reels_frames_is_drawn_again_when_it_moves(folder,
 
 
 DRAWN_FRAMES = 8
-EDGE = 64
 FIRST_FRAME = 1000
 SPANS_AROUND_THE_FIRST_FRAME = {
     "starts before and runs past": (-30, 60),
@@ -217,8 +216,8 @@ def use_of(name, settings, span):
 
 def chain_of(use, begins_at, cache):
     canvas = effects.Canvas(
-        EDGE,
-        EDGE,
+        checks.EDGE,
+        checks.EDGE,
         FPS,
         use.from_,
         use.to,
