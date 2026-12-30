@@ -155,12 +155,12 @@ BEHIND_AN_OBJECT = json.dumps(
 MOVIE_STRAIGHT_INTO_ZSCALE = re.compile(r"movie=[^,;]+,zscale")
 
 
-def kept_graphs(monkeypatch):
+def graphs_reading_films(monkeypatch):
     graphs = []
     move_long_ones_to_files = render.with_long_filters_in_files
 
     def kept(folder, options):
-        graphs.extend(map(str, options))
+        graphs.extend(each for each in map(str, options) if "movie=" in each)
         return move_long_ones_to_files(folder, options)
 
     monkeypatch.setattr(render, "with_long_filters_in_files", kept)
@@ -170,11 +170,12 @@ def kept_graphs(monkeypatch):
 @pytest.mark.parametrize(
     "shown", [IN_FRONT_OF_THE_SHOT, BEHIND_AN_OBJECT], ids=["in_front", "behind"]
 )
-def test_windows_look_as_they_did_as_films(folder, monkeypatch, tmp_path, shown):
-    graphs = kept_graphs(monkeypatch)
+def test_windows_look_as_films_do_and_no_film_feeds_zscale_directly(
+    folder, monkeypatch, tmp_path, shown
+):
+    graphs = graphs_reading_films(monkeypatch)
     assert_same_windows(folder, shown, monkeypatch, tmp_path)
-    read = [graph for graph in graphs if "movie=" in graph]
-    assert read and not any(MOVIE_STRAIGHT_INTO_ZSCALE.search(graph) for graph in read)
+    assert graphs and not any(map(MOVIE_STRAIGHT_INTO_ZSCALE.search, graphs))
 
 
 def test_a_planted_fault_in_any_window_is_caught(folder, monkeypatch, tmp_path):
