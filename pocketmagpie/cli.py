@@ -2130,7 +2130,9 @@ def build(
     all times stay reel times. A clip's
     `sound` is the level in dB of its own sound, which drafts read from the original
     file. `low_cut` (40 to 300) cuts that sound below that many Hz, for wind, and
-    `clean` (1 to 40) is the dB of noise taken out of it.
+    `clean` (1 to 40) is the dB of noise taken out of it. `voices`, with `sound`, is
+    "out", which takes voices out of it and needs `pmag models fetch stems`, or "only",
+    which keeps only a voice close to the camera and needs `pmag models fetch sounds`.
     A clip's `sound_before` is how long its own sound starts before its picture (a J cut)
     and `sound_after` how long it carries on after the picture (an L cut), in step with the
     picture; `sound_fade_in` and `sound_fade_out` fade it at the ends of what is heard.
@@ -2178,7 +2180,7 @@ def build(
     flicker where `pmag flicker` finds them, off, or the seconds of the clip that each
     picture is the mean of, 0.01 to 0.25.
     An inset is footage over the reel, on its own track: {clip, in, from, to, box,
-    speed, freeze, sound, clean, low_cut, steady, remove_flicker, crops, moves, matte,
+    speed, freeze, sound, clean, low_cut, voices, steady, remove_flicker, crops, moves, matte,
     within, matte_over, window, fill, flash, shadow, paint, outline, blend, grade,
     print, in_shot, made_by}. `made_by` is written by pmag edit join and edit pop on their insets and grid lines, whose
     --replace takes out only the insets that carry it: give it back as printed, and leave
@@ -2247,8 +2249,8 @@ def build(
     torn paper, the higher the more ragged, wholly outside the matte. No line where the
     matte meets the edge of the box. It needs a matte, without soft.
     At most six insets can be on screen at once. An inset's `sound` is a level
-    in dB for its own sound, from the same part of its clip at its speed, with `low_cut`
-    and `clean` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
+    in dB for its own sound, from the same part of its clip at its speed, with `low_cut`,
+    `clean` and `voices` as on a clip. A frozen inset is silent, and `sound` with keyed speed is
     refused. An inset's `matte` is {matte, settings, invert, soft, cells}: it shows only where a
     matte from `pmag transitions` is white, drawn in its box over its own time, so a
     `shape` matte makes an iris, `soft` blurs its edge, as a part of the box's height, and
@@ -4237,9 +4239,9 @@ def _print_clip_grade(folder: Folder, clip: int, count: int, as_json: bool) -> N
 
 @app.command("sound-levels")
 def sound_levels_(as_json: Json = False) -> None:
-    """Measure whether each sound effect of the edit is lost under the rest or far louder than it, without a render.
+    """Measure whether each sound effect of the edit is lost under the rest or far louder than it, and how far the song is under each voice, without a render.
 
-    Each entry has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. A placed sound with voice doesn't count either, but the song is still ducked under it, and a voice is never called loud. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. warnings names the sounds that are left out or cut short. The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
+    Each entry of sounds has number (from 1, as in the sounds of pmag build), sound, at (seconds of the reel), stands_out, louder and problem. The rest is the song with its levels and ducking and the shots' and insets' own sound; other sound effects don't count. A placed sound with voice doesn't count either, but the song is still ducked under it, and a voice is never called loud. stands_out is how many dB the effect is over the rest at the moment and pitch where it is most over it (-60 to 60). louder is its loudest moment minus the usual (median) level of the rest, in dB, null when nothing else is heard. problem is "buried" when stands_out is under `checks.sound_buried`, else "loud" when louder is over `checks.sound_loud`, else null. voices lists what is known to be speech: each placed sound with voice, and each shot with sound whose words pmag captions has heard, but no shot with voices out. Each has sound or shot (the number from 1), at (seconds of the reel), over_song and problem. over_song is how many dB the voice is over the song, as it dips, while words are heard (-60 to 60). problem is "song_near_voice" when that is under `checks.song_near_voice`, else null. The words come from the transcripts of pmag captions, which nothing here makes; insets are never listened to. warnings names the sounds that are left out or cut short, and the shots and insets that nobody looked for words in (not those with voices out). The JSON cuts a long list; to_fix of pmag review-pack is made from all of it. The numbers don't say whether a sound is right for its moment: only ears do.
     """
     found = sound_levels(announced_folder())
     if as_json:
@@ -4255,7 +4257,12 @@ def sound_levels_(as_json: Json = False) -> None:
         )
     for warning in found.warnings:
         say(f"warning: {warning}")
-    if not found.sounds and not found.warnings:
+    for voice in found.voices:
+        say(
+            f"{voice.name} at {voice.at:g} s: over_song {voice.over_song:g} dB, "
+            f"{voice.problem or 'fine'}"
+        )
+    if not found.sounds and not found.voices and not found.warnings:
         say("The edit has no sound effects.")
 
 
@@ -4339,7 +4346,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
-    to_fix lists what still fails a check. Each entry is a fault: something to fix or to have a reason for, never an error, and a brief or a pitch may still want it. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. The cut_short entries come last. what is one of: warning (a render warning, a move that shows past the edge of the picture, or light that could not be measured, listed once, or landings that could not be measured); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); darker (the light of the draft, measured in the middle of each shot, is on average lower than without its grades, zones, look and grading effects, which are tone, colour_map, vignette, glow and grain, by more than `checks.darker` of it; when it can't be measured, warnings says why); cut_short (see above; not when people is false); piece_jumps (a whole shot arrives and the picture in the pieces that an inset had landed moves by more than `checks.piece_jump` of the frame's height, or is another picture; see pmag landings); piece_unseen (nothing is seen to change where pieces of an inset land); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips; unless the brief's director is story_first, a scene may return on purpose, and this is in optional_notes instead); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number).
+    to_fix lists what still fails a check. Each entry is a fault: something to fix or to have a reason for, never an error, and a brief or a pitch may still want it. It has what, at (seconds of the reel, or null), shots (numbers from 1, maybe none) and detail. Open comments come first, then warnings, then not_vetted and vetted_bad. The cut_short entries come last. what is one of: warning (a render warning, a move that shows past the edge of the picture, or light that could not be measured, listed once, or landings that could not be measured); reference_cuts (cuts of the reference that the draft doesn't have, or cuts of its own, by more than `checks.reference_cuts`, not measured on real edits yet; at is the start of the run with the most missing; it needs no words); reference_words (at least 2 words match the reference's and some are off their times: how many and which, the largest first, at the draft time of that one); reference_left_out (at least 2 words match and the reference shows others that the draft doesn't, or that can't be read in it); reference_place (at least 2 words match and the medians of their x or y differ by more than `checks.reference_place`, part of the frame, or of their height by more than `checks.reference_size`, part of the reference's height; neither is measured on real edits yet); reference_ink (at least 2 words match and their ink, such as inverts or solid, is another kind than the reference's: what each is, with the colour); song_change (a part of the song starts with no cut within a frame and nothing else on screen or in transition, past the reel's first frame and before its last beat); darker (the light of the draft, measured in the middle of each shot, is on average lower than without its grades, zones, look and grading effects, which are tone, colour_map, vignette, glow and grain, by more than `checks.darker` of it; when it can't be measured, warnings says why); cut_short (see above; not when people is false); piece_jumps (a whole shot arrives and the picture in the pieces that an inset had landed moves by more than `checks.piece_jump` of the frame's height, or is another picture; see pmag landings); piece_unseen (nothing is seen to change where pieces of an inset land); repeated (a shot shows more than a frame of footage that an earlier shot showed, one entry per later shot; freezes and reversed shots don't count, nor a shot that starts in a run of the reference that repeats clips; unless the brief's director is story_first, a scene may return on purpose, and this is in optional_notes instead); comment (an open comment; one made on another revision or alternative has no at or shots, and its detail names it); not_vetted (places of pmag vet that have no verdict, in one entry); vetted_bad (a place judged bad that is still in the edit, with what was seen); sound_buried and sound_loud (sound effects that pmag sound-levels names, one entry per sound and problem, with how many uses, the first one's at and the worst number); song_near_voice (voices that pmag sound-levels names, all in one entry, with the worst over_song).
 
     optional_notes lists counts that may be what the video wants; nothing has to be answered. Each entry has the same fields as one of to_fix. They come in this order, and what is one of: no_look (nobody chose a look for the reel: the reel grade sets nothing but warmth and tint, which are a correction; there is no look, or it is at strength 0 or the one a built-in vibe brought, so a vibe you saved counts as chosen; and no tone or colour_map that changes the whole frame, without an object or mask, covers half of the reel; grades of single clips don't count); plain_run (more than `checks.plain_joins` joins in a row are plain cuts between clips, with no inset, collage, path, trace, shape, map, flare or light_leak on screen at them; a transition that fell back to a cut is one; at is the first of them; not checked while a reference is compared); off_beat_cuts (more than `checks.off_beat_cuts` hard cuts or transitions are more than 0.07 s from every beat of the song, where they feel early, in one entry; a cut in a stretch without beats, in the silence before the song or inside footage that runs on doesn't count; at is the first of them and shots are the shots that start at them; not checked while a reference is compared); hits_alone (more than `checks.hits_alone` song hits, see pmag hits, in a row with no cut and no transition, effect, inset, collage or cell starting or ending; moves inside a shot are not counted; detail names apart the hits between two beats, which fit an accent and not a cut; at is the first of the hits); even_pace (the average shot lengths of the parts with two shots or more differ by less than `checks.even_pace` of the longest); clip_returns (clips shown more than `checks.clip_returns` times, in one entry, most first, a run of neighbouring shots of one clip counting once; freezes and reversed shots count; its shots and at are of the clip shown most, at the start of its first time past the limit); piece_off_hit (a piece landing or a whole shot's arrival that ends a run is more than 0.07 s from the nearest song hit; see pmag landings); unused_moments; transitions (more kinds than `checks.transition_kinds`, cuts not counted, a reveal counted by its matte); overused_transition (one kind used more than `checks.transition_uses` times, cuts, mixes and dips not counted, a reveal counted by its matte; not checked while a reference is compared; at is the first use past the limit, and detail names the times); uneven_transition (one kind with lengths more than two frames apart, or a push, slide or wipe with different angles); repeated (as in to_fix, unless the brief's director is story_first). In either list, more than 20 entries end with more, which counts the rest.
     """
@@ -9581,12 +9588,12 @@ def fetch(
         _fetch_standout()
     elif what == "subjects":
         say("Nothing to fetch for subjects: a Mac uses Apple's own.")
-    if sys.platform != "darwin" and what in (None, "sounds"):
-        yamnet.fetch_model()
-        voice_check.fetch_model()
+    if what in (None, "sounds"):
+        song_stems.fetch_deepfilter()
+        if sys.platform != "darwin":
+            yamnet.fetch_model()
+            voice_check.fetch_model()
         say("The sound models are ready.")
-    elif what == "sounds":
-        say("Nothing to fetch for sounds: a Mac uses Apple's own.")
     if what is None:
         say(
             "Skipped the voice model, to save memory and disk. For voiceovers from "

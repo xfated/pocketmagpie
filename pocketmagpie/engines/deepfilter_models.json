@@ -1,0 +1,7 @@
+{
+  "repo": "fal/DeepFilterNet3",
+  "revision": "efd275812b477d9e3cbf7e830d7d5123576918b9",
+  "files": {
+    "model.safetensors": "08edae645691c1af0e2401341444d26089c49f16cbdf8bbcfc511f8a2494cbe4"
+  }
+}

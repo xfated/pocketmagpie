@@ -15,7 +15,7 @@ Tick each clip you add, with why, and untick each you take out.
 
 | For | Read |
 |---|---|
-| J and L cuts, fades, noise, rumble or wind on a clip's own sound, and the song's level and ducking (`mix`) | `clip-sound.md` |
+| J and L cuts, fades, voices, noise, rumble or wind on a clip's own sound, and the song's level and ducking (`mix`) | `clip-sound.md` |
 | a voiceover | `voiceover.md` |
 | titles, captions, labels and moving graphics: fonts, text presets, recipes | `words-and-graphics.md` |
 | making a video again from its recipe on new footage | `recipe-on-new-footage.md` |
@@ -253,7 +253,7 @@ draws a frozen inset by hand, over the shot or on a plain `canvas` (see the effe
   Send only `collages` to keep the rest, and `"collages": []` to remove them.
 
 - A photo is a clip like a video, always frozen from its one picture, so `in` is ignored.
-  Leave out `speed`, `reverse`, `sound`, `clean`, `low_cut`, `steady` and `in: follow`. A
+  Leave out `speed`, `reverse`, `sound`, `clean`, `low_cut`, `voices`, `steady` and `in: follow`. A
   photo shot or inset can be any length. Automatic assembly leaves photos out: place them
   with `pmag build`.
 - A GIF is a video clip without sound that plays once. For longer, place it again, or freeze

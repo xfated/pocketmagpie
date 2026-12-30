@@ -311,7 +311,7 @@ def test_a_photo_shot_and_inset_are_held_at_24_fps_whatever_in_says(folder, phot
     )
 
 
-@pytest.mark.parametrize("more", [{"speed": 2}, {"sound": -6}])
+@pytest.mark.parametrize("more", [{"speed": 2}, {"sound": -6}, {"voices": "out"}])
 def test_a_photo_shot_refuses_what_needs_moving_pictures_or_sound(folder, photo, more):
     result = run("build", json.dumps({"clips": [shot(0, 1, clip=photo.clip, **more)]}))
     assert result.exit_code == 1, result.stdout

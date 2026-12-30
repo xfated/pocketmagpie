@@ -347,6 +347,7 @@ def test_a_window_lines_up_with_the_shot_in_a_fit_format_with_black_over_the_bar
         ),
         ({"clip": GREEN, "in": 0, "clean": 6}, "clean needs sound"),
         ({"clip": GREEN, "in": 0, "low_cut": 120}, "low_cut needs sound"),
+        ({"clip": GREEN, "in": 0, "voices": "out"}, "voices needs sound"),
         (
             {"clip": GREEN, "in": 0, "freeze": True, "reverse": True},
             "freeze and reverse can't be used together",
