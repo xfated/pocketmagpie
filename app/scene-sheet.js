@@ -108,10 +108,9 @@ function buildSheet(first) {
   made.unreadyText = el("p", { className: "soft", role: "status", tabIndex: -1 });
   made.soFar = el("p", { className: "soft" });
   made.getReady = button("plain", "", async () => {
-    made.asked = true;
     made.refused = false;
     made.hasNews = () => false;
-    const done = prepare({ quietly: () => true });
+    const done = prepare({ quietly: () => sheetView === made && openedSheet() === `scene:${id}` });
     updateSheet();
     made.unreadyText.focus({ preventScroll: true });
     const worked = await done;
@@ -123,8 +122,8 @@ function buildSheet(first) {
     closeSheet();
     openTalk(`Getting ${sceneOf(id).clip} ready didn’t work. Can you fix it?`);
   });
-  const answers = el("div", { className: "row" }, made.getReady, made.askClaude);
-  made.unready = el("div", { className: "unready" }, made.unreadyText, made.soFar, answers);
+  made.answers = el("div", { className: "row" }, made.getReady, made.askClaude);
+  made.unready = el("div", { className: "unready" }, made.unreadyText, made.soFar, made.answers);
   const belowThePicture = isPhoto(first)
     ? made.unready
     : el("div", { className: "stack" }, partPicker(made, length, { sceneOf, choose }), made.unready);
@@ -173,10 +172,13 @@ function updatePicture(scene) {
   if (!made.picture) return;
   if (showsPicture(scene)) return showStill(made.picture, scene);
   const shown = playerOf(scene);
-  const wasWaitedFor = made.unready.contains(document.activeElement);
   made.picture.replaceWith(shown.video);
   Object.assign(made, shown, { picture: null });
-  if (wasWaitedFor) shown.video.focus({ preventScroll: true });
+  handOverFocus(shown.video);
+}
+
+function handOverFocus(to) {
+  if (sheetView.unready.contains(document.activeElement)) to.focus({ preventScroll: true });
 }
 
 function showUnready(scene) {
@@ -184,9 +186,9 @@ function showUnready(scene) {
   const photo = isPhoto(scene);
   const waiting = photo ? !made.picture.wanted : !made.video;
   if (made.picture) made.picture.alt = photo && waiting ? "" : scene.name;
-  if (photo && !waiting && made.unready.contains(document.activeElement)) {
+  if (photo && !waiting) {
     made.picture.tabIndex = -1;
-    made.picture.focus({ preventScroll: true });
+    handOverFocus(made.picture);
   }
   made.waited ||= waiting;
   made.unready.closest(".stack")?.classList.toggle("waiting", waiting);
@@ -194,10 +196,13 @@ function showUnready(scene) {
   made.unready.style.visibility = waiting ? "" : "hidden";
   if (!waiting) return;
   const coming = clipsComing();
-  const news = made.asked && made.hasNews();
-  if (news && coming) made.asked = made.refused = false;
+  const news = made.hasNews?.();
+  if (news && coming) {
+    made.hasNews = null;
+    made.refused = false;
+  }
   const failed = made.refused || (news && !coming);
-  const state = failed ? "failed" : coming || (made.asked && !news) ? "coming" : "idle";
+  const state = failed ? "failed" : coming || (made.hasNews && !news) ? "coming" : "idle";
   const text = UNREADY[photo ? "photo" : "clip"][state];
   if (made.unreadyText.textContent !== text) made.unreadyText.textContent = text;
   made.soFar.hidden = state !== "coming" || clipCounts().total < 2;
@@ -205,7 +210,7 @@ function showUnready(scene) {
     const { ready, total } = clipCounts();
     made.soFar.textContent = `${ready} of ${total} clips are ready.`;
   }
-  made.getReady.parentElement.hidden = state === "coming";
+  made.answers.hidden = state === "coming";
   made.getReady.textContent = failed ? "Try again" : "Get it ready";
   made.askClaude.hidden = !failed;
 }

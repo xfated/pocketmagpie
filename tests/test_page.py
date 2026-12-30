@@ -1000,6 +1000,12 @@ def test_an_open_scene_says_its_clip_is_not_ready_and_plays_it_once_it_is(
     open_start(page)
     expect(scene.get_by_text(NOT_READY)).to_be_visible()
     preparing.holding = True
+    get_ready.click()
+    wait_for_in(page, lambda: preparing.routes)
+    button(scene, "Close").click()
+    refuse(preparing.routes.pop()[0])
+    expect(page.get_by_text("No proxy for c001.")).to_be_visible()
+    open_start(page)
     answer(get_ready, refuse)
     ask_claude.click()
     expect(scene).to_be_hidden()
@@ -1022,7 +1028,7 @@ def test_the_video_takes_the_picture_s_place_without_moving_what_is_below(
     scan(folder)
     proxies.make_proxies(folder)
     bring_back = take_copy_away(folder, "c001")
-    stub_preparing(page)
+    stub_preparing(page).update(ready=0, total=1)
     visit(page, address, "scenes")
     look = page.get_by_role("button", name=re.compile("^Look at "))
     look.click()
@@ -1035,7 +1041,9 @@ def test_the_video_takes_the_picture_s_place_without_moving_what_is_below(
 
     expect(picture).to_be_visible()
     assert has_the_shape(picture, "90x160")
-    below[1].focus()
+    expect(scene.get_by_text(GETTING_READY)).to_be_visible()
+    expect(scene.get_by_text("clips are ready")).to_be_hidden()
+    below[1].evaluate("box => box.focus({ preventScroll: true })")
     before = tops()
     loading = Held(page, "**/video/*", answered=False)
     loading.holding = True
@@ -1103,6 +1111,8 @@ def test_a_photo_stays_a_picture(page, address, trip):
     open_start(page)
     expect(picture).to_have_attribute("src", re.compile("^/still/"))
     expect(not_ready).to_be_hidden()
+    expect(picture).not_to_be_focused()
+    assert below.bounding_box()["y"] < before - 20
     is_no_video()
 
 

@@ -18,7 +18,7 @@ export function showStill(picture, scene) {
   if (picture.wanted === wanted) return;
   picture.wanted = wanted;
   picture.onerror = () => {
-    picture.onerror = null;
+    picture.onerror = () => picture.removeAttribute("src");
     picture.src = `/thumbnail/${scene.id}`;
   };
   picture.src = wanted;

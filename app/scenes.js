@@ -41,7 +41,7 @@ export async function refresh() {
 const scenes = () => data.scenes.map((scene) => ({ ...scene, ...pending.get(scene.id)?.shown }));
 const sceneOf = (id) => scenes().find((scene) => scene.id === id);
 const clipsComing = () => status && clipsAreComing(status);
-const clipCounts = () => status.project.clips;
+const clipCounts = () => status?.project.clips ?? { ready: 0, total: 0 };
 const watchForNews = () => {
   const before = asked;
   return () => statusAt > before;
