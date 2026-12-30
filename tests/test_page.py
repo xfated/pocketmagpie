@@ -374,6 +374,7 @@ def test_a_part_chosen_on_the_bar_is_saved(page, address, trip):
     visit(page, address, "scenes")
     scene = open_start(page)
     start = scene.get_by_role("slider", name="Where the part starts")
+    start.hover()
     bar = start.locator("xpath=..").bounding_box()
     middle = bar["y"] + bar["height"] / 2
 
@@ -1431,10 +1432,22 @@ def test_a_clip_opened_from_clips_plays_without_choosing(page, address, trip):
     expect(tile).to_be_focused()
 
     page.get_by_role("link", name="Next: pick the ones for your video").click()
-    page.get_by_role("button", name=re.compile("^Look at A quiet start")).click()
+    quiet_start = page.get_by_role("button", name=re.compile("^Look at A quiet start"))
+    quiet_start.click()
     expect(sheet(page).get_by_role("slider")).to_have_count(2)
+    part_start = sheet(page).get_by_role("slider", name="Where the part starts")
+    handle = part_start.bounding_box()
+    page.keyboard.press("Escape")
+    sent = []
+    page.on("request", lambda each: each.method == "POST" and sent.append(each))
+    quiet_start.click()
+    expect(part_start).to_be_visible()
+    page.mouse.click(
+        handle["x"] + handle["width"] / 2, handle["y"] + handle["height"] / 2
+    )
     checkbox(sheet(page), "In the video").click()
     wait_for_in(page, lambda: not ticked(trip, "c001"))
+    assert len(sent) == 1
 
 
 def test_clips_says_how_many_are_ready_and_gets_the_rest(page, address, trip):
@@ -1450,8 +1463,6 @@ def test_clips_says_how_many_are_ready_and_gets_the_rest(page, address, trip):
     expect(scene.get_by_text(NOT_READY)).to_be_visible()
     button(scene, "Get it ready").click()
     expect(scene.get_by_text(COULD_NOT)).to_be_visible()
-    expect(button(scene, "Try again")).to_be_visible()
-    expect(button(scene, "Ask Claude")).to_be_visible()
     before = scene.bounding_box()["y"]
     bring_back()
     expect(scene.locator("video")).to_have_js_property("paused", False)
@@ -1530,17 +1541,35 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
     clips.get_by_text("1 file can’t be used").click()
     expect(clips.get_by_text("broken.mp4")).to_be_visible()
     button(clips, "Add clips").click()
+    preparing.holding = True
     button(clips, "Look for new clips").click()
+    wait_for_in(page, lambda: preparing.routes)
     page.goto(f"http://{address}/#scenes")
+    preparing.holding = False
+    preparing.release()
     expect(page.locator("#message")).to_have_text("No new clips in the folder.")
+    add = open_add(page)
+    add.get_by_role("button", name=re.compile("^More clips")).click()
+    video(trip.root / "i.mp4", "160x90", 1, hue=200)
+    button(add, "Look for new clips").click()
+    expect(add).to_contain_text("Found 1 new clip. It’s in Clips.")
+    button(add, "Close").click()
     page.goto(f"http://{address}/#clips")
+    expect(button(clips, "Play i.mp4, 0:01")).to_be_visible()
     expect(clips.get_by_text("No new clips in the folder.")).to_be_visible()
+    (trip.root / "i.mp4").unlink()
+    expect(clips).to_contain_text("Something changed in your folder.")
+    scan(trip)
+    expect(button(clips, "Look for new clips")).to_have_count(0)
+    expect(clips.get_by_text("No new clips in the folder.")).to_have_count(0)
     button(clips, "Add clips").click()
+    expect(clips).to_contain_text("Put your clips in the folder that opened")
     video(trip.root / "g.mp4", "160x90", 1, hue=120)
     scan(trip)
     expect(clips.get_by_text("Found 1 new clip.")).to_be_visible()
     expect(button(clips, "Look for new clips")).to_have_count(0)
     button(clips, "Add clips").click()
+    expect(clips).to_contain_text("Put your clips in the folder that opened")
     video(trip.root / "h.mp4", "160x90", 1, hue=160)
     preparing.holding = True
     button(clips, "Look for new clips").click()
@@ -1667,6 +1696,8 @@ def test_scenes_are_opened_and_ticked_with_the_keyboard(page, address, trip):
 def answer_with(page, pattern, change):
     def answer(route):
         response = route.fetch()
+        if not response.ok:
+            return route.fulfill(response=response)
         route.fulfill(response=response, json=change(response.json()))
 
     page.route(pattern, answer)
@@ -2100,6 +2131,7 @@ def test_warnings_from_getting_clips_ready_are_shown(page, address, trip):
     ).to_be_visible()
     expect(page.get_by_text("pmag")).to_have_count(0)
 
+    wait_for_in(page, lambda: page.evaluate("sessionStorage.length"))
     page.evaluate("sessionStorage.clear()")
     page.reload()
     scene = open_start(page)

@@ -3,7 +3,7 @@ import { readScenes } from "./changes.js";
 import { LOOKING, clipsAreComing, countNew, foundClips, idsOf, isLooking, lookForNewClips, lookingThroughFolder, noClips, notReady, prepare, progressWords, sayFound } from "./notices.js";
 import { arrange, keepingFocus, mostAreUpright } from "./scene-groups.js";
 import { sceneSheet } from "./scene-sheet.js";
-import { showStill, stillOf } from "./still.js";
+import { isPhoto, showStill, stillOf } from "./still.js";
 
 let data = null;
 let status = null;
@@ -29,7 +29,7 @@ export async function refresh() {
 }
 
 const dateOf = (scene) => scene.taken && longDate(`${scene.taken.slice(0, 10)}T00:00`);
-const lengthOf = (scene) => (scene.kind === "photo" ? "Photo" : clock(scene.length));
+const lengthOf = (scene) => (isPhoto(scene) ? "Photo" : clock(scene.length));
 
 function sceneOf(id) {
   const scene = data.scenes.find((each) => each.id === id);
@@ -45,6 +45,7 @@ const watchForNews = () => {
 const sheet = sceneSheet({ sceneOf, clipsComing, clipCounts, watchForNews });
 
 async function addClips() {
+  await refresh();
   if (!(await post("/api/clips/show"))) return;
   knownWhenAdding = idsOf(data?.scenes ?? []);
   newCount = null;
@@ -66,6 +67,12 @@ async function look() {
     if ($("clips").hidden) sayFound(number);
   }
   render();
+}
+
+const folderChanged = () => status.steps.scan.status === "stale";
+
+function forgetAnOutdatedCount() {
+  if (folderChanged() && !lookingForNew) newCount = null;
 }
 
 function stopAskingOnceTheyAreHere(scenes) {
@@ -110,6 +117,7 @@ function render() {
   view.problem.hidden = !data.error;
   view.problem.textContent = data.error ?? "";
   view.head.hidden = view.lead.hidden = view.next.hidden = !scenes.length;
+  forgetAnOutdatedCount();
   stopAskingOnceTheyAreHere(scenes);
   renderLead(scenes);
   const canLook = renderNewClips(scenes, coming);
@@ -121,7 +129,7 @@ function render() {
 }
 
 function renderLead(scenes) {
-  const photos = scenes.filter((scene) => scene.kind === "photo").length;
+  const photos = scenes.filter(isPhoto).length;
   const videos = scenes.length - photos;
   const held = [videos && count(videos, "video"), photos && count(photos, "photo")].filter(Boolean).join(" and ");
   draw(view.lead, held, () => [`${held}. Choose what goes in your video in `, el("a", { href: "#scenes" }, "Scenes"), "."]);
@@ -145,8 +153,7 @@ function renderProgress(scenes, coming, canLook) {
 function newClipsWords(scenes, coming) {
   if (!scenes.length) return {};
   if (lookingForNew) return { words: LOOKING };
-  const changed = status.steps.scan.status === "stale";
-  if (!knownWhenAdding && !changed) return { words: newCount === null ? "" : foundClips(newCount) };
+  if (!knownWhenAdding && !folderChanged()) return { words: newCount === null ? "" : foundClips(newCount) };
   if (coming) {
     const unready = scenes.some((scene) => !scene.proxy);
     return {
@@ -178,7 +185,7 @@ function newTile(id) {
 function updateTile(scene, coming) {
   if (!tiles.has(scene.id)) tiles.set(scene.id, newTile(scene.id));
   const tile = tiles.get(scene.id);
-  const unready = !scene.proxy && scene.kind !== "photo" ? (coming ? "getting ready" : "not ready yet") : "";
+  const unready = !scene.proxy && !isPhoto(scene) ? (coming ? "getting ready" : "not ready yet") : "";
   const about = [lengthOf(scene), unready].filter(Boolean).join(", ");
   const stamp = JSON.stringify([scene.file, scene.kind, about, stillOf(scene)]);
   if (tile.stamp === stamp) return tile.item;
@@ -187,7 +194,7 @@ function updateTile(scene, coming) {
   tile.name.textContent = scene.file;
   tile.about.textContent = about;
   tile.see.title = scene.file;
-  tile.see.ariaLabel = `${scene.kind === "photo" ? "Look at" : "Play"} ${scene.file}, ${about}`;
+  tile.see.ariaLabel = `${isPhoto(scene) ? "Look at" : "Play"} ${scene.file}, ${about}`;
   return tile.item;
 }
 
