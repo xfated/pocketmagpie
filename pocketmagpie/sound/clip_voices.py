@@ -1,9 +1,8 @@
 import math
-import os
 import tempfile
 import wave
 from pathlib import Path
-from typing import NamedTuple
+from typing import IO, NamedTuple
 
 import numpy as np
 
@@ -25,17 +24,18 @@ from pocketmagpie.state import (
     folder_settings,
     refuse_own_link,
     short_fingerprint,
+    write_atomically,
 )
 
 TREATED_RATE = song_stems.SPLIT_RATE
 RULES_VERSION = 1
 MODELS: dict[VoicesKept, song_stems.Model] = {"out": "kim", "only": "deepfilter"}
+SILENT_POWER = 1e-10
 # The four limits were measured on ten clips of one trip, with YAMNet.
 VOICES_STILL_HEARD = 0.2
 SHARE_OF_VOICES_STILL_HEARD = 0.6
 MUCH_QUIETER: Decibels = 3
 NEARLY_NOTHING: Decibels = 20
-SILENT_POWER = 1e-10
 
 
 class Change(State):
@@ -69,10 +69,10 @@ def treated(
     last = math.ceil(read[1] * TREATED_RATE)
     heard_from, heard_to = (round(at * TREATED_RATE) - first for at in heard)
     classifier = _ready_classifier() if voices == "out" else None
-    listens = classifier and [classifier.name, classifier.version]
+    classifier_key = classifier and [classifier.name, classifier.version]
     name = short_fingerprint(
         [
-            *(file.id, track, voices, version(voices), listens),
+            *(file.id, track, voices, version(voices), classifier_key),
             *(first, last, heard_from, heard_to),
         ]
     )
@@ -95,8 +95,7 @@ def treated(
         kept = part.whole - part.voice if voices == "out" else part.voice
         within = slice(heard_from, heard_to)
         change = _change(part.whole[within], kept[within], classifier)
-        place.mkdir(parents=True, exist_ok=True)
-        _write_whole_file(path, kept)
+        write_atomically(path, lambda file: _write_wav(file, kept), mode=0o644)
         change.save(facts)
     return Treated(path, first / TREATED_RATE, name, Change.load(facts))
 
@@ -165,7 +164,7 @@ def _power(sound: Samples) -> float:
 
 def _voice_score(classifier: SoundClassifier, sound: Samples, wav: Path) -> float:
     missing = max(round(WINDOW_SECONDS * TREATED_RATE) - len(sound), 0)
-    _write_wav(wav, np.pad(sound, ((0, missing), (0, 0))))
+    _write_wav(str(wav), np.pad(sound, ((0, missing), (0, 0))))
     scores = [
         max(window.scores.get(name, 0.0) for name in VOICE_NAMES)
         for window in classifier.classify(wav)
@@ -173,16 +172,9 @@ def _voice_score(classifier: SoundClassifier, sound: Samples, wav: Path) -> floa
     return round(sum(scores) / len(scores), 3) if scores else 0.0
 
 
-def _write_whole_file(path: Path, sound: Samples) -> None:
-    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".partial-") as made:
-        partial = Path(made, path.name)
-        _write_wav(partial, sound)
-        os.replace(partial, path)
-
-
-def _write_wav(path: Path, sound: Samples) -> None:
+def _write_wav(into: str | IO[bytes], sound: Samples) -> None:
     pairs = np.clip(np.rint(sound * 32768), -32768, 32767).astype("<i2")
-    with wave.open(str(path), "wb") as out:
+    with wave.open(into, "wb") as out:
         out.setnchannels(2)
         out.setsampwidth(2)
         out.setframerate(TREATED_RATE)

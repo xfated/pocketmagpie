@@ -8,12 +8,14 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 from typer.testing import CliRunner
 
 from pocketmagpie import cli, download, song_stems
 from pocketmagpie.engines import stems_torch
 from pocketmagpie.localmodel import ModelList
 from pocketmagpie.song_stems import SongSound, Wanted
+from pocketmagpie.sound import clip_voices
 from pocketmagpie.state import HealthSettings, UserError, file_sha256, open_folder
 from pocketmagpie.tools import run_tool
 
@@ -208,9 +210,19 @@ def test_a_cell_crosses_from_one_window_to_the_next(tmp_path):
 def test_a_stem_louder_than_full_scale_is_clipped_not_wrapped(tmp_path):
     loud = np.array([[1.5, 1.5], [-1.5, -1.5]], np.float32)
     stems_torch.write_cell(tmp_path / "cell.wav", loud)
-    assert song_stems._read_cell(tmp_path / "cell.wav") == pytest.approx(
-        np.array([[1, -1], [1, -1]]), abs=1e-3
-    )
+    clip_voices._write_wav(str(tmp_path / "kept.wav"), loud.T)
+    for name in ("cell.wav", "kept.wav"):
+        assert song_stems._read_cell(tmp_path / name) == pytest.approx(
+            np.array([[1, -1], [1, -1]]), abs=1e-3
+        )
+
+
+def test_a_sound_survives_the_trip_through_its_spectrum():
+    noise = torch.rand(2, 10_001, generator=torch.Generator().manual_seed(0)) - 0.5
+    spectrum = stems_torch.deepfilter_spectrum(noise)
+    back = stems_torch.sound_of_spectrum(spectrum, noise.shape[-1])
+    assert back.shape == noise.shape
+    assert (back - noise).abs().max() < 1e-4
 
 
 def test_the_networks_fit_their_weights():

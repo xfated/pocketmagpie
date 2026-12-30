@@ -31,8 +31,8 @@
     when voices are left, choose other seconds, another clip, or a recording of the same thing
     (`pmag sounds find`, where the user can approve a download), or let the song cover them.
     Don't try it again on the same seconds.
-  - `pmag captions` still lists what was said there: don't put those words on the screen. You
-    can't listen, so ask the user how it sounds.
+  - With `"out"`, `pmag captions` still lists what was said there: don't put those words on the
+    screen. You can't listen, so ask the user how it sounds, with `"out"` and with `"only"`.
 - `low_cut` (40 to 300 Hz, with `sound`) cuts the clip's own sound below that frequency.
   For the rumble of a car or the inside of a train, start at 200, unless that sound is part
   of the moment: then leave it in. Tell the user which you chose. For wind, start at 120, and

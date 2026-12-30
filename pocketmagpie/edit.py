@@ -101,6 +101,7 @@ from pocketmagpie.sound import (
     Decibels,
     Placed,
     VoicesKept,
+    clip_voices,
 )
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.sound.library import sounds
@@ -133,16 +134,14 @@ Level = Annotated[
 Cleaning = Annotated[Decibels, Field(ge=1, le=40, strict=True)]
 LowCut = Annotated[float, Field(ge=40, le=300, strict=True)]
 
-VOICES_MODELS: dict[VoicesKept, tuple[song_stems.Model, str, str]] = {
+VOICES_NEEDS: dict[VoicesKept, tuple[str, str]] = {
     "out": (
-        "kim",
         "the models that split songs, about 1 GB",
         f"ask the user, then run: {song_stems.FETCH_COMMAND}",
     ),
     "only": (
-        "deepfilter",
         "the model that keeps a voice, about 9 MB",
-        "pmag models fetch sounds",
+        song_stems.DEEPFILTER_FETCH_COMMAND,
     ),
 }
 
@@ -2124,8 +2123,8 @@ def _needs_sound(given: Part | Laid, label: str) -> str | None:
 def _voices_model_problem(given: Part | Laid, label: str) -> str | None:
     if given.voices is None:
         return None
-    model, needed, fix = VOICES_MODELS[given.voices]
-    if song_stems.weights()[model].is_file():
+    needed, fix = VOICES_NEEDS[given.voices]
+    if song_stems.weights()[clip_voices.MODELS[given.voices]].is_file():
         return None
     return f"{label}: voices {given.voices} needs {needed}. Fix: {fix}"
 

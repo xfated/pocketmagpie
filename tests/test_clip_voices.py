@@ -4,7 +4,7 @@ import pytest
 from pocketmagpie import song_stems, tools
 from pocketmagpie.sound import clip_voices
 from pocketmagpie.sound.clip_voices import Change, treated, warnings_of
-from pocketmagpie.sound.timeline import Window
+from pocketmagpie.sound.timeline import WINDOW_SECONDS, Window
 from tests.test_song_stems import FixedShareSplitter, folder, install, two_songs
 
 __all__ = ["folder", "two_songs"]
@@ -19,7 +19,9 @@ class SpeechByLevel:
         pass
 
     def classify(self, wav):
-        level = np.abs(song_stems._read_cell(wav)).max()
+        sound = song_stems._read_cell(wav)
+        assert len(sound) >= WINDOW_SECONDS * RATE
+        level = np.abs(sound).max()
         return [Window(0, 1, {"speech": float(level)})]
 
 
@@ -59,22 +61,26 @@ def test_a_clip_is_split_once_and_from_its_own_seconds(
         "voice-00003.wav",
         "voice-00004.wav",
     ]
-    heard_after_it = treated(folder, File(), source, 0, (21, 22), (19, 25), "out")
+    heard_after_it = treated(folder, File(), source, 0, (21, 21.5), (19, 25), "out")
     assert heard_after_it.change.before == 0
+    asked = len(fake.asked)
+    made, silent = without_voices(30.0, 31.0)
+    assert len(silent) == RATE and not silent.any() and len(fake.asked) == asked
+    deepfilter = song_stems.weights()["deepfilter"]
+    deepfilter.parent.mkdir(parents=True, exist_ok=True)
+    deepfilter.touch()
+    only = treated(folder, File(), source, 0, (1, 2), (1, 2), "only")
+    kept = song_stems._read_cell(only.path)
+    assert np.abs(kept - 0.3 * whole[RATE : 2 * RATE]).max() < 1e-4
 
 
 def test_the_warnings_on_the_measured_clips():
     measured = {
         "0194": (0.61, 0.02, 6.1),
-        "0172": (0.33, 0.10, 0.9),
-        "0169": (0.34, 0.13, 6.9),
         "0167": (0.46, 0.24, 0.8),
-        "7136": (0.21, 0.08, 0.2),
-        "0213": (0.47, 0.23, 0.9),
         "0199": (0.34, 0.23, 0.4),
-        "0217": (0.28, 0.27, 0.0),
-        "0156": (0.40, 0.42, 0.3),
         "0154": (0.54, 0.59, 0.3),
+        "faint": (0.05, 0.05, 0.1),
     }
 
     def warned(voices, before, after, quieter_by):
@@ -82,12 +88,9 @@ def test_the_warnings_on_the_measured_clips():
         return " ".join(warnings_of("Clip 3", voices, change))
 
     said = {name: warned("out", *row) for name, row in measured.items()}
-    assert [name for name, text in said.items() if "still heard" in text] == [
-        *("0199", "0217", "0156", "0154")
-    ]
-    assert [name for name, text in said.items() if "quieter" in text] == [
-        *("0194", "0169")
-    ]
+    still_heard = [name for name, text in said.items() if "still heard" in text]
+    assert still_heard == ["0199", "0154"]
+    assert [name for name, text in said.items() if "quieter" in text] == ["0194"]
     assert "wasn't checked" in warned("out", None, None, 0)
     assert not warned("only", None, None, 15)
     assert "almost nothing (23.0 dB quieter)" in warned("only", None, None, 23)

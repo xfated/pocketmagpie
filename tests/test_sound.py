@@ -30,11 +30,18 @@ from pocketmagpie.proxies import make_proxies
 from pocketmagpie.render import render_step
 from pocketmagpie.scan import library as scanned
 from pocketmagpie.scan import scan
-from pocketmagpie.sound import Placed, clip_voices, library, loudness, mix
+from pocketmagpie.sound import Placed, clip_voices, library, loudness, mix, yamnet
 from pocketmagpie.sound.tracks import probe_sound
-from pocketmagpie.state import UserError, file_hash, fingerprint, open_folder
+from pocketmagpie.state import (
+    FolderSettings,
+    UserError,
+    file_hash,
+    fingerprint,
+    open_folder,
+)
 from pocketmagpie.tools import run_tool
 from tests.test_clip_voices import SpeechByLevel
+from tests.test_song_stems import FixedShareSplitter
 
 RATE = 8000
 
@@ -107,6 +114,8 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
             {"sound": "blip", "at": 5},
         ],
     }
+    two = {"formats": ["reels_vertical", "square"]}
+    FolderSettings(presets={"defaults": two}).save(folder.state / "folder.json")
     build_two_shots(folder, monkeypatch)
     quiet_song(folder)
     assert CliRunner().invoke(app, ["sounds", "add", str(tone(tmp_path / "blip.wav"))])
@@ -126,6 +135,9 @@ def test_a_clip_and_a_sound_effect_are_heard_only_at_their_time(
         "Sound 2, blip is left out: it starts after the reel ends"
         in drafted["warnings"][0]
     )
+    finals = pmag("render", "--final")
+    assert len(finals["files"]) == 2
+    assert len(finals["warnings"]) == len(set(finals["warnings"]))
     heard = levels(drafted["files"][0])
     assert heard["before"] < 0.002
     assert heard["between"] < 0.002
@@ -748,7 +760,7 @@ def test_a_cut_without_inset_sound_keeps_the_names_it_had(folder, home, monkeypa
     build_two_shots(folder, monkeypatch)
     pmag("build", plan_with_insets(TONE_INSET))
     [shown] = load_revision(folder).fingerprinted()["insets"]
-    assert not {"sound", "clean", "low_cut"} & shown.keys()
+    assert not {"sound", "clean", "low_cut", "voices"} & shown.keys()
 
 
 def test_low_cut_is_kept_in_the_printed_edit_of_a_shot_and_an_inset(
@@ -788,6 +800,19 @@ def test_voices_needs_its_model_and_is_kept_in_the_edit_of_a_shot_and_an_inset(
     assert shown["clips"][1]["voices"] == "only"
     assert shown["insets"][0]["voices"] == "out"
     assert load_revision(folder).fingerprinted()["clips"][1]["voices"] == "only"
+    splitter = FixedShareSplitter()
+    monkeypatch.setattr(tools, "run_program", splitter)
+    monkeypatch.setattr(yamnet, "MODEL", folder.root / "missing.tflite")
+    warnings = []
+    reel = inset_reel(folder, [(0, 0.5), (0.5, 1.1)], 1.1)
+    heard = mix.voices(load_revision(folder), reel, warnings).each
+    assert {model for asked in splitter.asked for model, *_ in asked} == {
+        "kim",
+        "deepfilter",
+    }
+    treated = {path.stem for path in folder.state.glob("cache/clip-voices/*.wav")}
+    assert len(treated) == 2 and treated <= {voice.hash for voice in heard}
+    assert "wasn't checked" in " ".join(warnings)
 
 
 def test_an_inset_without_sound_adds_no_voice(folder, home, monkeypatch):

@@ -451,15 +451,21 @@ def split(
 def _decode_part(
     source: Path, track: int, first: int, length: int, into: Path
 ) -> Samples:
-    tools.run_tool(
-        *("ffmpeg", "-ss", f"{first / SPLIT_RATE:.6f}"),
-        *("-t", f"{length / SPLIT_RATE:.6f}", "-i", source, "-map", f"0:a:{track}"),
-        *("-af", "aresample=async=1:first_pts=0"),
-        *("-ar", str(SPLIT_RATE), "-ac", "2", "-f", "f32le"),
-        output=into,
-        folder=into.parent,
-        timeout=300,
-    )
+    try:
+        tools.run_tool(
+            *("ffmpeg", "-ss", f"{first / SPLIT_RATE:.6f}"),
+            *("-t", f"{length / SPLIT_RATE:.6f}", "-i", source),
+            *("-map", f"0:a:{track}", "-af", "aresample=async=1:first_pts=0"),
+            *("-ar", str(SPLIT_RATE), "-ac", "2", "-f", "f32le"),
+            output=into,
+            folder=into.parent,
+            timeout=300,
+        )
+    except tools.ToolError as error:
+        # ffmpeg's words when the whole part is after the end of the sound track.
+        if "Empty output stream" not in str(error):
+            raise
+        return np.zeros((0, 2), np.float32)
     return _read_stereo(into)
 
 
@@ -491,7 +497,8 @@ def voice_of_part(
         place = cache_place(folder, sound_hash, model)
         named = {number: {"voice"} for number in _cells(model, low, high)}
         asked = CellsOfSound(decoded, model, place, named, before)
-        _keep_cells(folder, [asked], scratch, limits, run, SPLITTING_A_CLIP)
+        announced = SPLITTING_A_CLIP if model == "kim" else ""
+        _keep_cells(folder, [asked], scratch, limits, run, announced)
         whole = np.zeros((max(last - first, 0), 2), np.float32)
         whole[low - first : high - first] = sound[low - offset : high - offset]
     voice = _from_cells(place, Source(model, "voice"), first, last, high)

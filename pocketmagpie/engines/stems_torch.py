@@ -280,12 +280,12 @@ def convolution_block(
     weights: Weights,
     name: str,
     x: Any,
-    first: int = 0,
+    first_layer: int = 0,
     stride: int = 1,
     upsample: bool = False,
     activation: Callable[[Any], Any] = torch.relu,
 ) -> Any:
-    kernel = weights[f"{name}.{first}.weight"]
+    kernel = weights[f"{name}.{first_layer}.weight"]
     frames, width = kernel.shape[2:]
     x = functional.pad(x, (0, 0, frames - 1, 0))
     side = (0, width // 2)
@@ -294,7 +294,7 @@ def convolution_block(
     else:
         groups = x.shape[1] // kernel.shape[1]
         x = functional.conv2d(x, kernel, None, (1, stride), side, 1, groups)
-    following = first + 1
+    following = first_layer + 1
     if f"{name}.{following}.running_mean" not in weights:
         x = functional.conv2d(x, weights[f"{name}.{following}.weight"])
         following += 1
@@ -390,7 +390,7 @@ def filter_taps(weights: Weights, encoded: Any, skip: Any) -> Any:
     taps: Any = recurrent(weights, "df_dec.df_gru", encoded, 2)
     taps = taps + grouped_linear(weights, "df_dec.df_skip", encoded)
     taps = torch.tanh(grouped_linear(weights, "df_dec.df_out.0", taps))
-    shortcut = convolution_block(weights, "df_dec.df_convp", skip, first=1)
+    shortcut = convolution_block(weights, "df_dec.df_convp", skip, first_layer=1)
     taps = taps.unflatten(-1, (DEEPFILTER_BINS, 2 * DEEPFILTER_TAPS))
     taps = taps + shortcut.permute(0, 2, 3, 1)
     pairs = taps.unflatten(-1, (DEEPFILTER_TAPS, 2))
@@ -408,7 +408,7 @@ def deepfilter_voice(weights: Weights, sound: Any) -> Any:
     spectrum = deepfilter_spectrum(sound)
     bands = [
         convolution_block(
-            weights, "enc.erb_conv0", band_features(weights, spectrum), first=1
+            weights, "enc.erb_conv0", band_features(weights, spectrum), first_layer=1
         )
     ]
     for level, stride in ((1, 2), (2, 2), (3, 1)):
@@ -416,7 +416,7 @@ def deepfilter_voice(weights: Weights, sound: Any) -> Any:
             convolution_block(weights, f"enc.erb_conv{level}", bands[-1], stride=stride)
         )
     low = convolution_block(
-        weights, "enc.df_conv0", filtered_features(spectrum), first=1
+        weights, "enc.df_conv0", filtered_features(spectrum), first_layer=1
     )
     narrowed = convolution_block(weights, "enc.df_conv1", low, stride=2)
 

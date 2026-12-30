@@ -279,7 +279,7 @@ def _voices_inputs(shown: list[Clip | Inset]) -> dict[str, str]:
     kept = sorted({each.voices for each in shown if each.voices})
     if not kept:
         return {}
-    return {"voices": " ".join(str(clip_voices.version(voices)) for voices in kept)}
+    return {"voices": " ".join(clip_voices.version(voices) for voices in kept)}
 
 
 def _zone_inputs(folder: Folder, shown: list[Clip | Inset]) -> dict[str, str]:
@@ -466,7 +466,7 @@ def _rendered_now(
                     folder, cut, name, check, final=final, count=count
                 )
                 paths.append(path)
-                warnings += warning
+                warnings += [each for each in warning if each not in warnings]
                 warnings += _keep_recipe(folder, cut, name, path, final, inputs)
         warnings += [
             each.text

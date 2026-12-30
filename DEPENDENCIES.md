@@ -27,7 +27,7 @@ are covered by the automatic checks below.
 | D-FINE small (COCO weights, `ustc-community/dfine-small-coco`) | Finds people and things where there is no Apple Vision; SAM 2.1 cuts them out. It runs in the SAM 2.1 program, with no new package. Not fetched on a Mac | D-FINE's authors at USTC | Apache 2.0 | Machine learning |
 | BiRefNet (ONNX weights, `onnx-community/BiRefNet-ONNX`) | Finds what stands out where there is no Apple Vision, on a computer with the memory for it (about 8 GB at its peak); SAM 2.1 follows it. Runs in `pocketmagpie/engines/standout_onnx.py`, a separate program in the app's own environment, with the app's onnxruntime, numpy and OpenCV and no new package, and with no network. Not fetched on a Mac | Peng Zheng and co-authors (BiRefNet), onnx-community (ONNX weights) | MIT | Machine learning |
 | Mel-Band RoFormer "Kim" (weights) | Splits the voice off a song, and off a clip's own sound, in `pocketmagpie/engines/stems_torch.py`, a separate program in the app's own environment, with the app's torch and numpy and no new package, and with no network. Fetched only by `pmag models fetch stems` | Kimberley Jensen; the network was written after `melband-roformer-infer` (OpenMIRLab, MIT) | MIT | Machine learning |
-| DeepFilterNet3 (weights) | Keeps only a close voice in a clip's own sound, and takes away hiss, hum and wind, in the same program. Fetched by `pmag models fetch sounds` | Hendrik Schröter (DeepFilterNet); the safetensors copy is by fal | Apache 2.0 | Machine learning |
+| DeepFilterNet3 (weights) | Keeps only a close voice in a clip's own sound, and takes away hiss, hum and wind, in the same program. Fetched by `pmag models fetch` or `pmag models fetch sounds` | Hendrik Schröter (DeepFilterNet); the safetensors copy is by fal | Apache 2.0 | Machine learning |
 | Spleeter 4 stems (weights) | Splits the drums and bass off a song, in the same program. Fetched only by `pmag models fetch stems` | Deezer | MIT | Machine learning |
 | Qwen3-VL-4B-Instruct (GGUF weights) | Watches clips on Linux, run by llama.cpp | Qwen (Alibaba) | Apache 2.0 | Machine learning |
 | Natural Earth v5.1.2 (countries, states and provinces, towns, lakes) | The data of the maps. Downloaded only by `pmag maps fetch` and checked against pinned SHA-256 hashes; never in the repo | Natural Earth | Public domain: no permission or credit is needed | Survey data |
@@ -89,8 +89,8 @@ The voice program is the same: its packages are locked in
 `~/.pocketmagpie/engines/say_onnx`, and its weights are downloaded only by
 `pmag models fetch voice`, at the revision and file hashes in `say_models.json`.
 
-DeepFilterNet3's weights are downloaded only by `pmag models fetch sounds`, which `just setup`
-runs, into `~/.pocketmagpie/models/sounds/deepfilternet3`. They come from `fal/DeepFilterNet3`
+DeepFilterNet3's weights are downloaded only by `pmag models fetch`, which `just setup` runs,
+or `pmag models fetch sounds`, into `~/.pocketmagpie/models/sounds/deepfilternet3`. They come from `fal/DeepFilterNet3`
 on Hugging Face, at the revision and file hash in `deepfilter_models.json`, and are read as
 plain numbers, so loading them runs no code.
 
