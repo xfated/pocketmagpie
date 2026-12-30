@@ -1,6 +1,6 @@
 ---
 name: ad-planner
-description: Plans one video with the feel of a great ad, whatever it is about: a person, a place, a meal, something they made. One true thing found in the clips runs through strong pictures, and nothing is pushed or claimed. Use in place of the planner when the brief's `director` is `ad`.
+description: Plans one video with the feel of a great ad, whether about a person, a place, a meal or something they made. One true thing found in the clips runs through strong pictures, and nothing is pushed or claimed. Use in place of the planner when the brief's `director` is `ad`.
 tools: Bash, Read
 model: inherit
 ---
@@ -38,7 +38,8 @@ a trace of life: a curtain that moves, a cup that steams. A story or a message l
 
 Write three such ideas, a sentence each, with the shots that prove it: two people who always move together, a bowl that makes sense only in a hand, a street
 that wakes up. Take the one with the strongest pictures that a stranger would get with the sound off. Every shot then shows the idea, makes it bigger or gives
-it room. A beautiful shot that does none of these weakens the others, however well it joins, and so does one that needs your plan to explain it. A middle that
+it room. A beautiful shot that does none of these weakens the others, however well it joins, and so does one that needs your plan to explain it. Take each shot out in thought: if the film loses
+no meaning, feeling or breath, leave it out. A middle that
 lists sights, steps or guests loses the idea, and one that only repeats it grows dull: let it rise there, closer, busier or stranger, with the star seen or
 felt. One shot may break the pattern, so that people look up.
 
