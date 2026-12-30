@@ -1257,19 +1257,17 @@ def test_a_clip_is_heard_on_the_track_beside_spatial_audio(
     folder = open_folder(tmp_path)
     scan(folder)
     [file] = scanned(folder).files
-    clip = mix.footage_source("Clip 1", folder, file, 0, 1, 0, None, (0, 1.5), [])
     silence = ["-f", "lavfi", "-t", "1.5", "-i", "anullsrc"]
     song = [mix.Voice(silence, ["anull"], "song")] * others
-    voices = mix.Voices([*song, *clip.each], tail=tail)
-    heard = tmp_path / "heard.wav"
-    graph = voices.filters(1.5 + tail, 0)
-    ffmpeg(*voices.inputs, *graph, "-map", voices.output(0), heard)
-    assert loudest_hertz(heard) == pytest.approx(PLAIN_HERTZ, abs=2)
-    mix.footage_source(
-        "Clip 1", folder, file, 0, 1, 0, None, (0, 1.5), [], voices="only"
-    )
-    [kept] = folder.state.glob("cache/clip-voices/*.wav")
-    assert loudest_hertz(kept) == pytest.approx(PLAIN_HERTZ, abs=2)
+    for kept in [None, "only"]:
+        clip = mix.footage_source(
+            "Clip 1", folder, file, 0, 1, 0, None, (0, 1.5), [], voices=kept
+        )
+        voices = mix.Voices([*song, *clip.each], tail=tail)
+        heard = tmp_path / f"heard-{kept}.wav"
+        graph = voices.filters(1.5 + tail, 0)
+        ffmpeg(*voices.inputs, *graph, "-map", voices.output(0), heard)
+        assert loudest_hertz(heard) == pytest.approx(PLAIN_HERTZ, abs=2)
 
 
 def heard_at(video: str, hertz: int, start: float, end: float) -> float:

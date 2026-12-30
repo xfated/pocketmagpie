@@ -62,6 +62,7 @@ LANGUAGE_LINE = re.compile(r"auto-detected language: (\w+) \(p = ([\d.]+)\)")
 NOISE_MARKS = re.compile(r"^[\[(][^\])]*[\])]$")
 # On one sung song, held words last up to 1.6 s and pauses between lines from 1.8 s.
 LONGEST_WORD_SECONDS = 1.7
+WORD_GOING_ON_SECONDS = 0.3
 SPACELESS_LANGUAGES = {"zh", "ja", "th", "lo", "my", "yue"}
 DTW_PRESETS = (
     *("tiny", "tiny.en", "base", "base.en", "small", "small.en", "medium", "medium.en"),
@@ -431,10 +432,14 @@ def to_reel(
     clips: list[Clip],
     heard: dict[str, list[Segment]],
     voices: list[Caption] | None = None,
+    counted: Callable[[Clip, list[Segment]], list[Segment]] | None = None,
 ) -> list[Caption]:
     found = list(voices or [])
     for clip, reel_start in reel_starts(clips):
-        found += _place(clip, reel_start, heard.get(clip.file, []))
+        segments = heard.get(clip.file, [])
+        if counted:
+            segments = counted(clip, segments)
+        found += _place(clip, reel_start, segments)
     end = round(sum(clip.length for clip in clips), 3)
     inside = [
         each.model_copy(update={"start": max(0, each.start), "end": min(end, each.end)})
@@ -575,6 +580,62 @@ def pending(
         for file, _ in todo.values()
         if every_clip or not _known_without_voice(folder, file)
     ] + [each.use.sound for each in unheard.values()]
+
+
+def _with_a_word_in_the_shot(clip: Clip, segments: list[Segment]) -> list[Segment]:
+    if clip.voices == "out":
+        return []
+    heard_from, heard_to = heard_footage(clip)
+    return [
+        segment
+        for segment in segments
+        if not segment.words
+        or any(
+            heard_from - WORD_GOING_ON_SECONDS <= word.start < heard_to
+            for word in segment.words
+        )
+    ]
+
+
+class KnownWords(NamedTuple):
+    lines: list[Caption]
+    not_listened: list[int]
+    lines_by_voice: list[list[Caption] | None]
+
+
+def known_words(folder: Folder, cut: Revision) -> KnownWords:
+    path = _captions_path(folder)
+    language = Captions.load(path).language if path.exists() else chosen_language(None)
+    transcriber = chosen_transcriber()
+
+    def transcript(key: str) -> list[Segment] | None:
+        cached = _cache_path(folder, key, transcriber, language)
+        return Transcript.load(cached).segments if cached.exists() else None
+
+    sounding = [
+        clip for clip in cut.clips if clip.sound is not None and clip.voices != "out"
+    ]
+    heard, unknown = {}, set()
+    for id, (file, _) in _cut_files(folder, sounding).items():
+        lines = transcript(file.id)
+        if lines is not None:
+            heard[id] = lines
+        elif not _known_without_voice(folder, file):
+            unknown.add(id)
+
+    def captions_of(voice: _Voice) -> list[Caption] | None:
+        lines = voice.lines or transcript(voice.cache_key)
+        if not lines:
+            return None
+        return _voice_captions(voice, span_of(voice.use, voice.path), lines)
+
+    lines_by_voice = [captions_of(voice) for voice in _placed_voices(cut)]
+    spoken = [line for lines in lines_by_voice if lines for line in lines]
+    return KnownWords(
+        to_reel(cut.clips, heard, spoken, _with_a_word_in_the_shot),
+        [clip.slot for clip in sounding if clip.file in unknown],
+        lines_by_voice,
+    )
 
 
 def make_captions(
