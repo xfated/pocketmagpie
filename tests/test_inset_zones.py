@@ -2,7 +2,7 @@ import json
 
 import numpy as np
 import pytest
-from helpers import fails, pmag, save_fake_cutouts, song_and_lengths
+from helpers import fails, pmag, save_fake_cutouts
 from test_zones import (
     GREYED,
     HIGH,
@@ -31,7 +31,6 @@ LATE = [{"at": 0.3, "value": 0}, {"at": 0.9, "value": 1}]
 @pytest.fixture
 def two_shots(project, monkeypatch):
     monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
-    song_and_lengths(project)
     pmag("set", f"formats={LANDSCAPE}")
     return project
 
