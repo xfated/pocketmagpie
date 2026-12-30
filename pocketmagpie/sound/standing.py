@@ -10,9 +10,11 @@ from numpy.typing import NDArray
 from pocketmagpie.assemble import Revision, load_revision
 from pocketmagpie.captions import Caption, KnownWords, known_words
 from pocketmagpie.render import draft_reel
-from pocketmagpie.sound import mix
+from pocketmagpie.sound import Placed, mix
+from pocketmagpie.sound.library import sounds
 from pocketmagpie.sound.loudness import limiter
 from pocketmagpie.state import (
+    ROUNDED_TIME_SECONDS,
     CheckSettings,
     Folder,
     Seconds,
@@ -55,6 +57,10 @@ class VoiceLevel(State):
     at: Seconds
     over_song: float
     problem: Literal["song_near_voice"] | None
+
+    @property
+    def name(self) -> str:
+        return self.sound or f"shot {self.shot}"
 
 
 class SoundLevels(State):
@@ -110,9 +116,10 @@ def over_song(voice: Powers, song: Powers, lines: Sequence[Caption]) -> float | 
     inside = np.full(len(spoken), not lines)
     for line in lines:
         inside |= (middles >= line.start) & (middles <= line.end)
-    if not inside.any():
+    loudest = spoken[inside].max(initial=0)
+    if loudest <= SILENT_POWER:
         return None
-    floor = spoken[inside].max() * 10 ** (-WORDS_UNDER_LOUDEST_DECIBELS / 10)
+    floor = loudest * 10 ** (-WORDS_UNDER_LOUDEST_DECIBELS / 10)
     words = inside & (spoken >= floor)
     under = song.sum(axis=1)[words].mean() + SILENT_POWER
     return _decibels(float(spoken[words].mean() / under))
@@ -189,15 +196,27 @@ class _Speaking(NamedTuple):
     lines: list[Caption]
 
 
+def _lines_of_use(use: Placed, lines: list[Caption]) -> list[Caption]:
+    span = mix.span_of(use, sounds.check(use.sound))
+    first = span.begins - ROUNDED_TIME_SECONDS
+    last = span.begins + span.heard + ROUNDED_TIME_SECONDS
+    return [
+        line
+        for line in lines
+        if line.sound == use.sound and first <= line.start and line.end <= last
+    ]
+
+
 def _placed_speaking(
-    cut: Revision, reel: mix.Reel, lines: list[Caption]
+    cut: Revision, reel: mix.Reel, words: KnownWords
 ) -> list[_Speaking]:
     found = []
     for number, use in enumerate(cut.sounds, 1):
         if use.voice and (voice := mix.effect_voice_of(number, use, reel, [])):
-            said = [line for line in lines if line.sound == use.sound]
-            alone = mix.Voices([voice])
-            found.append(_Speaking(use.sound, None, use.at, alone, said))
+            said = _lines_of_use(use, words.lines)
+            if said or use.sound not in words.sounds_with_lines:
+                alone = mix.Voices([voice])
+                found.append(_Speaking(use.sound, None, use.at, alone, said))
     return found
 
 
@@ -217,11 +236,11 @@ def _talking_shots(
 
 
 def measured_voices(
-    cut: Revision, reel: mix.Reel, lines: list[Caption], checks: CheckSettings
+    cut: Revision, reel: mix.Reel, words: KnownWords, checks: CheckSettings
 ) -> list[VoiceLevel]:
     speaking = [
-        *_placed_speaking(cut, reel, lines),
-        *_talking_shots(cut, reel, lines),
+        *_placed_speaking(cut, reel, words),
+        *_talking_shots(cut, reel, words.lines),
     ]
     if not speaking:
         return []
@@ -273,7 +292,7 @@ def sound_levels(folder: Folder) -> SoundLevels:
     cut = load_revision(folder)
     words = known_words(folder, cut)
     unheard = _nobody_listened(cut, words)
-    if not cut.sounds and not any(line.clip for line in words.lines):
+    if not cut.sounds and not words.lines:
         return SoundLevels(sounds=[], voices=[], warnings=unheard)
     required_tools("ffmpeg", "ffprobe")
     checks = folder_settings(folder).checks
@@ -281,6 +300,6 @@ def sound_levels(folder: Folder) -> SoundLevels:
     found, warnings = measured_sounds(cut, reel, checks) if cut.sounds else ([], [])
     return SoundLevels(
         sounds=found,
-        voices=measured_voices(cut, reel, words.lines, checks),
+        voices=measured_voices(cut, reel, words, checks),
         warnings=warnings + unheard,
     )

@@ -4256,9 +4256,8 @@ def sound_levels_(as_json: Json = False) -> None:
     for warning in found.warnings:
         say(f"warning: {warning}")
     for voice in found.voices:
-        named = voice.sound or f"shot {voice.shot}"
         say(
-            f"{named} at {voice.at:g} s: over_song {voice.over_song:g} dB, "
+            f"{voice.name} at {voice.at:g} s: over_song {voice.over_song:g} dB, "
             f"{voice.problem or 'fine'}"
         )
     if not found.sounds and not found.voices and not found.warnings:

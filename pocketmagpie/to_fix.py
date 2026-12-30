@@ -452,9 +452,7 @@ def _song_near_voices(
     if not near:
         return
     first = min(near, key=lambda level: level.at)
-    named = first.sound or f"shot {first.shot}"
-    if len(near) > 1:
-        named = f"{len(near)} voices"
+    named = first.name if len(near) == 1 else f"{len(near)} voices"
     worst = min(each.over_song for each in near)
     yield _entry(
         "song_near_voice",

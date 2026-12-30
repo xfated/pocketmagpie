@@ -431,10 +431,14 @@ def to_reel(
     clips: list[Clip],
     heard: dict[str, list[Segment]],
     voices: list[Caption] | None = None,
+    counted: Callable[[Clip, list[Segment]], list[Segment]] | None = None,
 ) -> list[Caption]:
     found = list(voices or [])
     for clip, reel_start in reel_starts(clips):
-        found += _place(clip, reel_start, heard.get(clip.file, []))
+        segments = heard.get(clip.file, [])
+        if counted:
+            segments = counted(clip, segments)
+        found += _place(clip, reel_start, segments)
     end = round(sum(clip.length for clip in clips), 3)
     inside = [
         each.model_copy(update={"start": max(0, each.start), "end": min(end, each.end)})
@@ -587,9 +591,20 @@ def _placed_captions(
     return found
 
 
+def _with_a_word_in_the_shot(clip: Clip, segments: list[Segment]) -> list[Segment]:
+    heard_from, heard_to = heard_footage(clip)
+    return [
+        segment
+        for segment in segments
+        if not segment.words
+        or any(heard_from <= word.start < heard_to for word in segment.words)
+    ]
+
+
 class KnownWords(NamedTuple):
     lines: list[Caption]
     not_listened: list[int]
+    sounds_with_lines: frozenset[str] = frozenset()
 
 
 def known_words(folder: Folder, cut: Revision) -> KnownWords:
@@ -609,18 +624,16 @@ def known_words(folder: Folder, cut: Revision) -> KnownWords:
             heard[id] = lines
         elif not _known_without_voice(folder, file):
             unknown.add(id)
-    spoken = _placed_captions(
-        _placed_voices(cut),
-        lambda voice: voice.lines or transcript(voice.cache_key) or [],
-    )
-    silent_shots = {clip.slot for clip in cut.clips if clip.sound is None}
+    voices = _placed_voices(cut)
+
+    def lines_of(voice: _Voice) -> Sequence[Spoken]:
+        return voice.lines or transcript(voice.cache_key) or []
+
+    spoken = _placed_captions(voices, lines_of)
     return KnownWords(
-        [
-            line
-            for line in to_reel(cut.clips, heard, spoken)
-            if line.clip not in silent_shots
-        ],
+        to_reel(cut.clips, heard, spoken, _with_a_word_in_the_shot),
         [clip.slot for clip in sounding if clip.file in unknown],
+        frozenset(voice.use.sound for voice in voices if lines_of(voice)),
     )
 
 

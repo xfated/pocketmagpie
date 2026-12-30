@@ -48,7 +48,7 @@
 - **How far the song goes down** is a choice apart from the timing. The viewer hears a line once,
   with no second try, and a song hides words long before it drowns them. `over_song` in
   `pmag sound-levels --json` is how many dB a voice is over the song while words are heard. 8 was
-  too loud a song for the owner. `to_fix` names less than `checks.song_near_voice`.
+  too loud a song for a viewer. `to_fix` names less than `checks.song_near_voice`.
   - Set the voice's own level first (`volume`, or `sound` of the shot). The dip follows that
     level, so a quieter voice also lowers the song less: at `ratio` 4, 1 dB less voice costs
     about 1.75 dB of the gap.

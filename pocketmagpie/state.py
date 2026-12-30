@@ -1732,7 +1732,7 @@ class CheckSettings(State):
     song_near_voice: float = Field(
         default=15,
         description="The draft check names a voice when the song is less than this "
-        "many dB under it while words are heard. 8 was too loud for the owner, WCAG "
+        "many dB under it while words are heard. 8 was too loud for a viewer, WCAG "
         "1.4.7 asks for 20, and 15 is our choice between them.",
     )
     sound_buried: float = Field(
