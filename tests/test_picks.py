@@ -625,6 +625,12 @@ def test_dont_use_lies_over_the_ticks(scenes, claude):
     assert "dont_use" not in saved(scenes)
     pmag("picks", "tick", "c001", "--part", "0-40")
 
+    pmag("picks", "dont-use", "c001", "--part", "10-20")
+    claude()
+    pmag("picks", "untick", "c001", "--asked")
+    pmag("picks", "tick", "c001")
+    assert "changed" not in rows()["c001"]
+    claude("you-ui")
     pmag("picks", "dont-use", "c001")
     claude()
     pmag("picks", "untick", "c001", "--asked")
@@ -714,7 +720,7 @@ def test_what_the_owner_takes_back_stays_taken_back_after_undo(scenes, claude):
     claude()
     pmag("picks", "tick", "c001", "--also", "--part", "10-20", "--asked")
     claude("you-ui")
-    pmag("picks", "dont-use", "c001", "--part", "10-20", "--take-back")
+    pmag("picks", "dont-use", "c001", "--part", "12-16", "--take-back")
     pmag("picks", "undo")
     assert "dont_use" not in saved(scenes)
 
