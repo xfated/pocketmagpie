@@ -40,7 +40,6 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
-    files_shown,
     follow_from,
     footage_span,
     framed_parts,
@@ -49,6 +48,7 @@ from pocketmagpie.assemble import (
     move_head,
     note_edit,
     output_fps,
+    parts_shown,
     reel_starts,
     revision_numbers,
     revision_path,
@@ -884,7 +884,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         ]
         kept_insets = laid if laid is not None else old.insets if old else []
         built = Built(
-            picks=pick_gaps(folder, files_shown(clips, kept_insets, kept)),
+            picks=pick_gaps(folder, parts_shown(clips, kept_insets, kept)),
             alternative=old.alternative if old else "a",
             revision=None,
             clips=len(clips),

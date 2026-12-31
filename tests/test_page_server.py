@@ -16,6 +16,7 @@ from test_server import SYNTHETIC, address, ask, post
 from test_talk import claude, until
 
 from pocketmagpie import cards, reference, server
+from pocketmagpie import scenes as scenes_of_clips
 from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.comments import add_comment, comments, finish_comment
 from pocketmagpie.machines import Job, NeedsApproval, approvals, check_approval
@@ -111,12 +112,21 @@ def test_status_names_files_that_cannot_be_used(address, empty):
 
 
 def test_the_page_ticks_marks_and_undoes(address, folder, monkeypatch):
-    sent(address, folder, "picks", clips=["c001", "c002"], ticked=True)
-    sent(address, folder, "picks", clips=["c001"], ticked=True, part=[1, 2.5])
-    sent(address, folder, "picks/good", clip="c003", good=True)
+    whole = [{"clip": clip, "start": 0, "end": 7.504} for clip in ("c001", "c002")]
+    sent(address, folder, "picks", scenes=whole, ticked=True)
+    sent(address, folder, "picks", scenes=whole[:1], ticked=True, part=[1, 2.5])
+    sent(address, folder, "picks/good", clip="c003", start=0, end=7.504, good=True)
     found = scenes(address)
     assert [each["ticked"] for each in found.values()] == [True, True, True]
-    assert (found["c001"]["part"], found["c001"]["by"]) == ([1, 2.5], "you")
+    assert (found["c001"]["parts"], found["c001"]["by"]) == ([[1, 2.5]], "you")
+    assert (found["c001"]["split"], found["c001"]["scenes"][0]["parts"]) == (
+        False,
+        [[1, 2.5]],
+    )
+    assert [line.command for line in activities(folder)][-2:] == [
+        "picks untick c001 --part 0-7.504; picks tick c001 --also --part 1-2.5",
+        "picks good c003 --part 0-7.504",
+    ]
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     pmag("picks", "untick", "c002", "--asked")
     monkeypatch.setenv("PMAG_ACTOR", "you-ui")
@@ -330,6 +340,34 @@ def test_prepare_scans_and_makes_the_playable_copies(address, empty):
     assert sent(address, empty, "prepare")["made"] == 0
     assert sent(address, empty, "clean")["freed"]["proxies"] > 0
     assert scenes(address)["c001"]["proxy"] is False
+
+
+def test_finding_scenes_makes_a_tile_for_each_scene_of_a_clip(
+    address, empty, monkeypatch
+):
+    colours = [f"color={colour}:s=320x180:r=10:d=8" for colour in ("red", "blue")]
+    inputs = [word for colour in colours for word in ("-f", "lavfi", "-i", colour)]
+    ffmpeg(*inputs, "-filter_complex", "concat=n=2", empty.root / "two.mp4")
+    sent(address, empty, "prepare")
+    add_moment(empty, "c001", 11, 12, "car", "", "A car passes.")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(scenes_of_clips, "_measure", lambda *_: pytest.fail("measured"))
+        [card] = scenes(address).values()
+    assert (card["split"], len(card["scenes"])) == (False, 1)
+    assert got(address, "/api/status")["project"]["scenes"] == {
+        "waiting": 1,
+        "working": False,
+    }
+
+    sent(address, empty, "scenes/find")
+    [card] = scenes(address).values()
+    assert card["split"] is True
+    first, second = card["scenes"]
+    assert (first["start"], first["end"], second["end"]) == (0, 8, 16)
+    assert (first["name"], first["moments"], first["ticked"]) == ("two.mp4", [], False)
+    assert (second["name"], second["ticked"]) == ("A car passes", True)
+    assert got(address, "/api/status")["project"]["scenes"]["waiting"] == 0
 
 
 def test_a_reference_is_added_under_a_free_name_and_shown_as_frames(

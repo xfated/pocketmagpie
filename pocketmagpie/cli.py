@@ -476,6 +476,7 @@ _KNOWN_IN = {
         "undo",
         "seen",
         "--part",
+        "--also",
         "--why",
         "--asked",
     },
@@ -8694,7 +8695,7 @@ def list_picks(page: Page = 1, as_json: Json = False) -> None:
     Without a saved tick a clip is ticked when the current cut uses it, or with no cut
     when it is good. A clip is good without a saved choice when it has a saved moment.
     `by` says who saved the tick ("you" is the owner), `changed` ("added" or
-    "taken_out") marks Claude's changes that the owner hasn't looked at, `part` is the
+    "taken_out") marks Claude's changes that the owner hasn't looked at, `parts` are the
     seconds of the clip to use, and `why` is Claude's reason. With --json, empty
     fields are left out.
     """
@@ -8708,7 +8709,8 @@ def list_picks(page: Page = 1, as_json: Json = False) -> None:
         parts += ["good"] * row.good + (["in cut"] * row.in_cut)
         parts += [f"by {row.by}"] if row.by else []
         parts += [row.changed.replace("_", " ")] if row.changed else []
-        parts += [f"{row.part[0]:g}-{row.part[1]:g} s"] if row.part else []
+        used = ", ".join(f"{start:g}-{end:g}" for start, end in row.parts)
+        parts += [f"{used} s"] if used else []
         parts += [row.why] if row.why else []
         say("  ".join(parts))
     if not rows:
@@ -8726,6 +8728,20 @@ AskedForTick = Annotated[
 ]
 
 
+PickedParts = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--part",
+        help="START-END in seconds of the one clip, such as 1.2-4.5. Give it once "
+        "for each part.",
+    ),
+]
+
+
+def _read_parts(texts: list[str] | None) -> list[Span]:
+    return [_read_span(text) for text in texts or []]
+
+
 def _say_picked(as_json: bool, key: str, names: list[str]) -> None:
     if as_json:
         _print_json({key: names})
@@ -8736,29 +8752,40 @@ def _say_picked(as_json: bool, key: str, names: list[str]) -> None:
 @picks_group.command("tick")
 def tick_clips(
     names: PickedClips,
-    part: Annotated[
-        str | None,
-        typer.Option(help="START-END in seconds of the one clip, such as 1.2-4.5."),
-    ] = None,
+    part: PickedParts = None,
+    also: Annotated[
+        bool, typer.Option("--also", help="Add --part and keep the other parts.")
+    ] = False,
     why: Annotated[
         str | None, typer.Option(help="A short reason, about one clip.")
     ] = None,
     asked: AskedForTick = False,
     as_json: Json = False,
 ) -> None:
-    """Tick clips to go in the video. Ticking a left-out clip brings it back and
-    makes no new version."""
-    span = _read_span(part) if part else None
-    done = tick(announced_folder(), names, True, part=span, why=why, asked=asked)
+    """Tick clips to go in the video. With --part, use exactly those parts of one
+    clip. Ticking a left-out clip brings it back and makes no new version."""
+    done = tick(
+        announced_folder(),
+        names,
+        True,
+        parts=_read_parts(part),
+        also=also,
+        why=why,
+        asked=asked,
+    )
     _say_picked(as_json, "ticked", done)
 
 
 @picks_group.command("untick")
 def untick_clips(
-    names: PickedClips, asked: AskedForTick = False, as_json: Json = False
+    names: PickedClips,
+    part: PickedParts = None,
+    asked: AskedForTick = False,
+    as_json: Json = False,
 ) -> None:
-    """Take clips out of the video."""
-    done = tick(announced_folder(), names, False, asked=asked)
+    """Take clips out of the video, or with --part only those parts of one clip."""
+    parts = _read_parts(part)
+    done = tick(announced_folder(), names, False, parts=parts, asked=asked)
     _say_picked(as_json, "unticked", done)
 
 
@@ -8772,15 +8799,22 @@ def clear_picks(
 
 
 @picks_group.command("good")
-def mark_clips_good(names: PickedClips, as_json: Json = False) -> None:
-    """Mark clips as good moments. It doesn't put them in the video."""
-    _say_picked(as_json, "good", mark_good(announced_folder(), names, True))
+def mark_clips_good(
+    names: PickedClips, part: PickedParts = None, as_json: Json = False
+) -> None:
+    """Mark clips as good moments, or with --part only those parts of one clip. It
+    doesn't put them in the video."""
+    done = mark_good(announced_folder(), names, True, parts=_read_parts(part))
+    _say_picked(as_json, "good", done)
 
 
 @picks_group.command("not-good")
-def mark_clips_not_good(names: PickedClips, as_json: Json = False) -> None:
-    """Take the good moment mark off clips."""
-    _say_picked(as_json, "not_good", mark_good(announced_folder(), names, False))
+def mark_clips_not_good(
+    names: PickedClips, part: PickedParts = None, as_json: Json = False
+) -> None:
+    """Take the good moment mark off clips, or with --part off those parts."""
+    done = mark_good(announced_folder(), names, False, parts=_read_parts(part))
+    _say_picked(as_json, "not_good", done)
 
 
 @picks_group.command("undo")

@@ -4,9 +4,9 @@ from pathlib import Path
 from typing import Any
 
 from pocketmagpie import tags
-from pocketmagpie.assemble import HISTORY, Edit, last_revision, used_files
+from pocketmagpie.assemble import HISTORY, Edit, last_revision, used_parts
 from pocketmagpie.comments import Comment, comments
-from pocketmagpie.picks import pick_gaps, pick_rows, waiting_changes
+from pocketmagpie.picks import SceneRow, clip_rows, pick_gaps, shows
 from pocketmagpie.render import Made
 from pocketmagpie.scan import library
 from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
@@ -91,10 +91,25 @@ def _words(clip: dict[str, Any], file_name: str) -> dict[str, Any]:
     }
 
 
+def _scene_card(
+    clip: dict[str, Any], file_name: str, scene: SceneRow
+) -> dict[str, Any]:
+    span = (scene.start, scene.end)
+    in_scene = {
+        name: [each for each in clip[name] if shows((each["start"], each["end"]), span)]
+        for name in ("moments", "watched")
+    }
+    return {
+        **scene.model_dump(mode="json"),
+        **_words({**clip, **in_scene}, file_name),
+        **in_scene,
+    }
+
+
 def scene_cards(
     folder: Folder, facts: list[dict[str, Any]], read: Reading
 ) -> list[dict[str, Any]]:
-    rows = pick_rows(folder, read)
+    rows = clip_rows(folder, read)
     files = {file.id: file for file in library(folder).files}
     days = sorted({at.date() for clip in facts if (at := files[clip["id"]].taken)})
     tagged = read(lambda: tags.tagged_clips(folder), [])
@@ -115,7 +130,12 @@ def scene_cards(
                 "length": clip["length"],
                 "proxy": clip["proxy"],
                 "day": days.index(file.taken.date()) + 1 if file.taken else None,
-                **rows[clip["id"]].model_dump(mode="json", exclude={"clip"}),
+                **rows[clip["id"]].pick.model_dump(mode="json", exclude={"clip"}),
+                "split": rows[clip["id"]].split,
+                "scenes": [
+                    _scene_card(clip, file_name, scene)
+                    for scene in rows[clip["id"]].scenes
+                ],
                 "tags": found_tags.get(clip["clip"], []),
                 "moments": clip["moments"],
                 "watched": clip["watched"],
@@ -165,11 +185,15 @@ def open_notes(found: list[Comment], head: CutKey | None = None) -> int:
     )
 
 
-def scene_summary(folder: Folder, drafts: list[Made], read: Reading) -> dict[str, Any]:
+def scene_summary(
+    folder: Folder, drafts: list[Made], read: Reading, cards: list[dict[str, Any]]
+) -> dict[str, Any]:
     cut = last_revision(folder)
-    gaps = read(lambda: pick_gaps(folder, used_files(cut)), None) if cut else None
+    gaps = read(lambda: pick_gaps(folder, used_parts(cut)), None) if cut else None
     return {
-        "waiting": read(lambda: waiting_changes(folder), 0),
+        "waiting": sum(
+            scene["changed"] is not None for card in cards for scene in card["scenes"]
+        ),
         "added": len(gaps.missing) if gaps else 0,
         "taken_out": len(gaps.taken_out) if gaps else 0,
         "open_notes": read(lambda: open_notes(comments(folder)), 0),

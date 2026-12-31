@@ -22,7 +22,7 @@ from pocketmagpie.assemble import (
     footage_runs_on,
     footage_span,
     load_revision,
-    used_files,
+    used_parts,
 )
 from pocketmagpie.beat_cuts import (
     CutOnBeat,
@@ -1116,7 +1116,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     scenes_may_return = brief(folder).director is not Director.story_first
     levels = sound_levels(folder)
     return ReviewPack(
-        picks=pick_gaps(folder, used_files(cut)),
+        picks=pick_gaps(folder, used_parts(cut)),
         revision=f"{cut.revision}{cut.alternative}",
         length=_reel_length(cut, fps),
         video=rendered.files[0],

@@ -64,7 +64,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
-from pocketmagpie.picks import mark_good, see_changes, tick, undo_changes
+from pocketmagpie.picks import mark_good, see_changes, tick_scenes, undo_changes
 from pocketmagpie.pitches import (
     behind,
     choose_pitch,
@@ -114,6 +114,7 @@ from pocketmagpie.scan import (
     scan,
     scan_step,
 )
+from pocketmagpie.scenes import clips_without_scenes, find_scenes
 from pocketmagpie.song import (
     analyse_song,
     load_song,
@@ -312,6 +313,7 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/inspo/add", InFolder, _add_inspo),
             _post("/api/clips/show", InFolder, _show_clips),
             _post("/api/prepare", InFolder, _prepare),
+            _post("/api/scenes/find", InFolder, _find_scenes),
             _post("/api/approve", Answered, _approve),
             _post("/api/clean", InFolder, _clean),
             Route("/api/workflows", _workflow_list),
@@ -431,6 +433,10 @@ def _status(request: Request) -> Response:
         "steps": found.model_dump()["project"],
         "jobs": [_page_job(job) for job in found.jobs],
         "clips": progress(folder).model_dump(),
+        "scenes": {
+            "waiting": len(clips_without_scenes(folder)),
+            "working": _finding_place(folder) in _stops,
+        },
         "ours": folder.analysis in _stops,
         "videos": [video.model_dump(mode="json") for video in videos],
         "cut": cut and _cut(folder, *cut),
@@ -1485,40 +1491,69 @@ def _scenes(request: Request) -> Response:
     folder = active_folder()
     read = Forgiving()
     facts = _clip_facts(folder, read)
+    found = cards.scene_cards(folder, facts, read)
     shown = {
-        "scenes": cards.scene_cards(folder, facts, read),
-        **cards.scene_summary(folder, _unfinished(folder), read),
+        "scenes": found,
+        **cards.scene_summary(folder, _unfinished(folder), read, found),
     }
     if read.problems:
         shown["error"] = " ".join(dict.fromkeys(read.problems))
     return JSONResponse(shown)
 
 
+class PickedScene(State):
+    clip: str
+    start: float
+    end: float
+
+
 class Picked(InFolder):
-    clips: Annotated[list[str], Field(min_length=1)]
+    scenes: Annotated[list[PickedScene], Field(min_length=1)]
     ticked: bool
     part: tuple[float, float] | None = None
 
 
+def _part_words(part: tuple[float, float]) -> list[str]:
+    return ["--part", "-".join(f"{round(seconds, 3):.10g}" for seconds in part)]
+
+
+def _pick_commands(
+    stretches: dict[str, list[tuple[float, float]]], asked: Picked
+) -> str:
+    commands = []
+    for clip, scenes in stretches.items():
+        parts = [word for scene in scenes for word in _part_words(scene)]
+        if asked.part:
+            commands.append(["picks", "untick", clip, *parts])
+            parts = _part_words(asked.part)
+        verb = ["tick", clip, "--also"] if asked.ticked else ["untick", clip]
+        commands.append(["picks", *verb, *parts])
+    return "; ".join(map(logged, commands))
+
+
 def _pick(asked: Picked) -> dict[str, Any]:
     folder = asked.open()
-    words = ["picks", "tick" if asked.ticked else "untick", *asked.clips]
-    if asked.part:
-        words += ["--part", f"{asked.part[0]:g}-{asked.part[1]:g}"]
-    with recorded(logged(words)):
-        tick(folder, asked.clips, asked.ticked, part=asked.part)
+    stretches: dict[str, list[tuple[float, float]]] = {}
+    for scene in asked.scenes:
+        stretches.setdefault(scene.clip, []).append((scene.start, scene.end))
+    with recorded(_pick_commands(stretches, asked)):
+        tick_scenes(folder, stretches, asked.ticked, part=asked.part)
     return {}
 
 
 class MarkedGood(InFolder):
     clip: str
+    start: float
+    end: float
     good: bool
 
 
 def _mark_good(asked: MarkedGood) -> dict[str, Any]:
     folder = asked.open()
-    with recorded(logged(["picks", "good" if asked.good else "not-good", asked.clip])):
-        mark_good(folder, [asked.clip], asked.good)
+    part = (asked.start, asked.end)
+    verb = "good" if asked.good else "not-good"
+    with recorded(logged(["picks", verb, asked.clip, *_part_words(part)])):
+        mark_good(folder, [asked.clip], asked.good, parts=[part])
     return {}
 
 
@@ -1676,6 +1711,20 @@ def _prepare(asked: InFolder) -> dict[str, Any]:
             return make_proxies(folder).model_dump()
 
     return _stoppable(folder.analysis, work)
+
+
+def _finding_place(folder: Folder) -> Path:
+    return folder.state / "cache/scenes"
+
+
+def _find_scenes(asked: InFolder) -> dict[str, Any]:
+    folder = asked.open()
+
+    def work() -> dict[str, Any]:
+        find_scenes(folder)
+        return {}
+
+    return _stoppable(_finding_place(folder), work)
 
 
 class Removed(InFolder):
