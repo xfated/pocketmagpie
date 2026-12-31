@@ -535,8 +535,8 @@ def test_plans_are_kept_and_a_pitch_names_one(folder):
 
 def test_a_short_film_is_planned_only_once_its_story_is_agreed(folder):
     pmag("brief", "set", "--director", "movie")
-    assert "pmag brief set --story" in fails("plan", "save", "The road home")
-    assert "pmag brief set --story" in fails("pitch", "add", json.dumps(pitch()))
+    assert "offer stories with pmag ask" in fails("plan", "save", "The road home")
+    assert "offer stories with pmag ask" in fails("pitch", "add", json.dumps(pitch()))
     longest = "The road home. ".ljust(2000, "a")
     pmag("brief", "set", "--story", longest)
     assert pmag("highlights")["brief"]["story"] == longest

@@ -628,7 +628,7 @@ Gather all that a video is planned from: the clips, the song and the brief. Each
 
 ### pmag ask
 
-Ask the owner a question in the app, with pictures, and options to pick from. The JSON has ask, detail, show, options, several, edit and format. Each option has label, detail and show. show is a list; each entry has one of edit (as pmag build takes), clip, draft, reference, technique, sample, sound, song or colours, and can have caption, and at (a still) or from and to (a stretch). An option's edit is laid over the question's edit key by key. The page always adds Other, so never list it. Look at the answer's sheet before saying that the question is there. A JSON that starts with `-` goes after `--`.
+Ask the owner a question in the app, with pictures, and options to pick from. The JSON has ask, detail, show, options, several, edit and format. Each option has label, detail and show. show is a list; each entry has one of edit (as pmag build takes), clip, draft, reference, technique, sample, sound, song or colours, and can have caption, and at (a still) or from and to (a stretch). An option's edit is laid over the question's edit key by key. The page always adds Other, so never list it. Look at the answer's sheet before saying that the question is there. A JSON that starts with `-` goes after `--`. With story true it offers 1 to 3 stories for a `movie`: each option has a title as label and the story as detail. Leave out ask, show, several, edit and format.
 
 - `<text>` (str, required): The question, as JSON.
 - `--wait` (int range): Seconds to wait for the answer.
@@ -1107,7 +1107,7 @@ Change the fields given, and keep the rest. `''` empties a field. A text that st
 - `--from-reference` (str): What to take from the reference and what to change, such as its pacing and look, but not its text.
 - `--follow` (feel|scenes|exactly): How closely to follow the reference: `feel` for its look, pace and lettering, `scenes` for the kinds of scenes and their order too, `exactly` for its cuts, transitions and captions too.
 - `--director` (story_first|editing_first|movie|ad|calm_film): Who plans the video: `story_first` tells a story with the best shots and a few big moments, `editing_first` runs one editing idea through the whole video and picks the shots that suit it, `movie` makes a catchy short film or music video of it, `ad` gives it the feel of a great ad: one idea, with pictures composed in layers, and it doesn't sell or boast, `calm_film` lets beautiful shots, one look and the light of the day carry a calm, cinematic video of mostly plain cuts.
-- `--story` (str): The story the owner said yes to: its title, then what happens, in a few sentences. Only on their own yes. With the `movie` director, no plan, pitch or edit is saved without it.
+- `--story` (str): The story the owner said yes to: its title, then what happens, in a few sentences. Only on their own yes. With the `movie` director, no plan, pitch or edit is saved without it. A story picked in pmag ask is saved by itself.
 - `--goal` (str): What the owner is after, worked out from their words once they have watched a draft: who the video must win over, how good it has to be, what must stay and what bothers them.
 - `--paths` (int range): How many different videos the owner wants to see as rough drafts before they pick one. 0 means not asked yet.
 - `--one-pass, --no-one-pass` (bool): The owner asked for a finished edit: Claude picks its own pitch and improves the draft by itself before it shows it.
@@ -1677,7 +1677,7 @@ Wait for the answer to a question. Its state stays open if none comes.
 
 ### pmag questions answer
 
-Record the answer that the owner gave. Claude: only one given in the chat.
+Record the answer that the owner gave. Claude: only one given in the chat. A pick of a story agrees on it and saves it in the brief. Words agree on none. The newest offer of stories can be answered again.
 
 - `<id>` (int, required): The question.
 - `--pick` (list[int]): The number of an option. Repeat for more.

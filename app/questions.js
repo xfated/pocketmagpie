@@ -1,6 +1,6 @@
 import { $, ask, askAndWait, button, draw, el, inShownPlace, keepTyping, prefersStillness, say, whyItFailed } from "./common.js";
 import { playWhenSeen } from "./effect-tiles.js";
-import { openTalk } from "./talk.js";
+import { openTalk, talkIsWorking, terminalListens } from "./talk.js";
 
 const NEXT = {
   waiting: () => "Saved. Claude is waiting for it and carries on.",
@@ -9,6 +9,8 @@ const NEXT = {
 };
 const CLOSED = "Claude closed this question.";
 const NONE_OF_THESE = "None of these";
+export const CLAUDE_WRITES = "Claude writes your version";
+export const SEEN_BEFORE_MADE = "You see it before your video is made.";
 const LAID_OUT = new Set(["picture", "video"]);
 
 const drawn = new Map();
@@ -16,16 +18,29 @@ const sent = new Set();
 const telling = new Map();
 let page = null;
 let open = 0;
+let storyCard = null;
 
 export const waiting = () => open;
+export const storiesOffered = () => storyCard?.proposals.length ?? 0;
+export const storyToPick = () => (storyCard?.step === "pick" ? storiesOffered() : 0);
+export const pickFirst = (stories) => (stories === 1 ? "Agree on your story first" : "Pick a story first");
+
+export function storyWaits(story = storyCard) {
+  if (story?.step === "pick") return "pick";
+  if (story?.step !== "sent") return "";
+  if (talkIsWorking() || terminalListens()) return "claude";
+  if (story.read) return "chat";
+  return story.problem ? "retry" : "claude";
+}
 
 export async function refresh() {
   const found = await ask("/api/questions");
   if (!found) return false;
   page ??= build();
-  const asked = found.open.filter(({ key }) => !sent.has(key));
-  open = asked.length;
-  arrange(asked);
+  const unsent = found.open.filter(({ key }) => !sent.has(key));
+  open = unsent.length;
+  storyCard = found.story;
+  arrange(unsent);
   page.none.hidden = drawn.size > 0;
   followUp(found.answered);
   showAnswers(found.answered);

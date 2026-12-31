@@ -15,6 +15,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager, suppress
 from functools import partial
+from itertools import zip_longest
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any, NamedTuple
@@ -71,8 +72,12 @@ from pocketmagpie.comments import (
 from pocketmagpie.draft_layers import draft_layers
 from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import (
+    STORY_LENGTH,
     brief,
+    checked_text,
     clip_file,
+    cut_changed_at,
+    has_a_cut,
     mark_changed_on_page,
     owner_notes,
     remove_note,
@@ -170,6 +175,7 @@ from pocketmagpie.state import (
     storage,
     strictly,
 )
+from pocketmagpie.stories import ShownStory, save_brief, shown_story
 from pocketmagpie.taste import (
     about_style,
     add_taste,
@@ -381,6 +387,7 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/pitch/back", SendBack, _send_back),
             _post("/api/variant/pick", PickVariant, _pick_variant),
             _post("/api/question/answer", AnswerQuestion, _answer_question),
+            _post("/api/story/change", ChangedStory, _change_story),
             Route("/api/questions", _questions),
             Route("/question/{place}/{name}", _question_media),
             Route("/api/project", _project),
@@ -902,17 +909,19 @@ def _questions(request: Request) -> Response:
     folder = active_folder()
     telling = _is_telling(folder)
     kept = asked_questions(folder)
+    asked = [each for each in kept if not each.story]
     answered = sorted(
-        (each for each in kept if each.answer),
+        (each for each in asked if each.answer),
         key=lambda each: each.answer.at if each.answer else each.at,
         reverse=True,
     )
     return JSONResponse(
         {
             "open": [
-                _question_card(folder, each) for each in kept if each.state == "open"
+                _question_card(folder, each) for each in asked if each.state == "open"
             ],
             "answered": _answered_cards(folder, answered[:ANSWERS_SHOWN], telling),
+            "story": _story_card(folder),
         }
     )
 
@@ -940,12 +949,10 @@ def _answered_cards(
 
 
 def _telling_problem(said: list[talk.Line], found: Question) -> str:
-    assert found.answer
-    message = ANSWERED_MESSAGE.format(found.id)
     telling = False
     for line in said:
         if line.from_ == "you":
-            telling = line.text == message and line.at >= found.answer.at
+            telling = _tells_of(line, found)
         elif telling and line.from_ == "pmag":
             return line.text
     return NOT_READ
@@ -1005,6 +1012,7 @@ class AnswerQuestion(InFolder):
     key: str
     picked: list[int]
     words: str | None = None
+    again: bool = False
 
 
 ANSWERED_MESSAGE = (
@@ -1024,8 +1032,40 @@ def _answer_question(asked: AnswerQuestion) -> dict[str, Any]:
     words += ["--words", asked.words] if asked.words else []
     was_waiting = _claude_waits(folder, asked.id)
     with recorded(logged(words)):
-        answer_question(folder, asked.id, asked.picked, asked.words, asked.key)
+        before = question(folder, asked.id)
+        after = answer_question(folder, asked.id, asked.picked, asked.words, asked.key)
+    if not _is_news_for_claude(folder, before, after, asked.again):
+        return {"claude": "saved"}
     return _tell_claude(folder, asked.id, was_waiting)
+
+
+def _is_news_for_claude(
+    folder: Folder, before: Question, after: Question, again: bool
+) -> bool:
+    if before.answer == after.answer:
+        return again and after.unread and not _is_telling(folder)
+    worded = bool(after.answer and after.answer.words)
+    return before.state == "open" or worded or not has_a_cut(folder)
+
+
+class ChangedStory(InFolder):
+    words: str
+
+
+ANOTHER_STORY_MESSAGE = "I want another story for this short film: {}"
+
+
+def _change_story(asked: ChangedStory) -> dict[str, Any]:
+    folder = asked.open()
+    found = shown_story(folder)
+    if not found or found.id:
+        raise UserError("The stories have changed meanwhile.")
+    words = " ".join(asked.words.split())
+    words = checked_text(words, STORY_LENGTH, "What you would like", minimum=1)
+    with recorded("Asked Claude for another story"):
+        _talk.send(folder, ANOTHER_STORY_MESSAGE.format(words))
+        save_brief(folder, {"story": ""})
+    return {}
 
 
 WAITER_PRINTS_SECONDS = 1.0
@@ -1828,7 +1868,63 @@ def _bring_talk(asked: InFolder) -> dict[str, Any]:
 
 
 def _wishes(request: Request) -> Response:
-    return JSONResponse(shown_wishes(active_folder()).model_dump(mode="json"))
+    folder = active_folder()
+    shown = shown_wishes(folder).model_dump(mode="json")
+    return JSONResponse(shown | {"story": _story_card(folder)})
+
+
+def _story_card(folder: Folder) -> dict[str, Any] | None:
+    found = shown_story(folder)
+    if found is None:
+        return None
+    said = talk.conversation(folder).lines
+    return found.model_dump(mode="json") | {
+        "problem": _story_problem(folder, found, said),
+        "wanted": _stories_are_wanted(folder, said),
+    }
+
+
+def _stories_are_wanted(folder: Folder, said: list[talk.Line]) -> bool:
+    answered_at = [each.at for each in asked_questions(folder) if each.story]
+    if drafted := cut_changed_at(folder):
+        answered_at.append(drafted)
+    return any(
+        line.from_ == "you"
+        and line.text == talk.NEXT_DRAFT_MESSAGE
+        and all(line.at > at for at in answered_at)
+        and (after is None or after.from_ != "pmag")
+        for line, after in zip_longest(said, said[1:])
+    )
+
+
+def _story_problem(
+    folder: Folder, found: ShownStory, said: list[talk.Line]
+) -> str | None:
+    if found.id is None or found.step not in ("sent", "agreed"):
+        return None
+    asked = question(folder, found.id)
+    if not asked.unread or _is_telling(folder):
+        return None
+    assert asked.answer
+    if found.step == "agreed" and any(
+        line.from_ == "you"
+        and line.text == talk.NEXT_DRAFT_MESSAGE
+        and line.at >= asked.answer.at
+        for line in said
+    ):
+        return None
+    saved_for_next_draft = (
+        found.step == "agreed"
+        and has_a_cut(folder)
+        and not any(_tells_of(line, asked) for line in said)
+    )
+    return None if saved_for_next_draft else _telling_problem(said, asked)
+
+
+def _tells_of(line: talk.Line, found: Question) -> bool:
+    assert found.answer
+    message = ANSWERED_MESSAGE.format(found.id)
+    return line.from_ == "you" and line.text == message and line.at >= found.answer.at
 
 
 class ChangedWishes(InFolder):

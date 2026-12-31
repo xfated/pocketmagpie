@@ -9,7 +9,7 @@ from datetime import datetime
 from itertools import pairwise
 
 import pytest
-from helpers import add_question_of, ffmpeg, save_a_used_song
+from helpers import add_question_of, ffmpeg, pmag, save_a_used_song
 from playwright.sync_api import expect, sync_playwright
 from test_page_server import got
 from test_server import (
@@ -62,12 +62,14 @@ from pocketmagpie.notes import (
 from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
+from pocketmagpie.questions import changed_questions, withdraw_question
 from pocketmagpie.render import Rendered, render
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import (
     Brief,
     ColourChoice,
+    Director,
     Folder,
     FolderSettings,
     UserError,
@@ -1761,7 +1763,15 @@ def test_words_change_by_hand_first_and_claude_does_the_notes_after(
     button(page.locator("#talk"), "Close").click()
     now = datetime.now().astimezone().isoformat()
     lines.append({"from": "pmag", "text": "Claude reached its limit.", "at": now})
+    set_brief(trip, {"director": Director.movie})
+    road = {"label": "Road", "detail": "They lose it."}
+    add_question_of(trip, {"story": True, "options": [road]})
+    agree = bar.get_by_role("link", name="Agree on your story first")
+    expect(agree).to_be_visible()
     asked.clear()
+    expect(bar.locator("#make-draft")).to_be_enabled()
+    expect(agree).to_be_visible()
+    set_brief(trip, {"director": Director.story_first})
     expect(bar).to_contain_text("Claude wrote to you.")
     button(bar, "Read it").click()
     expect(page.locator("#talk")).to_contain_text("Claude reached its limit.")
@@ -1838,6 +1848,47 @@ def test_changes_by_hand_are_made_from_your_idea_and_without_a_clip_that_is_gone
     lines.append({"from": "claude", "text": "Draft 4 is ready.", "at": now})
     asked.clear()
     expect(bar).to_have_count(0)
+
+
+@pytest.mark.parametrize("on", ["watch", "wishes"])
+def test_a_story_that_waits_holds_claude_but_not_the_changes_by_hand(
+    page, address, trip, monkeypatch, on
+):
+    drawn_as_a_copy(trip, monkeypatch)
+    asked = asked_of_claude(monkeypatch)
+    save_a_cut_with_words(trip, 2, "DAY ONE", "DAY ONE")
+    add_comment(trip, "Shorter", 0.5, revision=2, alternative="a")
+    set_brief(trip, {"director": Director.movie})
+    road = {"label": "Road", "detail": "They lose it."}
+    add_question_of(trip, {"story": True, "options": [road]})
+    watch(page, address)
+    section, window = comment_section(page), sheet(page)
+    pick(page, 0.6, "“DAY ONE”")
+    button(section, "Change the words").click()
+    window.get_by_role("textbox", name="The words").fill("DAY TWO")
+    button(window, "Use these words").click()
+    bar = page.locator("#watch .changes")
+    expect(bar).to_contain_text("1 changed by you, 1 note")
+    expect(bar.get_by_role("link", name="Agree on your story first")).to_be_visible()
+    held = "Draft 3 gets what you changed by hand. The rest waits for your story."
+    expect(bar).to_contain_text(held)
+
+    if on == "wishes":
+        visit(page, address, "wishes")
+        expect(page.locator("#wishes .make")).to_contain_text(held)
+        answer_with(page, "**/api/talk", lambda found: found | {"working": True})
+        expect(page.locator("#wish-make")).to_be_disabled()
+        expect(page.locator("#wishes .make")).not_to_contain_text(held)
+        page.unroute("**/api/talk")
+        expect(page.locator("#wish-make")).to_be_enabled()
+    button(page, "Make draft 3").click()
+
+    wait_for_in(page, lambda: load_revision(trip).command == "by-hand")
+    visit(page, address, "watch")
+    expect(bar.get_by_role("link", name="Agree on your story first")).to_be_visible()
+    expect(bar.locator("#make-draft")).to_have_count(0)
+    expect(bar).not_to_contain_text("changed by you")
+    assert asked == []
 
 
 OPEN_THE_SWAP_WINDOW = """async (now) => {
@@ -2967,6 +3018,68 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     button(home, "See the ideas").click()
     expect(page.get_by_role("button", name=re.compile("^Pitch 1"))).to_be_visible()
 
+    set_brief(trip, {"director": Director.movie})
+    road = {"label": "Road", "detail": "They lose it."}
+    add_question_of(trip, {"story": True, "options": [road]})
+    visit(page, address)
+    with chat.chat_lock():
+        expect(home).to_contain_text("Claude has a story for you")
+    line = page.locator("#asked")
+    expect(line).to_be_hidden()
+    size = page.viewport_size
+    page.set_viewport_size({"width": 1280, "height": 1100})
+    button(home, "See your story").click()
+    expect(page.locator("#wishes .story")).to_contain_text("They lose it.")
+    wait_for_in(page, lambda: page.locator("#story-title").bounding_box()["y"] < 400)
+    page.set_viewport_size(size)
+    expect(line).to_be_hidden()
+    visit(page, address, "clips")
+    expect(line).to_have_text("See your story")
+
+    for name in ("scenes", "watch"):
+        visit(page, address, name)
+        place = page.locator(f"#{name}")
+        expect(place.locator(".changes a")).to_be_visible(visible=name == "scenes")
+        expect(button(place, "Make draft 3")).to_have_count(0)
+        expect(line).to_be_hidden()
+    empty = page.locator("#watch").get_by_role("link", name="Agree on your story first")
+    expect(empty).to_have_count(1)
+    expect(button(page, "Make the first draft")).to_have_count(0)
+    add_question_of(trip, {"ask": "Which colours?"})
+    expect(line.get_by_role("link", name="Claude has a question")).to_be_visible()
+    withdraw_question(trip, 2)
+    visit(page, address, "finished")
+    line.get_by_role("link", name="See your story").click()
+    expect(page).to_have_url(re.compile("#wishes$"))
+    expect(page.locator("#story-title")).to_be_focused()
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PMAG_ACTOR", "you-ui")
+        questions.answer_question(trip, 1, [], "more sea")
+    visit(page, address, "scenes")
+    bar = page.locator("#scenes .changes")
+    expect(bar).to_contain_text("Your story needs you")
+    expect(bar.get_by_role("link", name="See your story")).to_be_visible()
+    expect(button(page, "Make draft 3")).to_have_count(0)
+    visit(page, address, "watch")
+    empty = page.locator("#watch .empty")
+    expect(empty).to_contain_text("Your story needs you.")
+    empty.get_by_role("link", name="See your story").click()
+    expect(page.locator("#story-title")).to_be_focused()
+
+    visit(page, address)
+    expect(home).to_contain_text("Claude hasn’t read your words yet")
+    expect(home).to_contain_text("Tell Claude again, or use Claude’s story.")
+    with changed_questions(trip) as kept:
+        kept[0].read = True
+    expect(home).to_contain_text("Claude answered in the chat")
+    answer_with(page, "**/api/talk", lambda found: found | {"terminal_listens": True})
+    expect(home).to_contain_text("Claude writes your version")
+    button(home, "See your story").click()
+    expect(page.locator("#story-title")).to_be_focused()
+    visit(page, address, "scenes")
+    expect(bar).to_contain_text("Your story isn’t ready yet")
+
 
 def long_words(trip):
     word = "a" * 120
@@ -3472,6 +3585,341 @@ def test_a_first_video_is_described_and_made_with_the_words_still_in_the_box(
     expect(page.locator("#wishes .not-yet:visible")).to_have_text(
         "Claude doesn’t have this yet. Press Make my video to bring it in."
     )
+
+
+def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
+    page, address, trip, monkeypatch
+):
+    heard = []
+
+    def refuse(folder, text):
+        raise UserError("Claude is busy.")
+
+    def hear():
+        monkeypatch.setattr(
+            server._talk, "send", lambda folder, text: heard.append(text)
+        )
+
+    hear()
+    shutil.rmtree(trip.output)
+    shutil.rmtree(trip.artifacts / "edits")
+    set_brief(trip, {"one_pass": True})
+    road = {"label": "Road", "detail": "They lose it."}
+    sea = {"label": "Sea", "detail": "They find it."}
+
+    def offer(*options):
+        why = "I would make the first."
+        add_question_of(trip, {"story": True, "detail": why, "options": list(options)})
+
+    talk_state = {"working": False, "terminal_listens": True}
+    answer_with(page, "**/api/talk", lambda found: found | talk_state)
+    visit(page, address, "wishes")
+    page.get_by_role("radio", name=re.compile("^Movie director")).check()
+    story = page.locator("#wishes .story")
+    title = story.get_by_role("heading")
+    box = page.get_by_label("Want something different?")
+    make = page.locator("#wish-make")
+    send = page.locator("#story-send")
+    expect(story).to_contain_text(
+        "Press Make my video, and Claude suggests a few stories"
+    )
+    talk_state.update(working=True, terminal_listens=False)
+    expect(story).to_contain_text("When Claude is done, press Make my video.")
+    of_director = page.locator("#wish-note-director")
+    expect(of_director).to_have_text("Claude doesn’t have this yet.")
+    talk._add(trip, talk._line("you", talk.NEXT_DRAFT_MESSAGE))
+    expect(title).to_have_text("Claude is looking for stories in your clips")
+    expect(of_director).to_be_hidden()
+    talk_state["working"] = False
+    expect(of_director).to_be_visible()
+
+    offer(road, sea)
+    expect(title).to_have_text("Pick your story")
+    expect(story.get_by_text("Claude: I would make the first.")).to_be_visible()
+    expect(story).to_contain_text("Your video is only made once you agree.")
+    expect(send).to_be_disabled()
+    expect(send).to_have_accessible_description(
+        "Pick one, or write what you would like."
+    )
+    expect(make).to_be_disabled()
+    expect(page.locator("#wishes .make")).to_contain_text("Pick a story first")
+    expect(page.get_by_role("link", name="Or see a few ideas first")).to_have_count(0)
+    not_yet = page.locator("#wishes .not-yet:visible")
+    expect(not_yet).to_have_count(0)
+    page.get_by_label("Length").select_option("30 seconds")
+    expect(not_yet).to_have_text("Claude doesn’t have this yet.")
+
+    box.fill("about the food")
+    page.reload()
+    expect(box).to_have_value("about the food")
+    offer(road)
+    expect(title).to_have_text("Is this your story?")
+    expect(story).to_contain_text("Claude changed your story.")
+    expect(page.locator("#wishes .make")).to_contain_text("Agree on your story first")
+    expect(box).to_have_value("about the food")
+    with monkeypatch.context() as patched:
+        patched.setattr(server, "_is_telling", lambda folder: True)
+        talk_state["terminal_listens"] = True
+        button(page, "Send to Claude").click()
+        expect(title).to_have_text("Claude writes your version")
+        expect(story.get_by_role("figure")).to_contain_text("about the food")
+        expect(story.locator(".story-told")).to_be_hidden()
+        talk_state["terminal_listens"] = False
+    words = page.locator("#story-words")
+    expect(title).to_have_text("Claude hasn’t read your words yet")
+    expect(page.locator("#wishes .make")).to_contain_text("Tell Claude again first")
+    expect(story).to_contain_text("Claude stopped before reading them.")
+    expect(page.get_by_label("You wrote")).to_have_value("about the food")
+    words.fill("more sea")
+    expect(send).to_have_text("Send to Claude")
+    expect(story.get_by_role("figure")).to_contain_text("about the food")
+    words.fill("")
+    button(page, "Tell Claude again").click()
+    wait_for_in(page, lambda: heard == [server.ANSWERED_MESSAGE.format(2)] * 2)
+    expect(words).to_have_value("about the food")
+    expect(button(page, "Tell Claude again")).to_be_enabled()
+    button(page, "Use Claude’s story instead").click()
+    expect(title).to_have_text("Is this your story?")
+    expect(page.locator("#wishes .make")).to_contain_text("Agree on your story first")
+    expect(page.get_by_role("radio", name="Road")).to_be_checked()
+    expect(box).to_have_value("")
+    button(page, "Leave it with Claude").click()
+    expect(words).to_have_value("about the food")
+    page.reload()
+    expect(words).to_have_value("about the food")
+    talk_state["working"] = True
+    with changed_questions(trip) as kept:
+        kept[-1].read = True
+    expect(story.get_by_role("figure")).to_contain_text("about the food")
+    expect(title).to_have_text("Claude writes your version")
+    talk_state.update(working=False, terminal_listens=True)
+    expect(story).to_contain_text("Claude has your words and is writing.")
+    talk_state["terminal_listens"] = False
+    expect(title).to_have_text("Claude answered in the chat")
+    expect(page.locator("#wishes .make")).to_contain_text(
+        "Answer Claude in the chat first"
+    )
+    button(page, "Open the chat").click()
+    expect(panel(page)).to_be_visible()
+    button(page, "Close").click()
+
+    offer(road, sea)
+    expect(story).to_contain_text("Claude wrote these for your clips.")
+    page.get_by_role("radio", name="Sea").check()
+    offer(sea, road)
+    expect(story.get_by_role("radio", checked=True)).to_have_count(0)
+    page.get_by_role("radio", name="Sea").check()
+    monkeypatch.setattr(server._talk, "send", refuse)
+    button(page, "Use this story").press("Enter")
+    expect(title).to_have_text("Your story")
+    expect(title).to_be_focused()
+    expect(story.locator(".story-agreed")).to_contain_text("SeaThey find it.")
+    expect(story).to_contain_text("Your answer is saved. Claude is busy.")
+    expect(make).to_be_enabled()
+    assert brief(trip).story == "Sea. They find it."
+    page.reload()
+    expect(story).to_contain_text("Press Make my video to carry on.")
+    expect(title).not_to_be_focused()
+
+    hear()
+    save_cut(trip, 1)
+    keep = button(page, "Keep the story I have")
+    button(page, "Change it").click()
+    expect(story.locator(".story-agreed")).to_be_hidden()
+    page.get_by_role("radio", name="Road").check()
+    keep.click()
+    expect(box).to_be_hidden()
+    button(page, "Change it").click()
+    expect(page.get_by_role("radio", name="Your story now Sea")).to_be_checked()
+    page.get_by_role("radio", name="Road").check()
+    button(page, "Use this story").click()
+    expect(story).to_contain_text("Not in your draft yet.")
+    expect(keep).to_be_hidden()
+    expect(story.locator(".story-told")).to_be_hidden()
+    assert len(heard) == 2
+    button(page, "Change it").click()
+    expect(story).not_to_contain_text("Not in your draft yet.")
+    expect(make).to_be_enabled()
+    expect(send).to_be_disabled()
+    box.fill("more sea")
+    expect(make).to_be_disabled()
+    box.fill("")
+    expect(make).to_be_enabled()
+    page.get_by_role("radio", name="Sea").check()
+    expect(make).to_be_disabled()
+    expect(page.locator("#wishes .make")).to_contain_text(
+        "Use this story or keep yours first"
+    )
+    keep.click()
+    expect(make).to_be_enabled()
+
+    set_brief(trip, {"director": Director.ad})
+    expect(story).to_be_hidden()
+    set_brief(trip, {"director": Director.movie})
+    pmag("brief", "set", "--story", "From the chat. All of it.", "--asked")
+    expect(story).to_contain_text("From the chat. All of it.")
+    expect(story.locator("input[type=radio]")).to_have_count(0)
+    shutil.rmtree(trip.artifacts / "edits")
+    ideas = page.get_by_role("link", name="Or see a few ideas first")
+    expect(ideas).to_be_visible()
+    button(page, "Change it").click()
+    expect(ideas).to_be_hidden()
+    box.fill("the sea")
+    monkeypatch.setattr(server._talk, "send", refuse)
+    button(page, "Send to Claude").click()
+    expect(story.get_by_role("alert")).to_have_text("Claude is busy.")
+    for _ in range(2):
+        with page.expect_response("**/api/wishes"):
+            pass
+    expect(story.get_by_role("alert")).to_have_text("Claude is busy.")
+    expect(box).to_have_value("the sea")
+    hear()
+    box.press("Control+Enter")
+    expect(title).to_have_text("You asked for another story")
+    expect(of_director).to_be_hidden()
+    wait_for_in(page, lambda: brief(trip).story == "")
+    assert heard[-1] == server.ANOTHER_STORY_MESSAGE.format("the sea")
+
+
+def test_words_for_claude_never_hold_or_come_back_on_your_idea(
+    page, address, trip, monkeypatch
+):
+    heard = []
+    monkeypatch.setattr(server._talk, "send", lambda folder, text: heard.append(text))
+    shutil.rmtree(trip.output)
+    shutil.rmtree(trip.artifacts / "edits")
+    set_brief(trip, {"director": Director.movie, "story": "From the chat."})
+    road = {"label": "Road", "detail": "They lose it."}
+    sea = {"label": "Sea", "detail": "They find it."}
+    talk_state = {"working": False, "terminal_listens": False}
+    answer_with(page, "**/api/talk", lambda found: found | talk_state)
+    visit(page, address, "wishes")
+    story = page.locator("#wishes .story")
+    title = story.get_by_role("heading")
+    words = page.locator("#story-words")
+    send = page.locator("#story-send")
+    make = page.locator("#wish-make")
+    theirs = story.get_by_role("figure")
+    read_there = story.get_by_text("See in the chat what Claude said.")
+
+    def send_another(text):
+        button(page, "Change it").click()
+        words.fill(text)
+        send.click()
+        expect(title).to_have_text("You asked for another story")
+        for _ in range(2):
+            with page.expect_response("**/api/wishes"):
+                pass
+
+    def chat_agrees(text):
+        pmag("brief", "set", "--story", text, "--asked")
+        expect(story.locator(".story-agreed")).to_contain_text(text)
+
+    def forgotten():
+        set_brief(trip, {"story": ""})
+        expect(story).to_contain_text("Claude suggests a few stories")
+        expect(theirs).to_be_hidden()
+        expect(words).to_be_hidden()
+
+    button(page, "Change it").click()
+    expect(words).to_have_attribute("placeholder", re.compile("^Such as: more about"))
+    words.fill("the sea")
+    page.route("**/api/**", lambda route: route.abort())
+    with page.expect_event(
+        "requestfailed", lambda request: request.url.endswith("/api/folder")
+    ):
+        pass
+    send.click()
+    expect(story.get_by_role("alert")).to_contain_text("isn’t running")
+    expect(send).to_be_focused()
+    page.unroute("**/api/**")
+    expect(story.get_by_role("alert")).to_be_hidden()
+    stale = got(address, "/api/wishes")
+    asked_before = []
+    page.route("**/api/wishes", lambda route: asked_before.append(route))
+    wait_for_in(page, lambda: asked_before)
+    send.click()
+    expect(title).to_have_text("You asked for another story")
+    page.route("**/api/wishes", lambda route: route.fulfill(json=stale))
+    for route in asked_before:
+        route.fulfill(json=stale)
+    expect(button(page, "Change it")).to_be_visible()
+    page.unroute("**/api/wishes")
+
+    expect(title).to_have_text("You asked for another story")
+    expect(theirs).to_contain_text("the sea")
+    expect(read_there).to_be_visible()
+    expect(button(page, "Open the chat")).to_have_class("plain")
+    expect(make).to_be_enabled()
+    offered = "Or press Make my video, and Claude suggests a few stories first."
+    expect(story).to_contain_text(offered)
+    expect(send).to_be_disabled()
+    words.fill("the hills")
+    send.click()
+    expect(theirs).to_contain_text("the hills")
+    assert heard[-1] == server.ANOTHER_STORY_MESSAGE.format("the hills")
+    talk_state.update(working=True)
+    expect(title).to_have_text("Claude writes your version")
+    expect(story.locator(".story-told")).to_be_hidden()
+    expect(read_there).to_be_hidden()
+    expect(words).to_be_hidden()
+    expect(make).to_be_disabled()
+    talk_state.update(working=False, terminal_listens=True)
+    expect(title).to_have_text("You asked for another story")
+    expect(words).to_be_visible()
+    expect(make).to_be_enabled()
+    talk_state["terminal_listens"] = False
+    page.route("**/api/draft/make", lambda route: route.abort())
+    make.click()
+    expect(panel(page)).to_contain_text("isn’t running")
+    button(page, "Close").click()
+    expect(title).to_have_text("You asked for another story")
+    page.unroute("**/api/draft/make")
+    make.click()
+    expect(title).to_have_text("Your story")
+    wait_for_in(page, lambda: heard[-1] == talk.NEXT_DRAFT_MESSAGE)
+
+    chat_agrees("The same again.")
+    expect(story.locator(".story-told")).to_be_hidden()
+    send_another("the lake")
+    chat_agrees("The same again.")
+    forgotten()
+    chat_agrees("Another from the chat.")
+    send_another("the river")
+    set_brief(trip, {"director": Director.ad})
+    expect(story).to_be_hidden()
+    set_brief(trip, {"director": Director.movie})
+    forgotten()
+    chat_agrees("The last from the chat.")
+    send_another("the moon")
+    page.reload()
+    expect(story).to_contain_text("Claude suggests a few stories")
+    expect(theirs).to_be_hidden()
+
+    add_question_of(trip, {"story": True, "options": [road, sea]})
+    expect(title).to_have_text("Pick your story")
+    expect(story.get_by_role("figure")).to_be_hidden()
+    heard.clear()
+    talk_state["terminal_listens"] = False
+    page.get_by_role("radio", name="Sea").check()
+    words.fill("about food")
+    send.click()
+    expect(title).to_have_text("Claude hasn’t read your words yet")
+    page.reload()
+    held = []
+    page.route("**/api/question/answer", lambda route: held.append(route))
+    button(page, "Tell Claude again").click()
+    button(page, "Pick one of the stories instead").click()
+    wait_for_in(page, lambda: held)
+    held[0].continue_()
+    expect(send).to_have_text("Use this story")
+    assert len(heard) == 2
+    assert questions.question(trip, 1).answer.picked == [2]
+
+    page.get_by_role("radio", name="Road").focus()
+    add_question_of(trip, {"story": True, "options": [sea, road]})
+    expect(title).to_be_focused()
+    expect(story.get_by_role("figure")).to_contain_text("about food")
 
 
 def test_your_idea_says_when_no_clip_is_ready_and_opens_add(page, address, tmp_path):
@@ -4353,7 +4801,7 @@ def test_a_waiting_question_comes_first_and_a_newer_one_takes_its_place(
     assert questions.question(trip, 1).answer.words == "None of these"
     see = button(page, "See what Claude says")
     expect(see).to_be_hidden()
-    with questions._changed(trip) as kept:
+    with changed_questions(trip) as kept:
         kept[0].read = True
     see.click()
     expect(panel(page)).to_be_visible()
@@ -4391,7 +4839,7 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
     monkeypatch.setattr(server, "_is_telling", lambda folder: telling[0])
     pick_on(cards.nth(0))
     expect(cards.nth(0)).to_contain_text("Saved. Telling Claude…")
-    with questions._changed(trip) as kept:
+    with questions.changed_questions(trip) as kept:
         kept[0].read = True
     expect(cards.nth(0)).to_contain_text("Claude has your answer.")
 
@@ -4405,7 +4853,7 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
     )
     telling[0] = True
     expect(cards.nth(1)).to_contain_text("Telling Claude")
-    with questions._changed(trip) as kept:
+    with questions.changed_questions(trip) as kept:
         kept[1].read = True
     expect(cards.nth(1)).to_contain_text("Claude has your answer.")
 
