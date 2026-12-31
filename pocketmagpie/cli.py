@@ -22,6 +22,7 @@ from typer.core import TyperGroup
 
 from pocketmagpie import (
     backup,
+    by_hand,
     chat,
     claude_skill,
     clip_colours,
@@ -3893,6 +3894,53 @@ def render(
         kind = "final" if final else "draft"
         return _print_steps_to_run([kind], as_json)
     _print_videos(folder, render_reel(folder, final=final), as_json)
+
+
+@app.command("by-hand")
+def change_by_hand(
+    changes: Annotated[
+        str | None,
+        typer.Argument(
+            help="A JSON list of changes. Left out: list what can be changed."
+        ),
+    ] = None,
+    revision: Annotated[
+        int | None,
+        typer.Option(help="The draft that you saw. Refused if it isn't the newest."),
+    ] = None,
+    alternative: Annotated[str | None, typer.Option(help="Of that revision.")] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """Swap the moment of shots or change words, without Claude. Without changes, list what can be changed.
+
+    A change is {"part": "clips/3", "clip": "c014", "at": 12.5}, where at is the second
+    of the clip to start at, or {"part": "effects/2", "words": "DAY ONE"}, where empty
+    words take the text away. All of them make one new draft. Only the user makes them.
+    A swap keeps the shot's place, length, cut and small zoom, and from the same clip also its colours,
+    speed and sound. Words change everywhere they stand. A row with a reason can't be
+    changed by hand. seconds is how long a shot is in the reel, and footage_seconds how
+    much of its clip it shows.
+    """
+    folder = announced_folder()
+    if changes is not None:
+        head = asked_head(folder, revision, alternative)
+        asked = by_hand.parsed_changes(changes)
+        _print_videos(folder, by_hand.make_by_hand(folder, head, asked), as_json)
+        return
+    if revision is not None or alternative is not None:
+        raise UserError("--revision goes with changes. Fix: leave it out to list")
+    found = by_hand.changeable(folder)
+    if as_json:
+        _print_page(found.model_dump(), page, "shots", "words")
+        return
+    for shot in found.shots:
+        end = shot.start + shot.seconds
+        said = f"{shot.part}  {shot.start:g}-{end:g} s  {shot.clip} from {shot.in_:g} s"
+        say(f"{said}  {shot.reason or ''}".rstrip())
+    for text in found.words:
+        said = f"{text.part}  {text.start:g} s  {_compact(text.words)}"
+        say(f"{said}  {text.reason or ''}".rstrip())
 
 
 @app.command()
