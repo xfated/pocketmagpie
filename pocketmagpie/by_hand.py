@@ -21,6 +21,7 @@ from pocketmagpie.assemble import (
     parts_shown,
     reel_starts,
 )
+from pocketmagpie.collage import ends
 from pocketmagpie.comments import Replaced, close_replaced, replaced_by_hand
 from pocketmagpie.edit_changes import changed
 from pocketmagpie.effects import magpie
@@ -45,16 +46,16 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.steady import Held
 
-GONE = "its clip isn't in the folder any more"
-FLOWS = "it flows into the shot before or after it"
-ONE_MOVEMENT = "it is one movement with the shot before or after it"
-COVERED = "something was placed on top of this moment"
-EFFECT_FOR_IT = "an effect was made for this moment"
-WORKED_ON = "the picture was worked on just for this moment"
-PLAYS_ANOTHER_WAY = "it is still, runs backwards or changes speed"
-SOUND_FOR_IT = "its sound is timed to this moment"
-COUNTS = "they count or roll"
-PLACED_AROUND = "something was placed around them"
+GONE = "Its clip isn't in the folder any more."
+FLOWS = "It flows into the shot next to it."
+ONE_MOVEMENT = "It is one movement with the shot next to it."
+COVERED = "Something was placed on top of it."
+EFFECT_FOR_IT = "It has an effect made just for it."
+WORKED_ON = "Its picture was specially made."
+PLAYS_ANOTHER_WAY = "It stands still, runs backwards or changes speed."
+SOUND_FOR_IT = "Its sound was made just for it."
+COUNTS = "They count or roll."
+PLACED_AROUND = "Something was placed around them."
 
 TIED_TO_A_PICTURE = frozenset({"matte", "clip", "moment", "object", "around"})
 KEPT_BY_A_PHOTO = ("until", "then", "moves")
@@ -114,6 +115,7 @@ class _Reel(NamedTuple):
     cut: Revision
     plan: Facts
     seconds: Seconds
+    frame_seconds: Seconds
     files: dict[str, File]
     ready: dict[str, Seconds]
     shows_magpie: bool
@@ -121,6 +123,18 @@ class _Reel(NamedTuple):
     def numbered(self, name: str) -> Iterator[tuple[str, Facts]]:
         for number, each in enumerate(self.plan.get(name, []), 1):
             yield f"{name}/{number}", each
+
+    def flows_through_a_picture_on_top(self, clip: Clip, span: Span) -> bool:
+        start, end = span
+        beside = (start - self.frame_seconds, end + self.frame_seconds)
+        cells = ((all, each) for all in self.cut.collages for each in all.cells)
+        on_top = [
+            *((each.file, (each.from_, each.to)) for each in self.cut.insets),
+            *((each.file, (each.lands, ends(all, each))) for all, each in cells),
+        ]
+        return any(
+            file == clip.file and _overlap(beside, shown) for file, shown in on_top
+        )
 
     def is_covered(self, span: Span) -> bool:
         return any(
@@ -143,14 +157,15 @@ def changeable(folder: Folder) -> ByHand:
 
 def _read(folder: Folder) -> _Reel:
     cut = load_revision(folder)
-    files = clips(folder)
+    files, found = clips(folder), presets(folder)
     return _Reel(
         cut,
         edit.show(folder, as_seconds=True, cut=cut),
         edit.reel_length(cut),
+        1 / found.defaults.fps,
         {file.id: file for file in files},
         _lengths_of_ready_clips(folder, files),
-        presets(folder).magpie.hidden_in_videos,
+        found.magpie.hidden_in_videos,
     )
 
 
@@ -227,6 +242,8 @@ def _why_no_swap(
         return ONE_MOVEMENT
     if reel.is_covered(span):
         return COVERED
+    if reel.flows_through_a_picture_on_top(clip, span):
+        return FLOWS
     if _has_effect_for_it(reel, span):
         return EFFECT_FOR_IT
     if _is_worked_on(clip, printed):
@@ -447,7 +464,7 @@ def _as_build_changes(
         done.add(row.part)
         if row.reason:
             raise UserError(
-                f"{change.part} can't be changed by hand, because {row.reason}. "
+                f"{change.part} can't be changed by hand. {row.reason} "
                 "Fix: ask Claude for it in a note"
             )
         if isinstance(change, Swap):

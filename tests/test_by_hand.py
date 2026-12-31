@@ -72,9 +72,16 @@ def text(start=0, end=1.5, **settings):
     return effect("text", start, end, **TITLE | settings)
 
 
-def inset(start, end):
+def inset(start, end, clip="c002"):
     box = {"width": 0.5, "height": 0.5}
-    return {"clip": "c002", "in": 0, "box": box, "from": start, "to": end}
+    return {"clip": clip, "in": 0, "box": box, "from": start, "to": end}
+
+
+def collage_that_opens(start, end, clip):
+    cells = [{"clip": each, "in": 0} for each in ("c002", clip)]
+    opens = {"cell": 2, "from": start + 0.2}
+    placed = {"from": start, "to": end, "columns": 2, "spacing": 0.1}
+    return placed | {"cells": cells, "opens": opens}
 
 
 def printed():
@@ -155,7 +162,26 @@ def refused(*changes, **options):
             {"last": shot("c002", 0.5, speed=[{"at": 1, "value": 1}])},
             {3: by_hand.PLAYS_ANOTHER_WAY},
         ),
-        ({"insets": [inset(0.5, 1)]}, {2: by_hand.COVERED}),
+        ({"insets": [inset(0.5, 1)]}, {2: by_hand.COVERED, 3: by_hand.FLOWS}),
+        ({"insets": [inset(0.7, 0.9)]}, {2: by_hand.COVERED}),
+        (
+            {"insets": [inset(0.51, 0.8, "c001")]},
+            {1: by_hand.FLOWS, 2: by_hand.COVERED},
+        ),
+        (
+            {"collages": [collage_that_opens(0.6, 1, "c001")]},
+            {2: by_hand.COVERED, 3: by_hand.FLOWS},
+        ),
+        (
+            {"collages": [collage_that_opens(0.1, 0.5, "c001")]},
+            {1: by_hand.COVERED, 2: by_hand.FLOWS},
+        ),
+        ({"middle": shot(moves=[zoom(1, 0.9)])}, {2: by_hand.WORKED_ON}),
+        (
+            {"middle": shot(grade=WARM, making_of={"steps": True, "start": 0})},
+            {2: by_hand.WORKED_ON},
+        ),
+        ({"effects": [effect("grain", 0, 0.8)]}, {}),
         ({"effects": [text(0.5, 1)]}, {}),
         ({"effects": [effect("grain", 0, 1.5)]}, {}),
         ({"effects": [effect("magpie", 0.5, 1)]}, {}),
