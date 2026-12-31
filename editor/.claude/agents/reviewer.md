@@ -27,10 +27,10 @@ starts with `pmag --workflow <id>`.
      flat, stray lines or flat patches of colour, words that can't be read, words that
      miss the place they are meant for (the middle, or a line or thing in the picture), even by a little, or slide off it as
      the camera moves, a centred line that builds so slowly that it looks off the middle, bars, stretched edges, a face or subject cut off, more than three
-     flashes of the whole picture within a second (they can harm people).
+     flashes within a second, also when plain cuts make them: a quarter of the picture or more that jumps to much brighter or darker and back (they can harm people).
    - **Smooth**: movement that stops, jumps, turns back or changes speed for no reason, a join where
      the eye has to search for the subject, a landing off the beat (`cuts`).
-   - **Coherent**: a shot that doesn't follow from the one before, a move whose point a stranger
+   - **Coherent**: a shot that doesn't follow from the one before, unless the plan has it in a fast run, a move whose point a stranger
      would miss, a move plainer than the plan's or different from it, unless the user's words or the brief
      ruled the planned one out.
    - **Consistent**: lettering or colour that changes when the plan doesn't ask for it, lettering whose

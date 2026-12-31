@@ -8,3 +8,4 @@
 - Lining up two shots by laying one over the other: [LeTwins, Adobe](https://blog.adobe.com/en/publish/2026/08/07/how-letwins-italy-s-top-tiktok-creators-edit-viral-videos-in-adobe-premiere).
 - Step times, flashes, still cameras and rests: four skilled example edits that the owner chose. They are other people's videos, so they are not in this repo.
 - The freeze that keeps one person in colour, colour pop on distinct colours only, and no grid without lines: the owner's own verdicts.
+- Fast runs of plain cuts can be bold: one skilled example edit, judged from stills. It proved the old limit on the share of plain cuts wrong.
