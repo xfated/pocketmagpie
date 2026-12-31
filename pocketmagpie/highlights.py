@@ -16,7 +16,7 @@ from pocketmagpie.beat_cuts import falls_between_beats, reel_beats
 from pocketmagpie.lyrics import lyrics_of_placed_song
 from pocketmagpie.moments import saved_moments
 from pocketmagpie.notes import brief, clip_file, saved_notes
-from pocketmagpie.picks import ClipRows, clip_rows
+from pocketmagpie.picks import clip_rows, pick_rows
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import kept_clips, proxy_path
 from pocketmagpie.scan import File
@@ -149,14 +149,8 @@ def _chosen_clips(folder: Folder, names: list[str]) -> list[File]:
     return [
         file
         for file in kept_clips(folder)
-        if file.video and _may_be_planned(rows[file.id])
+        if file.video and not rows[file.id].nothing_left
     ]
-
-
-def _may_be_planned(rows: ClipRows) -> bool:
-    if all(scene.dont_use for scene in rows.scenes):
-        return False
-    return rows.pick.ticked or not rows.pick.in_cut
 
 
 def _refuse_too_many_names(files: list[File], most: int) -> None:
@@ -200,7 +194,7 @@ def _known(folder: Folder, files: list[File]) -> Known:
         for clip, parts in saved_parts(folder, files).items()
     }
     notes = {file: note.text for file, note in saved_notes(folder).items()}
-    picks = {file: rows.pick for file, rows in clip_rows(folder).items()}
+    picks = pick_rows(folder)
     ticked = {file for file, row in picks.items() if row.by == "you" and row.ticked}
     dont_use = {file: row.dont_use for file, row in picks.items()}
     rough = {}

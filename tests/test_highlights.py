@@ -5,15 +5,16 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
-from helpers import blue_strip_photo, fails, pmag
+from helpers import blue_strip_photo, cut, fails, pmag
 from test_lyrics import fake, keep_song  # noqa: F401
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
-from pocketmagpie import analyse, cli, highlights, lyrics, sheets, watch
+from pocketmagpie import analyse, cli, highlights, lyrics, picks, sheets, watch
 from pocketmagpie.analyse import RoughStretch, Scores, ScoresOfEachSecond, Shot, Shots
 from pocketmagpie.colour import Tone
 from pocketmagpie.lyrics import lyrics_of_placed_song
@@ -153,14 +154,28 @@ def test_a_photo_is_one_still_with_no_length(folder):
     assert "seconds" not in only or only["seconds"] is None
 
 
-def test_only_a_clip_nobody_wants_is_left_out_unless_it_is_named(folder):
+def test_only_a_clip_nobody_wants_is_left_out_unless_it_is_named(folder, monkeypatch):
     def shown_clips():
         return {each["clip"] for each in pmag("highlights")["clips"]}
 
     pmag("picks", "untick", "c001")
     assert "c001" in shown_clips()
+    cut(folder, {})
+    pmag("picks", "untick", "c001")
+    assert "c001" not in shown_clips()
+    pmag("picks", "tick", "c001")
     pmag("picks", "dont-use", "c001")
     assert "c001" not in shown_clips()
+
+    def two_scenes(folder, file, setup):
+        halves = [(0, 2), (2, file.video.duration)]
+        return [SimpleNamespace(start=start, end=end) for start, end in halves]
+
+    monkeypatch.setattr(picks, "saved_scenes", two_scenes)
+    pmag("picks", "untick", "c002")
+    assert "c002" in shown_clips()
+    pmag("picks", "dont-use", "c002", "--part", "2-2.5")
+    assert "c002" not in shown_clips()
     [only] = pmag("highlights", "c001")["clips"]
     assert (only["clip"], only["must_use"]) == ("c001", False)
     [[start, end]] = only["dont_use"]

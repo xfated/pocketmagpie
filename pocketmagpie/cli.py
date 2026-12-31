@@ -2128,7 +2128,7 @@ def build(
     The answer's `picks` compares the edit with the ticks of pmag picks: `missing`
     lists ticked clips that it doesn't use, `dont_use` shots of what the owner doesn't
     want in the video, `taken_out` shots that they unticked while a draft showed them,
-    and `unticked` other shots that aren't ticked. An entry can name a part, such as
+    and `unticked` other shots outside what a saved tick covers. An entry can name a part, such as
     "c014 31-36 s": a ticked part that no shot shows, or such a shot.
 
     Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix.
@@ -8985,8 +8985,8 @@ def highlights_(
     clips: Annotated[
         list[str] | None,
         typer.Argument(
-            help="Such as c003 c014. Left out: all but those the owner doesn't want "
-            "and those they unticked from the current cut, the best of them when too "
+            help="Such as c003 c014. Left out: all but those whose every scene the "
+            "owner doesn't want or took out of the draft, the best of them when too "
             "many."
         ),
     ] = None,

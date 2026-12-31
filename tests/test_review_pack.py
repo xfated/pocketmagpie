@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 import test_transitions
-from helpers import pmag
+from helpers import look_at_every_clip, pmag
 from test_song_changes import tones, write_wav
 from typer.testing import CliRunner
 
@@ -360,14 +360,16 @@ def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
             {"clips": [first, second], "insets": [frozen], "mix": {"song_volume": -6}}
         ),
     )
+    for clip in ("c001", "c002"):
+        when = ["--start", 1.8, "--end", 2.3, "--tags", "sea"]
+        pmag("moments", "add", clip, *when, "Wave")
+    look_at_every_clip(folder)
+    pmag("picks", "dont-use", "c001", "--part", "1.7-2.4")
     pack = pmag("review-pack")
     [whole] = pack["song_parts"]
     assert (whole["start"], whole["change"], whole["shots"]) == (0, None, 2)
-    assert (pack["clips_used"], pack["usable_clips"], pack["unused_moments"]) == (
-        2,
-        2,
-        [],
-    )
+    assert (pack["clips_used"], pack["usable_clips"]) == (2, 2)
+    assert [each["clip"] for each in pack["unused_moments"]] == ["c002"]
     assert [each["from"] for each in pack["insets"]] == [0.2]
     assert pack["insets"][0]["freeze"] is True
     assert pack["mix"] == json.loads(CliRunner().invoke(app, ["build"]).stdout)["mix"]

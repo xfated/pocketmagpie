@@ -6,9 +6,10 @@ from test_moments import make_folder
 from typer.testing import CliRunner
 
 from pocketmagpie.assemble import Clip, Head, Revision, last_revision
+from pocketmagpie.cards import scene_summary
 from pocketmagpie.cli import app
-from pocketmagpie.moments import UnusedMoment, add_moment
-from pocketmagpie.picks import clip_rows, pick_gaps, tick_scenes, wanted_moments
+from pocketmagpie.moments import add_moment
+from pocketmagpie.picks import clip_rows, pick_gaps, strictly, tick_scenes
 from pocketmagpie.project import ProjectSettings, change_settings, project_settings
 from pocketmagpie.proxies import proxy_path
 from pocketmagpie.scan import library
@@ -616,16 +617,20 @@ def test_dont_use_lies_over_the_ticks(scenes, claude):
     gaps = pick_gaps(scenes, {"a": [(13, 17), (22, 24)]})
     assert (gaps.dont_use, gaps.missing, gaps.unticked) == (["c001 13-17 s"], [], [])
     assert "doesn't want: c001 13-17 s" in gaps.line()
-    moments = [
-        UnusedMoment(id=id, clip="c001", start=start, end=start + 2, text="A wave.")
-        for id, start in (("m1", 12), ("m2", 22))
-    ]
-    assert [each.id for each in wanted_moments(scenes, moments)] == ["m2"]
+    click(scenes, 0, ticked=False)
+    assert pick_gaps(scenes, {}).missing == ["c001 20-40 s"]
     taken_back = pmag("picks", "dont-use", "c001", "--part", "10-20", "--take-back")
     assert taken_back == {"taken_back": ["c001"]}
-    assert tiles(scenes) == [True] * 4 and "dont_use" not in saved(scenes)
+    assert tiles(scenes) == [False, True, True, True]
+    assert "dont_use" not in saved(scenes)
+    pmag("picks", "tick", "c001", "--part", "0-40")
 
     pmag("picks", "dont-use", "c001")
+    claude()
+    pmag("picks", "untick", "c001", "--asked")
+    assert "changed" not in rows()["c001"]
+    claude("you-ui")
+    pmag("picks", "undo")
     assert saved(scenes)["dont_use"] == [[0, 40]] and not rows()["c001"]["ticked"]
     assert pick_gaps(scenes, {}).missing == []
     click(scenes, 10)
@@ -633,9 +638,70 @@ def test_dont_use_lies_over_the_ticks(scenes, claude):
     assert saved(scenes)["dont_use"] == [[0, 10], [20, 40]]
     claude()
     pmag("picks", "untick", "c001", "--asked")
+    changed = [row.changed for row in clip_rows(scenes)["a"].scenes]
+    assert changed == [None, "taken_out", None, None]
     claude("you-ui")
     pmag("picks", "undo")
     assert saved(scenes)["dont_use"] == [[0, 10], [20, 40]]
+    use_clips(scenes, "a", "b")
+    shot(scenes, "a", 22, 24)
+    assert scene_summary(scenes, [], strictly, [])["taken_out"] == 1
+
+    stored = library(scenes)
+    stored.files[2].kind, stored.files[2].video.duration = "photo", 1
+    stored.save(scenes.analysis / "library.json")
+    pmag("picks", "dont-use", "c003")
+    assert pick_gaps(scenes, {"c": [(0, 3)]}).dont_use == ["c003"]
+
+
+@pytest.mark.parametrize("tick", ["saved", "unticked", "none"])
+def test_undo_gives_back_the_marks_that_claudes_tick_removed(scenes, claude, tick):
+    use_clips(scenes, "a", "b")
+    shot(scenes, "a", 10, 20)
+    if tick == "saved":
+        pmag("picks", "tick", "c001")
+    pmag("picks", "dont-use", "c001", "--part", "20-30")
+    if tick == "unticked":
+        click(scenes, 10, ticked=False)
+        asked = ["10-20", "20-30"]
+    else:
+        pmag("picks", "dont-use", "c001", "--part", "10-20")
+        asked = ["20-30", "10-20"]
+    marks = lambda: [saved(scenes).get(key) for key in ("dont_use", "taken_out")]
+    before, shown = marks(), tiles(scenes)
+    claude()
+    for part in asked:
+        pmag("picks", "tick", "c001", "--also", "--part", part, "--asked")
+    assert marks() == [None, None]
+    assert rows()["c001"]["changed"] == "added"
+    assert "--asked" in fails("picks", "clear", "c001")
+    claude("you-ui")
+    pmag("picks", "undo")
+    assert [sorted(each or []) for each in marks()] == [
+        sorted(each or []) for each in before
+    ]
+    assert tiles(scenes) == shown
+
+
+def test_a_scene_claude_took_out_on_request_has_one_state_after_undo(scenes, claude):
+    use_clips(scenes, "a", "b")
+    shot(scenes, "a", 10, 20)
+    claude()
+    pmag("picks", "untick", "c001", "--part", "10-20", "--asked")
+    assert "--asked" in fails("picks", "clear", "c001")
+    claude("you-ui")
+    pmag("picks", "undo")
+    assert tiles(scenes) == [False, True, False, False]
+    assert "taken_out" not in saved(scenes)
+
+
+def test_ticking_or_taking_back_a_scene_leaves_no_scraps_of_dont_use(scenes):
+    pmag("picks", "dont-use", "c001", "--part", "10-22")
+    pmag("picks", "tick", "c001", "--part", "12-14")
+    assert "dont_use" not in saved(scenes)
+    pmag("picks", "dont-use", "c001", "--part", "10-22")
+    pmag("picks", "dont-use", "c001", "--part", "10-20", "--take-back")
+    assert not any(row.dont_use for row in clip_rows(scenes)["a"].scenes)
 
 
 def test_claude_keeps_off_what_the_owner_does_not_want(scenes, claude):
