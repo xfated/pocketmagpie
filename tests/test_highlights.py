@@ -297,7 +297,8 @@ def add_clips(folder, **sizes):
 
 
 def test_every_left_out_clip_is_on_a_sheet_of_its_shape(folder):
-    add_clips(folder, w="192x108", x="192x108", t="108x192", u="108x192")
+    sizes = {"t": "108x192", "u": "108x192", "v": "108x192"}
+    add_clips(folder, w="192x108", x="108x108", **sizes)
     pmag("set-folder", "highlights.most_clips=1", "highlights.small_still=400")
     by_clip = {file.clip: file for file in library(folder).files}
 
@@ -309,6 +310,9 @@ def test_every_left_out_clip_is_on_a_sheet_of_its_shape(folder):
         assert video
         on_sheet.setdefault(row["sheet"], []).append(video.height > video.width)
     assert sorted(on_sheet) == list(range(1, len(found["left_out_sheets"]) + 1))
+    assert [Path(each).name for each in found["left_out_sheets"]] == [
+        f"left-out-{number}.jpg" for number in sorted(on_sheet)
+    ]
     assert all(len(set(shapes)) == 1 for shapes in on_sheet.values())
     assert all(len(shapes) <= 2 for shapes in on_sheet.values())
     heights = {
@@ -320,6 +324,8 @@ def test_every_left_out_clip_is_on_a_sheet_of_its_shape(folder):
         False: 2 * (sheets.CAPTION_PIXELS + 400),
         True: sheets.CAPTION_PIXELS + 712,
     }
+    panorama = sheets._small_box([10.0], 400)
+    assert panorama == (sheets.SHEET_PIXELS - sheets.GAP_PIXELS, 400)
 
 
 def small_stills(folder):
@@ -343,12 +349,13 @@ def test_a_small_still_is_drawn_once_and_cached_for_its_clip_alone(folder, monke
         assert pmag("highlights")["left_out"] == first["left_out"]
 
     elsewhere = folder.root.parent / "elsewhere.jpg"
-    elsewhere.write_bytes(b"not a picture")
+    cv2.imwrite(str(elsewhere), np.zeros((4, 4, 3), np.uint8))
+    linked = elsewhere.read_bytes()
     drawn.unlink()
     drawn.symlink_to(elsewhere)
     pmag("highlights")
     assert not drawn.is_symlink()
-    assert elsewhere.read_bytes() == b"not a picture"
+    assert elsewhere.read_bytes() == linked
     drawn.write_bytes(b"broken")
     pmag("highlights")
     assert cv2.imread(str(drawn)) is not None
@@ -371,7 +378,9 @@ def test_nothing_is_drawn_small_when_no_clip_is_left_out(folder):
     assert not small_stills(folder)
 
 
-def test_the_small_still_is_from_a_moment_the_best_shot_or_the_middle(folder):
+def test_the_small_still_is_from_a_moment_the_best_shot_or_the_middle(
+    folder, monkeypatch
+):
     [file, *_] = library(folder).files
     assert file.video
     middle = file.video.duration / 2
@@ -398,11 +407,25 @@ def test_the_small_still_is_from_a_moment_the_best_shot_or_the_middle(folder):
     assert at(best_shot=0.4, moments=[(1, 2)], dont_use=[(1, 2)]) == 0.4
     assert at(best_shot=0.4, dont_use=[(0.3, 0.5)]) == middle
     assert at(best_shot=0.4, dont_use=[(0, 9)]) == middle
+    assert at(best_shot=0.4, dont_use=[(0.4, 0.5)]) == middle
+    assert at(best_shot=0.4, dont_use=[(0.3, 0.4)]) == middle
     photo = file.model_copy(update={"kind": "photo"})
     assert (
         highlights._still_time(photo, highlights.Known(set(), {}, {}, {}, {}, {}), None)
         == 0
     )
+
+    drawn = []
+
+    def draw(folder, stills, shorter_side):
+        drawn.extend(stills)
+        return [("sheet.jpg", [each.clip for each in stills])]
+
+    monkeypatch.setattr(highlights, "small_stills_sheets", draw)
+    rate(folder, ("c001", 0.9), ("c002", 0.2))
+    pmag("set-folder", "highlights.most_clips=1")
+    pmag("highlights")
+    assert drawn == [("c002", 0.5)]
 
 
 def test_too_many_named_clips_are_refused(folder):
