@@ -60,6 +60,7 @@ from pocketmagpie.hard_moves import MAX_STILLS, evenly_drawn, note_drawn, shown_
 from pocketmagpie.health import ShortOfMemory
 from pocketmagpie.held_pictures import ROUNDING_SECONDS, picture_times
 from pocketmagpie.insets import Inset
+from pocketmagpie.layer_words import GRADING_EFFECTS, LOOK_EFFECTS
 from pocketmagpie.looks import Look, look_at, record_looks
 from pocketmagpie.machines import cancellable, vetting
 from pocketmagpie.moments import (
@@ -628,8 +629,6 @@ def _video_stills(
 
 
 LIGHT_SAMPLE_PIXELS = 64
-GRADING_EFFECTS = {"tone", "colour_map", "vignette", "glow", "grain"}
-LOOK_EFFECTS = GRADING_EFFECTS | {"flicker", "halftone", "lens", "tape"}
 SPOT_PIXELS = 960
 SPOT_RED = (0, 0, 255)
 

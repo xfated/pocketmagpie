@@ -26,6 +26,7 @@ from pocketmagpie import (
     claude_skill,
     clip_colours,
     colour,
+    draft_layers,
     edit,
     edit_parts,
     effect_choices,
@@ -5761,6 +5762,54 @@ def look_pairs_(
         return
     for each in found.shots:
         say(f"Shot {each.shot} at {each.at:g} s: {each.without}  {each.drawn_with}")
+
+
+@app.command()
+def layers(
+    revision: Annotated[
+        int | None,
+        typer.Option(help="Of an earlier draft. Left out: the current edit."),
+    ] = None,
+    alternative: Annotated[str | None, typer.Option(help="Of that revision.")] = None,
+    at: Annotated[
+        float | None,
+        typer.Option(help="Only what is on at this second of the reel."),
+    ] = None,
+    part: Annotated[
+        str | None,
+        typer.Option(help="One part, such as clips/3, with its settings."),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """List what is in a draft, in plain words: its words, clips, effects, look,
+    changes of clip and sounds, with their times.
+
+    part is the path that pmag build --changes takes, such as clips/3 or effects/2,
+    or a part of one, such as clips/3/zoom or clips/3/then. look is everything that
+    changes how the picture looks, and settings/grade the colours of the whole video.
+    in_look marks each row that the look holds. start and end are seconds of the reel,
+    and best a second at which an effect shows most.
+    """
+    folder = announced_folder()
+    head = draft_layers.asked_head(folder, revision, alternative)
+    found = (
+        draft_layers.draft_layers(folder, head)
+        if part is None
+        else draft_layers.one_part(folder, head, part)
+    )
+    if at is not None:
+        found = draft_layers.layers_at(found, at)
+    if as_json:
+        _print_page(found.model_dump(), page, "layers")
+        return
+    for each in found.layers:
+        words = each.did or each.short.words or ""
+        say(
+            f"{each.part}  {each.start:g}-{each.end:g} s  {each.name}  {words}".rstrip()
+        )
+        if each.settings is not None:
+            say(_compact(each.settings))
 
 
 @app.command()

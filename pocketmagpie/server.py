@@ -62,6 +62,7 @@ from pocketmagpie.comments import (
     remove_comment,
     reopen_comment,
 )
+from pocketmagpie.draft_layers import draft_layers
 from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
 from pocketmagpie.picks import mark_good, see_changes, tick_scenes, undo_changes
@@ -353,6 +354,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/still/{id}", _still),
             Route("/video/{id}", _video),
             Route("/made/{name}", _made_video),
+            Route("/api/layers", _draft_layers),
             Route("/poster/{name}", _poster),
             Route("/film/{name}/{sheet:int}", _film),
             Mount("/", StaticFiles(directory=PAGES, html=True)),
@@ -1071,6 +1073,15 @@ def _made(name: str) -> tuple[Folder, Path]:
 
 def _made_video(request: Request) -> Response:
     return _send(*_made(request.path_params["name"]))
+
+
+def _draft_layers(request: Request) -> Response:
+    folder, path = _made(request.query_params.get("video", ""))
+    made = rendered(folder, None)[path]
+    head = Head.model_validate(
+        {"alternative": made.alternative, "revision": made.revision}
+    )
+    return JSONResponse(draft_layers(folder, head).model_dump(mode="json"))
 
 
 class VideoName(State):

@@ -505,8 +505,10 @@ class Built(State):
     picks: PickGaps
 
 
-def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
-    cut = load_revision(folder)
+def show(
+    folder: Folder, *, as_seconds: bool = False, cut: Revision | None = None
+) -> dict[str, Any]:
+    cut = cut or load_revision(folder)
     names = {file.id: file.clip for file in library(folder).files}
     fps = presets(folder).defaults.fps
     beats = None if as_seconds else Beats.of(load_song(folder), cut.settings.song, fps)
