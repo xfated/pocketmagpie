@@ -9,7 +9,6 @@ from test_server import address
 from test_talk import claude
 
 from pocketmagpie import effect_choices, effect_examples, techniques
-from pocketmagpie.state import UserError
 
 __all__ = ["address", "browser", "claude", "new_page", "page"]
 
@@ -27,7 +26,7 @@ def example_files(tmp_path, monkeypatch):
 
     def kept(file):
         if offline:
-            raise UserError("The internet can't be reached.")
+            raise effect_examples.Unreachable("The internet can't be reached.")
         return still if file.endswith(".jpg") else video
 
     monkeypatch.setattr(effect_examples, "kept", kept)
@@ -63,7 +62,13 @@ def radio(window, name):
 def test_my_style_lists_answers_and_the_window_saves_a_changed_one(page, address):
     visit(page, address, "style")
     part = page.locator("#style .effects-part")
-    expect(part).to_contain_text("Love an effect, or never want to see one again?")
+    expect(part).to_contain_text("Tap a heart on the Effects page, or tell Claude.")
+    expect(part.get_by_role("link", name="Effects page")).to_have_attribute(
+        "href", "#effects"
+    )
+    assert (
+        part.get_by_role("link", name="See all effects").bounding_box()["height"] >= 44
+    )
     expect(part.locator("details")).to_have_count(0)
     expect(part.get_by_role("link", name="See all effects")).to_have_attribute(
         "href", "#effects"
@@ -94,13 +99,13 @@ def test_my_style_lists_answers_and_the_window_saves_a_changed_one(page, address
     window.get_by_role("checkbox", name="Cinematic").check()
     button(window, "Save").click()
     expect(sheet(page)).to_be_hidden()
+    expect(page.locator("#row-effect-flash")).to_be_focused()
     flash = answers()["Flash"]
     assert (flash.choice, flash.condition, flash.video_types) == (
         "sometimes",
         "Only on beaches",
         ["Cinematic"],
     )
-    fold(page, "Only sometimes").locator("summary").click()
     expect(fold(page, "Only sometimes")).to_contain_text("When: Only on beaches")
     expect(fold(page, "Only sometimes")).to_contain_text("Only in Cinematic videos")
 
@@ -141,14 +146,28 @@ def test_an_own_effect_keeps_how_it_is_made_until_removed_after_a_question(
 
     window = open_row(page, "You love", "Paper birds")
     button(window, "Remove my answer").click()
-    expect(window).to_contain_text("Its how it’s made goes too.")
+    expect(window).to_contain_text("Claude also forgets how it’s made.")
+    expect(button(window, "Save")).to_be_hidden()
     button(window, "Keep it").click()
+    expect(button(window, "Save")).to_be_visible()
     assert "Paper birds" in answers()
     button(window, "Remove my answer").click()
     button(window, "Remove").click()
     expect(sheet(page)).to_be_hidden()
     assert answers() == {}
-    expect(page.locator("#style .effects-part")).to_contain_text("Love an effect")
+    expect(page.locator("#style .effects-part")).to_contain_text("tell Claude")
+    expect(page.get_by_role("link", name="See all effects")).to_be_focused()
+
+
+def test_a_plain_answer_is_removed_without_a_question(page, address):
+    effect_choices.choose(["Flash"], "liked")
+    visit(page, address, "style")
+    window = open_row(page, "You love", "Flash")
+
+    button(window, "Remove my answer").click()
+
+    expect(sheet(page)).to_be_hidden()
+    assert answers() == {}
 
 
 def test_a_saved_look_of_an_answer_is_shown_once_with_its_effect(page, address):

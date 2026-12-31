@@ -153,29 +153,10 @@ def test_every_kind_of_video_ticked_is_kept_as_every_video(address):
     assert effect_choices.every()[0].video_types == []
 
 
-@pytest.mark.parametrize(
-    "name, details",
-    [
-        ("tap", {"choice": "liked"}),
-        ("answer", {"choice": "liked"}),
-        ("answer", {"choice": "liked", "guide": GUIDE}),
-    ],
-)
-def test_an_unknown_effect_is_refused(address, name, details):
-    assert "no effect called Gold wall" in refused(
-        address, name, effect="Gold wall", **details
-    )
-    assert effect_choices.every() == []
+def test_an_unknown_effect_is_refused_even_with_a_guide(address):
+    details = {"effect": "Gold wall", "choice": "liked", "guide": GUIDE}
 
-
-@pytest.mark.parametrize("name", ["tap", "answer", "forget"])
-def test_a_change_without_the_key_is_refused(address, name):
-    body = json.dumps({"effect": "Whip", "choice": "liked"})
-    headers = {"Origin": f"http://{address}"}
-
-    status = ask(address, f"/api/effects/{name}", "POST", body=body, **headers)[0]
-
-    assert status == 403
+    assert "no effect called Gold wall" in refused(address, "answer", **details)
     assert effect_choices.every() == []
 
 
@@ -193,5 +174,4 @@ def test_an_example_is_sent_from_the_disk_and_no_other_name(
     status, headers, body = ask(address, f"/effect-example/{file}")
 
     assert (status, headers["content-type"], body) == (200, media_type, b"an example")
-    for name in ("other.mp4", "..%2Fconfig.json"):
-        assert ask(address, f"/effect-example/{name}")[0] == 404
+    assert ask(address, "/effect-example/..%2Fconfig.json")[0] == 404

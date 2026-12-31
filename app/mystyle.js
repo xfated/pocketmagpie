@@ -28,12 +28,18 @@ export async function refresh(folders) {
   draw(parts.unsure, unsure, () => unsure.map(guess));
   draw(parts.likes, taste, () => GROUPS.map(([kind, title]) => group(kind, title, taste)));
   draw(parts.kept, [kept, Boolean(folders.folder)], () => [keptList(kept, folders.folder)]);
-  draw(parts.effects, answers, () => effectRows(answers, listed));
+  drawEffects(answers, listed);
   const ofEffects = new Set(answers.map((answer) => answer.look));
   const others = techniques.filter((look) => !ofEffects.has(look.name));
   draw(parts.looks, [others, others.length < techniques.length], () => [lookList(others, techniques.length)]);
   refreshSheet(found);
   return true;
+}
+
+function drawEffects(answers, listed) {
+  const held = parts.effects.contains(document.activeElement);
+  const changed = draw(parts.effects, answers, () => effectRows(answers, listed));
+  if (changed && held && !parts.effects.contains(document.activeElement)) $("style-all-effects").focus();
 }
 
 async function send(path, what) {
@@ -63,7 +69,7 @@ function build() {
     el(
       "section",
       { className: "effects-part" },
-      el("div", { className: "row" }, el("h2", {}, "Effects"), el("a", { href: "#effects" }, "See all effects")),
+      el("div", { className: "row" }, el("h2", {}, "Effects"), el("a", { id: "style-all-effects", className: "focus-fallback", href: "#effects" }, "See all effects")),
       made.effects,
     ),
     folded("style-kept", "Kept for this trip", made.kept),

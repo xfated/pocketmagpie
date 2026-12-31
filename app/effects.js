@@ -1,7 +1,7 @@
 import { $, ask, button, draw, el, say } from "./common.js";
 import { offlineLine } from "./effect-examples.js";
 import { filtered, KINDS, SUBJECTS, TAG_WORDS, tagsOf, TRANSITION_WORDS } from "./effect-search.js";
-import { openEffect } from "./effect-sheet.js";
+import { alsoForgotten, capitalised, keyOf, listedEffects, openEffect, videoTypesLine } from "./effect-sheet.js";
 import { idOf, markTile, pictureOf, playInTurn, tileOf } from "./effect-tiles.js";
 import { closeSheet, openSheet } from "./sheet.js";
 
@@ -9,6 +9,9 @@ const TILES_AT_A_TIME = 36;
 const EVERYTHING = { search: "", kind: "all", tags: [], subject: "", transitionType: "" };
 
 let effects = null;
+let byName = null;
+let tapped = null;
+let toForget = null;
 let answers = [];
 let parts = null;
 let filters = { ...EVERYTHING };
@@ -23,15 +26,15 @@ const sending = new Map();
 const tiles = new Map();
 const offer = el("div", { className: "offer", role: "status" });
 
-const keyOf = (name) => name.toLowerCase();
-const listed = (name) => effects.find((effect) => keyOf(effect.name) === keyOf(name));
+const listed = (name) => byName.get(keyOf(name));
 
 export async function refresh() {
   if (!effects) {
-    const found = await ask("/api/effects/list");
+    const found = await listedEffects();
     if (!found) return false;
     if (!effects) {
-      effects = found.effects;
+      byName = found;
+      effects = [...found.values()];
       parts = build();
     }
   }
@@ -63,16 +66,30 @@ function withSent() {
   return rows;
 }
 
+function keptInPlace(change) {
+  if (!tapped?.isConnected || $("effects").hidden) return change();
+  const top = () => tapped.getBoundingClientRect().top;
+  const before = top();
+  parts.tools.style.marginTop = "";
+  change();
+  scrollBy(0, top() - before);
+  const short = before - top();
+  if (short > 0.5) parts.tools.style.marginTop = `${short}px`;
+}
+
 function show() {
-  const rows = withSent();
-  drawLiked([...rows.values()]);
-  drawChips();
-  drawTiles(rows);
+  keptInPlace(() => {
+    const rows = withSent();
+    drawLiked([...rows.values()]);
+    drawChips();
+    drawTiles(rows);
+  });
 }
 
 function hideNotices() {
   offered = null;
   removed = null;
+  toForget = null;
   offer.remove();
   drawRemoved();
 }
@@ -96,16 +113,18 @@ async function save(effect, choice) {
 }
 
 async function tap(name, choice) {
-  hideNotices();
+  const heart = choice === "liked";
+  tapped = $(`${heart ? "heart" : "thumb"}-${idOf(name)}`);
+  keptInPlace(hideNotices);
   const answer = withSent().get(keyOf(name));
   if (answer?.holds_more) return open(name);
-  const heart = choice === "liked";
   const isPressed = heart ? !answer?.only_rules_out && ["liked", "sometimes"].includes(answer?.choice) : answer?.choice === "disliked";
   const given = isPressed ? "none" : choice;
   const mine = given === "none" ? null : { name };
   offered = mine;
+  const pressed = tapped.id;
   if ((await save(name, given)) && mine && offered === mine) {
-    drawOffer(name, heart ? `You love ${name}.` : `You don’t want ${name}.`, `${heart ? "heart" : "thumb"}-${idOf(name)}`);
+    drawOffer(name, heart ? `You love ${name}.` : `You don’t want ${name}.`, pressed);
   }
 }
 
@@ -125,6 +144,8 @@ function open(name, options) {
 
 function change(to) {
   hideNotices();
+  tapped = null;
+  parts.tools.style.marginTop = "";
   filters = { ...filters, ...to };
   tilesShown = TILES_AT_A_TIME;
   show();
@@ -168,6 +189,13 @@ function build() {
     search,
     subject,
     kinds,
+    tools: el(
+      "div",
+      { className: "row kind-and-subject" },
+      search,
+      kinds,
+      el("label", { className: "subject" }, "Good for", subject),
+    ),
     liked: el("section", { className: "liked", ariaLabel: "Liked" }),
     chips: el("div", { className: "chips", role: "group" }),
     found: el("p", { className: "hidden-text", role: "status" }),
@@ -181,13 +209,13 @@ function build() {
     more: button("plain more-tiles", "", showMore, { id: "effects-more" }),
     removed: el("div", { className: "removed", role: "status" }),
   };
+  const said = "Tap a heart, and Claude uses it where it fits. Thumb down, and it leaves it out. Tap a picture to see it bigger.";
   $("effects").replaceChildren(
     el("h1", {}, "Effects"),
-    el("p", {}, "Tap a heart, and Claude uses it in your videos. Thumb down, and it never will. Tap a picture to see it bigger."),
-    offlineLine(),
+    el("p", {}, said),
+    offlineLine(() => search.focus({ preventScroll: true })),
     made.liked,
-    search,
-    el("div", { className: "row kind-and-subject" }, kinds, el("label", { className: "subject" }, "Good for", subject)),
+    made.tools,
     made.chips,
     made.found,
     made.none,
@@ -239,9 +267,8 @@ function drawTiles(rows) {
 }
 
 const OWN = ["own", "Your own"];
-const SECTIONS = [["transition", "Transitions"], ["effect", "Effects"], ["look", "Looks"], ["text", "Text"], OWN];
+const SECTIONS = [...KINDS.filter(([kind]) => kind !== "all"), OWN];
 const isWanted = ({ choice, only_rules_out }) => choice !== "disliked" && !only_rules_out;
-const capitalised = (words) => words.charAt(0).toUpperCase() + words.slice(1);
 const likedId = (name) => `liked-${idOf(name)}`;
 const crossId = (name) => `cross-${idOf(name)}`;
 
@@ -249,9 +276,12 @@ function drawLiked(rows) {
   const wanted = rows.filter(isWanted);
   if (!wanted.length) isEditing = false;
   const held = parts.liked.contains(document.activeElement);
-  const changed = draw(parts.liked, [wanted, isEditing], () => likedParts(wanted));
-  if (changed && held && !parts.liked.contains(document.activeElement)) $("liked-heading").focus({ preventScroll: true });
+  parts.liked.hidden = !wanted.length;
+  const changed = draw(parts.liked, [wanted, isEditing], () => (wanted.length ? likedParts(wanted) : []));
+  if (changed && held && !parts.liked.contains(document.activeElement)) focusLiked();
 }
+
+const focusLiked = () => (parts.liked.hidden ? parts.search : $("liked-heading")).focus({ preventScroll: true });
 
 function likedParts(wanted) {
   const edit = () => {
@@ -263,11 +293,10 @@ function likedParts(wanted) {
     "div",
     { className: "liked-top" },
     el("h2", { id: "liked-heading", tabIndex: -1 }, "Liked"),
-    wanted.length > 0 &&
-      button("chip", isEditing ? "Done" : "Edit", edit, {
-        id: "liked-edit",
-        ariaLabel: isEditing ? "Done editing liked effects" : "Edit liked effects",
-      }),
+    button("chip", isEditing ? "Done" : "Edit", edit, {
+      id: "liked-edit",
+      ariaLabel: isEditing ? "Done editing liked effects" : "Edit liked effects",
+    }),
   );
   const sections = SECTIONS.map(([kind, title]) => {
     const rows = wanted.filter((row) => (listed(row.effect)?.kind ?? OWN[0]) === kind);
@@ -279,8 +308,7 @@ function likedParts(wanted) {
       el("ul", { ariaLabel: title }, ...rows.map(likedTile)),
     );
   }).filter(Boolean);
-  const empty = el("p", { className: "soft" }, "Nothing here yet. Tap a heart below.");
-  return [head, el("div", { className: isEditing ? "liked-row is-editing" : "liked-row" }, ...(wanted.length ? sections : [empty]))];
+  return [head, el("div", { className: isEditing ? "liked-row is-editing" : "liked-row" }, ...sections)];
 }
 
 function likedTile(row) {
@@ -298,7 +326,7 @@ function likedTile(row) {
       { type: "button", className: "liked-open", id: likedId(effect), onclick: () => open(effect) },
       ...content.filter(Boolean),
       condition && el("span", { className: "soft" }, condition),
-      video_types.length && el("span", { className: "soft" }, `Only in ${video_types.join(", ")} videos`),
+      video_types.length && el("span", { className: "soft" }, videoTypesLine(video_types, row.choice)),
     ),
     isEditing && button("cross", "×", ({ target }) => cross(row, target), { id: crossId(effect), ariaLabel: `Remove ${name}` }),
   );
@@ -308,37 +336,41 @@ function focusBeside(cross) {
   const crosses = [...parts.liked.querySelectorAll(".cross")];
   const at = crosses.indexOf(cross);
   const near = [crosses[at + 1], crosses[at - 1]].filter(Boolean).map((each) => each.id);
-  return () => ($(near.find((id) => $(id))) ?? $("liked-heading")).focus({ preventScroll: true });
+  return () => {
+    const beside = $(near.find((id) => $(id)));
+    if (beside) beside.focus({ preventScroll: true });
+    else focusLiked();
+  };
 }
 
-function cross(row, pressed) {
+async function cross(row, pressed) {
   hideNotices();
+  tapped = null;
   const moveFocus = focusBeside(pressed);
-  if (row.holds_more) return askToForget(row, moveFocus);
-  removed = row.effect;
-  drawRemoved();
-  save(row.effect, "none");
+  if (row.holds_more || row.is_own) return askToForget(row, moveFocus);
+  const mine = (toForget = row.effect);
+  const saved = save(row.effect, "none");
   moveFocus();
+  if (!(await saved) || toForget !== mine) return;
+  removed = mine;
+  drawRemoved();
 }
 
 function drawRemoved() {
-  if (!parts) return;
   const effect = removed;
   const undo = () => {
     removed = null;
     drawRemoved();
-    $("liked-heading").focus({ preventScroll: true });
     save(effect, "liked");
+    focusLiked();
   };
   parts.removed.replaceChildren(
     ...(effect ? [el("span", {}, `Removed ${effect}.`), button("plain", "Undo", undo, { id: "effects-undo" })] : []),
   );
 }
 
-function askToForget({ effect, condition, video_types, guide }, moveFocus) {
-  const lost = [condition && "words", video_types.length && "kinds of video", guide && "how it’s made"].filter(Boolean);
-  const isOne = lost.length === 1 && lost[0] === "how it’s made";
-  const said = new Intl.ListFormat("en-GB", { type: "conjunction" }).format(lost);
+function askToForget(row, moveFocus) {
+  const { effect } = row;
   const remove = async () => {
     if (!(await ask("/api/effects/forget", { effect }))) return;
     closeSheet();
@@ -346,7 +378,7 @@ function askToForget({ effect, condition, video_types, guide }, moveFocus) {
     moveFocus();
   };
   openSheet(`forget:${effect}`, "Remove this?", effect, () => [
-    el("p", {}, `Claude will forget your answer about ${effect}. Its ${said} ${isOne ? "goes" : "go"} too.`),
+    el("p", {}, `Claude will forget your answer about ${effect}. ${alsoForgotten(row)}`),
     el("div", { className: "row" }, button("go", "Remove", remove), button("plain", "Keep it", closeSheet)),
   ]);
 }

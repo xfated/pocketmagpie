@@ -282,8 +282,8 @@ Every video you finished, to play or to show in Finder. A new one never replaces
 
 ### Effects: what to use and what never to
 
-Short examples of the effects and transitions. Tap a heart, and Claude uses it in your videos; tap
-thumb down, and it never will. Open one to say when or why, or that you like it only sometimes.
+Short examples of the effects and transitions. Tap a heart, and Claude uses it where it fits; tap
+thumb down, and it leaves it out. Open one to say when or why, or that you like it only sometimes.
 Search them, or look through one kind. The examples need the internet the first time each is shown,
 or get them all beforehand with `pmag effect-examples fetch`.
 

@@ -150,3 +150,6 @@ progress::-webkit-progress-value { background: var(--pop); }
 @media (max-width: 380px) {
   #tabs a { padding: 0 2px; }
 }
+@media (max-width: 340px) {
+  #tabs a { padding: 0; font-size: 13px; }
+}

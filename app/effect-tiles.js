@@ -52,7 +52,7 @@ export function pictureOf(example, { isStill = false } = {}) {
     turns.observe(video);
     spot.append(video);
   }
-  if (example) wantExample(spot, isStill ? { still: example.still } : example);
+  wantExample(spot, isStill ? { still: example.still } : example);
   return spot;
 }
 
@@ -93,5 +93,5 @@ export function markTile({ tile, heart, thumb, marks, effect }, answer) {
     isUnwanted && "Not for you",
   ].filter(Boolean);
   if (marks.textContent === words.join("")) return;
-  marks.replaceChildren(...words.map((each) => el("span", { className: each === "New" ? "tag new" : "tag" }, each)));
+  marks.replaceChildren(...words.map((each) => el("span", { className: "tag" }, each)));
 }

@@ -1,5 +1,6 @@
 import { $, ask, button, el, prefersStillness, refreshNow, say, whileBusy } from "./common.js";
 import { SUBJECTS, TAG_WORDS, tagsOf, TRANSITION_WORDS } from "./effect-search.js";
+import { isSiteUnreachable } from "./effect-examples.js";
 import { openLook } from "./mystyle.js";
 import { closeSheet, openSheet } from "./sheet.js";
 
@@ -24,8 +25,15 @@ let openings = 0;
 
 export const keyOf = (name) => name.toLowerCase();
 export const capitalised = (words) => words.charAt(0).toUpperCase() + words.slice(1);
-export const limitWords = (types, choice) =>
+export const videoTypesLine = (types, choice) =>
   `${choice === "disliked" ? "Not" : "Only"} in ${types.join(", ")} videos`;
+
+export function alsoForgotten({ condition, video_types, guide }) {
+  const lost = [condition && "words", video_types.length && "kinds of video", guide && "how it’s made"].filter(Boolean);
+  if (!lost.length) return "";
+  if (lost.length === 1 && guide) return "Claude also forgets how it’s made.";
+  return `Its ${new Intl.ListFormat("en-GB", { type: "conjunction" }).format(lost)} go too.`;
+}
 
 export async function listedEffects() {
   listing ??= ask("/api/effects/list");
@@ -45,7 +53,7 @@ export async function openEffect(name, { focusWords = false } = {}) {
   const called = effect?.name ?? answer.effect;
   const form = answerForm(called, answer, found.video_types);
   openSheet(`effect:${called}`, capitalised(called), called, () => [
-    ...(effect?.example ? example(effect, form.showsWay) : []),
+    ...shownAndSaid(effect, form.showsWay),
     form.element,
     answer?.look && button("link", "See the saved look", () => seeLook(answer.look), { id: "effect-look" }),
     effect && about(effect),
@@ -59,6 +67,14 @@ async function seeLook(name) {
   if (!look) return;
   openLook(look);
   $("sheet").querySelector(".head button").focus();
+}
+
+function shownAndSaid(effect, showsWay) {
+  if (!effect) return [];
+  const plain = el("p", { className: "effect-plain" }, effect.plain);
+  if (!effect.example) return [plain];
+  const [video, missing, ...ways] = example(effect, showsWay);
+  return [video, missing, plain, ...ways];
 }
 
 function example(effect, showsWay) {
@@ -75,7 +91,10 @@ function example(effect, showsWay) {
     { className: "soft small", role: "status", hidden: true },
     "This example video needs the internet the first time.",
   );
-  video.onerror = () => (missing.hidden = false);
+  video.onerror = async () => {
+    const failed = video.getAttribute("src");
+    if ((await isSiteUnreachable(failed)) && video.getAttribute("src") === failed) missing.hidden = false;
+  };
   const ways = [{ ...effect.example, name: USUAL_WAY }, ...effect.ways];
   const choose = (way) => {
     const isUsual = way.name === USUAL_WAY;
@@ -102,13 +121,16 @@ function example(effect, showsWay) {
   ];
 }
 
-const draftOf = (answer) => ({
-  choice: answer?.choice ?? "",
-  wanted: answer && answer.choice !== "disliked" ? answer.condition : "",
-  unwanted: answer?.choice === "disliked" ? answer.condition : "",
-  videoTypes: answer?.video_types ?? [],
-  guide: answer?.guide ?? "",
-});
+function draftOf(answer) {
+  const choice = answer?.only_rules_out ? "" : (answer?.choice ?? "");
+  return {
+    choice,
+    wanted: choice && choice !== "disliked" ? answer.condition : "",
+    unwanted: choice === "disliked" ? answer.condition : "",
+    videoTypes: answer?.video_types ?? [],
+    guide: answer?.guide ?? "",
+  };
+}
 
 function answerForm(name, answer, videoTypes) {
   const key = keyOf(name);
@@ -181,15 +203,17 @@ function answerForm(name, answer, videoTypes) {
     if (element.isConnected) closeSheet();
   };
 
+  const saveRow = el("div", { className: "row save-row" }, save);
   const element = el(
     "form",
-    { className: "more effect-form", onsubmit: submit },
+    { className: "effect-form", onsubmit: submit },
     el("fieldset", {}, el("legend", {}, "Do you want it in your videos?"), ...ANSWERS.map(radio)),
+    answer?.only_rules_out && el("p", { className: "soft" }, answer.condition),
     wordsField,
     videos.element,
     made?.element,
-    el("div", { className: "row" }, save),
-    answer && removing(name, answer),
+    saveRow,
+    answer && removing(name, answer, saveRow),
   );
   show();
   return {
@@ -209,8 +233,8 @@ function videosField(draft, videoTypes, typed) {
   const element = el("div", {});
   const said = el("span", {});
   const has = (type) => draft.videoTypes.some((each) => keyOf(each) === keyOf(type));
-  const listedToo = draft.videoTypes.filter((type) => !videoTypes.some((each) => keyOf(each) === keyOf(type)));
-  const types = [...videoTypes, ...listedToo];
+  const extraTypes = draft.videoTypes.filter((type) => !videoTypes.some((each) => keyOf(each) === keyOf(type)));
+  const types = [...videoTypes, ...extraTypes];
   const box = (label, onchange) => {
     const input = el("input", { type: "checkbox", onchange: () => onchange(input.checked) });
     return [input, el("label", { className: "check-row" }, input, label)];
@@ -241,7 +265,7 @@ function videosField(draft, videoTypes, typed) {
     ),
   );
   const show = () => {
-    said.textContent = draft.videoTypes.length ? limitWords(draft.videoTypes, draft.choice) : "For every video";
+    said.textContent = draft.videoTypes.length ? videoTypesLine(draft.videoTypes, draft.choice) : "For every video";
     every.checked = !draft.videoTypes.length;
     for (const [type, input] of boxes) input.checked = has(type);
   };
@@ -271,15 +295,8 @@ function howItIsMade(draft, typed) {
   };
 }
 
-function removing(name, answer) {
+function removing(name, answer, saveRow) {
   const element = el("div", {});
-  const lost = [
-    answer.condition && "words",
-    answer.video_types.length && "kinds of video",
-    answer.guide && "how it’s made",
-  ].filter(Boolean);
-  const isOnlyTheGuide = lost.length === 1 && Boolean(answer.guide);
-  const listed = new Intl.ListFormat("en-GB", { type: "conjunction" }).format(lost);
   const remove = async () => {
     if (!(await whileBusy(element.querySelectorAll("button"), () => ask("/api/effects/forget", { effect: name })))) return;
     unsaved.delete(keyOf(name));
@@ -288,6 +305,7 @@ function removing(name, answer) {
     if (element.isConnected) closeSheet();
   };
   const start = () => {
+    saveRow.hidden = false;
     element.replaceChildren(button("link", "Remove my answer", confirm, { id: "effect-remove" }));
   };
   const confirm = () => {
@@ -296,15 +314,12 @@ function removing(name, answer) {
       start();
       $("effect-remove").focus();
     };
+    saveRow.hidden = true;
     element.replaceChildren(
       el(
         "div",
         { className: "guess" },
-        el(
-          "p",
-          {},
-          `Remove your answer?${lost.length ? ` Its ${listed} ${isOnlyTheGuide ? "goes" : "go"} too.` : ""}`,
-        ),
+        el("p", {}, `Remove your answer? ${alsoForgotten(answer)}`),
         el("div", { className: "row" }, button("go", "Remove", remove), button("plain", "Keep it", keep, { id: "effect-keep" })),
       ),
     );
@@ -330,14 +345,13 @@ function madeOf({ form, parts }) {
 }
 
 function about(effect) {
-  const { plain, suits, wrong_on: wrongOn, not_because: because, transition_types: types } = effect;
+  const { suits, wrong_on: wrongOn, not_because: because, transition_types: types } = effect;
   const made = madeOf(effect);
   const goodFor = suits.includes("anything") ? "anything you film" : inWords(suits);
   const marks = [...new Set([...types.map((type) => TRANSITION_WORDS[type]), ...tagsOf(effect).map((tag) => TAG_WORDS[tag])])];
   return el(
     "div",
     { className: "effect-about" },
-    el("p", {}, plain),
     goodFor && el("p", { className: "soft small" }, `Good for ${goodFor}.`),
     wrongOn.length > 0 &&
       el("p", { className: "soft small" }, `Not for ${inWords(wrongOn)}: ${inMidSentence(because)}.`),

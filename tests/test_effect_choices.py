@@ -193,9 +193,8 @@ def test_sometimes_needs_a_condition(condition):
     assert kept() == []
 
 
-@pytest.mark.parametrize("answer", ["like", "dislike"])
-def test_like_and_dislike_take_a_condition(answer):
-    (made,) = choose(answer, "Whip", condition="Indoors")
+def test_dislike_takes_a_condition():
+    (made,) = choose("dislike", "Whip", condition="Indoors")
 
     assert made["condition"] == "Indoors"
     assert kept() == [made]

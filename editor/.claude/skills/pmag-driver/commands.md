@@ -180,7 +180,7 @@ List the effects that an edit can use, or the settings of one.
 
 ### pmag effects-menu
 
-List every effect recipe with one line on what is seen, for choosing an idea before there is a plan. transitions turn one shot into the next, and effects happen within a shot or over several. Those that the user dislikes are left out; choice says what they said of others, and one that is sometimes fits only as its condition says. transition is its type: what brings the next shot. An effect with parts is a combination of the effects they name: form says if they come in_succession or are stacked at the same time. recipe is the file that says how it is made and which shots it needs.
+List every effect recipe with one line on what is seen, for choosing an idea before there is a plan. transitions turn one shot into the next, and effects happen within a shot or over several. Those that the user dislikes are left out; choice says what they said of others, and one with a condition, liked or sometimes, fits only as it says. transition is its type: what brings the next shot. An effect with parts is a combination of the effects they name: form says if they come in_succession or are stacked at the same time. recipe is the file that says how it is made and which shots it needs.
 
 - `--video-type` (list[str]): What kind of video this is, such as cinematic, so that effects turned down for that kind are left out. Repeat when more than one fits.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.

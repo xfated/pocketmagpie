@@ -31,7 +31,6 @@ VERBS: dict[Answer, str] = {
     "sometimes": "sometimes",
     "disliked": "dislike",
 }
-MEDIA_TYPES = {".mp4": "video/mp4", ".jpg": "image/jpeg"}
 
 Post = Callable[[str, type[Any], Callable[[Any], dict[str, Any]]], Route]
 
@@ -43,6 +42,7 @@ def routes(post: Post) -> list[Route]:
         post("/api/effects/tap", Tapped, _tap),
         post("/api/effects/answer", Answered, _answer),
         post("/api/effects/forget", Forgotten, _forget),
+        post("/api/effects/retry", Retried, _retry),
         Route("/effect-example/{file}", _example),
     ]
 
@@ -246,9 +246,20 @@ def _forget(asked: Forgotten) -> dict[str, Any]:
     return {}
 
 
+class Retried(State):
+    pass
+
+
+def _retry(asked: Retried) -> dict[str, Any]:
+    effect_examples.try_again_now()
+    return {}
+
+
 def _example(request: Request) -> Response:
     file = request.path_params["file"]
     if file not in effect_examples.pins():
         raise HTTPException(404)
-    path = effect_examples.kept(file)
-    return FileResponse(path, media_type=MEDIA_TYPES[path.suffix])
+    try:
+        return FileResponse(effect_examples.kept(file))
+    except effect_examples.Unreachable as error:
+        raise HTTPException(503, str(error)) from None

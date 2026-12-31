@@ -1,4 +1,4 @@
-import { $, button, draw, el, say } from "./common.js";
+import { $, button, draw, el, focusShown, say } from "./common.js";
 
 const sheet = $("sheet");
 let shown = null;
@@ -62,7 +62,8 @@ function forgetWhatTheSheetSaid() {
 function returnFocus() {
   if (document.activeElement !== document.body || !opener) return;
   const firstSceneOfSplitClip = () => document.querySelector(`[id^="${CSS.escape(opener)}@"]`);
-  ($(opener) ?? firstSceneOfSplitClip())?.focus({ preventScroll: true });
+  const instead = () => document.querySelector("main:not([hidden]) .focus-fallback");
+  focusShown($(opener) ?? firstSceneOfSplitClip() ?? instead());
 }
 
 sheet.addEventListener("close", () => {

@@ -1,5 +1,5 @@
 import { el } from "./common.js";
-import { capitalised, keyOf, limitWords, openEffect } from "./effect-sheet.js";
+import { capitalised, keyOf, openEffect, videoTypesLine } from "./effect-sheet.js";
 import { idOf } from "./effect-tiles.js";
 
 const FOLDS = [
@@ -21,7 +21,8 @@ export function effectRows(answers, listed) {
     );
   });
   if (answers.length) return folds;
-  return [el("p", { className: "soft" }, "Love an effect, or never want to see one again? Pick it, or tell Claude.")];
+  const link = el("a", { href: "#effects" }, "Effects page");
+  return [el("p", { className: "soft" }, "Tap a heart on the ", link, ", or tell Claude.")];
 }
 
 function row(answer, effect) {
@@ -40,7 +41,7 @@ function row(answer, effect) {
         el("b", {}, capitalised(name)),
         effect && el("small", {}, effect.plain),
         condition && el("small", {}, isWhen ? `When: ${condition}` : `“${condition}”`),
-        types.length > 0 && el("small", {}, limitWords(types, choice)),
+        types.length > 0 && el("small", {}, videoTypesLine(types, choice)),
       ),
     ),
   );

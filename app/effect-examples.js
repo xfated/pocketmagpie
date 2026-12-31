@@ -1,4 +1,4 @@
-import { $, button, el, prefersStillness } from "./common.js";
+import { $, ask, button, el, prefersStillness } from "./common.js";
 
 // Chrome opens six connections to one server, and the page's own questions need theirs.
 const FETCHES_AT_ONCE = 2;
@@ -9,25 +9,42 @@ const near = new Set();
 const fetched = new Set();
 const fetching = new Set();
 const failed = new Set();
+const unreachable = new Set();
+const SITE_UNREACHABLE = 503;
+let tries = 0;
 let arrived = () => {};
 
 export const whenAnExampleArrives = (run) => (arrived = run);
 
-export const offlineLine = () =>
-  el(
+export const offlineLine = (afterTryAgain) => {
+  const retry = async () => {
+    await ask("/api/effects/retry", {});
+    tries += 1;
+    failed.clear();
+    unreachable.clear();
+    showFailures();
+    afterTryAgain();
+    pump();
+  };
+  return el(
     "div",
     { className: "told", id: "effects-offline", role: "status", hidden: true },
     el("p", {}, "The example videos need the internet the first time. Everything else works."),
-    button("plain", "Try again", tryAgain, { id: "effects-retry" }),
+    button("plain", "Try again", retry, { id: "effects-retry" }),
   );
+};
 
-function tryAgain() {
-  failed.clear();
-  showFailures();
-  pump();
+const showFailures = () => ($("effects-offline").hidden = !unreachable.size);
+
+async function statusOf(url) {
+  try {
+    const answer = await fetch(url);
+    await answer.arrayBuffer();
+    return answer.status;
+  } catch {
+    return 0;
+  }
 }
-
-const showFailures = () => ($("effects-offline").hidden = !failed.size);
 
 const sight = new IntersectionObserver(
   (seen) => {
@@ -68,25 +85,21 @@ function pump() {
   for (let url = next(); url && fetching.size < FETCHES_AT_ONCE; url = next()) get(url);
 }
 
-async function isFetched(url) {
-  try {
-    const answer = await fetch(url);
-    await answer.arrayBuffer();
-    return answer.ok;
-  } catch {
-    return false;
-  }
-}
-
 async function get(url) {
   fetching.add(url);
-  const ok = await isFetched(url);
+  const triedAt = tries;
+  const status = await statusOf(url);
   fetching.delete(url);
-  (ok ? fetched : failed).add(url);
+  const ok = status === 200;
+  const isFromBeforeTryAgain = !ok && triedAt !== tries;
+  if (!isFromBeforeTryAgain) (ok ? fetched : failed).add(url);
+  if (!isFromBeforeTryAgain && status === SITE_UNREACHABLE) unreachable.add(url);
   showFailures();
   if (ok) {
-    for (const [spot, urls] of wanted) if (spot.isConnected && (urls.still === url || urls.video === url)) put(spot);
+    for (const [spot, urls] of wanted) if (urls.still === url || urls.video === url) put(spot);
     arrived();
   }
   pump();
 }
+
+export const isSiteUnreachable = async (url) => (await statusOf(url)) === SITE_UNREACHABLE;

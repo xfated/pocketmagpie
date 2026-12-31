@@ -31,6 +31,10 @@ CANT_REACH = (
 _paused_until = 0.0
 
 
+class Unreachable(UserError):
+    pass
+
+
 class Pinned(NamedTuple):
     size: int
     sha256: str
@@ -136,6 +140,11 @@ def is_new(added: date | None, today: date) -> bool:
     return added is not None and (today - added).days < NEW_FOR_DAYS
 
 
+def try_again_now() -> None:
+    global _paused_until
+    _paused_until = 0.0
+
+
 def kept(file: str) -> Path:
     global _paused_until
     if file not in pins():
@@ -145,7 +154,7 @@ def kept(file: str) -> Path:
     pinned, target = pins()[file], folder() / file
     refuse_own_link(target)
     if time.monotonic() < _paused_until and not target.is_file():
-        raise UserError(CANT_REACH)
+        raise Unreachable(CANT_REACH)
     try:
         keep_pinned(
             ADDRESS + file,
@@ -167,7 +176,7 @@ def kept(file: str) -> Path:
         http.client.HTTPException,
     ):
         _paused_until = time.monotonic() + PAUSE_AFTER_FAILURE_SECONDS
-        raise UserError(CANT_REACH) from None
+        raise Unreachable(CANT_REACH) from None
     except OSError as error:
         raise UserError(
             f"{file} couldn't be saved: {error.strerror}. Fix: make room on the disk "

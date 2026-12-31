@@ -9,10 +9,7 @@ from pocketmagpie import effect_examples
 
 
 def pinned(file: str) -> list[Any]:
-    request = urllib.request.Request(
-        effect_examples.ADDRESS + file, headers={"User-Agent": "pmag"}
-    )
-    with urllib.request.urlopen(request, timeout=60) as reply:
+    with urllib.request.urlopen(effect_examples.ADDRESS + file, timeout=60) as reply:
         body = reply.read()
     return [len(body), hashlib.sha256(body).hexdigest()]
 
