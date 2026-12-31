@@ -945,7 +945,8 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         )
         if dry_run:
             return built
-        require_agreed_story(folder)
+        if command != BY_HAND_COMMAND:
+            require_agreed_story(folder)
         changes: dict[str, Any] = {"song": {"start": heard.start, "delay": heard.delay}}
         if plan.clips is not None:
             changes["length"] = length

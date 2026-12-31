@@ -31,5 +31,5 @@
 #wishes .not-yet.first { font-weight: 650; }
 #about-trip a { display: inline-flex; align-items: center; min-height: 44px; }
 #wishes .make { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
-#wishes .make p:empty { display: none; }
+#wishes .make p:empty { position: absolute; }
 #wishes .make a { display: inline-flex; align-items: center; min-height: 44px; }

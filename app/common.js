@@ -114,6 +114,17 @@ export function keepTyping(box, name) {
 
 export const madeVideo = (name) => `/made/${encodeURIComponent(name)}`;
 
+export function write(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
+export function sayUnder(place, words) {
+  const appears = place.hidden && Boolean(words);
+  place.hidden = !words;
+  write(place, words);
+  return appears;
+}
+
 export function draw(place, data, make) {
   const text = JSON.stringify(data);
   if (place.drawn === text) return false;

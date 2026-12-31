@@ -137,7 +137,6 @@ from pocketmagpie.notes import (
     owner_notes,
     remove_note,
     require_agreed_story,
-    set_brief,
     set_note,
 )
 from pocketmagpie.object_keys import Anchor, Tracking, object_keys, parse_offset
@@ -302,6 +301,7 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.state import active_folder as chosen_folder
 from pocketmagpie.stickers import sticker_from_clip
+from pocketmagpie.stories import save_brief
 from pocketmagpie.subject_placing import place_shots
 from pocketmagpie.tags import (
     NewTags,
@@ -8250,7 +8250,8 @@ def set_brief_(
         typer.Option(
             help="The story the owner said yes to: its title, then what happens, in a "
             "few sentences. Only on their own yes. With the `movie` director, no plan, "
-            "pitch or edit is saved without it.",
+            "pitch or edit is saved without it. A story picked in pmag ask is saved "
+            "by itself.",
         ),
     ] = None,
     paths: Annotated[
@@ -8321,7 +8322,7 @@ def set_brief_(
     folder = announced_folder()
     if reference:
         reference_path(folder, reference)
-    made = set_brief(folder, changes, asked)
+    made = save_brief(folder, changes, asked)
     if as_json:
         _print_brief(made, True)
     else:
@@ -9808,6 +9809,9 @@ def ask_(
     over the question's edit key by key. The page always adds Other, so never list it.
     Look at the answer's sheet before saying that the question is there. A JSON that
     starts with `-` goes after `--`.
+
+    With story true it offers 1 to 3 stories for a `movie`: each option has a title as
+    label and the story as detail. Leave out ask, show, several, edit and format.
     """
     parent = os.getppid()
     folder = announced_folder()
@@ -9870,7 +9874,11 @@ def answer_a_question(
     ] = None,
     as_json: Json = False,
 ) -> None:
-    """Record the answer that the owner gave. Claude: only one given in the chat."""
+    """Record the answer that the owner gave. Claude: only one given in the chat.
+
+    A pick of a story agrees on it and saves it in the brief. Words agree on none. The
+    newest offer of stories can be answered again.
+    """
     found = answer_question(announced_folder(), id_, pick or [], words)
     _print_question(found, {}, as_json)
 

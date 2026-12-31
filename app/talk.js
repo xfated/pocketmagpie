@@ -17,6 +17,7 @@ let afterBringing = null;
 let bringing = false;
 
 export const talkIsWorking = () => state.working;
+export const terminalListens = () => state.terminal_listens;
 export const lastWords = () => {
   const last = state.lines.findLast((line) => !line.waiting);
   return last?.from === "claude" ? last.text : null;

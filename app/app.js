@@ -1,5 +1,5 @@
 import * as clips from "./clips.js";
-import { $, ask, folderName, say, showPlace, shownFolder, shownWorkflow } from "./common.js";
+import { $, ask, folderName, say, showPlace, shownFolder, shownWorkflow, write } from "./common.js";
 import * as effects from "./effects.js";
 import * as finished from "./finished.js";
 import * as home from "./home.js";
@@ -55,11 +55,26 @@ async function refreshPage(folders) {
   $("trip").textContent = folderName(path) || "PocketMagpie";
   document.body.classList.toggle("no-folder", !path);
   if (!path && !NEEDS_NO_FOLDER.includes(current())) return (location.hash = "#home");
-  const onAnotherPage = current() !== "ask";
-  const around = path ? [talk.refresh(), notices.refresh(), ...(onAnotherPage ? [questions.refresh()] : [])] : [];
-  const found = await Promise.all([PAGES[current()].refresh(folders), ...around]);
-  $("asked").hidden = !path || current() === "ask" || !questions.waiting();
-  return found.every(Boolean);
+  const shown = PAGES[current()];
+  const around = path ? [talk.refresh(), notices.refresh()] : [];
+  const told = path && shown !== questions ? await questions.refresh() : true;
+  const found = await Promise.all([shown.refresh(folders), ...around]);
+  pointToWhatWaits(path);
+  return told && found.every(Boolean);
+}
+
+const pageShowsStoryLink = () =>
+  [...$(current()).querySelectorAll(".story-first")].some((link) => link.getClientRects().length);
+
+function pointToWhatWaits(path) {
+  const question = current() !== "ask" && questions.waiting() > 0;
+  const saidOnPage = ["home", "wishes"].includes(current()) || pageShowsStoryLink();
+  const story = !question && questions.storyToPick() && !saidOnPage;
+  const link = $("asked").firstElementChild;
+  const toStory = questions.storyToPick() === 1 ? "See your story" : "Pick your story";
+  write(link, story ? toStory : "Claude has a question");
+  link.hash = story ? "#wishes" : "#ask";
+  $("asked").hidden = !path || !(question || story);
 }
 
 function open() {
