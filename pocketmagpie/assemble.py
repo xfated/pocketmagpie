@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Iterator, Sequence
 from datetime import datetime
 from functools import partial
@@ -65,6 +66,14 @@ SHORTEST_SECONDS = 0.25
 NEAR_SECONDS = 4
 TOLERANCE = 1.01  # Between frame rates that are meant to be the same.
 REACH_SLOTS = 30
+AUTOMATIC_REASON = re.compile(
+    r"(?:(?P<first>hero shot|must be in the reel), )?"
+    r"(?:(?P<stars>[1-5]) of 5 stars, )?"
+    r"quality (?P<quality>\d+\.\d\d), "
+    r"(?P<fit>\d+)% fit for a (?P<band>low|mid|high)-energy part"
+    r"(?:, 1 of (?P<shots>\d+) shots from this clip)?"
+    r"(?P<slow>, slow motion)?"
+)
 SOUND_EDGES = ("sound_before", "sound_after", "sound_fade_in", "sound_fade_out")
 
 type Letter = Literal["a", "b", "c"]
@@ -156,6 +165,19 @@ def sound_reach(
     return {
         "sound_before": (timing.reel_time(clip.speed, before), first),
         "sound_after": (timing.reel_time(clip.speed, after), reel_length - last),
+    }
+
+
+def kept_sound_edges(
+    clip: Clip,
+    file_seconds: Seconds,
+    span: tuple[Seconds, Seconds],
+    reel_length: Seconds,
+) -> dict[str, Seconds]:
+    reach = sound_reach(clip, file_seconds, span, reel_length)
+    return {
+        name: max(0, min(getattr(clip, name) or 0, *limits))
+        for name, limits in reach.items()
     }
 
 
@@ -272,11 +294,30 @@ def revision_path(folder: Folder, head: Head) -> Path:
 
 def load_revision(folder: Folder, head: Head | None = None) -> Revision:
     if head:
-        return Revision.load(revision_path(folder, head))
+        path = revision_path(folder, head)
+        if not path.exists():
+            raise UserError(
+                f"There is no revision {head.revision}{head.alternative}. Fix: leave "
+                "--revision out of the pmag command, for the current one"
+            )
+        return Revision.load(path)
     path = _edits(folder) / "head.json"
     if not path.exists():
         raise UserError("There is no cut yet. Fix: pmag assemble")
     return Revision.load(revision_path(folder, Head.load(path)))
+
+
+def asked_head(
+    folder: Folder, revision: int | None, alternative: str | None
+) -> Head | None:
+    if alternative not in (None, *LETTERS):
+        raise UserError("An alternative is a, b or c. Fix: choose one of them")
+    if revision is None:
+        if alternative:
+            raise UserError("--alternative goes with --revision. Fix: add --revision")
+        return None
+    letter = alternative or load_revision(folder).alternative
+    return Head.model_validate({"alternative": letter, "revision": revision})
 
 
 def last_revision(folder: Folder) -> Revision | None:

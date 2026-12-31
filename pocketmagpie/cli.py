@@ -27,6 +27,7 @@ from pocketmagpie import (
     clip_colours,
     colour,
     colour_choices,
+    draft_layers,
     edit,
     edit_parts,
     effect_choices,
@@ -71,7 +72,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision, last_revision
+from pocketmagpie.assemble import Revision, asked_head, last_revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.black_bars import (
     finished_video,
@@ -534,6 +535,7 @@ _KNOWN_IN = {
         "--every-video",
     },
     "notes": {"--asked"},
+    "comment": {"--part", "--love"},
     "comments": {"--remove"},
     "effect-choice": {
         "effect-choice",
@@ -609,6 +611,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             )
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (args[0] == "comments" and previous == "--like" and arg.isdecimal())
+            or (args[0] == "comment" and previous == "--replaces" and arg.isdecimal())
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
@@ -618,7 +621,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             kept.append(arg)
         elif previous == "--format":
             kept.append("<name>")
-        elif "<text>" not in kept or previous == "--changes":
+        elif "<text>" not in kept or previous == "--changes" or kept[-1] == "--":
             kept.append("<text>")
     joined = shlex.join(kept).replace("'<name>'", "<name>")
     return joined.replace("'<text>'", "<text>")
@@ -5873,22 +5876,90 @@ def look_pairs_(
             "checks.look_side.",
         ),
     ] = None,
+    revision: Annotated[
+        int | None,
+        typer.Option(help="Of an earlier draft. Otherwise the current edit."),
+    ] = None,
+    alternative: Annotated[
+        str | None, typer.Option(help="With --revision: a, b or c.")
+    ] = None,
+    shot: Annotated[
+        int | None, typer.Option(help="Only this shot, counted from 1.")
+    ] = None,
+    format_: Annotated[
+        str | None,
+        typer.Option(
+            "--format",
+            help="Such as reels_vertical. Otherwise the first format of the edit.",
+        ),
+    ] = None,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Show the middle frame of each shot without and with its look, as two pictures.
 
-    with is the frame of the draft of the current edit, in the first format. without is
-    the same frame drawn with no grades, zones, look, inset grades, nor effects that
+    with is the frame of the draft of the current edit, in the first format or the one
+    that --format names. With --revision it is the newest draft of that revision.
+    without is the same frame drawn with no grades, zones, look, inset grades, nor effects that
     only change how the picture looks. Words, zooms, cut-outs and insets are in both.
     start and end are the seconds of the shot in the reel, at those of the frame.
     """
-    found = look_pairs(announced_folder(), side)
+    folder = announced_folder()
+    head = asked_head(folder, revision, alternative)
+    found = look_pairs(folder, side, head, shot, format_)
     if as_json:
         _print_page(found.model_dump(), page, "shots")
         return
     for each in found.shots:
         say(f"Shot {each.shot} at {each.at:g} s: {each.without}  {each.drawn_with}")
+
+
+@app.command()
+def layers(
+    revision: Annotated[
+        int | None,
+        typer.Option(help="Of an earlier draft. Left out: the current edit."),
+    ] = None,
+    alternative: Annotated[str | None, typer.Option(help="Of that revision.")] = None,
+    at: Annotated[
+        float | None,
+        typer.Option(help="Only what is on at this second of the reel."),
+    ] = None,
+    part: Annotated[
+        str | None,
+        typer.Option(help="One part, such as clips/3, with its settings."),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """List what is in a draft, in plain words: its words, clips, effects, look,
+    changes of clip and sounds, with their times.
+
+    part is the path that pmag build --changes takes, such as clips/3 or effects/2,
+    or a part of one, such as clips/3/zoom or clips/3/then. look is everything that
+    changes how the picture looks, and settings/grade the colours of the whole video.
+    in_look marks each row that the look holds. start and end are seconds of the reel,
+    and best a second at which an effect shows most.
+    """
+    folder = announced_folder()
+    head = asked_head(folder, revision, alternative)
+    found = (
+        draft_layers.draft_layers(folder, head)
+        if part is None
+        else draft_layers.one_part(folder, head, part)
+    )
+    if at is not None:
+        found = draft_layers.layers_at(found, at)
+    if as_json:
+        _print_page(found.model_dump(), page, "layers")
+        return
+    for each in found.layers:
+        words = each.did or each.short.words or ""
+        say(
+            f"{each.part}  {each.start:g}-{each.end:g} s  {each.name}  {words}".rstrip()
+        )
+        if each.settings is not None:
+            say(_compact(each.settings))
 
 
 @app.command()
@@ -9718,13 +9789,28 @@ def comment_(
     like: Annotated[
         bool, typer.Option("--like", help="Something they like, to keep as it is.")
     ] = False,
+    part: Annotated[
+        str | None,
+        typer.Option(
+            help="What it is about: a part of pmag layers, look or whole_video."
+        ),
+    ] = None,
+    love: Annotated[
+        bool,
+        typer.Option("--love", help="They want more of it in future videos too."),
+    ] = False,
+    replaces: Annotated[
+        int | None,
+        typer.Option(help="The comment that this one rewrites. Only a person can."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Leave a comment at a moment, or on a part, of a draft.
 
     With --x and --y it is about that spot of the frame at --at, and --json and
     `pmag comments` give a still with the spot marked. A text that starts with `-`
-    goes after `--`.
+    goes after `--`. --replaces removes that comment in the same step, and keeps the
+    taste notes that it taught.
     """
     if format_ and x is None and y is None:
         raise UserError("--format goes with a spot. Fix: add --x and --y")
@@ -9732,7 +9818,9 @@ def comment_(
         raise UserError("A spot has two parts. Fix: give both --x and --y")
     spot = None if x is None or y is None else (x, y, format_)
     folder = announced_folder()
-    made = add_comment(folder, words, at, to, revision, alternative, spot, like)
+    made = add_comment(
+        folder, words, at, to, revision, alternative, spot, like, part, love, replaces
+    )
     if as_json:
         _print_json(comment_view(folder, made))
     else:
@@ -9829,6 +9917,10 @@ def comments_(
             f"{each['start']:.1f}{end} s of revision {each['revision']}"
             f"{each['alternative']}{place}: {each['text']}"
         )
+        if each["about"]:
+            say(f"  About: {each['about']}")
+        if each["to_learn"]:
+            say("  Loved: to learn from")
         if each["x"] is not None:
             across, down = round(100 * each["x"]), round(100 * each["y"])
             say(f"  At a spot {across}% across and {down}% down the picture.")

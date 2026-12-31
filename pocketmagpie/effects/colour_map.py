@@ -29,6 +29,8 @@ from pocketmagpie.keys import (
 BALANCE = Keyed(-1, 1)
 CROSSOVER_REACH = 0.35
 PLANES = "rgb"
+USUAL_SHADOWS = "#0b2a3a"
+USUAL_HIGHLIGHTS = "#ffb070"
 Way = Literal["tint", "replace"]
 Levels = list[int]
 
@@ -106,11 +108,11 @@ def colour_map(
     on: Canvas,
     shadows: Annotated[
         KeyedColour, Field(description=f"Colour of the dark parts: {KEYED_COLOUR_HELP}")
-    ] = "#0b2a3a",
+    ] = USUAL_SHADOWS,
     highlights: Annotated[
         KeyedColour,
         Field(description=f"Colour of the bright parts: {KEYED_COLOUR_HELP}"),
-    ] = "#ffb070",
+    ] = USUAL_HIGHLIGHTS,
     strength: Annotated[
         KeyedFraction, Field(description="0 is none, 1 is full.")
     ] = 0.5,

@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager, contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from types import FrameType
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 import uvicorn
 from pydantic import Field, ValidationError
@@ -65,6 +65,7 @@ from pocketmagpie.comments import (
     remove_comment,
     reopen_comment,
 )
+from pocketmagpie.draft_layers import draft_layers
 from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import (
     brief,
@@ -132,6 +133,7 @@ from pocketmagpie.scan import (
     scan_step,
 )
 from pocketmagpie.scenes import clips_without_scenes, find_scenes
+from pocketmagpie.sheets import look_pairs
 from pocketmagpie.song import (
     analyse_song,
     load_song,
@@ -357,6 +359,7 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/black-bars", BlackBars, _save_with_bars),
             _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
+            Route("/api/look", _look),
             _post("/api/comment", NewComment, _comment),
             _post("/api/comment/remove", Removed, _remove_comment),
             _post("/api/reopen", Reopen, _reopen),
@@ -385,6 +388,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/tinted/{id}", _tinted),
             Route("/video/{id}", _video),
             Route("/made/{name}", _made_video),
+            Route("/api/layers", _draft_layers),
             Route("/poster/{name}", _poster),
             Route("/film/{name}/{sheet:int}", _film),
             Mount("/", StaticFiles(directory=PAGES, html=True)),
@@ -1109,6 +1113,24 @@ def _made_video(request: Request) -> Response:
     return _send(*_made(request.path_params["name"]))
 
 
+class AskedDraft(NamedTuple):
+    folder: Folder
+    head: Head
+    format: str
+
+
+def _asked_draft(name: str) -> AskedDraft:
+    folder, path = _made(name)
+    made = rendered(folder, None)[path]
+    head = Head.model_validate(made.model_dump(include={"alternative", "revision"}))
+    return AskedDraft(folder, head, made.format)
+
+
+def _draft_layers(request: Request) -> Response:
+    folder, head, _ = _asked_draft(request.query_params.get("video", ""))
+    return JSONResponse(draft_layers(folder, head).model_dump(mode="json"))
+
+
 class VideoName(State):
     name: str
 
@@ -1118,10 +1140,27 @@ def _reveal(asked: VideoName) -> dict[str, Any]:
     return {}
 
 
+class LookAsked(State):
+    video: str
+    shot: int
+
+
+def _look(request: Request) -> Response:
+    asked = LookAsked.model_validate(dict(request.query_params))
+    folder, head, format_ = _asked_draft(asked.video)
+    [pair] = look_pairs(folder, None, head, asked.shot, format_, for_page=True).shots
+    return JSONResponse(
+        {"without": Path(pair.without).name, "with": Path(pair.drawn_with).name}
+    )
+
+
 class NewSpot(State):
     x: float
     y: float
     format: Annotated[str, Field(pattern=FORMAT_NAME)]
+
+
+PART_NAME = r"^[a-z0-9_/]{1,40}$"
 
 
 class NewComment(InFolder):
@@ -1132,6 +1171,9 @@ class NewComment(InFolder):
     revision: int
     spot: NewSpot | None = None
     liked: bool = False
+    part: Annotated[str, Field(pattern=PART_NAME)] | None = None
+    loved: bool = False
+    replaces: int | None = None
 
 
 def _comment(asked: NewComment) -> dict[str, Any]:
@@ -1146,10 +1188,15 @@ def _comment(asked: NewComment) -> dict[str, Any]:
         at_spot = ["--x", str(across), "--y", str(down)]
         at_spot += ["--format", asked.spot.format]
     words = ["comment", "--at", str(asked.start), *part, *of, *at_spot]
-    words += ["--like"] if asked.liked else []
+    words += ["--part", asked.part] if asked.part else []
+    if asked.loved:
+        words += ["--love"]
+    elif asked.liked:
+        words += ["--like"]
+    words += [] if asked.replaces is None else ["--replaces", str(asked.replaces)]
     words += ["--", asked.text]
     with recorded(logged(words)):
-        add_comment(
+        made = add_comment(
             folder,
             asked.text,
             asked.start,
@@ -1158,8 +1205,11 @@ def _comment(asked: NewComment) -> dict[str, Any]:
             asked.alternative,
             spot,
             asked.liked,
+            asked.part,
+            asked.loved,
+            asked.replaces,
         )
-    return {}
+    return {"id": made.id}
 
 
 class Reopen(InFolder):

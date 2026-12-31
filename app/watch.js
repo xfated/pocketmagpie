@@ -2,10 +2,12 @@ import { $, ask, button, draw, el, icon, madeVideo, refreshNow } from "./common.
 import { drawChanges, readScenes } from "./changes.js";
 import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
 import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
+import { layersPanel } from "./layers.js";
 import { noteBox } from "./notes.js";
 import { player } from "./player.js";
 import { openedSheet } from "./sheet.js";
 import { timeline } from "./strip.js";
+import { isSameMoment, isWhole } from "./subject.js";
 import { drawNewer, drawNoDraft, drawTop, drawWarnings, drawWork } from "./watch-head.js";
 
 const SPEEDS = [
@@ -15,8 +17,11 @@ const SPEEDS = [
 ];
 const NEAR_A_NOTE = 0.5;
 const SMALLEST_PICTURE_PIXELS = 220;
+const SMALLEST_WIDE_PICTURE_PIXELS = 190;
 const WIDE_RATIO = 16 / 9;
-const BELOW_THE_NOTE_BOX_PIXELS = 8;
+const ROOM_FOR_COMMENTS_BESIDE_PIXELS = 1000;
+const ROOM_FOR_COMMENTS_BESIDE_A_WIDE_DRAFT_PIXELS = 1280;
+const BELOW_WHAT_MUST_BE_SEEN_PIXELS = 8;
 const DRIFT_WHILE_PLAYING = 0.3;
 // pocketmagpie/comments.py rounds a note's start to 3 places. Change both together.
 const HALF_OF_A_NOTES_ROUNDING = 0.0005;
@@ -80,19 +85,28 @@ const frames = el(
 );
 const framesLink = button("link frames-link", "Frame by frame", () => toggleFrames());
 framesLink.append(" ", el("kbd", {}, "F"));
-const notes = noteBox({ now, onStart: halt, onGo: goTo, onMark: follow });
+const layers = layersPanel({
+  compared: () => ({ draft: state.shown.name, shot: shotAt(at) + 1, ratio: ratioOf(draftVideo) }),
+  sentenceOf: whatTheClipShows,
+  onLoad() {
+    showNotes();
+    follow();
+  },
+  onPick(part) {
+    notes.pick(part);
+    follow();
+  },
+});
+const notes = noteBox({ layers, now, onStart: halt, onGo: goTo, onReturn: putVideoAt, onMark: follow });
 const keysLink = button("link keys-link", "Keyboard shortcuts", showKeys);
 keysLink.append(" ", el("kbd", {}, "?"));
+const picture = el("div", { className: "picture" }, watching, line, framesLink, frames);
 const viewer = el(
   "div",
   { className: "viewer" },
-  watching,
-  el("div", { className: "under-road" }, line, framesLink),
-  frames,
-  notes.quick,
-  notes.form,
-  notes.list,
-  keysLink,
+  picture,
+  notes.panel,
+  el("div", { className: "below" }, notes.list, keysLink),
 );
 const stage = el("div", { className: "stage", hidden: true }, topRow, work, viewer);
 page.append(bar, warnings, newer, empty, stage);
@@ -146,7 +160,6 @@ export async function refresh() {
   const newest = !linkedDraft() && found.newest !== found.shown && found.drafts?.find(({ name }) => name === found.newest);
   drawNewer(newer, newest, openDraft);
   drawNoDraft(empty, found, ideas);
-  if (state && (!data || shown?.name !== state.shown.name)) notes.leaveDraft();
   stage.hidden = !shown;
   viewer.hidden = !data;
   menu = shown ? { found, shown, scenes, ofNewestCut } : null;
@@ -155,7 +168,6 @@ export async function refresh() {
   if (state) {
     showNotes();
     load(shown, data);
-    notes.restore();
   } else {
     leaveLarge();
     unload();
@@ -190,10 +202,11 @@ function load(shown, data) {
   if (loaded === shown.name) return;
   const resume = loaded && draft.playing;
   loaded = shown.name;
-  notes.clear();
   draft.load(madeVideo(shown.name));
   draftVideo.defaultPlaybackRate = draftVideo.playbackRate = SPEEDS[speed][0];
-  seek(Math.min(at, data.length));
+  layers.load(shown.name);
+  putVideoAt(Math.min(at, data.length));
+  notes.draftOpened();
   if (resume) toggle();
 }
 
@@ -214,7 +227,7 @@ function notesShown() {
 function showNotes() {
   const all = notesShown();
   notes.show(all, state.shown.format);
-  strip.show(state.data, all.filter(openNote));
+  strip.show(state.data, all.filter(openNote).filter((note) => !isWhole(note)));
 }
 
 function layout() {
@@ -222,6 +235,7 @@ function layout() {
   const two = inspoShown && framing && beside;
   frames.hidden = !framing;
   framesLink.hidden = framing;
+  page.classList.toggle("comments-beside", hasRoomBeside(two));
   besideButton.hidden = !inspoShown;
   besideButton.ariaPressed = String(beside);
   duo.classList.toggle("two", two);
@@ -249,21 +263,27 @@ function layout() {
   follow();
 }
 
+function hasRoomBeside(withInspo) {
+  const isWide = ratioOf(draftVideo) > 1 || (withInspo && ratioOf(inspoVideo) > 1);
+  const besideClaudesPanel = innerWidth - parseFloat(getComputedStyle(document.body).paddingRight);
+  return besideClaudesPanel >= (isWide ? ROOM_FOR_COMMENTS_BESIDE_A_WIDE_DRAFT_PIXELS : ROOM_FOR_COMMENTS_BESIDE_PIXELS);
+}
+
 function fitPicture() {
   if (isLarge() || page.hidden || stage.hidden || notes.typing || peeking) return;
-  const gap = parseFloat(getComputedStyle(stage).rowGap) || 0;
-  const quickNotes = notes.quick.hidden ? 0 : notes.quick.offsetHeight + gap;
-  const noteBoxEnd = notes.form.getBoundingClientRect().bottom + scrollY - quickNotes;
+  const isWide = ratioOf(draftVideo) > 1;
+  const lowestOfTheNote = isWide ? notes.form : notes.box;
+  const lowest = page.classList.contains("comments-beside") ? picture : lowestOfTheNote;
+  const lowestEnd = lowest.getBoundingClientRect().bottom + scrollY;
   const framePadding = draftScreen.offsetHeight - draftVideo.offsetHeight;
-  const everythingElse = noteBoxEnd - duo.offsetHeight + framePadding;
-  const spare = Math.floor(innerHeight - everythingElse - BELOW_THE_NOTE_BOX_PIXELS);
-  page.style.setProperty("--picture", `${Math.max(SMALLEST_PICTURE_PIXELS, spare)}px`);
+  const everythingElse = lowestEnd - duo.offsetHeight + framePadding;
+  const spare = Math.floor(innerHeight - everythingElse - BELOW_WHAT_MUST_BE_SEEN_PIXELS);
+  page.style.setProperty("--picture", `${Math.max(isWide ? SMALLEST_WIDE_PICTURE_PIXELS : SMALLEST_PICTURE_PIXELS, spare)}px`);
 }
 
 function refit() {
   requestAnimationFrame(() => {
-    fitPicture();
-    follow();
+    if (state) layout();
   });
 }
 
@@ -271,7 +291,6 @@ const ratioOf = (video) => video.videoWidth / video.videoHeight || 0;
 
 function shapeScreen(video) {
   video.parentElement.style.setProperty("--ratio", ratioOf(video) || "");
-  if (framing) layout();
   refit();
 }
 
@@ -280,26 +299,34 @@ function clamped(time) {
   return middleOfFrame(Math.max(0, Math.min(frameAt(time, fps), total - 1)), fps);
 }
 
-function seek(time, from) {
-  if (!state) return;
+function putVideoAt(time, from) {
   at = clamped(time);
   if (from !== film) film.release();
-  if (notes.spot && Math.abs(notes.spot.at - at) > 0.01) notes.unpoint();
   for (const each of both) each.seek(at);
+}
+
+function seek(time, from) {
+  if (!state) return;
+  const left = at;
+  if (!draft.playing) notes.leaving();
+  putVideoAt(time, from);
+  if (!isSameMoment(left, at)) notes.moved();
   follow();
 }
 
 function halt() {
   if (!draft.playing) return;
   draftVideo.pause();
-  seek(draftVideo.currentTime);
+  putVideoAt(draftVideo.currentTime);
+  notes.moved();
+  follow();
 }
 
 function toggle() {
   if (!state) return;
   if (draft.playing) return halt();
   draft.stopWaking();
-  notes.unpoint();
+  notes.played();
   film.release();
   if (frameAt(at, state.data.fps) >= state.data.frames - 1) at = 0;
   draftVideo.currentTime = at;
@@ -320,7 +347,19 @@ function shotAt(time) {
 }
 
 function now() {
-  return { at, draft: state.shown, length: state.data.length, shot: state.data.clips[shotAt(at)] };
+  return {
+    at,
+    draft: state.shown,
+    length: state.data.length,
+    shot: state.data.clips[shotAt(at)],
+    nextDraft: state.scenes.next_draft,
+  };
+}
+
+function whatTheClipShows({ group, name }) {
+  if (group !== "clips") return null;
+  const { file, why } = state.data.clips[shotAt(at)];
+  return why?.startsWith(name) ? why : state.names.get(file);
 }
 
 function step(times, by) {
@@ -358,9 +397,10 @@ function toggleFrames() {
 }
 
 function goTo(note) {
-  halt();
-  notes.clear();
-  seek(note.start + HALF_OF_A_NOTES_ROUNDING);
+  if (draft.playing) draftVideo.pause();
+  if (!isWhole(note)) putVideoAt(note.start + HALF_OF_A_NOTES_ROUNDING);
+  notes.wentTo(note);
+  follow();
 }
 
 function wake() {
@@ -385,9 +425,9 @@ function keepInStep() {
 function follow() {
   if (!state) return;
   keepInStep();
-  const marked = notes.part();
-  strip.follow(at, marked);
-  notes.follow(at, state.data.length);
+  strip.follow(at, notes.span);
+  notes.follow(at, state.data.length, draft.playing);
+  page.classList.toggle("writing", notes.writing);
   showPlayButton();
   showLine();
   showSpots();
@@ -402,14 +442,15 @@ function showPlayButton() {
 }
 
 function showLine() {
-  const { data, names } = state;
+  line.hidden = !framing;
+  if (!framing) return;
+  const { data } = state;
   const n = shotAt(at);
-  const { file, why, start, length } = data.clips[n];
-  const name = names.get(file) ?? `Shot ${n + 1}`;
+  const { start, length } = data.clips[n];
   const first = firstFrameFrom(start, data.fps);
   const total = firstFrameFrom(start + length, data.fps) - first;
-  const words = framing ? `Shot ${n + 1}, frame ${frameAt(at, data.fps) - first + 1} of ${total}` : (why ?? "");
-  draw(line, [name, words], () => [el("b", {}, name), " ", el("span", { className: "soft" }, words)]);
+  const words = `Shot ${n + 1}, frame ${frameAt(at, data.fps) - first + 1} of ${total}`;
+  if (line.textContent !== words) line.textContent = words;
 }
 
 function pictureBox() {
@@ -423,7 +464,7 @@ function pictureBox() {
 function showSpots() {
   const { format } = state.shown;
   const here = (note) => note.x !== null && note.format === format && Math.abs(note.start - at) < NEAR_A_NOTE;
-  const found = [...notesShown().filter(openNote).filter(here), ...(notes.spot ? [notes.spot] : [])];
+  const found = [...notesShown().filter(openNote), ...(notes.spot ? [notes.spot] : [])].filter(here);
   const box = found.length && draftVideo.videoWidth ? pictureBox() : null;
   draw(spots, [box && found, box], () =>
     (box ? found : []).map(({ x, y }) => {
@@ -478,7 +519,7 @@ function point({ clientX, clientY }) {
   const y = (clientY - outer.top - draftScreen.clientTop - box.top) / box.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return document.activeElement.blur();
   halt();
-  notes.point({ x, y, at });
+  notes.point({ x, y });
   follow();
   notes.write();
 }
@@ -543,12 +584,14 @@ const SHORTCUTS = [
   ["C", "Write a note", { c: writeNote }],
   ["X", "Take this shot out", { x: () => leaveLarge().then(notes.takeOut) }],
   ["K", "Keep this bit", { k: () => leaveLarge().then(notes.keep) }],
-  ["Esc", "Leave the note box or full screen", {}],
+  ["Esc", "Leave the note box, then what you picked", {}],
   ["?", "This list", { "?": showKeys }],
 ];
 const KEYS = Object.assign({}, ...SHORTCUTS.map(([, , keys]) => keys));
 const HELD_DOWN_MAY_REPEAT = SHORTCUTS.filter(([, , , repeats]) => repeats).flatMap(([, , keys]) => Object.keys(keys));
-const PRESSED_BY_SPACE = "button, a[href], summary, input";
+const PRESSED_BY_SPACE = "button, a[href], summary, input:not([type='range'])";
+const TYPED_IN = "input:not([type='range']), select, textarea, dialog, #talk";
+const MOVES_A_RANGE = /^(Arrow|Home|End|Page)/;
 
 let tabbedTo = null;
 // Chrome starts to match :focus-visible on a clicked button at the first key press, so it is read on focus.
@@ -560,8 +603,8 @@ function showKeys() {
 }
 
 function escape() {
-  if (notes.typing || notes.spot || notes.part()) notes.leave();
-  else if (framing) toggleFrames();
+  if (notes.typing) notes.leave();
+  else if (!notes.back() && framing) toggleFrames();
   follow();
 }
 
@@ -572,7 +615,7 @@ document.addEventListener("keydown", (event) => {
     if (!event.defaultPrevented && !target.closest("#talk, dialog")) escape();
     return;
   }
-  if (target.closest("input, select, textarea, dialog, #talk")) return;
+  if (target.closest(TYPED_IN) || (target.type === "range" && MOVES_A_RANGE.test(key))) return;
   if (key === " " && target === tabbedTo && target.matches(PRESSED_BY_SPACE)) {
     if (target.matches("a")) {
       event.preventDefault();

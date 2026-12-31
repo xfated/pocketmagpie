@@ -464,6 +464,9 @@ def test_the_page_takes_a_song_from_a_file_or_an_inspo(address, empty, monkeypat
     monkeypatch.setattr(server, "choose_file", lambda prompt, types: clicks)
     sent(address, empty, "song/add")
     assert got(address, "/api/project")["song"]["kept"] == "clicks"
+    assert got(address, "/api/wishes")["song"] == "clicks"
+    pmag("songs", "describe", "clicks", "--title", "Night drive")
+    assert got(address, "/api/wishes")["song"] == "Night drive"
     assert brief(empty).waiting == {}
     set_brief(empty, {"one_pass": True, "reference": "landscape"})
     sent(address, empty, "song/add")

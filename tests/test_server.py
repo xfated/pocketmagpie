@@ -43,6 +43,7 @@ from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.reference import references_folder
 from pocketmagpie.render import Rendered, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
+from pocketmagpie.sheets import LookPair, LookPairs
 from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import (
     Brief,
@@ -510,6 +511,25 @@ def test_a_spot_comment_is_saved_and_recorded_as_the_command_that_makes_it(
     )
 
 
+def test_a_loved_part_answers_its_number_and_reaches_the_page(address, trip):
+    add_cut(trip, 1)
+    body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": None}
+    body |= {"alternative": "a", "revision": 1, "part": "clips/1", "loved": True}
+    assert post(address, "comment", **body) == (200, {"id": 1})
+    [shown] = json.loads(ask(address, "/api/review")[2])["comments"]
+    assert (shown["part"], shown["loved"]) == ("clips/1", True)
+    assert shown["about"]
+    assert [line.command for line in activities(trip)][-1] == (
+        "comment --at 0.5 --revision 1 --alternative a --part <text> --love -- <text>"
+    )
+    assert post(address, "comment", **body, replaces=1) == (200, {"id": 2})
+    assert [each.id for each in comments(trip)] == [2]
+    assert "--love --replaces 1 -- <text>" in activities(trip)[-1].command
+    body["part"] = "Q" * 5000
+    status_, answer = post(address, "comment", **body)
+    assert status_ == 400 and "Q" * 41 not in json.dumps(answer)
+
+
 def test_a_spot_format_that_is_not_a_name_is_refused_unread(address, trip):
     add_cut(trip, 1)
     body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": None}
@@ -836,6 +856,39 @@ def test_status_gives_the_memory_pressure(address, folder, monkeypatch):
     )
     monkeypatch.setattr(health, "read", lambda: short)
     assert status(address)["health"] == {"pressure": "warn"}
+
+
+def test_the_look_of_one_shot_is_of_the_draft_that_is_watched(
+    address, trip, monkeypatch
+):
+    draft = trip.output / "trip-square-r3b-draft-0123abcd.mp4"
+    draft.parent.mkdir(parents=True, exist_ok=True)
+    draft.touch()
+    asked = []
+
+    def drawn(folder, side, head, shot, format_, *, for_page):
+        asked.append((head.revision, head.alternative, format_, shot, for_page))
+        pair = LookPair(
+            shot=shot,
+            start=0,
+            end=1,
+            at=0.5,
+            without=str(trip.artifacts / "sheets/plain.jpg"),
+            drawn_with=str(trip.artifacts / "sheets/drawn.jpg"),
+        )
+        return LookPairs(shots=[pair], warnings=[])
+
+    monkeypatch.setattr(server, "look_pairs", drawn)
+
+    status, _, body = ask(address, f"/api/look?video={draft.name}&shot=2")
+
+    assert (status, json.loads(body)) == (
+        200,
+        {"without": "plain.jpg", "with": "drawn.jpg"},
+    )
+    assert asked == [(3, "b", "square", 2, True)]
+    assert ask(address, "/api/look?video=other.mp4&shot=2")[0] == 404
+    assert ask(address, f"/api/look?video={draft.name}&shot=two")[0] == 400
 
 
 def kept_comment(trip, text="slow down"):

@@ -13,6 +13,7 @@ from pydantic import AwareDatetime, Field
 from pocketmagpie import tools
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.state import (
+    PAGE_DRAWS,
     PATIENCE,
     Busy,
     Folder,
@@ -246,6 +247,12 @@ OTHER_WORKFLOWS_RENDER = (
 )
 
 
+NO_BEFORE_AND_AFTER_WHILE_RENDERING = (
+    "A video is being made, so there is no before and after yet. Fix: try again when "
+    "it is done"
+)
+
+
 def render_holder(step_name: str) -> str:
     return (
         f"The {step_name} render that started at {_now():%H:%M} is still running. "
@@ -260,26 +267,40 @@ def turn_at_rendering(
     holder: str = "",
     while_waiting: Callable[[], None] = lambda: None,
 ) -> Iterator[None]:
+    for_page = holder == PAGE_DRAWS
+    wanted = step.stamps / "render-wanted.lock"
     renders_at_once = folder_settings(folder).health.renders_at_once
     turns = [
         folder.state / f"stamps/render-{number + 1}.lock"
         for number in range(renders_at_once)
     ]
 
+    def let_a_render_go_first() -> None:
+        if not for_page:
+            return
+        # A flock is tested by taking it, so two looks at once would see each other.
+        with locked(step.stamps / "render-wanted-look.lock", holder=holder):
+            a_render_waits = is_locked(wanted, fcntl.LOCK_EX)
+        if a_render_waits:
+            raise Busy(NO_BEFORE_AND_AFTER_WHILE_RENDERING)
+
     def wait() -> None:
         tools.stop_if_asked()
         while_waiting()
+        let_a_render_go_first()
 
     with (
+        nullcontext() if for_page else locked(wanted, kind=fcntl.LOCK_SH),
         locked(step.lock, holder=holder, while_waiting=wait),
-        locked_one_of(
+    ):
+        let_a_render_go_first()
+        with locked_one_of(
             turns,
-            OTHER_WORKFLOWS_PATIENCE_SECONDS,
+            0 if for_page else OTHER_WORKFLOWS_PATIENCE_SECONDS,
             holder=OTHER_WORKFLOWS_RENDER,
             while_waiting=wait,
-        ),
-    ):
-        yield
+        ):
+            yield
 
 
 @contextmanager
