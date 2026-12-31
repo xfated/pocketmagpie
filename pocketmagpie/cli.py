@@ -72,6 +72,11 @@ from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import Revision, last_revision
 from pocketmagpie.assemble import assemble as cut_reel
+from pocketmagpie.black_bars import (
+    finished_video,
+    save_with_bars,
+    shapes_to_save,
+)
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
     add_comment,
@@ -3866,6 +3871,35 @@ def sizes(
         return
     for size in planned:
         say(f"{size.format}: {size.width}x{size.height}, {size.mode}")
+
+
+@app.command("black-bars")
+def black_bars(
+    video: Annotated[str, typer.Argument(help="A finished video's name or path.")],
+    formats: Annotated[
+        str | None,
+        typer.Option(help="Formats to save, such as reels_vertical,square."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Save a finished horizontal video in other shapes, with its whole picture and black bars around it. Without --formats, list the shapes. The video itself stays."""
+    folder = announced_folder()
+    found = finished_video(folder, video)
+    if formats is not None:
+        files = save_with_bars(folder, found, formats.replace(",", " ").split())
+        if as_json:
+            _print_json({"files": [str(path) for path in files]})
+            return
+        for path in files:
+            say(path)
+        return
+    shapes = shapes_to_save(folder, found)
+    if as_json:
+        _print_json({"shapes": [shape.model_dump() for shape in shapes]})
+        return
+    for shape in shapes:
+        made = f", saved as {shape.file}" if shape.file else ""
+        say(f"{shape.format}: {shape.width}x{shape.height}, black {shape.black}{made}")
 
 
 @recipe.command("list")
