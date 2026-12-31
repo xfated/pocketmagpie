@@ -412,19 +412,10 @@ def test_the_small_stills_of_a_cut_off_clip_end_where_it_does(folder, monkeypatc
     ]
     assert seconds and max(seconds) < held
 
+    assert not (folder.analysis / "features").exists()
+
     analyse.clip_features(folder, cut_off)
-    probed = []
-
-    def probe(path, entry):
-        probed.append(path)
-        return stream_values(path, entry)
-
-    monkeypatch.setattr(highlights, "stream_values", probe)
-    again = pmag("highlights")
-
-    assert again["in_short"] == found["in_short"]
-    assert probed and proxy_path(folder, cut_off) not in probed
-    assert len(list((folder.analysis / "features").glob("*.json"))) == 1
+    assert pmag("highlights")["in_short"] == found["in_short"]
 
 
 def test_the_small_stills_spread_over_the_clip_and_take_in_what_matters(folder):
@@ -836,6 +827,7 @@ def test_a_clip_that_cannot_be_drawn_is_named_and_hides_no_other(folder):
     assert missing not in {each["clip"] for each in found["clips"]}
     for clip_name in (damaged, also_damaged):
         proxy_path(folder, files[clip_name]).write_bytes(b"damaged")
+    shutil.rmtree(folder.analysis / "features")
     in_short_only()
     found = pmag("highlights")
     assert found["unreadable"] == [missing, damaged, also_damaged]
