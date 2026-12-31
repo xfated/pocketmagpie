@@ -42,6 +42,7 @@ from pocketmagpie.proxies import proxy_path
 from pocketmagpie.reference import references_folder
 from pocketmagpie.render import Rendered, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
+from pocketmagpie.sheets import LookPair, LookPairs
 from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import (
     Brief,
@@ -782,6 +783,39 @@ def test_status_gives_the_memory_pressure(address, folder, monkeypatch):
     )
     monkeypatch.setattr(health, "read", lambda: short)
     assert status(address)["health"] == {"pressure": "warn"}
+
+
+def test_the_look_of_one_shot_is_of_the_draft_that_is_watched(
+    address, trip, monkeypatch
+):
+    draft = trip.output / "trip-square-r3b-draft-0123abcd.mp4"
+    draft.parent.mkdir(parents=True, exist_ok=True)
+    draft.touch()
+    asked = []
+
+    def drawn(folder, side, head, shot, format_, *, for_page):
+        asked.append((head.revision, head.alternative, format_, shot, for_page))
+        pair = LookPair(
+            shot=shot,
+            start=0,
+            end=1,
+            at=0.5,
+            without=str(trip.artifacts / "sheets/plain.jpg"),
+            drawn_with=str(trip.artifacts / "sheets/drawn.jpg"),
+        )
+        return LookPairs(shots=[pair], warnings=[])
+
+    monkeypatch.setattr(server, "look_pairs", drawn)
+
+    status, _, body = ask(address, f"/api/look?video={draft.name}&shot=2")
+
+    assert (status, json.loads(body)) == (
+        200,
+        {"without": "plain.jpg", "with": "drawn.jpg"},
+    )
+    assert asked == [(3, "b", "square", 2, True)]
+    assert ask(address, "/api/look?video=other.mp4&shot=2")[0] == 404
+    assert ask(address, f"/api/look?video={draft.name}&shot=two")[0] == 400
 
 
 def kept_comment(trip, text="slow down"):

@@ -115,6 +115,7 @@ from pocketmagpie.scan import (
     scan_step,
 )
 from pocketmagpie.scenes import clips_without_scenes, find_scenes
+from pocketmagpie.sheets import look_pairs
 from pocketmagpie.song import (
     analyse_song,
     load_song,
@@ -327,6 +328,7 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/reveal", VideoName, _reveal),
             _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
+            Route("/api/look", _look),
             _post("/api/comment", NewComment, _comment),
             _post("/api/comment/remove", Removed, _remove_comment),
             _post("/api/reopen", Reopen, _reopen),
@@ -1080,6 +1082,22 @@ class VideoName(State):
 def _reveal(asked: VideoName) -> dict[str, Any]:
     show_in_finder(_made(asked.name)[1])
     return {}
+
+
+class LookAsked(State):
+    video: str
+    shot: int
+
+
+def _look(request: Request) -> Response:
+    asked = LookAsked.model_validate(dict(request.query_params))
+    folder, path = _made(asked.video)
+    made = rendered(folder, None)[path]
+    head = Head.model_validate(made.model_dump(include={"alternative", "revision"}))
+    found = look_pairs(folder, None, head, asked.shot, made.format, for_page=True)
+    [pair] = found.shots
+    names = {"without": pair.without, "with": pair.drawn_with}
+    return JSONResponse({key: Path(value).name for key, value in names.items()})
 
 
 class NewSpot(State):
