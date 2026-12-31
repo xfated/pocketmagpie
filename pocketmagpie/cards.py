@@ -200,7 +200,7 @@ def scene_summary(
             scene["changed"] is not None for card in cards for scene in card["scenes"]
         ),
         "added": len(gaps.missing) if gaps else 0,
-        "taken_out": len(gaps.taken_out) if gaps else 0,
+        "taken_out": len(gaps.taken_out + gaps.dont_use) if gaps else 0,
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": next_draft(folder, drafts),
         "has_cut": cut is not None,
