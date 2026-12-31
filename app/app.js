@@ -1,5 +1,5 @@
 import * as clips from "./clips.js";
-import { $, ask, folderName, say, showPlace, shownFolder, shownWorkflow } from "./common.js";
+import { $, ask, folderName, say, showPlace, shownFolder, shownWorkflow, write } from "./common.js";
 import * as finished from "./finished.js";
 import * as home from "./home.js";
 import * as ideas from "./ideas.js";
@@ -62,16 +62,16 @@ async function refreshPage(folders) {
   return told && found.every(Boolean);
 }
 
-const barAsksForStory = () =>
+const pageShowsStoryLink = () =>
   [...$(current()).querySelectorAll(".story-first")].some((link) => link.getClientRects().length);
 
 function pointToWhatWaits(path) {
   const question = current() !== "ask" && questions.waiting() > 0;
-  const saidOnPage = ["home", "wishes"].includes(current()) || barAsksForStory();
+  const saidOnPage = ["home", "wishes"].includes(current()) || pageShowsStoryLink();
   const story = !question && questions.storyToPick() && !saidOnPage;
   const link = $("asked").firstElementChild;
-  const words = story ? "Pick your story" : "Claude has a question";
-  if (link.textContent !== words) link.textContent = words;
+  const toStory = questions.storyToPick() === 1 ? "See your story" : "Pick your story";
+  write(link, story ? toStory : "Claude has a question");
   link.hash = story ? "#wishes" : "#ask";
   $("asked").hidden = !path || !(question || story);
 }

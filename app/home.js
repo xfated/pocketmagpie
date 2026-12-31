@@ -119,11 +119,13 @@ function happening(status, pitches, videos) {
 }
 
 function nextStep(pitches, videos) {
-  if (storyToPick()) {
+  const stories = storyToPick();
+  if (stories) {
+    const one = stories === 1;
     return {
-      title: "Claude has stories for you",
-      text: "Pick the one you like, or say what you would change.",
-      buttons: [["Pick your story", toYourIdea]],
+      title: `Claude has ${one ? "a story" : "stories"} for you`,
+      text: `${one ? "Use it" : "Pick the one you like"}, or say what you would change.`,
+      buttons: [[one ? "See your story" : "Pick your story", toYourIdea]],
     };
   }
   const newest = videos[0];

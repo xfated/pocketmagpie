@@ -904,16 +904,9 @@ def _questions(request: Request) -> Response:
                 _question_card(folder, each) for each in asked if each.state == "open"
             ],
             "answered": _answered_cards(folder, answered[:ANSWERS_SHOWN], telling),
-            "story_to_pick": _is_story_to_pick(folder, kept),
+            "story": _story_card(folder),
         }
     )
-
-
-def _is_story_to_pick(folder: Folder, kept: list[Question]) -> bool:
-    if not any(each.story for each in kept):
-        return False
-    found = shown_story(folder)
-    return found is not None and found.step == "pick"
 
 
 def _is_telling(folder: Folder) -> bool:
@@ -1047,7 +1040,7 @@ ANOTHER_STORY_MESSAGE = "I want another story for this short film: {}"
 def _change_story(asked: ChangedStory) -> dict[str, Any]:
     folder = asked.open()
     found = shown_story(folder)
-    if not found or found.step != "agreed" or found.id:
+    if not found or found.id:
         raise UserError("The stories have changed meanwhile.")
     words = " ".join(asked.words.split())
     words = checked_text(words, STORY_LENGTH, "What you would like", minimum=1)
@@ -1813,16 +1806,30 @@ def _story_card(folder: Folder) -> dict[str, Any] | None:
     found = shown_story(folder)
     if found is None:
         return None
-    return found.model_dump(mode="json") | {"problem": _story_problem(folder, found)}
+    said = talk.conversation(folder).lines
+    last = next((line.text for line in reversed(said) if line.from_ == "you"), None)
+    return found.model_dump(mode="json") | {
+        "problem": _story_problem(folder, found, said),
+        "wanted": last == talk.NEXT_DRAFT_MESSAGE,
+    }
 
 
-def _story_problem(folder: Folder, found: ShownStory) -> str | None:
+def _story_problem(
+    folder: Folder, found: ShownStory, said: list[talk.Line]
+) -> str | None:
     if found.id is None or found.step not in ("sent", "agreed"):
         return None
     asked = question(folder, found.id)
     if not asked.unread or _is_telling(folder):
         return None
-    said = talk.conversation(folder).lines
+    assert asked.answer
+    if found.step == "agreed" and any(
+        line.from_ == "you"
+        and line.text == talk.NEXT_DRAFT_MESSAGE
+        and line.at >= asked.answer.at
+        for line in said
+    ):
+        return None
     saved_for_next_draft = (
         found.step == "agreed"
         and has_a_cut(folder)

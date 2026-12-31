@@ -1,20 +1,16 @@
 import { answerOf, button, draw, el, inShownPlace, keepTyping, prefersStillness, refreshNow, sayUnder, write } from "./common.js";
+import { askedStory, expectStory, storyWaits } from "./questions.js";
 import { openTalk, talkIsWorking, terminalListens } from "./talk.js";
 
 const LONGEST_STORY = 2000;
 const LIMIT_SAID_FROM = 1900;
 const NOW = "Your story now";
+const ROOM_ABOVE_TITLE = 16;
 
 function lineAfter({ claude, why }, words) {
   if (claude === "later") return why;
   if (claude === "saved") return "";
   return words ? "Claude has your words." : "Claude has your story and carries on.";
-}
-
-function waitsFor({ step, read, problem }) {
-  if (step !== "sent" || talkIsWorking() || terminalListens()) return "claude";
-  if (read) return "chat";
-  return problem ? "retry" : "claude";
 }
 
 function wordsOfPick({ proposals, own_words: theirs }, has_cut) {
@@ -26,24 +22,26 @@ function wordsOfPick({ proposals, own_words: theirs }, has_cut) {
   return [one ? "Is this your story?" : "Pick your story", `${wrote} ${then}`];
 }
 
-function wordsOfNone({ begun, has_cut, next_draft }, asked) {
-  const writing = talkIsWorking() || terminalListens();
-  if (asked && !writing) return ["Claude answered in the chat", ""];
-  if (asked) return ["Claude writes your version", terminalListens() ? "Claude has your words and is writing." : ""];
-  if (writing && (begun || has_cut))
-    return ["Claude is looking for stories in your clips", "You choose one before your video is made."];
-  if (has_cut) return ["Your story", `Press Make draft ${next_draft}, and Claude suggests a few stories first. Your draft stays.`];
-  return ["Your story", "Press Make my video, and Claude suggests a few stories from your clips. You choose before it is made."];
+function wordsOfNone({ story, has_cut, next_draft }, waits) {
+  if (waits === "chat") return ["Claude answered in the chat", ""];
+  if (waits) return ["Claude writes your version", terminalListens() ? "Claude has your words and is writing." : ""];
+  const make = has_cut ? `Make draft ${next_draft}` : "Make my video";
+  if (talkIsWorking()) {
+    if (story.wanted)
+      return ["Claude is looking for stories in your clips", "You choose one before your video is made."];
+    return ["Your story", `When Claude is done, press ${make}. It suggests a few stories first.`];
+  }
+  if (has_cut) return ["Your story", `Press ${make}, and Claude suggests a few stories first. Your draft stays.`];
+  return ["Your story", `Press ${make}, and Claude suggests a few stories from your clips. You choose before it is made.`];
 }
 
-function wordsOfStep(wishes, choosing, asked) {
+function wordsOfStep(wishes, choosing, waits) {
   const { story, has_cut } = wishes;
   if (story.step === "agreed") return ["Your story", ""];
   if (story.step === "pick") return wordsOfPick(story, has_cut);
-  if (story.step === "none") return wordsOfNone(wishes, asked);
+  if (story.step === "none") return wordsOfNone(wishes, waits);
   if (choosing)
     return story.proposals.length === 1 ? ["Is this your story?", ""] : ["Pick your story", "Pick one, or change it."];
-  const waits = waitsFor(story);
   if (waits === "chat") return ["Claude answered in the chat", ""];
   if (waits === "retry") return ["Claude hasn’t read your words yet", ""];
   const writes = terminalListens() ? "Claude has your words and is writing. " : "";
@@ -65,6 +63,7 @@ export function storyPart({ changed }) {
   let problem = "";
   let offline = false;
   let sending = false;
+  let pressable = "";
 
   const title = el("h2", { id: "story-title", className: "wish-title", tabIndex: -1 });
   const news = el("p", { className: "unseen", role: "status" });
@@ -89,7 +88,7 @@ export function storyPart({ changed }) {
   const failed = el("p", { className: "warning small", role: "alert" });
   const untold = el("p", { className: "warning small" });
   const send = button("go", "", () => sendIt(), { id: "story-send" });
-  const hint = el("p", { id: "story-hint", className: "soft small" }, "Pick one, or write what you would like.");
+  const hint = el("p", { id: "story-hint", className: "soft small" });
   const sendRow = el("div", { className: "row story-send" }, send, hint);
   const answered = el("p", { className: "story-told", role: "status" });
   const change = button("link", "Change it", () => choose(), { id: "story-change" });
@@ -105,15 +104,10 @@ export function storyPart({ changed }) {
 
   const typing = keepTyping(box, "story");
   [box.value = ""] = typing.kept();
-  const askedFor = { value: "" };
-  const keptAsked = keepTyping(askedFor, "story-asked");
-  let storyBeforeAsking;
-  [askedFor.value = "", storyBeforeAsking] = keptAsked.kept();
-
   const choiceOf = (story) => {
     if (story.proposals.length === 1) return 1;
     if (picked.key === story.key) return picked.number;
-    return twinOf(story) ?? story.picked ?? 0;
+    return story.picked ?? 0;
   };
   const choosingFrom = ({ key, step }) => choosingFor === key && (step === "agreed" || step === "sent");
   const forgetPick = () => (picked = { key: null, number: 0 });
@@ -135,9 +129,7 @@ export function storyPart({ changed }) {
 
   function expectAnswer(story, words, number) {
     if (!story.id) {
-      askedFor.value = words;
-      storyBeforeAsking = story.agreed.text;
-      keptAsked.save(storyBeforeAsking);
+      expectStory(words, story.agreed?.text);
       Object.assign(story, { step: "none", agreed: null });
     } else if (words) {
       Object.assign(story, { step: "sent", agreed: null, own_words: words, picked: number || null, read: false, problem: null });
@@ -147,9 +139,9 @@ export function storyPart({ changed }) {
   async function sendIt() {
     const { story } = shown;
     const { id, key } = story;
-    const words = box.value.trim();
     const number = choiceOf(story);
-    const again = !choosingFrom(story) && waitsFor(story) === "retry";
+    const again = !choosingFrom(story) && storyWaits(story) === "retry";
+    const words = box.value.trim() || (again ? story.own_words : "");
     const opened = choosingFor;
     sending = true;
     problem = "";
@@ -216,12 +208,6 @@ export function storyPart({ changed }) {
     if (step !== "pick") write(news, "");
   }
 
-  function forgetAskedOnceAnswered({ id, agreed: now }) {
-    if (!askedFor.value || !(id || (now && now.text !== storyBeforeAsking))) return;
-    askedFor.value = "";
-    keptAsked.save();
-  }
-
   function prefillWords(retry, { key, own_words: theirs }) {
     if (retry && prefilledFor !== key && !box.value) {
       box.value = prefill = theirs;
@@ -238,26 +224,27 @@ export function storyPart({ changed }) {
     if (!story) return;
     const focused = node.contains(document.activeElement) && document.activeElement;
     const { key, step, proposals } = story;
-    forgetAskedOnceAnswered(story);
+    const kept = askedStory(story);
+    const asked = step === "none" ? kept : "";
     const choosing = choosingFrom(story);
-    const waits = choosing ? "claude" : waitsFor(story);
+    const waits = choosing ? "" : storyWaits(story);
     const retry = waits === "retry";
-    const asked = step === "none" ? askedFor.value : "";
-    const unwritten = asked && !talkIsWorking() && !terminalListens();
     const choosable = (step === "pick" || choosing) && proposals.length > 0;
-    const writable = step === "pick" || choosing || retry;
+    const writable = step === "pick" || choosing || retry || (step === "none" && waits === "chat");
     prefillWords(retry, story);
     const words = box.value.trim();
     const choice = choiceOf(story);
     const twin = twinOf(story);
+    const otherWords = retry && words.split(/\s+/).join(" ") !== story.own_words;
+    const unchanged = choosing && choice === twin;
 
-    const [heading, below] = wordsOfStep(shown, choosing, asked);
+    const [heading, below] = wordsOfStep(shown, choosing, waits);
     sayUnder(title, heading);
     sayUnder(intro, below);
     announce(story);
-    openChat.hidden = !(waits === "chat" || unwritten);
+    openChat.hidden = waits !== "chat";
     sayUnder(detail, step === "pick" ? (story.detail ?? "") : "");
-    const wrote = step === "pick" || (step === "sent" && !retry) ? story.own_words : asked;
+    const wrote = step === "pick" || (step === "sent" && (!retry || otherWords)) ? story.own_words : asked;
     theirs.hidden = !wrote;
     write(theirWords, wrote ?? "");
     agreed.hidden = step !== "agreed" || (choosing && Boolean(twin));
@@ -272,33 +259,43 @@ export function storyPart({ changed }) {
     for (const radio of cards.querySelectorAll("input")) radio.checked = Number(radio.value) === choice;
 
     boxed.hidden = !writable;
-    write(label, retry ? "You wrote" : "Want something different?");
+    write(label, retry && !otherWords ? "You wrote" : "Want something different?");
     box.readOnly = sending;
     const wish = choosable && proposals.length > 1 ? "the second one, but about the food" : "more about the food";
     box.placeholder = `Such as: ${wish}. Or: show me other stories.`;
     write(limit, box.value.length >= LIMIT_SAID_FROM ? "2,000 characters at most" : "");
 
     sendRow.hidden = !writable;
-    const action = retry ? "Tell Claude again" : words || !choosable ? "Send to Claude" : "Use this story";
+    const tellsAgain = retry && (!words || !otherWords);
+    const action = tellsAgain ? "Tell Claude again" : words || !choosable ? "Send to Claude" : "Use this story";
     write(send, sending ? "One moment…" : action);
-    send.disabled = sending || !(words || (choosable && choice));
+    send.disabled = sending || !(words || tellsAgain || (choosable && choice && !unchanged));
     hint.hidden = !send.disabled || sending || !choosable || proposals.length === 1;
+    write(hint, `Pick ${unchanged ? "another" : "one"}, or write what you would like.`);
     if (hint.hidden) send.removeAttribute("aria-describedby");
     else send.setAttribute("aria-describedby", hint.id);
 
     sayUnder(failed, problem);
-    const later = said?.key === key && said.later ? said.text : "";
-    let notGot = "";
-    if (retry) notGot = later || "Your words are saved, but Claude stopped before reading them.";
-    else if (step === "agreed" && story.problem && !later) notGot = `Your story is saved, but Claude didn’t get it: ${story.problem}`;
-    sayUnder(untold, notGot);
+    const lost = notGot();
+    sayUnder(untold, lost);
     const repeated = (step === "sent" || asked) && terminalListens();
-    write(answered, said?.key === key && !notGot && openChat.hidden && !repeated ? said.text : "");
+    write(answered, said?.key === key && !lost && openChat.hidden && !repeated ? said.text : "");
     change.hidden = step !== "agreed" || choosing;
     keep.hidden = step !== "agreed" || !choosing;
     instead.hidden = step !== "sent" || choosing || !proposals.length;
     leave.hidden = step !== "sent" || !choosing;
     keepFocusInside(focused);
+  }
+
+  function notGot() {
+    const { story } = shown;
+    const later = said?.key === story.key && said.later ? said.text : "";
+    if (!choosingFrom(story) && storyWaits(story) === "retry")
+      return later || "Your words are saved, but Claude stopped before reading them.";
+    if (story.step !== "agreed" || !story.problem || later) return "";
+    return pressable
+      ? `Your story is saved, but Claude stopped before reading it. Press ${pressable} to carry on.`
+      : `Your story is saved, but Claude didn’t get it: ${story.problem}`;
   }
 
   function keepFocusInside(before) {
@@ -309,19 +306,24 @@ export function storyPart({ changed }) {
 
   function whyStoryHolds({ story }) {
     if (!story) return "";
-    if (story.step === "pick") return story.proposals.length === 1 ? "Agree on your story first" : "Pick a story first";
-    if (story.step === "sent") {
-      const holds = { retry: "Tell Claude again first", chat: "Answer Claude in the chat first" };
-      return holds[waitsFor(story)] ?? "Claude writes your story first";
-    }
-    const unsent = choosingFrom(story) && (box.value.trim() || (twinOf(story) && choiceOf(story) !== twinOf(story)));
-    return unsent ? "Send or keep your story first" : "";
+    const toPick = story.proposals.length === 1 ? "Agree on your story first" : "Pick a story first";
+    if (choosingFrom(story) && story.step === "sent") return toPick;
+    if (choosingFrom(story) && box.value.trim()) return "Send or keep your story first";
+    if (choosingFrom(story) && twinOf(story) && choiceOf(story) !== twinOf(story)) return "Use this story or keep yours first";
+    const holds = {
+      pick: toPick,
+      claude: "Claude writes your story first",
+      retry: "Tell Claude again first",
+      chat: "Answer Claude in the chat first",
+    };
+    return holds[storyWaits(story)] ?? "";
   }
 
-  function bringIntoView() {
+  function arrive({ story }) {
+    if (!storyWaits(story)) return;
     title.focus({ preventScroll: true });
     const { top, bottom } = title.getBoundingClientRect();
-    if (top < 0 || bottom > innerHeight)
+    if (top < ROOM_ABOVE_TITLE || bottom > innerHeight)
       node.scrollIntoView({ block: "start", behavior: prefersStillness() ? "auto" : "smooth" });
   }
 
@@ -331,7 +333,11 @@ export function storyPart({ changed }) {
     node,
     quiet: ({ story }) => story?.step !== "agreed",
     whyStoryHolds,
-    bringIntoView,
+    arrive,
+    press(label) {
+      pressable = label;
+      if (shown.story) sayUnder(untold, notGot());
+    },
     show(wishes) {
       shown = wishes;
       if (offline && wishes.story !== seen) {

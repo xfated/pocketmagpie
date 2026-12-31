@@ -160,6 +160,7 @@ export async function refresh() {
   const newest = !linkedDraft() && found.newest !== found.shown && found.drafts?.find(({ name }) => name === found.newest);
   drawNewer(newer, newest, openDraft);
   drawNoDraft(empty, found, ideas);
+  bar.hidden = !empty.hidden && Boolean(empty.querySelector(".story-first"));
   stage.hidden = !shown;
   viewer.hidden = !data;
   menu = shown ? { found, shown, scenes, ofNewestCut } : null;

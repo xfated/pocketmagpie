@@ -182,6 +182,9 @@ def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder,
     tell()
     assert not_got() == server.NOT_READ
     assert say(1) == ("saved", 1)
+    talk._add(folder, talk._line("you", talk.NEXT_DRAFT_MESSAGE))
+    assert not_got() is None
+    assert got(address, "/api/wishes")["story"]["wanted"]
     assert say(2) == ("told", 2)
     (folder.artifacts / "edits").mkdir(parents=True)
     (folder.artifacts / "edits/head.json").write_text("{}")
@@ -220,6 +223,8 @@ def test_another_story_is_asked_for_and_the_old_one_kept_until_claude_has_it(
     assert heard == [server.ANOTHER_STORY_MESSAGE.format("more food")]
     assert "food" not in (folder.state / "activity.jsonl").read_text()
     assert brief(folder).story == ""
+    assert change() == (200, {})
+    add_question_of(folder, {"story": True, "options": [ROAD]})
     assert "changed meanwhile" in change()[1]["error"]
 
 
@@ -231,7 +236,7 @@ def test_stories_are_left_to_your_idea(address, folder, heard):
     def shown():
         found = listed(address)
         ids = [[card["id"] for card in found[part]] for part in ("open", "answered")]
-        return *ids, found["story_to_pick"]
+        return *ids, (found["story"] or {}).get("step") == "pick"
 
     assert shown() == ([1], [], True)
     set_brief(folder, {"director": Director.ad})

@@ -1,4 +1,5 @@
 import { $, ask, askAndWait, draw, el, inShownPlace, keepTyping, say } from "./common.js";
+import { talkIsWorking, talkReadSince, talkReads, terminalListens } from "./talk.js";
 
 const NEXT = {
   waiting: () => "Saved. Claude is waiting for it and carries on.",
@@ -13,19 +14,50 @@ const sent = new Set();
 const telling = new Map();
 let page = null;
 let open = 0;
-let story = false;
+let storyCard = null;
+let sentAt = 0;
+const asked = { value: "" };
+const keptAsked = keepTyping(asked, "story-asked");
 
 export const waiting = () => open;
-export const storyToPick = () => story;
+export const storyToPick = () => (storyCard?.step === "pick" ? storyCard.proposals.length : 0);
+
+export function askedStory(story) {
+  const [words = "", before] = keptAsked.kept();
+  const answered = story && (story.id || (story.agreed && story.agreed.text !== before));
+  if (!words || !answered) return words;
+  asked.value = "";
+  keptAsked.save();
+  return "";
+}
+
+export function expectStory(words, before) {
+  asked.value = words;
+  keptAsked.save(before ?? keptAsked.kept()[1]);
+  sentAt = talkReads();
+}
+
+export function storyWaits(story = storyCard) {
+  if (!story) return "";
+  if (story.step === "pick") return "pick";
+  const writing = talkIsWorking() || terminalListens();
+  if (story.step === "sent") {
+    if (writing) return "claude";
+    if (story.read) return "chat";
+    return story.problem ? "retry" : "claude";
+  }
+  if (!askedStory(story) || story.step !== "none") return "";
+  return writing || !talkReadSince(sentAt) ? "claude" : "chat";
+}
 
 export async function refresh() {
   const found = await ask("/api/questions");
   if (!found) return false;
   page ??= build();
-  const asked = found.open.filter(({ key }) => !sent.has(key));
-  open = asked.length;
-  story = found.story_to_pick;
-  arrange(asked);
+  const unsent = found.open.filter(({ key }) => !sent.has(key));
+  open = unsent.length;
+  storyCard = found.story;
+  arrange(unsent);
   page.none.hidden = drawn.size > 0;
   followUp(found.answered);
   showAnswers(found.answered);

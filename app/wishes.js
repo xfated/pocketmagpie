@@ -67,13 +67,11 @@ export async function refresh() {
     show();
     view.words.save();
   }
-  if (arriving) bringWaitingStoryIntoView();
+  if (arriving) {
+    arriving = false;
+    for (const part of view.parts) part.arrive?.(saved);
+  }
   return true;
-}
-
-function bringWaitingStoryIntoView() {
-  arriving = false;
-  if (saved.story?.step === "pick") view.parts.find(({ bringIntoView }) => bringIntoView).bringIntoView();
 }
 
 const shownWishes = () => ({
@@ -242,6 +240,7 @@ function directorPart({ save, title }) {
     control: fieldset,
     noteAfter: intro,
     node: fieldset,
+    quiet: ({ story, has_cut }) => !has_cut && Boolean(story?.id || story?.agreed),
     show({ director }) {
       for (const card of cards) card.control.checked = card.control.value === director;
     },
@@ -366,7 +365,9 @@ function show() {
   make.textContent = label;
   if (!view.making) make.disabled = working || !shown.clips || Boolean(held);
   watch.hidden = !nothingNew;
-  ideas.hidden = shown.has_cut;
+  ideas.hidden = shown.has_cut || Boolean(shown.story && (shown.story.id || held || working));
+  const pressable = nothingNew || working || !shown.clips || held ? "" : label;
+  for (const part of parts) part.press?.(pressable);
   if (!refused.has(blockedField)) blockedField = "";
   const blocker = parts.find(({ fields }) => fields.includes(blockedField));
   beside.className = blockedField ? "warning" : "soft";
@@ -380,13 +381,14 @@ function show() {
           : "Your clips are still getting ready.");
 
   const missing = shown.has_cut ? "Not in your draft yet." : "Claude doesn’t have this yet.";
-  const next = working ? "Claude picks it up at its next step." : `Press ${label} to bring it in.`;
+  const toPress = held ? "" : `Press ${label} to bring it in.`;
+  const next = working ? "Claude picks it up at its next step." : toPress;
   let first = true;
   const waiting = [];
   sections.forEach(({ note, refusal }, at) => {
     const { fields, title, control, describedBy, quiet } = parts[at];
     const waits = !quiet?.(shown) && fields.some((field) => shown.waiting.includes(field));
-    sayUnder(note, waits ? (first ? `${missing} ${next}` : missing) : "");
+    sayUnder(note, waits ? (first ? `${missing} ${next}`.trim() : missing) : "");
     note.classList.toggle("first", waits && first);
     note.classList.toggle("soft", waits && !first);
     if (waits) {

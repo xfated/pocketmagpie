@@ -78,11 +78,14 @@ def _agreed(offer: Question | None, story: str) -> AgreedStory:
 
 def _words_behind(kept: list[Question]) -> str | None:
     last_two = [each for each in kept if each.story][-2:]
-    newest = last_two[-1]
-    if newest.answer:
-        return newest.answer.words
-    before = last_two[0]
-    return before.answer.words if before.answer else None
+    return next(
+        (
+            each.answer.words
+            for each in reversed(last_two)
+            if each.state == "answered" and each.answer
+        ),
+        None,
+    )
 
 
 def shown_story(folder: Folder) -> ShownStory | None:

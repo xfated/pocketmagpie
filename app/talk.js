@@ -12,17 +12,23 @@ let view = null;
 let suggestedFor = null;
 let afterBringing = null;
 let bringing = false;
+let reads = 0;
+let lastRead = 0;
 
 export const talkIsWorking = () => state.working;
 export const terminalListens = () => state.terminal_listens;
+export const talkReads = () => reads;
+export const talkReadSince = (mark) => lastRead > mark;
 export const lastWords = () => {
   const last = state.lines.findLast((line) => !line.waiting);
   return last?.from === "claude" ? last.text : null;
 };
 
 export async function refresh() {
+  const mine = ++reads;
   const found = await ask("/api/talk");
   if (!found) return false;
+  lastRead = mine;
   state = found;
   if (!mustBring() && !bringing) runOrDropWhatWaited();
   $("open-talk").textContent = found.working ? "Working…" : "Ask Claude";

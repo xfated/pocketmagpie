@@ -67,6 +67,10 @@ def test_stories_of_an_earlier_video_never_come_back(folder):
     assert [each.state for each in questions(folder)] == ["answered", "withdrawn"]
     offer(folder, ROAD)
     assert stories.shown_story(folder).own_words is None
+    answer_question(folder, 3, [], "the river")
+    brief_set("--story", "")
+    offer(folder, SEA)
+    assert stories.shown_story(folder).own_words is None
 
 
 def test_the_story_is_shown_step_by_step(folder):

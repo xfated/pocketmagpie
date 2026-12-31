@@ -167,7 +167,7 @@ class QuestionDraft(State):
 
     def _check_stories(self) -> None:
         stories = self.options
-        if not 1 <= len(stories) <= MOST_STORIES or not all(s.detail for s in stories):
+        if not 1 <= len(stories) <= MOST_STORIES:
             raise ValueError(
                 f"a story question offers 1 to {MOST_STORIES} stories. Fix: give each "
                 "as an option, with its title as label and its story as detail"
@@ -369,15 +369,12 @@ def count_as_picked(offer: Question, number: int) -> None:
 
 def _write_story_the_answer_agrees_on(
     folder: Folder, found: Question, chosen: list[int], words: str | None
-) -> bool:
+) -> None:
     story = (
         story_paragraph(found.options[chosen[0] - 1]) if chosen and not words else ""
     )
-    if found.already_says(chosen, words):
-        return False
     if story or brief(folder).story:
         set_brief(folder, {"story": story}, by_story_question=True)
-    return True
 
 
 def answer_question(
@@ -411,10 +408,10 @@ def answer_question(
             )
         if len(chosen) > 1 and not found.several:
             raise UserError(f"Question {id_} takes one pick. Fix: pick one")
-        if found.story and not _write_story_the_answer_agrees_on(
-            folder, found, chosen, checked
-        ):
-            return found
+        if found.story:
+            if found.already_says(chosen, checked):
+                return found
+            _write_story_the_answer_agrees_on(folder, found, chosen, checked)
         _record_answer(found, chosen, checked)
     return found
 
