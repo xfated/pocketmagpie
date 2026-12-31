@@ -90,6 +90,8 @@
   #scenes .on .tick { font-size: 14px; }
 }
 @media (max-width: 360px) {
+  #scenes .filter-row .seg { gap: 8px; }
   #scenes .filter-row .seg button { padding: 0 2px; font-size: 14px; }
+  #scenes .filter-row .seg .long { display: none; }
   #scenes .see .unwanted { right: 4px; gap: 3px; padding: 2px 7px 2px 5px; font-size: 13px; }
 }

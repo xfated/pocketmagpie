@@ -652,7 +652,7 @@ def _ticked_by_claude(
     scenes, left_out = known.scenes(file), file.id in known.left_out
     leave_out = False
     goes_back = not removes_marks and _same_tiles(
-        scenes, target, known.before(file, pick)
+        scenes, known.usable(file, pick, target), known.usable_before(file, pick)
     )
     if pick.before is not None and goes_back:
         leave_out = left_out = pick.before_left_out
@@ -906,7 +906,9 @@ def mark_dont_use(
                 pick.dont_use = known.tidy(file, [*pick.dont_use, *stretches])
             else:
                 scenes = known.scenes(file)
-                pick.dont_use = _without(scenes, pick.dont_use, stretches)
+                gone = _scenes_shown(scenes, stretches)
+                pick.dont_use = _without(scenes, pick.dont_use, gone)
+                pick.before_dont_use = _without(scenes, pick.before_dont_use, gone)
     return [str(file.clip) for file in files]
 
 

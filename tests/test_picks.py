@@ -672,8 +672,10 @@ def test_undo_gives_back_the_marks_that_claudes_tick_removed(scenes, claude, tic
     claude()
     for part in asked:
         pmag("picks", "tick", "c001", "--also", "--part", part, "--asked")
+    pmag("picks", "tick", "c001", "--why", "the best wave")
     assert marks() == [None, None]
-    assert rows()["c001"]["changed"] == "added"
+    changed = [row.changed for row in clip_rows(scenes)["a"].scenes]
+    assert changed == [None, "added", "added", None]
     assert "--asked" in fails("picks", "clear", "c001")
     claude("you-ui")
     pmag("picks", "undo")
@@ -702,6 +704,19 @@ def test_ticking_or_taking_back_a_scene_leaves_no_scraps_of_dont_use(scenes):
     pmag("picks", "dont-use", "c001", "--part", "10-22")
     pmag("picks", "dont-use", "c001", "--part", "10-20", "--take-back")
     assert not any(row.dont_use for row in clip_rows(scenes)["a"].scenes)
+    pmag("picks", "dont-use", "c001", "--part", "10-20")
+    pmag("picks", "dont-use", "c001", "--part", "12-16", "--take-back")
+    assert "dont_use" not in saved(scenes)
+
+
+def test_what_the_owner_takes_back_stays_taken_back_after_undo(scenes, claude):
+    pmag("picks", "dont-use", "c001", "--part", "10-20")
+    claude()
+    pmag("picks", "tick", "c001", "--also", "--part", "10-20", "--asked")
+    claude("you-ui")
+    pmag("picks", "dont-use", "c001", "--part", "10-20", "--take-back")
+    pmag("picks", "undo")
+    assert "dont_use" not in saved(scenes)
 
 
 def test_claude_keeps_off_what_the_owner_does_not_want(scenes, claude):

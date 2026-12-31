@@ -138,10 +138,11 @@ export function sceneGroups({ choose, sceneOf, open, openedScene, changed, focus
     group.scenes = mine;
     const on = mine.filter((scene) => scene.ticked).length;
     const tickable = usable(mine).length;
-    group.box.hidden = group.count.hidden = !tickable;
+    group.box.hidden = !tickable;
+    group.count.style.visibility = tickable ? "" : "hidden";
     group.box.checked = tickable > 0 && on === tickable;
     group.box.indeterminate = on > 0 && on < tickable;
-    group.count.textContent = `${on} of ${mine.length} in the video`;
+    group.count.textContent = `${on} of ${tickable} in the video`;
     const closed = folds().has(name);
     group.section.classList.toggle("folded", closed);
     group.arrow.ariaExpanded = String(!closed);

@@ -8,7 +8,7 @@ import { drawTagChips } from "./scene-tags.js";
 import { tilesOf, wholeClip } from "./scene-tiles.js";
 import { isPhoto } from "./still.js";
 
-const FILTERS = { all: "All", ticked: "In video", good: "★ Good moments", dont_use: "Don’t use" };
+const FILTERS = { all: "All", ticked: "In video", good: "★ Good", dont_use: "Don’t use" };
 
 let data = null;
 let status = null;
@@ -118,6 +118,9 @@ function build() {
       render();
     }),
   );
+  const good = filters[Object.keys(FILTERS).indexOf("good")];
+  good.ariaLabel = "Good moments";
+  good.append(el("span", { className: "long" }, " moments"));
   seg.append(...filters);
   const find = button("arrow", icon("find"), toggleFinding, { ariaLabel: "Find or sort" });
   const focusAll = () => filters[0].focus();

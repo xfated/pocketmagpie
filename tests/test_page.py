@@ -44,7 +44,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import owner_notes, set_note
-from pocketmagpie.picks import pick_rows, tick
+from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import render
@@ -349,18 +349,18 @@ def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
     tile.get_by_text("Don’t use", exact=True).click()
     expect(in_the_video).not_to_be_checked()
     page.keyboard.press("Escape")
-    expect(group).to_contain_text("1 of 2 in the video")
+    expect(group).to_contain_text("1 of 1 in the video")
     every = checkbox(page, "All of sea in the video")
     expect(every).to_be_checked()
     every.click()
-    expect(group).to_contain_text("0 of 2 in the video")
+    expect(group).to_contain_text("0 of 1 in the video")
     every.click()
-    expect(group).to_contain_text("1 of 2 in the video")
+    expect(group).to_contain_text("1 of 1 in the video")
     expect(tile).to_be_visible()
 
     for width in (320, 360, 390):
         page.set_viewport_size({"width": width, "height": 740})
-        for name in ("All", "In video", "★ Good moments", "Don’t use"):
+        for name in ("All", "In video", "Good moments", "Don’t use"):
             assert button(page, name).bounding_box()["width"] >= 44, (width, name)
 
     button(page, "In video").click()
@@ -374,6 +374,13 @@ def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
     expect(page.locator("#scenes")).to_contain_text("Claude won’t use these.")
     expect(every).to_be_hidden()
     expect(group).not_to_contain_text("in the video", use_inner_text=True)
+    unwanted.press("Space")
+    expect(
+        button(page, "Look at A quiet start, a good moment, don’t use")
+    ).to_be_focused()
+    wait_for_in(page, lambda: ticked(trip, "c002"))
+    mark_dont_use(trip, ["c002"], True)
+    expect(looks).to_have_count(2)
     checkbox(page, "A quiet start is in the video, don’t use").press("Space")
     expect(button(page, "Look at Waves, a good moment, don’t use")).to_be_focused()
     filtered.focus()
