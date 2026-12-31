@@ -2,6 +2,7 @@ import { $, ask, button, clock, draw, el, icon, inShownPlace, longDate, named, p
 import { listedEffects } from "./effect-sheet.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 import { effectRows } from "./style-effects.js";
+import { listUsed, showUsed } from "./used-songs.js";
 
 const NOTE_LENGTH = 300;
 const GROUPS = [
@@ -16,10 +17,12 @@ const unsaved = new Map();
 
 export async function refresh(folders) {
   const mine = ++latest;
-  const [found, effects, listed] = await Promise.all([ask("/api/taste"), ask("/api/effects"), listedEffects()]);
-  if (!found || !effects || !listed) return false;
+  const [found, effects, listed, songs] = await Promise.all([ask("/api/taste"), ask("/api/effects"), listedEffects(), listUsed()]);
+  if (!found && !songs) return false;
   if (mine !== latest) return true;
   parts ??= build();
+  showUsed(parts.songs, songs, Boolean(folders.folder));
+  if (!found || !effects || !listed) return false;
   const { about, unsure, taste, kept, techniques } = found;
   const { answers } = effects;
   draw(parts.about, about, () => [
@@ -59,6 +62,7 @@ function build() {
     kept: slot(),
     looks: slot(),
     effects: slot("effect-folds"),
+    songs: slot(),
   };
   const folded = (id, title, ...children) => el("details", { id }, el("summary", {}, title), ...children);
   $("style").replaceChildren(
@@ -74,6 +78,7 @@ function build() {
     ),
     folded("style-kept", "Kept for this trip", made.kept),
     folded("style-looks", "Looks to use again", made.looks),
+    folded("style-songs", "Songs you’ve used", made.songs),
   );
   return made;
 }

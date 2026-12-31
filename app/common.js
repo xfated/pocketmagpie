@@ -136,6 +136,8 @@ export const clock = (seconds) => {
 
 export const named = (name) => name.replaceAll("_", " ");
 
+export const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
 export const span = (start, end) => `${clock(start)} to ${clock(end)}`;
 
 export const folderName = (path) => path.split("/").at(-1) || path;
@@ -155,8 +157,7 @@ const SHAPES = [
 const RATIO_AT_END = /_(\d+)x(\d+)$/;
 export function shapeName(format) {
   if (RATIO_AT_END.test(format)) {
-    const label = named(format.replace(RATIO_AT_END, " $1:$2"));
-    return label[0].toUpperCase() + label.slice(1);
+    return capitalised(named(format.replace(RATIO_AT_END, " $1:$2")));
   }
   return SHAPES.find(([rule]) => rule.test(format))?.[1] ?? named(format);
 }

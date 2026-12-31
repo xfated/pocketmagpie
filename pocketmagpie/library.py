@@ -202,7 +202,7 @@ def read_once_until_changed[Found](
     read: Callable[[Path], Found],
 ) -> Callable[[Path], Found]:
     @cache
-    def read_at(path: Path, modified_ns: int, size_bytes: int) -> Found:
+    def read_at(path: Path, *version: int) -> Found:
         return read(path)
 
     @wraps(read)
@@ -210,7 +210,7 @@ def read_once_until_changed[Found](
         if not path.exists():
             return read(path)
         found = path.stat()
-        return read_at(path, found.st_mtime_ns, found.st_size)
+        return read_at(path, found.st_ino, found.st_mtime_ns, found.st_size)
 
     return reading
 

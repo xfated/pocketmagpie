@@ -38,9 +38,30 @@ Then act:
 
 A comment with `liked` asks for no change. It is not open and is never marked done. Leave that
 moment as it is in later drafts unless another note needs it, and say so when you must change
-it. When its `sort` has `keep` false, they stopped keeping it, so you may change it. A comment in words that only praises, such as "I like this", gets
+it. When its `sort` has `keep` false, they stopped keeping it: you may change it, and never
+sort it with `--keep` again. A comment in words that only praises, such as "I like this", gets
 `pmag comments --like <number>`. To teach a taste from a liked comment, sort it with `--keep`
 beside `--taste`: a sort without `--keep` takes it out of the kept comments.
+
+## A note about one part
+
+`part` is the path in `pmag layers` of what the user picked, such as `effects/2`,
+`clips/3/then` or `song`, and `about` is its name then: "too much" means too much of that.
+Both count in the revision that they watched. Later edits can renumber parts, so check with
+`about`, the time and `clips`. `pmag layers --revision <number> --alternative <letter> --part <part> --json` gives
+its settings. `look` is everything that changes how the picture looks, so find which of it
+they mean; a part such as `clips/3/grade` is only that one. `whole_video` is about the whole
+video and names no clips.
+
+## Loved, to learn from
+
+A comment with `to_learn` asks you to learn from it, also when nothing else is asked: they
+want more of it in future videos. Look at that moment, learn from it as the taste skill says,
+then `pmag comments --sort <number> --keep`, with `--taste <id>` when a note came of it. When
+its `sort` already has `tastes`, they rewrote a note that you learnt from: update those taste
+notes (`pmag taste add --replaces <id>`) and add no new ones. For colours, `pmag layers --part
+settings/grade` with the `--revision` and `--alternative` of the comment gives the exact
+settings. In the chat, save one with `--love` and learn from it at once.
 
 ## For each comment
 

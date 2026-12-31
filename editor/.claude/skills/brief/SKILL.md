@@ -20,17 +20,17 @@ Open every new project with these four, together in one short message, and leave
 already said:
 
 1. **What vibe do you expect?** Give three or four that differ, in a few words each and made from what
-   they told you, such as "dreamy and slow", "funny", "big and cinematic", and invite their own words.
+   they told you, such as "dreamy and slow", "funny", "big, like a trailer", and invite their own words.
 2. **How many paths should I explore?** Each path is a different video, made into a rough
    draft. They watch them, pick one, and you finish that one. Suggest 2, and say that each one takes
    its own time and tokens.
 3. **Is there a video you'd like this to feel like?** And if there is, how closely to follow it.
-4. **Which director?** "Story first" tells a story with their best shots and a few big moments. "Editing first"
-   runs one editing idea through the whole video, so that the edit itself impresses. "Short film or music video" (`movie`) makes something catchy of it:
+4. **Which director?** "Story first" tells a story with their best shots and a few big moments. "Flashy edit"
+   (`editing_first`) runs one editing idea through the whole video, so that the edit itself impresses. "Short film or music video" (`movie`) makes something catchy of it:
    one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "Like a great ad" (`ad`) makes their trip, a place, a meal or
    something they made look as strong as a great ad: one idea from their own clips, in strong, simple pictures, such as two moments side by side or
-   one bowl on a plain background. It doesn't sell or boast. "Calm film" (`calm_film`) does little to their clips: only their most beautiful shots, the same
-   colours throughout, as in a film, and plain cuts that follow the light of the day. It suits quiet, beautiful clips, and you will say so
+   one bowl on a plain background. It doesn't sell or boast. "Cinematic" (`calm_film`) is calm and does little to their clips: only their most beautiful
+   shots, the same colours throughout, as in a film, and plain cuts that follow the light of the day. It suits quiet, beautiful clips, and you will say so
    when theirs don't carry it. Suggest the one that suits their words. Without an answer it is story first.
 
 Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with
@@ -86,14 +86,16 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
 - **A great moment.** What counts: laughing, dancing, a toast, a reaction, a view, a
   surprise. Ask for one or two examples the user remembers.
 - **Length, formats and song.** For a new song, `pmag song <file> --json`. For a song used
-  before, `pmag songs --json`, then `pmag song --kept <name> --json`. Show the owner
+  before, `pmag songs --json`, then `pmag song --kept <name> --json`, or `pmag songs used --json` for
+  the parts earlier videos played. Show the owner
   what `kept.proposed` suggests cutting (pmag-driver's songs-and-sounds.md); cut times are always the full song's.
   To find a song by mood, use `pmag recommend` (pmag-driver's songs-and-sounds.md); it also matches lyrics, such as a song that mentions the sea.
   For songs the user doesn't have yet, use suggest-songs.
   These shapes have a format, whether the user names one or shows it in a picture:
   `landscape_4k` and `landscape_1080` (16:9), `reels_vertical` (9:16), `feed_portrait` (4:5),
   `square` (1:1), `portrait_3x4`, `portrait_2x3`, `landscape_3x2`, `landscape_4x3` and
-  `cinema_21x9`. Never put a picture on black in another shape because a format seems to be missing.
+  `cinema_21x9`. Never put a picture on black in another shape because a format seems to be missing. A user who
+  asks for black bars gets them from the finished video, with `pmag black-bars`.
 - **Real sound.** Whether to keep the clips' own sound where it is worth hearing, such as a
   train going past or chatter at a table, or the song alone. Save the answer in
   `--good-moments`.
