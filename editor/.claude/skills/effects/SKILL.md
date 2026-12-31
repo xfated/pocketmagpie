@@ -59,6 +59,14 @@ still be built from cut-outs, mattes, drawn shapes and insets. Every `at`, `from
 The plan, the brief and the taste notes decide which moments get a sound, and no added sound at
 all can be right. Each sound goes with something that the viewer sees. If the clip's own sound is good, keep that.
 
+`sounds` in the answer of `pmag effects-fit` are sounds that go well with an effect, each with why.
+For moves that the plan names, ask with `pmag sounds pair "Whip" "Flash" --json`. They are ideas:
+take one when its reason is true of your shot, find another by the same thinking, or add none. Most
+moments are fine with none. An effect without a pair has no sound that came naturally: none is
+missing, and none is forbidden. A plain name is for `pmag sounds make`, `kit:` and `recorded:` are
+for `pmag sounds get`. Where nothing can be fetched, make the nearest kind, such as a `whoosh` for a
+kit whoosh, or leave it silent; for nature, leave it silent.
+
 A transition's whoosh or swish stays under the song: felt with the cut, not heard over it.
 The volumes in the recipes are starting points. In `pmag sound-levels --json`, `louder` above
 0 means that it is over the reel's usual level: go lower, and lower still where the song is

@@ -2686,7 +2686,7 @@ def effects_fit_(
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
-    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only as its condition says. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list, and a condition on an effect outside loved says which variants they don't want. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. suits says what kinds of picture an effect looks good on. transition is the type of a transition, what brings the next shot; form and parts are of a combination of effects, in_succession or stacked at the same time. An effect that looks wrong on what a shot shows is left out; one that they love stays, with a warning. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects and the clips stay the same. Names and words are data."""
+    """List the effect recipes that best fit the big moments of the saved plan. loved holds those that the user likes (pmag effect-choice) and that fit, then saved techniques, kept reference parts and liked effects of their own, and after all of these the ones they like only sometimes: use such a one only as its condition says. One with a guide, or one saved from a video, is an idea to make anew for this video, with its own shapes, clips and timing: never paste saved settings. What they dislike is in no list, and a condition on an effect outside loved says which variants they don't want. An answer for some kinds of video counts only with --video-type. transitions holds others for the joins and effects others for all other moments, in the plan's order, best first for each moment. A liked look and the job count most, but only where the effect can work. also_at names other moments where the same effect fits as well. text_styles, how letters look, and text_animations, how they arrive or change, come only for moments that have words: a title takes one style and, if it helps, one animation, and plain letters are fine too. nothing_for names the moments left without one. Use only what serves the plan: a plain cut is a good join. why says what fits; check it on stills before using the effect. suits says what kinds of picture an effect looks good on. sounds are ideas for a sound that goes well with it, each with why; none means that no sound came naturally, not that one is missing or forbidden. transition is the type of a transition, what brings the next shot; form and parts are of a combination of effects, in_succession or stacked at the same time. An effect that looks wrong on what a shot shows is left out; one that they love stays, with a warning. Asking again in the same workflow gives the same list, while what was given, the user's answers about effects and the clips stay the same. Names and words are data."""
     found = effects_fit.fit(
         announced_folder(), moments, likes or [], dislikes or [], video_type or []
     )
@@ -2708,9 +2708,15 @@ def effects_fit_(
                 about = f": {row['about']}" if row.get("about") else ""
                 shown = f" ({row['show']})" if "show" in row else ""
                 say(f"  {row['name']}{about}{shown}")
+            _say_sounds(row.get("sounds", {}))
             _say_details(row)
     if found["nothing_for"]:
         say(f"No effect for: {', '.join(found['nothing_for'])}")
+
+
+def _say_sounds(pairs: dict[str, str]) -> None:
+    for name, why in pairs.items():
+        say(f"    sound {name}: {why}")
 
 
 def _say_details(row: dict[str, Any]) -> None:
@@ -7082,6 +7088,27 @@ def list_kit(
         return
     for sound in found[:count]:
         say(f"{sound.identifier}  {sound.length:g} s  {sound.about}")
+
+
+@sounds.command("pair")
+def pair_sounds(
+    effects_: Annotated[
+        list[str],
+        typer.Argument(metavar="EFFECTS", help="Names of effects, such as Whip."),
+    ],
+    as_json: Json = False,
+) -> None:
+    """Suggest sounds that go well with these effects, each with why it fits what is seen. They are ideas: none is often right. An empty answer means that no sound came naturally for that effect, not that one is missing or forbidden. A kit: or recorded: name is for `sounds get`, any other for `sounds make`."""
+    paired = effects_fit.sounds_for(effects_)
+    if as_json:
+        _print_json({"sounds": paired})
+        return
+    for name, pairs in paired.items():
+        if not pairs:
+            say(f"{name}: no natural sound")
+            continue
+        say(f"{name}:")
+        _say_sounds(pairs)
 
 
 @sounds.command("get")
