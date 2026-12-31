@@ -521,8 +521,8 @@ def test_a_drawing_that_was_cut_off_after_the_draft_was_done_keeps_it(
     noted, monkeypatch
 ):
     with monkeypatch.context() as patch:
-        patch.setattr(by_hand, "render", is_killed)
-        patch.setattr(by_hand, "_go_back", is_killed)
+        patch.setattr(by_hand, "render", killed)
+        patch.setattr(by_hand, "_go_back", killed)
         CliRunner().invoke(app, ["by-hand", json.dumps([reword("effects/1", "HI")])])
     pmag("render", "--draft")
 
@@ -531,7 +531,7 @@ def test_a_drawing_that_was_cut_off_after_the_draft_was_done_keeps_it(
     assert [each.words for each in changeable(noted).words] == ["HI"]
 
 
-def is_killed(*_, **__):
+def killed(*_, **__):
     raise SystemExit(9)
 
 
@@ -562,7 +562,7 @@ def test_a_drawing_that_does_not_finish_leaves_the_edit_the_ticks_and_the_notes(
     with monkeypatch.context() as patch:
         patch.setattr(render, "render_cut", second_shape_fails)
         if read_after:
-            patch.setattr(by_hand, "_go_back", is_killed)
+            patch.setattr(by_hand, "_go_back", killed)
         said = CliRunner().invoke(app, ["by-hand", changes])
 
     assert said.exit_code == (9 if read_after else 1)
