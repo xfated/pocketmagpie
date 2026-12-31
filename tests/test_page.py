@@ -1113,6 +1113,7 @@ def test_an_open_note_changes_only_by_what_is_done_to_it(page, address, trip):
     page.reload()
     expect(title).to_have_text("Your note on the colours, 0:00")
     expect(words).to_have_value("Far too warm")
+    expect(draft).to_have_js_property("readyState", 4)
     draft.click()
     button(section, "Save").click()
     expect(words).to_have_value("")
