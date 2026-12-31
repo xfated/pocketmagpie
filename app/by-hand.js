@@ -128,7 +128,7 @@ export function byHandPanel({ shown, onGo, onChanged, onTell, onEmptied }) {
     wait(part, now);
     onChanged();
     if (isBack) return onTell({ lead: "OK.", then: `${isWords(part) ? "The words stay" : "This shot stays"} as it is.` });
-    if (talkIsWorking()) return onTell({ lead: "Got it.", then: "Claude is working. Your changes wait here." });
+    if (talkIsWorking()) return onTell({ lead: "Got it.", then: "Your changes wait here until Claude is done." });
     onTell({ lead: "Got it.", then: `Press “Make draft ${shown().nextDraft}” to see it, or change more.` });
   }
 
