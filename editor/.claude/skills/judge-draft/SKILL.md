@@ -21,6 +21,10 @@ the brief and the taste notes win over the plan: a move they ruled out isn't mis
 
 ## Look
 
+When an answer has `brief_waiting` (in `review` of `pmag draft --json`), they changed the brief
+on the page and the draft isn't ready to show: bring it in first (brief, **When they change the
+brief**).
+
 `pmag draft --json` renders the draft and gives steps 1 and 2 in one answer: `review` and `vet`.
 With `--changes` or an edit it builds that first (build-edit). When the answer has `pages`, ask for
 all the others in one call (`pmag draft --json --page 2; pmag draft --json --page 3`), without the

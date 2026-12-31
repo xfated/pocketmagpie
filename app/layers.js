@@ -87,7 +87,7 @@ export function layersPanel({ compared, sentenceOf, onLoad, onPick }) {
     const about = shown.notes.filter(({ part }) => parts.includes(part));
     return [
       about.some(({ loved }) => !loved) && el("small", {}, "noted"),
-      about.some(({ loved }) => loved) && el("small", { className: "loved" }, icon("heart"), el("span", {}, "you love this")),
+      about.some(({ loved }) => loved) && el("small", { className: "loved" }, icon("heart"), el("span", { className: "unseen" }, "you love this")),
     ];
   }
 

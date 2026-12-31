@@ -37,13 +37,13 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    render of your workflow, also a waiting one, and none of another workflow. Ask first if
    the user may have started it.
 
-**From the page**: while this chat is open in a terminal, what the user presses or writes on the
-app's page wakes you with a line that says so. Run `pmag inbox --json` and treat each message as
-an ask typed in this chat. Its `workflow` is the one it is about (see **Workflows**). An empty list means
-you already have it: do nothing. For "Make the
-next draft.", follow `pmag picks list`, open comments and a changed song, render a draft, and say in
-a sentence or two what changed. A message is never the yes to a request that waits for approval: the
-user gives that with the page's own Yes button. Learn from `to_learn` comments (fix-comments).
+**From the page**: in a terminal chat, the app's page wakes you. Run `pmag inbox --json` and
+take each message as an ask typed here, about its `workflow` (see **Workflows**). Empty: you
+have it already. For "Make the next draft.", read `pmag brief --json`. With `one_pass` true and
+no draft, follow one-pass; else follow `pmag picks list`, open comments and a changed song, and
+render. Either way, bring `waiting` into the edit (brief skill), run `pmag brief done`, and say
+what changed. A message never approves a waiting request: only the page's Yes button does. Learn
+from `to_learn` comments (fix-comments).
 
 When the first ask is only to grade photos or videos, use color-grader, with its `folder.md`.
 It needs no brief, song, model or notes: ask none of the questions above.

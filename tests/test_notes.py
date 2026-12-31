@@ -6,7 +6,14 @@ from typer.testing import CliRunner
 from pocketmagpie.cli import app
 from pocketmagpie.notes import checked_text, set_brief
 from pocketmagpie.scan import File, Library, Video
-from pocketmagpie.state import Follow, UserError, activities, open_folder
+from pocketmagpie.state import (
+    ColourChoice,
+    Director,
+    Follow,
+    UserError,
+    activities,
+    open_folder,
+)
 
 
 @pytest.fixture
@@ -108,7 +115,8 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         ("c001", "At 41\uff0e40338\uff0c2\uff0e17403.", "where a clip was filmed"),
         ("c001", "At lat41.40338.", "lat or lon"),
         ("c001", "At 41d24m12sN 2d10m26sE.", "where a clip was filmed"),
-        ("c001", "Cliffs.\u200b", "one paragraph"),
+        ("c001", "Cliffs.\u200b", "a hidden character"),
+        ("c001", "One.\tTwo.\nThree.", "a hidden character"),
     ],
 )
 def test_a_note_that_breaks_a_rule_is_refused_and_nothing_is_saved(
@@ -223,8 +231,9 @@ def test_the_brief_is_empty_until_set_and_set_changes_only_the_fields_given(fold
     [
         (("set", "--avoid", "Cliffs at 41.40338, 2.17403"), "two long decimal numbers"),
         (("set", "--person", "Mia at 41° N"), "a degree sign"),
-        (("set", "--mood", "One.\nTwo."), "one paragraph"),
-        (("set", "--mood", "x" * 501), "The mood has at most 500 characters."),
+        (("set", "--avoid", "One.\nTwo."), "one paragraph"),
+        (("set", "--avoid", "x" * 501), "The avoid has at most 500 characters."),
+        (("set", "--mood", "x" * 1001), "The mood has at most 1,000 characters."),
         (("--json", "set", "--mood", "x"), "Put --json after set."),
         (("set", "--person", "x" * 81), "A name has at most 80 characters."),
         (("set", *["--person", "x"] * 21), "20"),
@@ -277,12 +286,91 @@ def test_the_brief_keeps_the_story_the_owner_agreed_to(folder):
     assert brief_json("set", "--story", "")["story"] == ""
 
 
-def test_a_change_of_director_asks_for_a_story_anew(folder):
+def test_a_change_of_director_asks_for_a_story_anew_but_not_on_the_page(
+    folder, monkeypatch
+):
     agreed = "The road home. Two friends find the sea."
     both = brief_json("set", "--director", "movie", "--story", agreed)
     assert both["story"] == agreed
     assert brief_json("set", "--director", "movie")["story"] == agreed
-    assert brief_json("set", "--director", "story_first")["story"] == ""
+    on_the_page(folder, monkeypatch, director=Director.ad)
+    assert on_the_page(folder, monkeypatch, director=Director.movie).story == agreed
+    assert brief_json("set", "--director", "story_first", "--asked")["story"] == ""
+
+
+def test_a_brief_without_the_new_choices_is_saved_as_before(folder):
+    set_brief(folder, {"mood": "warm"})
+    path = folder.artifacts / "brief.json"
+    new = {"colours", "guiding_light", "from_page", "waiting"}
+    assert not new & json.loads(path.read_text()).keys()
+    brief_json("set", "--colours", "soft_and_pale", "--no-guiding-light")
+    saved = json.loads(path.read_text())
+    assert (saved["colours"], saved["guiding_light"]) == ("soft_and_pale", False)
+    assert "colours" not in brief_json("set", "--colours", "claude_picks")
+
+
+def test_the_words_for_the_feel_can_be_long_and_have_lines(folder):
+    words = "Sea.\nSunset at the end.".ljust(1000, "a")
+    assert brief_json("set", "--mood", words)["mood"] == words
+    assert "mood  Sea. Sunset at the end." in pmag("brief").stdout
+
+
+def on_the_page(folder, monkeypatch, **changes):
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    made = set_brief(folder, changes)
+    monkeypatch.delenv("PMAG_ACTOR")
+    return made
+
+
+def test_claude_changes_a_choice_made_on_the_page_only_when_asked(folder, monkeypatch):
+    brief_json("set", "--one-pass")
+    on_the_page(folder, monkeypatch, mood="calm", guiding_light=True)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    refused = pmag("brief", "set", "--mood", "wild", "--audience", "Gran")
+    assert refused.exit_code == 1
+    assert "chose the mood on the page" in refused.stderr
+    assert brief_json()["audience"] == ""
+    assert brief_json("set", "--mood", "calm", "--guiding-light")["mood"] == "calm"
+    asked = brief_json("set", "--mood", "wild", "--asked")
+    assert (asked["mood"], asked["from_page"]) == ("wild", ["guiding_light"])
+    assert "waiting" not in asked
+    assert brief_json("set", "--mood", "slow")["mood"] == "slow"
+
+
+def test_a_change_on_the_page_waits_for_the_edit_once_work_began(folder, monkeypatch):
+    assert "waiting" not in on_the_page(folder, monkeypatch, mood="calm").model_dump()
+    brief_json("set", "--one-pass")
+    assert "waiting" not in brief_json("set", "--length", "20 seconds")
+    on_the_page(folder, monkeypatch, mood="wild", guiding_light=True)
+    on_the_page(folder, monkeypatch, mood="slow")
+    assert brief_json()["waiting"] == {"mood": "calm"}
+    assert json.loads(pmag("status", "--json").stdout)["brief_waiting"] == ["mood"]
+    assert "waiting  mood" in pmag("brief").stdout
+    on_the_page(folder, monkeypatch, mood="calm", guiding_light=False)
+    assert brief_json()["waiting"] == {"guiding_light": True}
+    on_the_page(folder, monkeypatch, guiding_light=True)
+    assert "waiting" not in brief_json()
+    assert "brief_waiting" not in json.loads(pmag("status", "--json").stdout)
+
+
+def test_the_edit_follows_a_change_only_if_the_brief_is_as_it_was_read(
+    folder, monkeypatch
+):
+    brief_json("set", "--one-pass")
+    on_the_page(folder, monkeypatch, mood="wild", colours=ColourChoice.soft_and_pale)
+    read = brief_json()["at"]
+    on_the_page(folder, monkeypatch, length="30 seconds")
+    stale = pmag("brief", "done", "mood", "--read", read)
+    assert stale.exit_code == 1
+    assert "read pmag brief --json again" in stale.stderr
+    read = brief_json()["at"]
+    assert pmag("brief", "done", "Cliffs", "--read", read).exit_code == 1
+    assert pmag("brief", "done", "mood", "colours", "--read", read).exit_code == 0
+    assert brief_json()["waiting"] == {"length": ""}
+    assert brief_json()["at"] == read
+    commands = [a.command for a in activities(folder)]
+    assert "brief done mood colours --read <text>" in commands
+    assert not any("Cliffs" in command for command in commands)
 
 
 def test_how_closely_to_follow_belongs_to_one_reference(folder):

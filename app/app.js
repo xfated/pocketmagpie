@@ -11,8 +11,9 @@ import * as style from "./mystyle.js";
 import * as talk from "./talk.js";
 import { sayWorkflowNote, showWorkflow } from "./workflows.js";
 import * as watch from "./watch.js";
+import * as wishes from "./wishes.js";
 
-const PAGES = { home, clips, scenes, watch, ideas, finished, effects, style, ask: questions };
+const PAGES = { home, clips, scenes, watch, wishes, ideas, finished, effects, style, ask: questions };
 const NEEDS_NO_FOLDER = ["home", "effects", "style"];
 let turn = 0;
 let lost = false;

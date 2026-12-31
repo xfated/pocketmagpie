@@ -19,6 +19,14 @@ equally good shots, and the colours of titles and lines. It is optional: a video
 
 Write the colours you are aiming for as `palette` in the pitch, at most six, with what each colour is for in `look`.
 
+## Their choice in the brief
+
+`colours` in the brief is what they chose: `warm_and_cool` is warm light against cool shade,
+`soft_and_pale` is soft and pale, `one_bright_colour` is one bright colour in a quiet picture.
+Which colours exactly comes from the clips. When they take it back (`claude_picks`, so the brief
+names none), grade as suits the clips. When they ask in the chat for choices,
+`pmag colours --choices --json` gives the ones these clips can carry.
+
 ## Grade towards it
 
 1. Bring one strong shot to the palette. Then move each other shot from its own colours, with its own numbers. The same numbers

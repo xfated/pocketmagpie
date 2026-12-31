@@ -18,7 +18,8 @@ the numbers in these pages only show the scale of things.
 | `video.md` | the thing to grade moves: how masks hold, and light that changes during a shot |
 | `folder.md` | photos and videos themselves, with no edit. It has the commands for them |
 | `reel-look.md` | an edit: matching its shots, and the look over all of them |
-| `palettes.md` | the pitch has a `palette`, or the user asks for other colours |
+| `palettes.md` | the pitch has a `palette`, the brief has `colours`, or the user asks for other colours |
+| `guiding-light.md` | the brief has `guiding_light`, true or false |
 | `making-of.md` | only when the user asks to see the grade build up, the masks or a "making of" |
 
 In an edit, run the `color-grader` subagent for this, and judge its work yourself: whoever grades

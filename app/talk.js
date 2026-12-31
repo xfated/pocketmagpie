@@ -182,7 +182,7 @@ function lineNode(line) {
   return el(
     "div",
     { className: `said ${line.from}${line.waiting ? " waiting" : ""}` },
-    el("span", { className: "who" }, SPEAKERS[line.from]),
+    el("span", { className: "who unseen" }, SPEAKERS[line.from]),
     el("p", {}, line.text),
     line.waiting && el("small", {}, state.terminal_listens ? "On its way to Claude in Terminal" : "Waiting for Claude to finish"),
   );

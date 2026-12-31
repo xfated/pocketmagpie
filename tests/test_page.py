@@ -23,6 +23,7 @@ from test_talk import claude
 from pocketmagpie import (
     chat,
     colour,
+    colour_choices,
     health,
     inbox,
     proxies,
@@ -43,17 +44,31 @@ from pocketmagpie.comments import (
     describe,
     finish_comment,
     keep_comment,
+    remove_comment,
 )
 from pocketmagpie.machines import cancel_render
 from pocketmagpie.moments import add_moment
-from pocketmagpie.notes import owner_notes, set_note
+from pocketmagpie.notes import (
+    brief,
+    mark_changed_on_page,
+    owner_notes,
+    set_brief,
+    set_note,
+)
 from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import render
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song, Waveform
-from pocketmagpie.state import Folder, FolderSettings, UserError, open_folder
+from pocketmagpie.state import (
+    Brief,
+    ColourChoice,
+    Folder,
+    FolderSettings,
+    UserError,
+    open_folder,
+)
 from pocketmagpie.taste import add_taste, taste_rows
 from pocketmagpie.variants import add_variant, variants
 from pocketmagpie.vet import Vetting
@@ -2092,7 +2107,8 @@ def test_a_used_song_is_picked_renamed_played_and_deleted(
     page.get_by_text("Songs you’ve used").click()
     expect(page.locator("#style")).to_contain_text("once a draft uses it")
     (tmp_path / "Before").mkdir()
-    save_a_used_song(open_folder(tmp_path / "Before"))
+    used_id = save_a_used_song(open_folder(tmp_path / "Before"))
+    used_songs.rename_used(used_id, "Night drive")
     open_folder(trip.root)
     page.goto("about:blank")
     visit(page, address, "scenes")
@@ -2101,17 +2117,24 @@ def test_a_used_song_is_picked_renamed_played_and_deleted(
     button(sheet(page), "A song you’ve used From videos you’ve made").click()
     expect(sheet(page)).to_contain_text("0:03 · Before")
 
-    button(sheet(page), "Use this: clicks").click()
+    button(sheet(page), "Use this: Night drive").click()
 
-    expect(sheet(page)).to_contain_text("“clicks” is in use. It’s 0:03")
-    expect(sheet(page)).to_contain_text("clicks is in use, 0:03 long")
+    expect(sheet(page)).to_contain_text("“Night drive” is in use. It’s 0:03")
+    expect(sheet(page)).to_contain_text("Night drive is in use, 0:03 long")
     expect(sheet(page)).not_to_contain_text("A song you’ve used")
     button(sheet(page), "Close").click()
-    expect(page.locator("body")).to_contain_text("new song", ignore_case=True)
+    page.goto(f"http://{address}/#wishes")
+    expect(page.locator("#wishes")).to_contain_text("Song: Night drive.")
+    expect(page.locator("#wishes .not-yet:visible")).to_have_count(1)
+    page.goto(f"http://{address}/#scenes")
+    changes = page.locator("#scenes .changes").get_by_role("status")
+    expect(changes).to_have_text("New song")
+    mark_changed_on_page(trip, "inspo", None, "ref")
+    expect(changes).to_have_text("New song, your idea changed")
 
     visit(page, address, "style")
     page.get_by_text("Songs you’ve used").click()
-    row = page.get_by_role("button", name=re.compile("^clicks"))
+    row = page.get_by_role("button", name=re.compile("^Night drive"))
     row.click()
     playing = "() => { const a = document.querySelector('#sheet audio'); return a && a.currentTime > 0 }"
     page.wait_for_function(playing)
@@ -2520,12 +2543,318 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
         expect(page.locator("#scenes li")).to_have_count(1)
 
 
-PAGES = ["home", "clips", "scenes", "watch", "ideas", "finished", "effects", "style"]
+def wish_words(page):
+    return page.get_by_role("textbox", name="What should it feel like?")
+
+
+def director(page, name):
+    return page.get_by_role("radio", name=re.compile(f"^{name} director"))
+
+
+def test_your_words_give_way_to_an_idea_and_come_back(page, address, trip):
+    visit(page, address, "wishes")
+    box = wish_words(page)
+    box.fill("Lots of sea")
+    box.blur()
+    wait_for_in(page, lambda: brief(trip).mood == "Lots of sea")
+
+    chip = button(page, "Cinematic")
+    chip.click()
+    expect(box).to_have_value(re.compile("^Like a film"))
+    expect(chip).to_have_attribute("aria-pressed", "true")
+    wait_for_in(page, lambda: brief(trip).mood.startswith("Like a film"))
+    chip.click()
+    expect(box).to_have_value("Lots of sea")
+    chip.click()
+    wait_for_in(page, lambda: brief(trip).mood.startswith("Like a film"))
+    page.reload()
+    button(page, "Bring my words back").click()
+    expect(box).to_have_value("Lots of sea")
+    wait_for_in(page, lambda: brief(trip).mood == "Lots of sea")
+
+    page.reload()
+    button(page, "Show starting points").click()
+    expect(button(page, "Cinematic")).to_be_focused()
+
+
+def test_what_is_chosen_outlasts_polls_and_words_being_typed_do_too(
+    page, address, trip
+):
+    visit(page, address, "wishes")
+    expect(director(page, "Highlights")).to_be_checked()
+    stale = Held(page, "**/api/wishes")
+    stale.holding = True
+    wait_for_in(page, lambda: stale.routes)
+    stale.holding = False
+    director(page, "Movie").check()
+    wait_for_in(page, lambda: brief(trip).director == "movie")
+    stale.holding = True
+    wait_for_in(page, lambda: len(stale.routes) > 1)
+    held = len(stale.routes)
+    stale.release()
+    wait_for_in(page, lambda: len(stale.routes) == held)
+    assert director(page, "Movie").is_checked()
+    stale.holding = False
+    while stale.routes:
+        stale.release()
+    page.get_by_label("Length").select_option("30 seconds")
+    wait_for_in(page, lambda: brief(trip).length == "30 seconds")
+    expect(director(page, "Movie")).to_be_checked()
+
+    box = wish_words(page)
+    box.fill("Half a thou")
+    set_brief(trip, {"mood": "Said in the chat", "length": "45 s"})
+    expect(page.get_by_label("Length")).to_have_value("45 s")
+    expect(box).to_have_value("Half a thou")
+    page.reload()
+    expect(box).to_have_value("Half a thou")
+    wait_for_in(page, lambda: brief(trip).mood == "Half a thou")
+    box.fill("")
+    page.reload()
+    expect(page.get_by_label("Length")).to_have_value("45 s")
+    wait_for_in(page, lambda: brief(trip).mood == "")
+    expect(box).to_have_value("")
+
+
+def test_a_choice_that_the_server_refuses_is_put_back(page, address, trip):
+    page.set_viewport_size({"width": 360, "height": 740})
+    visit(page, address, "wishes", key=False)
+    director(page, "Cinematic").click()
+    reason = page.get_by_role("alert").filter(has_text="can only look")
+    expect(reason).to_be_in_viewport(ratio=1)
+    assert reason.bounding_box()["y"] < director(page, "Highlights").bounding_box()["y"]
+    director(page, "Movie").click()
+    expect(page.locator("#wishes .directors")).to_have_accessible_description(
+        re.compile("can only look")
+    )
+    expect(director(page, "Highlights")).to_be_checked()
+    box = wish_words(page)
+    box.fill("Lots of sea")
+    with page.expect_response("**/api/wishes"):
+        box.blur()
+    expect(box).to_have_value("Lots of sea")
+
+    rows = [
+        colour_choices.ChoiceRow(choice, 30, library(trip).files[:3])
+        for choice in (ColourChoice.warm_and_cool, ColourChoice.soft_and_pale)
+    ]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(colour_choices, "colour_choices", lambda _: rows)
+        page.locator("#wish-colours summary").click()
+        warm = page.locator("#colour-warm_and_cool")
+        warm.click()
+        under = warm.locator("+ [role=alert]")
+        expect(under).to_contain_text("can only look")
+        expect(under).to_be_in_viewport(ratio=1)
+
+    page.route("**/api/wishes", lambda route: route.abort())
+    director(page, "Movie").click()
+    stopped = page.locator("#wishes .warning:visible").filter(has_text="isn’t running")
+    expect(stopped).to_have_count(1)
+    page.unroute("**/api/wishes")
+    expect(stopped).to_have_count(0)
+
+
+def test_a_change_after_a_draft_is_marked_and_sent_to_claude(
+    page, address, trip, claude, monkeypatch
+):
+    monkeypatch.setattr(talk, "NEXT_DRAFT_MESSAGE", "slow")
+    (trip.artifacts / "audio").mkdir(exist_ok=True)
+    (trip.artifacts / "audio/song.flac").touch()
+    Brief(length="45 s").save(trip.artifacts / "brief.json")
+    visit(page, address)
+    button(page, "Your trips").click()
+    link = sheet(page).get_by_role("link", name="Change your idea")
+    assert link.bounding_box()["height"] >= 44
+    link.click()
+    expect(sheet(page)).to_be_hidden()
+    page.goto(f"http://{address}/#home")
+    button(page, "Your idea").click()
+    expect(page.get_by_role("link", name="Watch your draft")).to_be_visible()
+    expect(page.locator("#wish-make")).to_be_hidden()
+    expect(page.get_by_role("link", name="Or see a few ideas first")).to_be_hidden()
+    expect(page.locator("#wishes")).to_contain_text("Song: Your song. Inspo: ref.")
+    light = checkbox(page, "Light that guides the eye")
+    expect(light).not_to_be_checked()
+    make = page.locator("#wish-make")
+    wish_words(page).fill("Slow")
+    expect(make).to_be_visible()
+    wish_words(page).fill("")
+    expect(make).to_be_hidden()
+    note = add_comment(trip, "Too fast", 0.5, revision=2, alternative="a")
+    expect(make).to_be_visible()
+    remove_comment(trip, note.id)
+    expect(make).to_be_hidden()
+
+    polls = []
+    page.route(
+        "**/api/wishes",
+        lambda route: (
+            polls.append(route) if route.request.method == "GET" else route.continue_()
+        ),
+    )
+    wait_for_in(page, lambda: polls)
+    held = len(polls)
+    with page.expect_response(lambda answer: answer.request.method == "POST"):
+        director(page, "Cinematic").check()
+    wait_for_in(page, lambda: len(polls) > held)
+    assert make.is_visible()
+    page.unroute("**/api/wishes")
+    light.check()
+    said = page.locator("#wish-announce")
+    expect(said).to_have_attribute("aria-live", "polite")
+    expect(said).to_contain_text("Light that guides the eye: Not in your draft yet.")
+    mark_changed_on_page(trip, "inspo", None, "ref")
+    expect(said).to_have_text("Song and inspo: Not in your draft yet.")
+
+    expect(page.locator("#wishes .not-yet:visible")).to_have_text(
+        [
+            "Not in your draft yet. Press Make draft 3 to bring it in.",
+            "Not in your draft yet.",
+            "Not in your draft yet.",
+        ]
+    )
+    expect(light).to_have_accessible_description(
+        re.compile("dims the rest.*Not in your draft yet")
+    )
+    page.get_by_label("Length").select_option("30 seconds")
+    kept = page.locator("#wish-length").get_by_role("option", name="45 s", exact=True)
+    expect(kept).to_have_count(1)
+    page.goto(f"http://{address}/#scenes")
+    expect(page.locator("#scenes .changes")).to_contain_text("Your idea changed")
+    page.goto(f"http://{address}/#wishes")
+    button(page, "Make draft 3").click()
+    expect(panel(page)).to_contain_text("Claude is working")
+    expect(button(page, "Make draft 3")).to_be_disabled()
+    expect(page.locator("#wishes")).to_contain_text("Claude is working. You can still")
+    expect(page.locator("#wishes .not-yet:visible").first).to_contain_text(
+        "at its next step"
+    )
+    [call] = claude()
+    assert call["text"] == "slow"
+    claude.go()
+    expect(button(page, "Make draft 3")).to_be_enabled()
+
+
+def test_a_first_video_is_described_and_made_with_the_words_still_in_the_box(
+    page, address, trip, monkeypatch
+):
+    sent = []
+    monkeypatch.setattr(server._talk, "send", lambda folder, text: sent.append(text))
+    shutil.rmtree(trip.output)
+    shutil.rmtree(trip.artifacts / "edits")
+    visit(page, address)
+    expect(button(page, "Describe your video")).to_be_visible()
+    expect(page.locator("#home-idea")).to_be_hidden()
+    button(page, "Describe your video").click()
+    expect(checkbox(page, "Light that guides the eye")).to_be_checked()
+    expect(page.get_by_role("link", name="Or see a few ideas first")).to_be_visible()
+    page.set_viewport_size({"width": 360, "height": 740})
+    wish_words(page).fill("Lots\u200bof sea")
+    button(page, "Make my video").evaluate("part => part.scrollIntoView(false)")
+    button(page, "Make my video").click()
+    pointer = page.get_by_role("status").filter(has_text="What should it feel like?")
+    expect(pointer).to_be_in_viewport(ratio=1)
+    expect(pointer).not_to_contain_text("hidden character")
+    expect(page.get_by_role("alert").filter(has_text="hidden character")).to_have_count(
+        1
+    )
+    expect(button(page, "Make my video")).to_be_enabled()
+    with page.expect_response(
+        lambda answer: answer.request.method == "POST" and not answer.ok
+    ):
+        button(page, "Make my video").click()
+    expect(button(page, "Make my video")).to_be_enabled()
+    assert sent == []
+    wish_words(page).fill("Lots of sea")
+
+    button(page, "Make my video").click()
+
+    wait_for_in(page, lambda: sent == [talk.NEXT_DRAFT_MESSAGE])
+    saved = brief(trip)
+    assert (saved.mood, saved.one_pass, saved.guiding_light) == (
+        "Lots of sea",
+        True,
+        True,
+    )
+    expect(page.locator("#wishes .warning:visible")).to_have_count(0)
+    page.get_by_label("Length").select_option("30 seconds")
+    expect(page.locator("#wishes .not-yet:visible")).to_have_text(
+        "Claude doesn’t have this yet. Press Make my video to bring it in."
+    )
+
+
+def test_your_idea_says_when_no_clip_is_ready_and_opens_add(page, address, tmp_path):
+    (tmp_path / "Empty").mkdir()
+    open_folder(tmp_path / "Empty")
+    visit(page, address, "wishes")
+    expect(button(page, "Make my video")).to_be_disabled()
+    expect(page.locator("#wishes")).to_contain_text("still getting ready")
+    expect(page.locator("#wishes")).to_contain_text(
+        "Song: none yet. Claude will suggest some. Inspo: none yet."
+    )
+    expect(page.locator("#wish-colours")).to_be_hidden()
+    wish_words(page).fill("Calm")
+    wish_words(page).blur()
+    button(page, "Add or change").click()
+    expect(sheet(page).get_by_role("heading")).to_have_text("Song and inspo")
+    expect(sheet(page)).to_contain_text("A song")
+    expect(sheet(page)).not_to_contain_text("More clips")
+
+
+def test_a_colour_choice_is_picked_from_tinted_pictures_and_undone(page, address, trip):
+    rows = [
+        colour_choices.ChoiceRow(choice, 30, library(trip).files[:3])
+        for choice in (ColourChoice.warm_and_cool, ColourChoice.soft_and_pale)
+    ]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(colour_choices, "colour_choices", lambda _: [])
+        visit(page, address, "wishes")
+
+        def fail(_):
+            raise UserError("No picture.")
+
+        patch.setattr(colour_choices, "colour_choices", fail)
+        fold = page.locator("#wish-colours")
+        fold.locator("summary").click()
+        expect(fold).to_contain_text("couldn’t look at your clips")
+        patch.setattr(colour_choices, "colour_choices", lambda _: [])
+        button(fold, "Try again").click()
+        expect(fold.locator("summary")).to_be_focused()
+        expect(fold).to_contain_text("Claude picks what suits these clips.")
+        expect(button(fold, "Try again")).to_be_hidden()
+        patch.setattr(colour_choices, "colour_choices", lambda _: rows)
+        fold.locator("summary").click()
+        fold.locator("summary").click()
+        warm = page.locator("#colour-warm_and_cool")
+        expect(warm.locator("img")).to_have_count(3)
+        expect(warm.locator("img").first).to_have_js_property("naturalWidth", 216)
+        warm.press("Enter")
+        expect(warm).to_have_attribute("aria-pressed", "true")
+        expect(warm).to_be_focused()
+        wait_for_in(page, lambda: brief(trip).colours == "warm_and_cool")
+        expect(page.locator("#wish-colours")).to_contain_text("Tap again to undo")
+        warm.click()
+        wait_for_in(page, lambda: brief(trip).colours == "claude_picks")
+
+
+PAGES = [
+    "home",
+    "clips",
+    "scenes",
+    "watch",
+    "wishes",
+    "ideas",
+    "finished",
+    "effects",
+    "style",
+]
 SHOWN_BY_EACH = {
     "home": "#home a",
     "clips": "#clips li",
     "scenes": "#scenes li",
     "watch": "#watch li",
+    "wishes": "#wishes .director",
     "ideas": "#ideas button",
     "finished": "#finished li",
     "effects": "#effects .grid li",
@@ -2542,6 +2871,19 @@ OFF_THE_SIDE = """() => {
             return right > innerWidth + 0.5 || left < -0.5;
         })
         .map((part) => part.outerHTML.slice(0, 80));
+}"""
+
+
+LENGTH_WITH_DOUBLED_TEXT = """() => {
+    const select = document.querySelector('#wish-length');
+    const room = select.parentElement.clientWidth;
+    const doubled = [select, select.parentElement];
+    const sizes = doubled.map((part) => parseFloat(getComputedStyle(part).fontSize));
+    doubled.forEach((part, n) => (part.style.fontSize = `${2 * sizes[n]}px`));
+    select.style.cssText += 'width: max-content; max-width: none';
+    const over = select.offsetWidth - room;
+    doubled.forEach((part) => part.removeAttribute('style'));
+    return over;
 }"""
 
 
@@ -2583,6 +2925,18 @@ def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     expect(sheet(page)).to_be_visible()
     assert page.evaluate(OFF_THE_SIDE) == []
     page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 320, "height": 740})
+    page.goto(f"http://{address}/#wishes")
+    set_brief(trip, {"length": "About 15 seconds"})
+    expect(page.get_by_label("Length")).to_have_value("About 15 seconds")
+    assert page.evaluate(LENGTH_WITH_DOUBLED_TEXT) <= 0
+    long_song = {"song": {"kept": "s" * 90}, "references": []}
+    answer_with(page, "**/api/project", lambda found: found | long_song)
+    button(page, "Add or change").click()
+    expect(sheet(page)).to_contain_text("s" * 90)
+    assert page.evaluate(OFF_THE_SIDE) == []
+    assert sheet(page).evaluate("part => part.scrollWidth <= part.clientWidth")
+    page.keyboard.press("Escape")
     page.set_viewport_size({"width": 240, "height": 740})
     assert page.evaluate(OFF_THE_SIDE) == []
     page.goto(f"http://{address}/#home")
@@ -2595,6 +2949,7 @@ CONTROLS = "a[href], button, input, textarea, select, summary, [role=slider]"
 REACHABLE = f"""() => [...document.querySelectorAll('{CONTROLS}')]
     .filter((part) => part.checkVisibility({{ visibilityProperty: true }}))
     .filter((part) => !part.disabled && !part.closest('[inert]'))
+    .filter((part) => part.type !== 'radio' || part.checked)
     .map((part, n) => (part.dataset.reach = n))"""
 
 

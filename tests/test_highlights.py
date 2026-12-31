@@ -18,6 +18,7 @@ from pocketmagpie import analyse, cli, highlights, lyrics, picks, sheets, watch
 from pocketmagpie.analyse import RoughStretch, Scores, ScoresOfEachSecond, Shot, Shots
 from pocketmagpie.colour import Tone
 from pocketmagpie.lyrics import lyrics_of_placed_song
+from pocketmagpie.notes import set_brief
 from pocketmagpie.project import change_settings
 from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.scan import library, scan
@@ -26,7 +27,12 @@ from pocketmagpie.song_changes import ReelChange
 from pocketmagpie.songs import read_kept, songs
 from pocketmagpie.sound import onsets
 from pocketmagpie.sound.onsets import Onset
-from pocketmagpie.state import FolderSettings, HighlightsSettings, UserError
+from pocketmagpie.state import (
+    Director,
+    FolderSettings,
+    HighlightsSettings,
+    UserError,
+)
 from pocketmagpie.tools import ToolError
 
 
@@ -463,6 +469,18 @@ def test_the_brief_is_told_without_what_is_empty(folder):
     found = pmag("highlights", "c001")
     assert found["brief"] == {"mood": "warm"}
     assert found["song"] is None
+
+
+def test_the_brief_tells_the_light_colours_and_only_a_movies_story(folder, monkeypatch):
+    story = "The road home."
+    pmag("brief", "set", "--director", "movie", "--story", story)
+    pmag("brief", "set", "--guiding-light", "--colours", "warm_and_cool")
+    told = {"guiding_light": True, "colours": "warm_and_cool"}
+    assert pmag("highlights", "c001")["brief"] == told | {"story": story}
+    pmag("brief", "set", "--one-pass")
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    assert set_brief(folder, {"director": Director.ad}).waiting
+    assert pmag("highlights", "c001")["brief"] == told
 
 
 def test_looking_at_the_highlights_checks_no_moment(folder):

@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 from pocketmagpie import (
     chat,
     health,
+    reference,
     server,
     techniques,
     tools,
@@ -37,7 +38,7 @@ from pocketmagpie.project import (
     ProjectSettings,
     SongSettings,
 )
-from pocketmagpie.proxies import proxy_path
+from pocketmagpie.proxies import make_proxies, proxy_path
 from pocketmagpie.reference import references_folder
 from pocketmagpie.render import Rendered, render_step
 from pocketmagpie.scan import File, Library, Video, library, scan
@@ -45,6 +46,7 @@ from pocketmagpie.sheets import LookPair, LookPairs
 from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import (
     Brief,
+    ColourChoice,
     Moment,
     Moments,
     UserError,
@@ -293,6 +295,35 @@ def post(address, name, /, **details):
     return status, json.loads(answer)
 
 
+def test_the_wishes_are_saved_and_logged_without_the_words(address, trip):
+    named = {"folder": str(trip.root), "workflow": "first"}
+    assert post(address, "wishes", **named, mood="Cliffs\nand sea")[0] == 200
+    choices = {"director": "ad", "colours": "soft_and_pale", "guiding_light": False}
+    assert post(address, "wishes", **named, **choices)[0] == 200
+    found = json.loads(ask(address, "/api/wishes")[2])
+    assert found == choices | {
+        "mood": "Cliffs\nand sea",
+        "length": "",
+        "length_before": "",
+        "waiting": [],
+        "begun": False,
+        "has_cut": False,
+        "next_draft": 1,
+        "song": None,
+        "inspo": None,
+        "clips": 0,
+    }
+    commands = [each.command for each in activities(trip)]
+    assert "brief set --mood <text>" in commands
+    logged = "brief set --director ad --colours soft_and_pale --no-guiding-light"
+    assert logged in commands
+    for name, change in (("another", {"mood": "x"}), ("first", {})):
+        status, answer = post(
+            address, "wishes", folder=str(trip.root), workflow=name, **change
+        )
+        assert (status, "pmag" in answer["error"]) == (400, False)
+
+
 def test_a_thumbnail_is_made_for_each_clip_that_a_scan_finds(address, folder):
     shutil.copy(SYNTHETIC / "landscape.mp4", folder.root)
     (folder.root / "broken.mp4").write_bytes(b"not a video")
@@ -302,6 +333,29 @@ def test_a_thumbnail_is_made_for_each_clip_that_a_scan_finds(address, folder):
     status, headers, body = ask(address, f"/thumbnail/{file.id}")
     assert (status, headers["Content-Type"]) == (200, "image/jpeg")
     assert body[:2] == b"\xff\xd8"
+
+
+def test_colour_choices_name_files_whose_tinted_picture_is_served(address, folder):
+    shutil.copy(SYNTHETIC / "landscape.mp4", folder.root)
+    scan(folder)
+    make_proxies(folder)
+    Brief(colours=ColourChoice.soft_and_pale).save(folder.artifacts / "brief.json")
+    [file] = library(folder).files
+    rows = json.loads(ask(address, "/api/colour-choices")[2])["choices"]
+    [row] = [each for each in rows if each["choice"] == "soft_and_pale"]
+    assert row["files"] == [file.id]
+    tinted = f"/tinted/{file.id}?choice=soft_and_pale&hue={row['hue']}"
+    status, headers, body = ask(address, tinted)
+    assert (status, headers["Content-Type"]) == (200, "image/jpeg")
+    assert body[:2] == b"\xff\xd8"
+    for query in [
+        "choice=sepia&hue=30",
+        "choice=claude_picks&hue=30",
+        "choice=soft_and_pale&hue=360",
+        "choice=soft_and_pale",
+    ]:
+        assert ask(address, f"/tinted/{file.id}?{query}")[0] == 404, query
+    assert ask(address, "/tinted/f_none?choice=soft_and_pale&hue=30")[0] == 404
 
 
 def add_cut(folder, revision):
@@ -1031,14 +1085,14 @@ def test_the_inspo_shown_is_the_one_the_brief_of_the_workflow_names(
     place = references_folder(folder)
     place.mkdir(parents=True, exist_ok=True)
     (place / "couple.mp4").touch()
-    monkeypatch.setattr(server, "newest_reference", lambda _: "scenic")
-    assert server._followed_reference(folder) == "scenic"
+    monkeypatch.setattr(reference, "newest_reference", lambda _: "scenic")
+    assert reference.followed_reference(folder) == "scenic"
     set_brief(folder, {"reference": "couple"})
-    assert server._followed_reference(folder) == "couple"
+    assert reference.followed_reference(folder) == "couple"
     set_brief(folder, {"reference": "a film I like"})
-    assert server._followed_reference(folder) == "scenic"
+    assert reference.followed_reference(folder) == "scenic"
     (folder.artifacts / "brief.json").write_text("{")
-    assert server._followed_reference(folder) == "scenic"
+    assert reference.followed_reference(folder) == "scenic"
 
 
 def test_two_workflows_render_from_the_page_at_once(address, trip, monkeypatch):

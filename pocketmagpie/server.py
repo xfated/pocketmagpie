@@ -33,6 +33,7 @@ from starlette.staticfiles import StaticFiles
 from pocketmagpie import (
     cards,
     chat,
+    colour_choices,
     edit,
     effect_page,
     film,
@@ -66,7 +67,15 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.draft_layers import draft_layers
 from pocketmagpie.machines import Approval, Job, answer, cancel_render
-from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
+from pocketmagpie.notes import (
+    brief,
+    clip_file,
+    mark_changed_on_page,
+    owner_notes,
+    remove_note,
+    set_brief,
+    set_note,
+)
 from pocketmagpie.picks import (
     mark_dont_use,
     mark_good,
@@ -106,13 +115,13 @@ from pocketmagpie.questions import (
 from pocketmagpie.questions import questions as asked_questions
 from pocketmagpie.reference import (
     add_reference,
+    added_reference_file,
+    followed_reference,
     free_reference_name,
-    is_reference_name,
-    newest_reference,
+    is_added,
     reference_path,
     reference_row,
     reference_videos,
-    references_folder,
 )
 from pocketmagpie.render import Made, render, rendered
 from pocketmagpie.scan import (
@@ -136,6 +145,8 @@ from pocketmagpie.song import (
 from pocketmagpie.state import (
     CLEANABLE,
     Busy,
+    ColourChoice,
+    Director,
     Folder,
     Forgiving,
     Moments,
@@ -173,6 +184,7 @@ from pocketmagpie.tools import (
 from pocketmagpie.variants import pick_variant, variants
 from pocketmagpie.vet import vetting_if_readable
 from pocketmagpie.watch import ClipResult, failed_clips
+from pocketmagpie.wishes import permit_first_draft, shown_wishes, song_names
 
 PAGES = Path(__file__).parents[1] / "app"
 SONG_TYPES = ("public.audio", "public.movie")
@@ -317,6 +329,8 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/talk", Said, _say),
             _post("/api/talk/stop", InFolder, _stop_talk),
             _post("/api/talk/bring", InFolder, _bring_talk),
+            Route("/api/wishes", _wishes),
+            _post("/api/wishes", ChangedWishes, _change_wishes),
             _post("/api/draft/make", InFolder, _make_draft),
             _post("/api/draft/restore", Restored, _restore),
             _post("/api/song/add", InFolder, _add_song),
@@ -369,6 +383,8 @@ def _app(address: str, key: str) -> Starlette:
             Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
+            Route("/api/colour-choices", _colour_choices),
+            Route("/tinted/{id}", _tinted),
             Route("/video/{id}", _video),
             Route("/made/{name}", _made_video),
             Route("/api/layers", _draft_layers),
@@ -672,7 +688,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
-        "reference_facts": _newest_facts(folder, _followed_reference(folder)),
+        "reference_facts": _newest_facts(folder, followed_reference(folder)),
         "vetting": found and found.model_dump(),
         **({"error": " ".join(map(for_page, errors))} if errors else {}),
     }
@@ -760,26 +776,6 @@ class InFolder(State):
         if self.workflow is not None and self.workflow != folder.workflow:
             raise UserError("Another workflow was opened. Fix: reload the page.")
         return folder
-
-
-def _followed_reference(folder: Folder) -> str | None:
-    with suppress(UserError, OSError):
-        named = brief(folder).reference
-        if _is_added(folder, named):
-            return named
-    return newest_reference(folder)
-
-
-def _is_added(folder: Folder, name: str) -> bool:
-    if not is_reference_name(name):
-        return False
-    path = _reference_file(folder, name)
-    inside = folder.root.resolve() / path.relative_to(folder.root)
-    return path.is_file() and path.resolve() == inside
-
-
-def _reference_file(folder: Folder, name: str) -> Path:
-    return references_folder(folder) / f"{name}.mp4"
 
 
 def _workflow_list(request: Request) -> Response:
@@ -1379,6 +1375,27 @@ def _still(request: Request) -> Response:
     return _send(folder, still(folder, _clip(folder, request), at))
 
 
+def _colour_choices(request: Request) -> Response:
+    rows = colour_choices.colour_choices(active_folder())
+    shown = [
+        {"choice": row.choice, "hue": row.hue, "files": [f.id for f in row.files]}
+        for row in rows
+    ]
+    return JSONResponse({"choices": shown})
+
+
+def _tinted(request: Request) -> Response:
+    folder = active_folder()
+    query = request.query_params
+    choice, hue = query.get("choice", ""), query.get("hue", "")
+    if choice not in colour_choices.TINTS or hue not in map(str, range(360)):
+        raise HTTPException(404)
+    picture = colour_choices.tinted_picture(
+        folder, _clip(folder, request), ColourChoice(choice), int(hue)
+    )
+    return Response(picture, media_type="image/jpeg")
+
+
 def _part(read: Callable[[], Any]) -> Any:
     try:
         return read()
@@ -1531,9 +1548,9 @@ def _sheet_files(folder: Folder) -> dict[str, Path]:
 
 
 def _added_reference(folder: Folder, name: str) -> Path:
-    if not _is_added(folder, name):
+    if not is_added(folder, name):
         raise HTTPException(404)
-    return _reference_file(folder, name)
+    return added_reference_file(folder, name)
 
 
 def _reference(request: Request) -> Response:
@@ -1733,9 +1750,38 @@ def _bring_talk(asked: InFolder) -> dict[str, Any]:
     return {}
 
 
+def _wishes(request: Request) -> Response:
+    return JSONResponse(shown_wishes(active_folder()).model_dump(mode="json"))
+
+
+class ChangedWishes(InFolder):
+    mood: str | None = None
+    director: Director | None = None
+    length: str | None = None
+    colours: ColourChoice | None = None
+    guiding_light: bool | None = None
+
+
+def _wish_words(name: str, value: str | bool) -> list[str]:
+    flag = name.replace("_", "-")
+    if isinstance(value, bool):
+        return [f"--{flag}" if value else f"--no-{flag}"]
+    return [f"--{flag}", str(value)]
+
+
+def _change_wishes(asked: ChangedWishes) -> dict[str, Any]:
+    folder = asked.open()
+    changes = asked.model_dump(exclude={"folder", "workflow"}, exclude_none=True)
+    words = [word for change in changes.items() for word in _wish_words(*change)]
+    with recorded(logged(["brief", "set", *words])):
+        set_brief(folder, changes)
+    return {}
+
+
 def _make_draft(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
     with recorded("Asked for the next draft"):
+        permit_first_draft(folder)
         _talk.send(folder, talk.NEXT_DRAFT_MESSAGE)
     return {}
 
@@ -1762,13 +1808,22 @@ def _use_song(
         analyse_song(folder, known, afresh=afresh)
 
 
+def _change_song(
+    folder: Folder, words: list[str], place: Callable[[], object], *, afresh: bool
+) -> None:
+    before = song_names(folder)
+    _use_song(folder, words, place, afresh=afresh)
+    after = song_names(folder)
+    mark_changed_on_page(folder, "song", before and before.kept, after and after.kept)
+
+
 def _add_song(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
     chosen = choose_file("Choose a song, or a video with its sound", SONG_TYPES)
     if chosen:
         asked.open()
         take = partial(song_library.take, folder, chosen, None)
-        _use_song(folder, [str(chosen)], take, afresh=True)
+        _change_song(folder, [str(chosen)], take, afresh=True)
     return {"added": bool(chosen)}
 
 
@@ -1780,7 +1835,7 @@ def _song_from_inspo(asked: Named) -> dict[str, Any]:
     folder = asked.open()
     source, _ = reference_path(folder, asked.name)
     take = partial(song_library.take_reference, folder, source, asked.name, None)
-    _use_song(folder, ["--reference", asked.name], take, afresh=False)
+    _change_song(folder, ["--reference", asked.name], take, afresh=False)
     return {"added": True}
 
 
@@ -1803,7 +1858,7 @@ def _used_songs(request: Request) -> Response:
 def _use_used_song(asked: UsedSongInFolder) -> dict[str, Any]:
     folder = asked.open()
     take = partial(used_songs.take_used, folder, asked.id)
-    _use_song(folder, ["--used", asked.id], take, afresh=False)
+    _change_song(folder, ["--used", asked.id], take, afresh=False)
     return {"added": True}
 
 
@@ -1834,8 +1889,10 @@ def _add_inspo(asked: InFolder) -> dict[str, Any]:
         asked.open()
         name = free_reference_name(folder, chosen)
         words = ["reference", "add", str(chosen), "--name", name]
+        before = followed_reference(folder)
         with recorded(logged(words)):
             add_reference(folder, chosen, name)
+        mark_changed_on_page(folder, "inspo", before, name)
     return {"added": bool(chosen)}
 
 

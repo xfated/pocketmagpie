@@ -506,7 +506,8 @@ def test_a_saved_look_without_a_guide_is_asked_about_before_it_is_forgotten(
 
 
 @pytest.mark.parametrize(
-    "width, height", [(1280, 800), (844, 390), (640, 400), (320, 568), (360, 740), (390, 844)]
+    "width, height",
+    [(1280, 800), (844, 390), (640, 400), (320, 568), (360, 740), (390, 844)],
 )
 def test_the_window_shows_the_effect_bigger_and_keeps_save_in_view(
     new_page, address, internet, width, height
@@ -553,9 +554,7 @@ def test_the_window_shows_the_effect_bigger_and_keeps_save_in_view(
     assert words.evaluate(ABOVE_SAVE)
 
 
-def test_home_shows_one_example_on_the_way_to_effects(
-    page, address, trip, internet
-):
+def test_home_shows_one_example_on_the_way_to_effects(page, address, trip, internet):
     asked = []
     page.on("request", lambda request: asked.append(request.url))
     page.route("**/effect-example/**", internet.answer)

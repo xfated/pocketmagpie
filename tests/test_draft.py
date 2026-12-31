@@ -11,6 +11,7 @@ from typer.testing import CliRunner
 from pocketmagpie import cli, draft, sheets
 from pocketmagpie.cli import app
 from pocketmagpie.cutout_checks import set_check
+from pocketmagpie.notes import set_brief
 from pocketmagpie.state import Busy
 
 trip = test_transitions.trip
@@ -126,13 +127,19 @@ def test_a_draft_is_given_when_another_render_keeps_vet_from_drawing(
     assert drafted["vet"]["places"]
 
 
-def test_a_draft_leaves_out_the_edit_that_build_prints(two_shots):
+def test_a_draft_leaves_out_the_edit_that_build_prints(two_shots, monkeypatch):
     of_the_edit = {"shots", "effects", "insets", "mix", "sounds"}
     of_the_song = {"song_start", "song_delay"}
 
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    set_brief(two_shots, {"mood": "calm"})
+    monkeypatch.delenv("PMAG_ACTOR")
+
+    built = pmag("build", CliRunner().invoke(app, ["build"]).stdout, "--dry-run")
     drafted = pmag("draft")["review"]
     packed = pmag("review-pack")
 
+    assert built["brief_waiting"] == drafted["brief_waiting"] == ["mood"]
     assert of_the_edit | of_the_song <= set(packed)
     assert set(drafted) == set(packed) - of_the_edit - of_the_song
     assert not {f"review.{name}" for name in of_the_edit} & set(cli.DRAFT_LISTS)

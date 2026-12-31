@@ -434,7 +434,7 @@ def _brief_line(found: Brief) -> str:
     if found == Brief():
         return "Brief: none yet. Fix: ask Claude, or /brief set --help"
     parts = [
-        f"{name}: {value}"
+        f"{name}: {' '.join(value.split())}"
         for name, value in (
             ("occasion", found.occasion),
             ("audience", found.audience),

@@ -137,6 +137,7 @@ Then read the plan as a stranger with a thumb over the screen: what stops me in 
 
 - Run only `pmag highlights`, `pmag frames`, `pmag sound-timeline <clip>`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`, `pmag effect-choice list` and
   `pmag plan save`. Read only the pictures they name and `craft.md`.
+- When the brief has `guiding_light`, say for each shot that stays long enough to look around in what the eye should go to first. Light can't save a shot that is burnt out or has a reflection on the glass, so take another where you can. When it has `colours`, prefer shots that carry them.
 - Keep to the brief: its length, its people, what they said about sound, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, its goal, the film in one sentence, any part of the agreed story that no clip shows, its form with the number of pictures, and the two or three moments you care most about. If the song has
