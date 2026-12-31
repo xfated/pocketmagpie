@@ -42,6 +42,7 @@ from pocketmagpie.comments import (
     finish_comment,
     keep_comment,
 )
+from pocketmagpie.machines import cancel_render
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import owner_notes, set_note
 from pocketmagpie.picks import mark_dont_use, pick_rows, tick
@@ -1406,6 +1407,7 @@ def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
     asked.release()
     asked.holding = False
     shape = sheet(page).get_by_role("combobox", name="Shape")
+    expect(shape.locator("option")).to_have_count(7)
     expect(shape.locator("optgroup[label='More shapes'] option")).to_have_count(4)
     expect(sheet(page)).to_contain_text("black at the sides")
     expect(player).to_have_js_property("kept", True)
@@ -1419,7 +1421,7 @@ def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
     expect(sheet(page)).to_be_hidden()
     expect(page.locator("#message")).to_contain_text("Saved in 9:16, with black bars.")
     copy = films.filter(has_text="9:16, black bars")
-    expect(copy).to_contain_text("TikTok, Reels, Shorts")
+    expect(copy).to_contain_text("For TikTok, Reels and Shorts")
     films.filter(has_text="Landscape 3:2").get_by_role("button").click()
     expect(shape).to_be_visible()
     expect(shape.locator("option[value=reels_vertical]")).to_have_count(0)
@@ -1471,7 +1473,21 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
         with pytest.raises(UserError, match="was cancelled"):
             running.result(10)
 
-    saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "180x120", 5)
+    saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "3240x2160", 5)
+    film = page.locator("#finished li").get_by_role("button")
+    save = button(sheet(page), "Save this shape")
+    started.clear()
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render, trip, final=False)
+        assert started.wait(10)
+        film.click()
+        expect(save).to_be_disabled()
+        options = sheet(page).locator("option")
+        expect(options.filter(has_text="3840 × 2160")).to_have_count(1)
+        button(sheet(page), "Close").click()
+        cancel_render(trip.artifacts / "stamps")
+        with pytest.raises(UserError, match="was cancelled"):
+            running.result(10)
     padding = threading.Event()
 
     def pad(*_):
@@ -1479,11 +1495,15 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
         tools._run("sleep", ["/bin/sleep", "60"], 120)
 
     monkeypatch.setattr("pocketmagpie.black_bars._pad", pad)
-    film = page.locator("#finished li").get_by_role("button")
-    save = button(sheet(page), "Save this shape")
+    sent = Held(page, "**/api/black-bars", answered=False)
+    sent.holding = True
     film.click()
     save.click()
     expect(page.locator("#finished")).to_contain_text("Your video is being made")
+    expect(button(page.locator("#finished"), "Stop")).to_be_disabled()
+    wait_for_in(page, lambda: sent.routes)
+    sent.release()
+    sent.holding = False
     assert padding.wait(10)
     film.click()
     expect(save).to_be_disabled()
@@ -1497,10 +1517,7 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
 
     monkeypatch.setattr(server, "save_with_bars", full)
     film.click()
-    with page.expect_response("**/api/status"):
-        save.click()
-    expect(page.locator("#message")).to_have_text("The disk is full.")
-    page.wait_for_timeout(500)
+    save.click()
     expect(page.locator("#message")).to_have_text("The disk is full.")
 
 

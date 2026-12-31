@@ -13,10 +13,12 @@
 
 #sheet .finished-video, #sheet .example { justify-self: center; max-width: 100%; max-height: var(--tall, 58vh); border-radius: 20px; background: var(--ink); }
 #sheet .example { width: 100%; }
-#sheet .more:has(.shapes > *) { --tall: 32vh; }
+@media (min-height: 700px) {
+  #sheet .more:has(.shapes > *) { --tall: min(58vh, 100vh - 480px); }
+}
 #sheet .shapes:empty { display: none; }
 #sheet .shapes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
-#sheet .shapes select { flex: 0 1 420px; min-width: 0; min-height: 46px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--card); }
+#sheet .shapes select { flex: 0 1 420px; min-width: 0; min-height: 46px; padding: 0 10px; font-size: min(1em, 4.4vw); border: 0; border-radius: 18px; background: var(--card); }
 
 #style .lead { max-width: 36em; margin-top: 8px; font-size: clamp(20px, 2.4vw, 24px); line-height: 1.4; overflow-wrap: anywhere; }
 #style .guesses:empty { display: none; }

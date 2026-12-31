@@ -1,4 +1,4 @@
-import { $, ask, button, change, draw, el, icon, longDate, madeVideo, picture, post, posterOf, refreshNow, say, shapeName, whileBusy } from "./common.js";
+import { $, answerOf, ask, button, change, draw, el, icon, inShownPlace, longDate, madeVideo, picture, posterOf, refreshNow, say, shapeName, whileBusy } from "./common.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 import { lastFinalId, wasStopped } from "./watch-head.js";
 
@@ -34,14 +34,15 @@ export async function refresh() {
 
 function drawShelf() {
   const making = saving || finalUnderWay;
-  draw($("finished"), { films, making, trouble }, () => [
+  const canStop = finalUnderWay;
+  draw($("finished"), { films, making, canStop, trouble }, () => [
     el(
       "div",
       {},
       el("h1", {}, "Every video you’ve finished"),
       el("p", { className: "soft" }, "A new one never replaces an old one."),
     ),
-    making && beingMade(),
+    making && beingMade(canStop),
     trouble && el("p", { className: "warning" }, trouble),
     films.length ? el("ul", { className: "shelf" }, ...films.map(shelved)) : !making && !trouble && nothingYet(),
   ]);
@@ -77,8 +78,7 @@ function described(format) {
   const plain = format.replace(WITH_BARS, "");
   const shape = shapeName(plain);
   if (plain === format) return { shape, fits: FITS[shape] };
-  const purpose = SHAPE_WORDS[plain]?.split(" ").slice(1).join(" ");
-  return { shape: `${ratioWords(plain)}, black bars`, fits: purpose ?? FITS[shape] };
+  return { shape: `${ratioWords(plain)}, black bars`, fits: SHAPE_WORDS[plain]?.[2] ?? FITS[shape] };
 }
 
 const shelved = (film) =>
@@ -127,24 +127,29 @@ function play(film) {
 }
 
 const SHAPE_WORDS = {
-  landscape_4k: "16:9 YouTube, TV",
-  landscape_1080: "16:9 YouTube, TV",
-  landscape_3x2: "3:2 camera photos",
-  landscape_4x3: "4:3 iPhone photos, retro look",
-  square: "1:1 square",
-  reels_vertical: "9:16 TikTok, Reels, Shorts",
-  feed_portrait: "4:5 Instagram posts",
-  portrait_3x4: "3:4 iPhone photos",
-  portrait_2x3: "2:3 camera photos, Pinterest",
+  landscape_4k: ["16:9", "YouTube, TV", "For YouTube or a TV"],
+  landscape_1080: ["16:9", "YouTube, TV", "For YouTube or a TV"],
+  landscape_3x2: ["3:2", "camera photos", "For posting with camera photos"],
+  landscape_4x3: ["4:3", "iPhone photos, retro look", "For posting with iPhone photos"],
+  square: ["1:1", "square", "For a square post"],
+  reels_vertical: ["9:16", "TikTok, Reels, Shorts", "For TikTok, Reels and Shorts"],
+  feed_portrait: ["4:5", "Instagram posts", "For Instagram posts"],
+  portrait_3x4: ["3:4", "iPhone photos", "For posting with upright iPhone photos"],
+  portrait_2x3: ["2:3", "camera photos, Pinterest", "For Pinterest or with camera photos"],
 };
 
-const ratioWords = (format) => SHAPE_WORDS[format]?.split(" ")[0] ?? shapeName(format);
-const wordsFor = ({ format }) => SHAPE_WORDS[format] ?? shapeName(format);
+const ratioWords = (format) => SHAPE_WORDS[format]?.[0] ?? shapeName(format);
+const wordsFor = ({ format }) => SHAPE_WORDS[format]?.slice(0, 2).join(" ") ?? shapeName(format);
 const pixels = ({ width, height }) => `${width} × ${height}`;
 
 function onePerSize(shapes) {
   const taken = new Set(shapes.filter(({ file }) => file).map(pixels));
-  return shapes.filter((shape) => !taken.has(pixels(shape)) && taken.add(pixels(shape)));
+  return shapes.filter((shape) => {
+    const size = pixels(shape);
+    if (taken.has(size)) return false;
+    taken.add(size);
+    return true;
+  });
 }
 
 async function offerShapes(place, film) {
@@ -197,14 +202,16 @@ async function saveWithBars(name, format) {
   saving = true;
   drawShelf();
   const earlier = await lastFinalId();
-  const saved = await post("/api/black-bars", { name, format });
-  saving = false;
-  if (saved) say(`Saved in ${ratioWords(format)}, with black bars. It’s here with your finished videos.`);
+  const { result, error } = await answerOf("/api/black-bars", inShownPlace({ name, format }));
+  saving = finalUnderWay = renderUnderWay = false;
+  drawShelf();
+  if (result) say(`Saved in ${ratioWords(format)}, with black bars. It’s here with your finished videos.`);
   else if (await wasStopped(earlier)) say("Stopped. Nothing was saved.");
+  else say(error, true);
   refreshNow();
 }
 
-function beingMade() {
+function beingMade(canStop) {
   const stop = ({ target }) => whileBusy([target], () => change("/api/stop"));
   return el(
     "section",
@@ -215,7 +222,7 @@ function beingMade() {
       el("h3", {}, "Your video is being made"),
       el("p", {}, "It can take a few minutes. It shows up here when it’s ready."),
     ),
-    button("plain", "Stop", stop, { id: "finished-stop" }),
+    button("plain", "Stop", stop, { id: "finished-stop", disabled: !canStop }),
   );
 }
 
