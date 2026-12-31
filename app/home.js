@@ -1,6 +1,7 @@
 import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
 import { changesWaiting, readScenes } from "./changes.js";
 import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
+import { CLAUDE_WRITES, SEEN_BEFORE_MADE, storiesOffered, storyToPick, storyWaits } from "./questions.js";
 import { wantExample } from "./effect-examples.js";
 import { listedEffects } from "./effect-sheet.js";
 import { openSheet } from "./sheet.js";
@@ -85,7 +86,7 @@ function happening(status, pitches, videos) {
       buttons: clips.total ? [toClips, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
     };
   }
-  if (talkIsWorking() || status.claude) {
+  if ((talkIsWorking() || status.claude) && !storyToPick()) {
     const words = talkIsWorking() ? lastWords() : null;
     return {
       title: "Claude is working",
@@ -120,7 +121,25 @@ function happening(status, pitches, videos) {
   );
 }
 
+function storyStep(waits) {
+  const one = storiesOffered() === 1;
+  const instead = one ? "use Claude’s story" : "pick one of the stories";
+  const [title, text, label = "See your story"] = {
+    pick: [
+      `Claude has ${one ? "a story" : "stories"} for you`,
+      `${one ? "Use it" : "Pick the one you like"}, or say what you would change.`,
+      one ? "See your story" : "Pick your story",
+    ],
+    claude: [CLAUDE_WRITES, SEEN_BEFORE_MADE],
+    retry: ["Claude hasn’t read your words yet", `They are saved. Tell Claude again, or ${instead}.`],
+    chat: ["Claude answered in the chat", `Read what Claude said, or ${instead}.`],
+  }[waits];
+  return { title, text, buttons: [[label, toYourIdea]] };
+}
+
 function nextStep(pitches, videos) {
+  const waits = storyWaits();
+  if (waits) return storyStep(waits);
   const newest = videos[0];
   if (newest?.final && !changesWaiting(scenes)) {
     return {

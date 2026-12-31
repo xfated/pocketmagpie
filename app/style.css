@@ -142,8 +142,9 @@ progress::-webkit-progress-value { background: var(--pop); }
   #tabs a { flex: 1 0 auto; min-width: 44px; padding: 0 4px; font-size: 14px; }
   #open-talk { margin-left: auto; }
   kbd { display: none; }
-  .changes { padding: 10px 10px 10px 16px; border-radius: 22px; }
+  .changes { column-gap: 8px; padding: 10px 10px 10px 16px; border-radius: 22px; }
   .changes .go { padding: 0 16px; }
+  .changes .plain.story-first { padding: 0 16px; min-height: 50px; }
   #notices { gap: 6px; margin-bottom: 8px; }
   .told { font-size: 15px; padding: 6px 6px 6px 16px; }
   .told p { flex-basis: 150px; }

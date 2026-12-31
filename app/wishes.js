@@ -1,8 +1,9 @@
 import { openAdd } from "./add.js";
 import { makingByHand, problemByHand } from "./by-hand.js";
-import { changesWaiting, makeDraft, readScenes, whoIsFirst } from "./changes.js";
+import { changesWaiting, isOnlyByHand, makeDraft, readScenes, whoIsFirst } from "./changes.js";
 import { colourPart } from "./colour-choices.js";
-import { $, answerOf, ask, button, draw, el, inShownPlace, keepTyping, named, refreshNow } from "./common.js";
+import { $, answerOf, ask, button, draw, el, inShownPlace, keepTyping, named, refreshNow, sayUnder } from "./common.js";
+import { storyPart } from "./story.js";
 import { STARTING_IDEAS, hasWordsToBringBack, wishAfterBringingBack, wishAfterTapping } from "./starting-ideas.js";
 import { talkIsWorking } from "./talk.js";
 
@@ -31,6 +32,7 @@ const LONGEST_LENGTH_THAT_FITS = 20;
 const PARTS = [
   [["mood"], "What should it feel like?", wordsPart],
   [["director"], "Choose your director", directorPart],
+  [["story"], "Your story", storyPart],
   [["song", "inspo"], "Song and inspo", materialPart],
   [["length"], "Length", lengthPart],
   [["colours"], "Colours", colourPart],
@@ -46,6 +48,9 @@ let saving = Promise.resolve();
 let asked = 0;
 let staleUpTo = 0;
 let view = null;
+let arriving = true;
+
+window.addEventListener("hashchange", () => (arriving = true));
 
 export async function refresh() {
   const mine = ++asked;
@@ -62,6 +67,10 @@ export async function refresh() {
     view = build();
     show();
     view.words.save();
+  }
+  if (arriving) {
+    arriving = false;
+    for (const part of view.parts) part.arrive?.(saved);
   }
   return true;
 }
@@ -233,6 +242,7 @@ function directorPart({ save, title }) {
     control: fieldset,
     noteAfter: intro,
     node: fieldset,
+    quiet: ({ story, has_cut }, storyUnderway) => !has_cut && Boolean(story?.id || story?.agreed || storyUnderway),
     show({ director }) {
       for (const card of cards) card.control.checked = card.control.value === director;
     },
@@ -310,7 +320,7 @@ function build() {
     "",
     async (event) => {
       view.making = true;
-      await makeDraft(event, { ticksSaved: everythingSaved, redraw: show });
+      await makeDraft(event, { ticksSaved: everythingSaved, redraw: show, onlyByHand: view.onlyByHand });
       view.making = false;
       show();
       if (document.activeElement === document.body) make.focus({ preventScroll: true });
@@ -336,13 +346,6 @@ function describe(control, ...elements) {
   else control.removeAttribute("aria-describedby");
 }
 
-function sayUnder(place, words) {
-  const appears = place.hidden && Boolean(words);
-  place.hidden = !words;
-  if (place.textContent !== words) place.textContent = words;
-  return appears;
-}
-
 function announceNew(waiting) {
   const { announce, noted } = view;
   const fresh = noted ? waiting.filter(([title]) => !noted.includes(title)) : [];
@@ -360,11 +363,17 @@ function show() {
     shown.has_cut && !shown.waiting.length && !pending.size && !words.unsaved(saved.mood) && !changesWaiting(scenes);
   const label = shown.has_cut ? `Make draft ${shown.next_draft}` : "Make my video";
 
+  const held = nothingNew ? "" : (parts.map((part) => part.whyStoryHolds?.(shown)).find(Boolean) ?? "");
   make.hidden = nothingNew;
   make.textContent = label;
-  if (!view.making) make.disabled = working || !shown.clips;
+  const onlyByHand = isOnlyByHand(held);
+  view.onlyByHand = onlyByHand;
+  if (!view.making) make.disabled = working || !shown.clips || Boolean(held && !onlyByHand);
   watch.hidden = !nothingNew;
-  ideas.hidden = shown.has_cut;
+  const choosingStory = parts.some((part) => part.choosing?.(shown));
+  ideas.hidden = shown.has_cut || Boolean(shown.story && (shown.story.id || held || working || choosingStory));
+  const pressable = nothingNew || working || !shown.clips || held ? "" : label;
+  for (const part of parts) part.canPress?.(pressable);
   if (!refused.has(blockedField)) blockedField = "";
   const blocker = parts.find(({ fields }) => fields.includes(blockedField));
   const byHand = makingByHand() || problemByHand();
@@ -372,20 +381,27 @@ function show() {
   beside.textContent = blocker
     ? `No draft yet. See what it says under “${blocker.title}”.`
     : byHand ||
-      (working
-        ? "Claude is working. You can still change things here."
-        : shown.clips || nothingNew
-          ? whoIsFirst(scenes)
-          : "Your clips are still getting ready.");
+      (onlyByHand && !working
+        ? whoIsFirst(scenes, 0, held)
+        : held ||
+          (working
+            ? "Claude is working. You can still change things here."
+            : shown.clips || nothingNew
+              ? whoIsFirst(scenes)
+              : "Your clips are still getting ready."));
 
   const missing = shown.has_cut ? "Not in your draft yet." : "Claude doesn’t have this yet.";
-  const next = working ? "Claude picks it up at its next step." : `Press ${label} to bring it in.`;
+  const toPress = held ? "" : `Press ${label} to bring it in.`;
+  const next = working ? "Claude picks it up at its next step." : toPress;
   let first = true;
   const waiting = [];
+  const storyUnderway = parts.some((part) => part.underway?.(shown));
+  const storySaysWhen = parts.some((part) => part.saysWhenToPress?.(shown));
   sections.forEach(({ note, refusal }, at) => {
-    const { fields, title, control, describedBy } = parts[at];
-    const waits = fields.some((field) => shown.waiting.includes(field));
-    sayUnder(note, waits ? (first ? `${missing} ${next}` : missing) : "");
+    const { fields, title, control, describedBy, quiet } = parts[at];
+    const waits = !quiet?.(shown, storyUnderway) && fields.some((field) => shown.waiting.includes(field));
+    const alone = !first || (storySaysWhen && fields.includes("director"));
+    sayUnder(note, waits ? (alone ? missing : `${missing} ${next}`.trim()) : "");
     note.classList.toggle("first", waits && first);
     note.classList.toggle("soft", waits && !first);
     if (waits) {

@@ -662,6 +662,7 @@ class Brief(State):
     follow: Follow | None = None
     director: Director = Director.story_first
     story: str = ""
+    goal: str = Field(default="", exclude_if=lambda words: not words)
     paths: int = Field(default=0, ge=0, le=MOST_PATHS)
     one_pass: bool = False
     colours: ColourChoice = Field(

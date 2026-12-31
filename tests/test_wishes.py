@@ -19,11 +19,11 @@ def folder(tmp_path, monkeypatch):
 
 def test_light_nobody_chose_shows_as_on_only_before_the_first_cut(folder):
     before = shown_wishes(folder)
-    assert (before.guiding_light, before.has_cut, before.begun) == (True, False, False)
+    assert (before.guiding_light, before.has_cut) == (True, False)
     assert (before.next_draft, before.song, before.inspo) == (1, None, None)
     add_cut(folder, 1)
     after = shown_wishes(folder)
-    assert (after.guiding_light, after.has_cut, after.begun) == (False, True, True)
+    assert (after.guiding_light, after.has_cut) == (False, True)
     set_brief(folder, {"guiding_light": True})
     assert shown_wishes(folder).guiding_light
     assert shown_wishes(folder).waiting == ["guiding_light"]

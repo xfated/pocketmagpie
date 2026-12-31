@@ -11,11 +11,11 @@ import urllib.error
 import pytest
 from helpers import fails, ffmpeg, make_trip, pmag, prepare_two_shots
 
-from pocketmagpie import cli, effect_examples, question_media
+from pocketmagpie import cli, effect_examples, notes, question_media
 from pocketmagpie import questions as asked
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.render import partial_drafts
-from pocketmagpie.state import FolderSettings, is_locked, open_folder
+from pocketmagpie.state import Director, FolderSettings, is_locked, open_folder
 from pocketmagpie.tools import run_tool
 
 SMALL = {"proxy": {"long_edge": 192}, "draft": {"long_edge": 192}}
@@ -390,3 +390,133 @@ def test_only_claude_says_that_it_waits(folder, monkeypatch, who, held):
     asked.wait_for(folder, 1, 20, os.getppid())
     later.join()
     assert seen == [held]
+
+
+ROAD = {"label": "The long way home", "detail": "Two friends lose the road."}
+SEA = {"label": "Who finds the sea?", "detail": "A child runs ahead of everyone."}
+ROAD_PARAGRAPH = "The long way home. Two friends lose the road."
+SEA_PARAGRAPH = "Who finds the sea? A child runs ahead of everyone."
+
+
+def movie_director():
+    pmag("brief", "set", "--director", "movie")
+
+
+def offer(*stories, **more):
+    return ask({"story": True, "options": list(stories)} | more)
+
+
+def agreed(folder):
+    return notes.brief(folder).story
+
+
+def test_stories_are_one_to_three_and_only_words(folder):
+    question = json.dumps({"story": True, "options": [ROAD]})
+    assert "Movie director" in fails("ask", question)
+    movie_director()
+    for wrong in (
+        {"options": []},
+        {"options": [ROAD, SEA, ROAD, SEA]},
+        {"options": [{"label": "No story"}]},
+        {"options": [ROAD], "show": [{"clip": "c001"}]},
+        {"options": [ROAD | {"show": [{"clip": "c001"}]}]},
+        {"options": [ROAD], "several": True},
+        {"options": [ROAD], "format": "landscape_1080"},
+        {"options": [ROAD], "edit": WHOLE_EDIT},
+        {"options": [{"label": "Long", "detail": "a" * 1995}]},
+        {"options": [ROAD | {"label": "/home/someone/a"}]},
+        {"options": [ROAD | {"detail": "See https://example.com"}]},
+        {"options": [{"label": "Lat", "detail": "47.1234 is cold."}]},
+    ):
+        assert "Fix:" in fails("ask", json.dumps({"story": True} | wrong))
+    assert not asked.questions(folder)
+    long = {"label": "Long", "detail": "a" * 1994}
+    assert offer(long)["ask"] == "Is this your story?"
+    most = offer(ROAD, SEA, long)
+    assert (most["ask"], most["story"]) == ("Pick your story", True)
+
+
+def test_another_question_keeps_its_rules_and_stays_open_beside_stories(folder):
+    long = ROAD | {"detail": "a" * 201}
+    assert "200" in fails("ask", json.dumps({"ask": "Which?", "options": [long, SEA]}))
+    assert "no choice" in fails("ask", json.dumps({"ask": "This?", "options": [SEA]}))
+    assert "story" not in open_question()
+    assert "story" not in (folder.artifacts / "questions.json").read_text()
+    movie_director()
+    offer(ROAD)
+    assert asked.question(folder, 1).state == "open"
+
+
+def test_a_picked_story_is_agreed_and_words_agree_on_nothing(folder):
+    movie_director()
+    offer(ROAD, SEA)
+    pmag("questions", "answer", 1, "--pick", 2)
+    assert agreed(folder) == SEA_PARAGRAPH
+    picked = pmag("questions", "answer", 1, "--pick", 1)["answer"]["picked"]
+    assert picked == [{"number": 1} | ROAD]
+    assert agreed(folder) == ROAD_PARAGRAPH
+    wish = "More about the food. ".ljust(2000, "a")
+    assert "2,000" in fails("questions", "answer", 1, "--words", wish + "a")
+    assert agreed(folder) == ROAD_PARAGRAPH
+    found = pmag("questions", "answer", 1, "--pick", 1, "--words", wish)
+    assert found["answer"]["words"] == wish
+    assert agreed(folder) == ""
+
+
+def test_a_newer_offer_replaces_the_stories_and_the_yes(folder):
+    movie_director()
+    offer(ROAD)
+    offer(SEA)
+    assert asked.question(folder, 1).state == "withdrawn"
+    changed_meanwhile = "The stories have changed meanwhile."
+    assert changed_meanwhile in fails("questions", "answer", 1, "--pick", 1)
+    pmag("questions", "answer", 2, "--pick", 1)
+    offer(ROAD)
+    assert agreed(folder) == ""
+    assert changed_meanwhile in fails("questions", "answer", 2, "--pick", 1)
+    pmag("questions", "answer", 3, "--pick", 1)
+    failing = asked.QuestionDraft(story=True, options=[SEA])
+    with pytest.raises(OSError):
+        asked.add_question(
+            folder, failing, asked.QuestionMedia(), folder.artifacts / "gone"
+        )
+    assert agreed(folder) == ROAD_PARAGRAPH
+
+
+def test_claude_reads_their_answer_before_it_offers_or_saves(folder, monkeypatch):
+    movie_director()
+    offer(ROAD, SEA)
+    asked.answer_question(folder, 1, [], "about the food")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    for command in (
+        ("ask", json.dumps({"story": True, "options": [SEA]})),
+        ("questions", "answer", 1, "--pick", 1),
+        ("brief", "set", "--story", ROAD_PARAGRAPH),
+        ("brief", "set", "--director", "ad"),
+    ):
+        assert "The user has answered." in fails(*command)
+    pmag("brief", "set", "--mood", "warm")
+    pmag("questions")
+    pmag("questions", "answer", 1, "--pick", 1)
+    assert agreed(folder) == ROAD_PARAGRAPH
+    monkeypatch.delenv("PMAG_ACTOR")
+    pmag("questions", "answer", 1, "--pick", 1)
+    assert asked.question(folder, 1).read
+    pmag("questions", "answer", 1, "--pick", 2)
+    assert not asked.question(folder, 1).read
+    shown_to_claude = asked.questions(folder)
+    pmag("questions", "answer", 1, "--pick", 1)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    asked.mark_read(folder, shown_to_claude)
+    assert not asked.question(folder, 1).read
+
+
+def test_the_stories_wait_while_another_director_is_on_the_page(folder, monkeypatch):
+    movie_director()
+    offer(ROAD)
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    notes.set_brief(folder, {"director": Director.ad})
+    assert "Movie director" in fails("questions", "answer", 1, "--pick", 1)
+    notes.set_brief(folder, {"director": Director.movie})
+    pmag("questions", "answer", 1, "--pick", 1)
+    assert agreed(folder) == ROAD_PARAGRAPH

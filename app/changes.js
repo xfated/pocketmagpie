@@ -1,5 +1,6 @@
 import { countByHand, drawingByHand, makeByHand, makingByHand, noteTheEdit, problemByHand } from "./by-hand.js";
 import { answerOf, button, capitalised, change, count, draw, el, refreshNow, say, whileBusy } from "./common.js";
+import { pickFirst, storyToPick, storyWaits } from "./questions.js";
 import {
   askClaude,
   newestAnswerAt,
@@ -47,16 +48,20 @@ function hasUnreadAnswer({ next_draft }) {
   return next_draft === number + 1 && newestAnswerAt() !== answeredBefore && !talkIsOpen();
 }
 
-export function makeDraft({ target }, { ticksSaved, redraw } = {}) {
+export function makeDraft({ target }, { ticksSaved, redraw, onlyByHand = false } = {}) {
   return whileBusy([target], async () => {
     if ((await ticksSaved?.()) === false) return;
-    if (!countByHand()) return askForTheNextDraft(openTalk);
-    if (await makeByHandFirst(redraw)) await handOver();
+    if (!countByHand()) return onlyByHand ? refreshNow() : askForTheNextDraft(openTalk);
+    if (await makeByHandFirst(redraw, onlyByHand)) await handOver();
   });
 }
 
 const askForTheNextDraft = (onAsked) =>
-  askClaude(async () => ((await change("/api/draft/make")) ? onAsked() : openWithProblem()));
+  askClaude(async () => {
+    if (!(await change("/api/draft/make"))) return openWithProblem();
+    window.dispatchEvent(new Event("pmag:draft-asked"));
+    return onAsked();
+  });
 
 async function handOver() {
   await askForTheNextDraft(async () => {
@@ -68,15 +73,15 @@ async function handOver() {
   refreshNow();
 }
 
-async function makeByHandFirst(redraw) {
+async function makeByHandFirst(redraw, onlyByHand) {
   const before = (await readScenes()) ?? NO_SCENES;
-  if (!countByHand()) return waitingForClaude(before).some(Boolean);
+  if (!countByHand()) return !onlyByHand && waitingForClaude(before).some(Boolean);
   let claudeIsNext = false;
   window.dispatchEvent(new Event("pmag:making-by-hand"));
   const coming = makeByHand(async () => {
     const left = await readScenes();
     if (!left || left.error) return;
-    claudeIsNext = before.new_song || waitingForClaude(left).some(Boolean);
+    claudeIsNext = !onlyByHand && (before.new_song || waitingForClaude(left).some(Boolean));
     const number = left.next_draft - 1;
     const answeredBefore = newestAnswerAt();
     if (claudeIsNext) handedOver = { number, answeredBefore, next: `Claude does ${left.open_notes ? "your notes" : "the rest"} next.` };
@@ -114,18 +119,32 @@ export function changesWaiting(found, ticked = 0) {
   return capitalised([byHand, ...waitingForClaude(found, ticked)].filter(Boolean).join(", "));
 }
 
-export const whoIsFirst = (found, ticked = 0) =>
-  countByHand() && waitingForClaude(found, ticked).some(Boolean) ? "Your changes first, then Claude does the rest." : "";
+export const isOnlyByHand = (held) => Boolean(held) && countByHand() > 0;
+
+export function storyLink(look = "go") {
+  const label = storyWaits() === "pick" ? pickFirst(storyToPick()) : "See your story";
+  return el("a", { className: `${look} story-first`, href: "#wishes" }, label);
+}
+
+export const storyNotDone = (held) => (held === "claude" ? "Your story isn’t ready yet" : "Your story needs you");
+
+export function whoIsFirst(found, ticked = 0, held = "") {
+  if (!countByHand() || !waitingForClaude(found, ticked).some(Boolean)) return "";
+  if (!held) return "Your changes first, then Claude does the rest.";
+  return `Draft ${found.next_draft} gets what you changed by hand. The rest waits for your story.`;
+}
 
 export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
   const making = makingByHand();
   const words = changesWaiting(found, ticked);
   const working = talkIsWorking();
   const redraw = () => drawChanges(place, found, { ticked, ticksSaved });
-  const beside = problemByHand() || whoIsFirst(found, ticked);
-  draw(place, [words, found.next_draft, working, making, beside, handedOver], () => {
+  const held = storyWaits();
+  const onlyByHand = isOnlyByHand(held);
+  const beside = problemByHand() || whoIsFirst(found, ticked, held);
+  draw(place, [words, found.next_draft, working, making, beside, handedOver, held, storyToPick()], () => {
     if (making) return [el("div", { className: "changes" }, el("p", { id: "make-draft", role: "status", tabIndex: -1 }, making))];
-    if (handedOver?.isUnread) {
+    if (!held && handedOver?.isUnread) {
       const read = () => {
         openTalk();
         refreshNow();
@@ -133,20 +152,24 @@ export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
       const said = el("p", { role: "status" }, "Claude wrote to you.");
       return [el("div", { className: "changes" }, said, button("go", "Read it", read, { id: "read-claude" }))];
     }
-    if (handedOver) {
+    if (!held && handedOver) {
       const said = [`Draft ${handedOver.number} has your changes. `, el("small", {}, handedOver.next)];
       return [el("div", { className: "changes" }, el("p", { role: "status" }, ...said))];
     }
+    const said = held && held !== "pick" && !onlyByHand ? storyNotDone(held) : words;
+    const make = () =>
+      button("go", `Make draft ${found.next_draft}`, (event) => makeDraft(event, { ticksSaved, redraw, onlyByHand }), {
+        id: "make-draft",
+        disabled: working,
+      });
     return [
       words &&
         el(
           "div",
           { className: "changes" },
-          el("p", { role: "status" }, words, " ", beside && el("small", {}, beside)),
-          button("go", `Make draft ${found.next_draft}`, (event) => makeDraft(event, { ticksSaved, redraw }), {
-            id: "make-draft",
-            disabled: working,
-          }),
+          el("p", { role: "status" }, said, " ", beside && el("small", {}, beside)),
+          held && storyLink(onlyByHand ? "plain" : "go"),
+          (!held || onlyByHand) && make(),
         ),
     ];
   });

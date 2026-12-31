@@ -1,8 +1,9 @@
 import { ask, button, change, draw, el, post, refreshNow, say } from "./common.js";
 import { countByHand, makingByHand } from "./by-hand.js";
-import { makeDraft } from "./changes.js";
+import { makeDraft, storyLink, storyNotDone } from "./changes.js";
 import { draftTitle, openSave } from "./drafts.js";
 import { JOBS, noClips } from "./notices.js";
+import { storyToPick, storyWaits } from "./questions.js";
 import { talkIsWorking } from "./talk.js";
 
 let saving = false;
@@ -25,21 +26,30 @@ export function drawNoDraft(empty, found, ideas) {
   const working = found.clips?.working || found.jobs?.some(({ state }) => state === "running");
   const noneYet = found.clips?.total === 0 && !working && !found.ours;
   const toPick = ideas?.pitches?.some(({ state }) => state === "open") && !ideas.pitches.some(({ state }) => state === "chosen");
+  const held = storyWaits();
   empty.hidden = !none;
-  draw(empty, [none, working, toPick, talkIsWorking(), found.clips, found.ours, found.jobs], () => {
+  draw(empty, [none, working, toPick, held, storyToPick(), talkIsWorking(), found.clips, found.ours, found.jobs], () => {
     if (!none) return [];
     if (noneYet) return noClips();
     return [
       el("h2", {}, "No draft yet"),
       working && el("p", {}, "Something is being made. It shows up here when it’s ready."),
       working && progress(found),
-      !working && el("p", {}, toPick ? "Pick the idea you like best first." : "Claude can put your scenes together now."),
+      !working && el("p", {}, nextWords(held, toPick)),
+      !working && held && storyLink(),
       !working &&
+        !held &&
         (toPick
           ? el("a", { className: "go", href: "#ideas" }, "See the ideas")
           : button("go", "Make the first draft", makeDraft, { id: "watch-first", disabled: talkIsWorking() })),
     ];
   });
+}
+
+function nextWords(held, toPick) {
+  if (held === "pick") return storyToPick() === 1 ? "Claude has a story for you." : "Claude has stories for you.";
+  if (held) return `${storyNotDone(held)}.`;
+  return toPick ? "Pick the idea you like best first." : "Claude can put your scenes together now.";
 }
 
 function progress({ jobs, clips, ours }) {

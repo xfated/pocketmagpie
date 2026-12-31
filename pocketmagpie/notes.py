@@ -2,6 +2,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from pocketmagpie.proxies import clips
@@ -30,6 +31,7 @@ PAGE_ACTOR = "you-ui"
 PERMISSIONS_NOT_CHOICES = {"one_pass", "paths"}
 MATERIAL = {"song", "inspo"}
 STORY_LENGTH = 2000
+GOAL_LENGTH = 1000
 BRIEF_PEOPLE = 20
 BRIEF_NAME_LENGTH = 80
 
@@ -202,8 +204,19 @@ def _names(people: list[str]) -> list[str]:
     return list(dict.fromkeys(name for name in names if name))
 
 
+def _head_of_the_cut(folder: Folder) -> Path:
+    return folder.artifacts / "edits/head.json"
+
+
 def has_a_cut(folder: Folder) -> bool:
-    return (folder.artifacts / "edits/head.json").exists()
+    return _head_of_the_cut(folder).exists()
+
+
+def cut_changed_at(folder: Folder) -> datetime | None:
+    if not has_a_cut(folder):
+        return None
+    changed = _head_of_the_cut(folder).stat().st_mtime
+    return datetime.fromtimestamp(changed).astimezone()
 
 
 def has_a_plan_or_cut(folder: Folder) -> bool:
@@ -237,7 +250,7 @@ def _checked_brief_value(field: str, value: BriefValue) -> Any:
         if len(value) > BRIEF_PEOPLE:
             raise UserError(f"A brief has at most {BRIEF_PEOPLE} people.")
         return _names(value)
-    longest = {"story": STORY_LENGTH, "mood": MOOD_LENGTH}.get(
+    longest = {"story": STORY_LENGTH, "goal": GOAL_LENGTH, "mood": MOOD_LENGTH}.get(
         field, BRIEF_FIELD_LENGTH
     )
     noun = f"The {field.replace('_', ' ')}"
@@ -309,24 +322,45 @@ def _page_marks(
     }
 
 
+def _story_question_marks(
+    folder: Folder, saved: Brief, story: str, who: str
+) -> dict[str, Any]:
+    chosen = [field for field in saved.from_page if field != "story"]
+    if story and who == PAGE_ACTOR:
+        chosen.append("story")
+    first = not saved.story and "story" not in saved.waiting and not has_a_cut(folder)
+    waiting = saved.waiting
+    if work_has_begun(folder, saved) and not first:
+        waiting = _waiting_after(folder, saved, {"story": story})
+    return {"from_page": chosen, "waiting": waiting}
+
+
 def _stamp() -> dict[str, Any]:
     return {"actor": actor(), "at": datetime.now().astimezone()}
 
 
 def set_brief(
-    folder: Folder, changes: dict[str, BriefValue], asked: bool = False
+    folder: Folder,
+    changes: dict[str, BriefValue],
+    asked: bool = False,
+    *,
+    by_story_question: bool = False,
 ) -> Brief:
     if not changes:
         raise UserError(
             "Say what to change, such as --mood. Fix: pmag brief set --help"
         )
-    return change_brief(folder, lambda _: changes, asked)
+    return change_brief(
+        folder, lambda _: changes, asked, by_story_question=by_story_question
+    )
 
 
 def change_brief(
     folder: Folder,
     changes_to: Callable[[Brief], dict[str, BriefValue]],
     asked: bool = False,
+    *,
+    by_story_question: bool = False,
 ) -> Brief:
     with locked(folder.state / "stamps/brief.lock"):
         saved = brief(folder)
@@ -337,14 +371,18 @@ def change_brief(
         if not checked:
             return saved
         who = actor()
-        if who == "claude" and not asked:
-            _refuse_over_the_page(saved, checked)
-        marks = _page_marks(folder, saved, checked, who, asked)
-        if checked.get("reference", saved.reference) != saved.reference:
-            checked.setdefault("follow", None)
         another_director = checked.get("director", saved.director) != saved.director
         if another_director and who != PAGE_ACTOR:
             checked.setdefault("story", "")
+        if who == "claude" and not (asked or by_story_question):
+            _refuse_over_the_page(saved, checked)
+        marks = (
+            _story_question_marks(folder, saved, str(checked["story"]), who)
+            if by_story_question
+            else _page_marks(folder, saved, checked, who, asked)
+        )
+        if checked.get("reference", saved.reference) != saved.reference:
+            checked.setdefault("follow", None)
         made = saved.model_copy(update=checked | marks | _stamp())
         made.save(folder.artifacts / "brief.json")
     return made
@@ -406,6 +444,5 @@ def require_agreed_story(folder: Folder) -> None:
     if saved.director is Director.movie and not saved.story:
         raise UserError(
             "A short film or music video is planned and built only once its story is "
-            "agreed. Fix: propose stories (the movie skill's story.md), and after the "
-            "owner's yes, pmag brief set --story"
+            "agreed. Fix: offer stories with pmag ask (the movie skill's story.md)"
         )

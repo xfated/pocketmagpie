@@ -10,7 +10,6 @@ from pocketmagpie.notes import (
     has_a_cut,
     has_a_plan_or_cut,
     shown_light,
-    work_has_begun,
 )
 from pocketmagpie.pitches import pitches
 from pocketmagpie.proxies import progress
@@ -30,7 +29,6 @@ class Wishes(State):
     colours: ColourChoice
     guiding_light: bool
     waiting: list[str]
-    begun: bool
     has_cut: bool
     next_draft: int
     song: str | None
@@ -75,7 +73,6 @@ def shown_wishes(folder: Folder) -> Wishes:
         colours=saved.colours,
         guiding_light=shown_light(folder, saved),
         waiting=list(saved.waiting),
-        begun=work_has_begun(folder, saved),
         has_cut=has_a_cut(folder),
         next_draft=next_draft(folder, drafts),
         song=song and (song.title or song.kept),
