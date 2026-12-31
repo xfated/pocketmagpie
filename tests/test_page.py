@@ -1778,7 +1778,7 @@ def test_new_clips_are_added_from_clips(page, address, trip, monkeypatch):
         expect(page.locator("#scenes li")).to_have_count(1)
 
 
-PAGES = ["home", "clips", "scenes", "watch", "ideas", "finished", "style"]
+PAGES = ["home", "clips", "scenes", "watch", "ideas", "finished", "effects", "style"]
 SHOWN_BY_EACH = {
     "home": "#home a",
     "clips": "#clips li",
@@ -1786,6 +1786,7 @@ SHOWN_BY_EACH = {
     "watch": "#watch li",
     "ideas": "#ideas button",
     "finished": "#finished li",
+    "effects": "#effects .grid li",
     "style": "#style li",
 }
 OFF_THE_SIDE = """() => {
@@ -1812,12 +1813,17 @@ STOPS_THAT_TOUCH = """() => {
 }"""
 
 
+def keep_off_the_internet(page):
+    page.route("**/effect-example/**", lambda route: route.fulfill(status=502))
+
+
 def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     long_words(trip)
     workflows.new_workflow(trip.root, "W" * 40, copy=True, chat_running=False)
     workflows.switch_workflow(trip.root, "first", chat_running=False)
     workflows.rename_workflow(trip.root, "first", "M" * 40)
     page = new_page(viewport={"width": 360, "height": 740})
+    keep_off_the_internet(page)
     visit(page, address)
     for name in PAGES:
         page.goto(f"http://{address}/#{name}")
@@ -1852,6 +1858,7 @@ REACHABLE = f"""() => [...document.querySelectorAll('{CONTROLS}')]
 
 def test_every_control_is_reached_with_the_keyboard(page, address, trip):
     long_words(trip)
+    keep_off_the_internet(page)
     visit(page, address)
     for name in PAGES:
         page.goto(f"http://{address}/#{name}")

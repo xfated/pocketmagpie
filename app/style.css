@@ -147,3 +147,6 @@ progress::-webkit-progress-value { background: var(--pop); }
   .told p { flex-basis: 150px; }
   .told .plain { padding: 0 16px; }
 }
+@media (max-width: 380px) {
+  #tabs a { padding: 0 2px; }
+}
