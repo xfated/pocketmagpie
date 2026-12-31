@@ -1,4 +1,4 @@
-import { button, el, icon, shownFolder } from "./common.js";
+import { button, el, icon, shownFolder, span } from "./common.js";
 import { tagCounts } from "./scene-tags.js";
 import { showStill, stillOf } from "./still.js";
 
@@ -123,8 +123,9 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     tile.changed = el("b", { className: "new" });
     tile.star = el("b", { className: "star", title: "Good moment" }, "★");
     tile.name = el("span", {});
+    tile.times = el("small", {});
     tile.see = button("see", "", () => open(id), { id: `see-${id}` });
-    tile.see.replaceChildren(tile.picture, tile.changed, tile.star, tile.name);
+    tile.see.replaceChildren(tile.picture, tile.changed, tile.star, tile.name, tile.times);
     tile.box = el("input", { type: "checkbox", id: `in-${id}`, onchange: () => choose([sceneOf(id)], tile.box.checked) });
     tile.word = el("span", { ariaHidden: "true" }, "In video");
     tile.item = el("li", { className: "scene" }, tile.see, el("label", { className: "tick" }, tile.box, tile.word));
@@ -134,7 +135,8 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
   function updateTile(scene) {
     if (!tiles.has(scene.id)) tiles.set(scene.id, newTile(scene.id));
     const tile = tiles.get(scene.id);
-    const stamp = JSON.stringify([scene.name, scene.ticked, scene.good, scene.changed, stillOf(scene)]);
+    const times = scene.several ? span(scene.start, scene.end) : "";
+    const stamp = JSON.stringify([scene.name, times, scene.ticked, scene.good, scene.changed, stillOf(scene)]);
     if (tile.stamp === stamp) return tile.item;
     tile.stamp = stamp;
     showStill(tile.picture, scene);
@@ -144,10 +146,13 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     tile.changed.classList.toggle("gone", scene.changed === "taken_out");
     tile.star.hidden = !scene.good;
     tile.name.textContent = scene.name;
+    tile.times.textContent = times;
+    tile.times.hidden = !times;
     tile.see.title = scene.name;
-    tile.see.ariaLabel = `Look at ${scene.name}${scene.good ? ", a good moment" : ""}`;
+    const called = times ? `${scene.name}, ${times}` : scene.name;
+    tile.see.ariaLabel = `Look at ${called}${scene.good ? ", a good moment" : ""}`;
     tile.box.checked = scene.ticked;
-    tile.box.ariaLabel = `${scene.name} is in the video`;
+    tile.box.ariaLabel = `${called} is in the video`;
     tile.word.hidden = !scene.ticked;
     return tile.item;
   }

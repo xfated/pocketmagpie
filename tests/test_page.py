@@ -26,6 +26,7 @@ from pocketmagpie import (
     inbox,
     proxies,
     questions,
+    scenes,
     server,
     talk,
     techniques,
@@ -42,7 +43,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import owner_notes, set_note
-from pocketmagpie.picks import pick_rows, waiting_changes
+from pocketmagpie.picks import pick_rows, scene_rows
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import render
@@ -367,7 +368,8 @@ def test_what_claude_ticked_is_said_and_can_be_undone_or_accepted(
     expect(told).to_be_visible()
     button(page, "OK").click()
     expect(told).to_be_hidden()
-    assert (ticked(trip, "c002"), waiting_changes(trip)) == (False, 0)
+    changed = [row.changed for rows in scene_rows(trip).values() for row in rows]
+    assert (ticked(trip, "c002"), set(changed)) == (False, {None})
 
 
 def test_a_part_chosen_on_the_bar_is_saved(page, address, trip):
@@ -380,7 +382,7 @@ def test_a_part_chosen_on_the_bar_is_saved(page, address, trip):
 
     def part():
         [row] = [row for row in pick_rows(trip).values() if row.clip == "c001"]
-        return row.part
+        return row.parts and row.parts[0]
 
     page.mouse.move(bar["x"] + bar["width"] * 0.25, middle)
     page.mouse.down()
@@ -392,6 +394,72 @@ def test_a_part_chosen_on_the_bar_is_saved(page, address, trip):
     start.press("ArrowRight")
     wait_for_in(page, lambda: part()[0] > 1)
     assert part() == pytest.approx((1.25, 2.25), abs=0.05)
+
+
+def two_colours(path, colours):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    sources = [f"color={colour}:s=160x90:r={FPS}:d=6" for colour in colours]
+    inputs = [word for source in sources for word in ("-f", "lavfi", "-i", source)]
+    ffmpeg(*inputs, "-filter_complex", "concat=n=2", "-pix_fmt", "yuv420p", path)
+
+
+def test_each_scene_of_a_clip_gets_a_tile_of_its_own_once_all_are_found(
+    page, address, tmp_path, monkeypatch
+):
+    for name, colours in (("a", ("red", "blue")), ("b", ("green", "yellow"))):
+        two_colours(tmp_path / "Two" / f"{name}.mp4", colours)
+    folder = open_folder(tmp_path / "Two")
+    scan(folder)
+    proxies.make_proxies(folder)
+    measure = scenes._measure
+    may_go = {name: threading.Event() for name in ("a.mp4", "b.mp4")}
+
+    def measure_and_wait(folder, file, path):
+        may_go[file.path].wait(20)
+        measure(folder, file, path)
+
+    monkeypatch.setattr(scenes, "_measure", measure_and_wait)
+    looks = page.get_by_role("button", name=re.compile("^Look at"))
+
+    visit(page, address, "scenes")
+
+    line = page.get_by_text("Finding the scenes in your clips.")
+    expect(line).to_contain_text("0 of 2 are done.")
+    may_go["a.mp4"].set()
+    expect(line).to_contain_text("1 of 2 are done.")
+    expect(looks).to_have_count(2)
+    may_go["b.mp4"].set()
+    expect(looks).to_have_count(4)
+    expect(line).to_have_count(0)
+
+    first = checkbox(page, "a.mp4, 0:00 to 0:06 is in the video")
+    second = checkbox(page, "a.mp4, 0:06 to 0:12 is in the video")
+
+    def rows():
+        [a, _] = scene_rows(folder).values()
+        return a
+
+    second.click()
+    wait_for_in(page, lambda: rows()[1].ticked)
+    expect(second).to_be_checked()
+    expect(first).not_to_be_checked()
+    assert not rows()[0].ticked
+
+    button(page, "Look at a.mp4, 0:06 to 0:12").click()
+    scene = sheet(page)
+    player = scene.locator("video")
+    expect(scene).to_contain_text("0:06 to 0:12")
+    expect(scene.get_by_label("What is this clip?")).to_be_visible()
+    wait_for_in(page, lambda: time_of(player) >= 6)
+    player.evaluate("video => (video.currentTime = 11.7)")
+    wait_for_in(page, lambda: 6 <= time_of(player) < 8)
+    button(scene, "★ Good moment").click()
+    wait_for_in(page, lambda: rows()[1].good)
+    assert not rows()[0].good
+    scene.get_by_role("slider", name="Where the part starts").press("ArrowRight")
+    wait_for_in(page, lambda: rows()[1].parts)
+    assert rows()[1].parts == [pytest.approx((6.5, 12), abs=0.05)]
+    expect(scene).to_contain_text("Using 0:06 to 0:12. Slide")
 
 
 def videos(page):

@@ -32,6 +32,7 @@
 #scenes .on .see img { opacity: 1; outline: 4px solid var(--pop); outline-offset: -1px; }
 #scenes .see span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; padding: 0 4px; color: var(--soft); }
 #scenes .on .see span { color: var(--ink); }
+#scenes .see small { padding: 0 4px; color: var(--soft); font-size: 14px; }
 #scenes .see b { position: absolute; font-weight: 650; }
 #scenes .see .star { top: 10px; right: 10px; color: var(--card); font-size: 19px; line-height: 1; text-shadow: 0 1px 5px #000a, 0 0 2px #000a; }
 #scenes .see .new { top: 50px; left: 8px; padding: 3px 10px; border-radius: 99px; background: var(--good); color: var(--card); font-size: 14px; }

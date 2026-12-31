@@ -4,6 +4,8 @@ import { clipsAreComing, isLooking, lookingThroughFolder, noClips, notReady } fr
 import { sceneGroups } from "./scene-groups.js";
 import { sceneSheet } from "./scene-sheet.js";
 import { drawTagChips } from "./scene-tags.js";
+import { tilesOf } from "./scene-tiles.js";
+import { isPhoto } from "./still.js";
 
 const FILTERS = { all: "All", in: "In video", good: "★ Good moments" };
 
@@ -18,27 +20,30 @@ let finding = false;
 let byDay = false;
 const picked = new Set();
 const pending = new Map();
+const whole = new Set();
 let sending = Promise.resolve();
 
 export async function refresh() {
   const mine = ++asked;
   const found = await readScenes();
   if (!found) return false;
-  const unready = !found.scenes.length || found.scenes.some((scene) => !scene.proxy);
-  const newStatus = unready && (await ask("/api/status"));
+  const changing = !found.scenes.length || whole.size || found.scenes.some((clip) => !clip.proxy || !clip.split);
+  const newStatus = changing && (await ask("/api/status"));
   if (mine < applied) return true;
   applied = mine;
   if (newStatus) {
     status = newStatus;
     statusAt = mine;
+    if (!status.project.scenes.working) whole.clear();
   }
   data = found.error && !found.scenes.length && data ? { ...data, error: found.error } : found;
+  for (const clip of data.scenes) if (!clip.split) whole.add(clip.id);
   for (const [id, wanted] of pending) if (wanted.after !== null && mine > wanted.after) pending.delete(id);
   render();
   return true;
 }
 
-const scenes = () => data.scenes.map((scene) => ({ ...scene, ...pending.get(scene.id)?.shown }));
+const scenes = () => tilesOf(data.scenes, whole).map((scene) => ({ ...scene, ...pending.get(scene.id)?.shown }));
 const sceneOf = (id) => scenes().find((scene) => scene.id === id);
 const clipsComing = () => status && clipsAreComing(status);
 const clipCounts = () => status?.project.clips ?? { ready: 0, total: 0 };
@@ -51,10 +56,10 @@ const sheet = sceneSheet({ sceneOf, choose, clipsComing, clipCounts, watchForNew
 function choose(chosen, ticked, part) {
   const changing = chosen.filter((scene) => part || scene.ticked !== ticked);
   if (!changing.length) return;
-  const wanted = { shown: part ? { ticked, part } : { ticked }, after: null };
+  const wanted = { shown: { ticked, parts: part ? [part] : [] }, after: null };
   for (const scene of changing) pending.set(scene.id, wanted);
   render();
-  const what = { clips: changing.map((scene) => scene.clip), ticked, part };
+  const what = { scenes: changing.map(({ clip, start, end }) => ({ clip, start, end })), ticked, part };
   sending = sending.then(async () => {
     const done = await post("/api/picks", what);
     if (done) {
@@ -104,6 +109,7 @@ function build() {
   const tags = el("div", { className: "tag-row", role: "group", ariaLabel: "Find by tag" });
   const empty = el("div", { className: "empty" });
   const preparing = el("p", { className: "soft preparing", role: "status" });
+  const splitting = el("p", { className: "soft splitting", role: "status" });
   const title = el(
     "div",
     {},
@@ -111,8 +117,8 @@ function build() {
     el("p", { className: "soft" }, "★ marks a good moment, in your video or not."),
   );
   const tools = el("div", { className: "row filter-row" }, seg, find, foldAll);
-  $("scenes").replaceChildren(bar, problem, title, claudeChanges, tools, findRow, tags, preparing, groups.list, empty);
-  return { bar, problem, title, claudeChanges, claudeChangesText, tools, filters, find, foldAll, word, sort, findRow, tags, preparing, groups, empty };
+  $("scenes").replaceChildren(bar, problem, title, claudeChanges, tools, findRow, tags, preparing, splitting, groups.list, empty);
+  return { bar, problem, title, claudeChanges, claudeChangesText, tools, filters, find, foldAll, word, sort, findRow, tags, preparing, splitting, groups, empty };
 }
 
 function toggleFinding() {
@@ -164,7 +170,12 @@ function matches(all) {
 }
 
 function renderEmpty(all, matching) {
-  const unready = all.filter((scene) => !scene.proxy).length;
+  const unready = data.scenes.filter((clip) => !clip.proxy).length;
+  const videos = data.scenes.filter((clip) => !isPhoto(clip));
+  const done = videos.filter((clip) => clip.split).length;
+  const working = status?.project.scenes.working;
+  view.splitting.hidden = !working;
+  view.splitting.textContent = working ? `Finding the scenes in your clips. ${done} of ${videos.length} are done.` : "";
   view.preparing.hidden = !unready;
   view.preparing.textContent = clipsComing()
     ? `Still getting ${count(unready, "clip")} ready. You can tick ${unready === 1 ? "it" : "them"} now.`
