@@ -7,6 +7,7 @@ from typing import Any, NamedTuple
 from pydantic import AwareDatetime, Field, ValidationError
 
 from pocketmagpie.assemble import (
+    BY_HAND_COMMAND,
     HISTORY,
     Clip,
     Edit,
@@ -18,6 +19,8 @@ from pocketmagpie.assemble import (
     reel_starts,
 )
 from pocketmagpie.draft_layers import WHOLE_VIDEO, layer_at_part
+from pocketmagpie.edit import reel_length, starts_before_the_end
+from pocketmagpie.effects import Use
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
 from pocketmagpie.scan import library
@@ -361,6 +364,115 @@ def keep_comment(folder: Folder, number: int, keep: bool) -> Comment:
 
 
 CLIP_EDGE_SECONDS = 1e-3
+SAME_PART_SECONDS = 0.01
+
+
+class Replaced(NamedTuple):
+    before: Head
+    clips: dict[int, Clip]
+    words: set[str]
+
+    def has_shot(self, cut: Revision, number: int) -> bool:
+        if _is_same(cut, self.before):
+            return number in self.clips
+        shot = cut.clips[number - 1]
+        return any(
+            shot.file == each.file
+            and abs(shot.in_ - each.in_) <= SAME_PART_SECONDS
+            and abs(shot.out - each.out) <= SAME_PART_SECONDS
+            for each in self.clips.values()
+        )
+
+
+def _is_same(one: Head, other: Head) -> bool:
+    return (one.alternative, one.revision) == (other.alternative, other.revision)
+
+
+def replaced_by_hand(before: Revision, after: Revision) -> Replaced:
+    return Replaced(
+        before,
+        {
+            number: old
+            for number, (old, new) in enumerate(
+                zip(before.clips, after.clips, strict=True), 1
+            )
+            if (old.file, old.in_) != (new.file, new.in_)
+        },
+        _words_in(before.effects) - _words_in(after.effects),
+    )
+
+
+def _words_in(uses: list[Use]) -> set[str]:
+    return {use.settings["words"] for use in uses if use.effect == "text"}
+
+
+def close_replaced(folder: Folder, replaced: Replaced) -> None:
+    for comment in comments(folder):
+        if comment.is_open and _is_only_about(folder, comment, replaced):
+            finish_comment(folder, comment.id, "You changed this yourself.")
+
+
+def _is_only_about(folder: Folder, comment: Comment, replaced: Replaced) -> bool:
+    try:
+        cut = load_revision(folder, comment)
+    except UserError:
+        return False
+    if comment.part is None:
+        end = comment.start if comment.end is None else comment.end
+        return comment.x is None and any(
+            replaced.has_shot(cut, number)
+            for number, (clip, start) in enumerate(reel_starts(cut.clips), 1)
+            if abs(comment.start - start) <= SAME_PART_SECONDS
+            and abs(end - start - clip.length) <= SAME_PART_SECONDS
+        )
+    name, _, number = comment.part.partition("/")
+    if name == "clips" and number.isdecimal():
+        return replaced.has_shot(cut, int(number))
+    return bool(replaced.words & _words_in(_effects_about(folder, cut, comment)))
+
+
+def _effects_about(folder: Folder, cut: Revision, comment: Comment) -> list[Use]:
+    fps, total = presets(folder).defaults.fps, reel_length(cut)
+    printed = [
+        use for use in cut.effects if starts_before_the_end(use.from_, total, fps)
+    ]
+    if comment.part:
+        name, _, number = comment.part.partition("/")
+        return printed[int(number) - 1 : int(number)] if name == "effects" else []
+    end = comment.start if comment.end is None else comment.end
+    return [use for use in printed if use.from_ <= end and comment.start < use.to]
+
+
+def _was_changed_by_hand(folder: Folder, cut: Revision, comment: Comment) -> bool:
+    if comment.part == WHOLE_VIDEO:
+        return False
+    end = comment.start if comment.end is None else comment.end
+    name, *number = (comment.part or "").split("/")
+    shots = [clip.slot for clip, _ in _clips_under(cut.clips, comment.start, end)]
+    if name:
+        shots = [int(number[0])] if name == "clips" else []
+    words = _words_in(_effects_about(folder, cut, comment))
+    return any(
+        replaced.words & words or any(replaced.has_shot(cut, shot) for shot in shots)
+        for replaced in _replaced_since(folder, comment)
+    )
+
+
+def _replaced_since(folder: Folder, noted: Head) -> Iterator[Replaced]:
+    history = Edit.load_lines(folder.artifacts / HISTORY)
+    if not any(line.command == BY_HAND_COMMAND for line in history):
+        return
+    after = load_revision(folder)
+    while (
+        after.alternative == noted.alternative
+        and after.revision > noted.revision
+        and after.parent is not None
+    ):
+        parent = Head(alternative=after.alternative, revision=after.parent)
+        before = load_revision(folder, parent)
+        if after.command == BY_HAND_COMMAND:
+            yield replaced_by_hand(before, after)
+        after = before
 
 
 def _clip_ids(folder: Folder) -> dict[str, str | None]:
@@ -385,11 +497,11 @@ def _clips_under(
 
 
 def describe(folder: Folder, comment: Comment) -> dict[str, Any]:
-    head = Head(alternative=comment.alternative, revision=comment.revision)
     try:
-        clips = load_revision(folder, head).clips
+        cut = load_revision(folder, comment)
     except UserError:
-        clips = []
+        cut = None
+    clips = cut.clips if cut else []
     ids = _clip_ids(folder)
     end = comment.start if comment.end is None else comment.end
     under = (
@@ -412,4 +524,6 @@ def describe(folder: Folder, comment: Comment) -> dict[str, Any]:
     }
     if comment.sort:
         shown["sort"]["tastes"] = live_tastes(comment.sort.tastes)
+    if comment.is_open and cut and _was_changed_by_hand(folder, cut, comment):
+        shown["changed_by_hand"] = True
     return shown

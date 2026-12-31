@@ -17,7 +17,7 @@ from test_talk import claude, until
 
 from pocketmagpie import cards, reference, server
 from pocketmagpie import scenes as scenes_of_clips
-from pocketmagpie.assemble import Clip, Head, Revision
+from pocketmagpie.assemble import BY_HAND_REASON, Clip, Head, Revision
 from pocketmagpie.comments import add_comment, comments, finish_comment
 from pocketmagpie.machines import Job, NeedsApproval, approvals, check_approval
 from pocketmagpie.moments import add_moment
@@ -342,8 +342,8 @@ def test_drafts_are_numbered_by_cut_and_say_what_changed(folder, monkeypatch):
     numbers = cards.draft_numbers(folder, [draft(4, 3), draft(1, 1), draft(1, 2)])
     assert numbers == {("a", 1): 1, ("a", 4): 2}
     found = comments(folder)
-    assert cards.draft_changes(numbers, ("a", 4), found) == "Shorter now."
-    assert cards.draft_changes(numbers, ("a", 1), found) is None
+    assert cards.draft_changes(numbers, ("a", 4), found, set()) == "Shorter now."
+    assert cards.draft_changes(numbers, ("a", 1), found, set()) is None
 
 
 def test_prepare_scans_and_makes_the_playable_copies(address, empty):
@@ -553,10 +553,11 @@ POOR = (
         "song. In slow motion."
     ),
 )
+BY_HAND = (BY_HAND_REASON, "You chose this moment.")
 SOMEONES_OWN = ("The toast, quality 0.86", "The toast, quality 0.86")
 
 
-@pytest.mark.parametrize(("why", "shown"), [LIVELY, POOR, SOMEONES_OWN])
+@pytest.mark.parametrize(("why", "shown"), [LIVELY, POOR, SOMEONES_OWN, BY_HAND])
 def test_the_reason_for_a_shot_reads_as_plain_words(why, shown):
     assert cards.plain_why(why) == shown
 

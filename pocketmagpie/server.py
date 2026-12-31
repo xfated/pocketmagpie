@@ -640,6 +640,7 @@ def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
 def _numbered_drafts(folder: Folder, drafts: list[Made]) -> list[dict[str, Any]]:
     numbers = _part(lambda: cards.draft_numbers(folder, drafts))
     found = _part(lambda: comments(folder))
+    own = _part(lambda: cards.made_by_hand(folder))
     shown = []
     for video in drafts:
         head = (video.alternative, video.revision)
@@ -647,7 +648,7 @@ def _numbered_drafts(folder: Folder, drafts: list[Made]) -> list[dict[str, Any]]
         if head in numbers:
             facts["number"] = numbers[head]
         if isinstance(found, list):
-            facts["changed"] = cards.draft_changes(numbers, head, found)
+            facts["changed"] = cards.draft_changes(numbers, head, found, own)
             facts["open_notes"] = cards.open_notes(found, head)
         shown.append(facts)
     return shown

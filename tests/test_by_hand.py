@@ -1,28 +1,60 @@
 import json
+import shutil
+import threading
 
+import numpy as np
 import pytest
+import test_server
 import test_transitions
-from helpers import build_two_shots, pmag
+from helpers import build_two_shots, fails, ffmpeg, pmag
+from typer.testing import CliRunner
 
-from pocketmagpie import by_hand
+from pocketmagpie import by_hand, render, tools
+from pocketmagpie.assemble import (
+    BY_HAND_REASON,
+    load_revision,
+    used_parts,
+)
 from pocketmagpie.by_hand import changeable
+from pocketmagpie.cli import app
+from pocketmagpie.comments import add_comment, comments, describe
+from pocketmagpie.picks import pick_gaps
+from pocketmagpie.render import Rendered, rendered
+from pocketmagpie.state import UserError, activities, fingerprint, locked
+from pocketmagpie.tools import run_tool
 
 trip = test_transitions.trip
 folder = test_transitions.folder
+address = test_server.address
+post = test_server.post
+
+TITLE = {"words": "DAY ONE", "font": "DejaVu Sans", "size": 0.05, "colour": "white"}
+SMOOTHED = {"smoothing": 1, "edges": "zoom"}
+SLIDE = {"transition": "slide", "length": 0.2}
+DIP = {"transition": "dip", "length": 0.2}
+WARM = {"warmth": 0.2}
 
 
 @pytest.fixture
-def three_shots(folder, monkeypatch):
+def three_shots(folder, monkeypatch, drawn):
     build_two_shots(folder, monkeypatch)
     return folder
 
 
-def shot(clip="c001", **more):
-    return {"clip": clip, "in": 1.5} | more
+@pytest.fixture
+def drawn_at_once(monkeypatch):
+    def draw(folder, *, final):
+        return Rendered(files=[], revision=load_revision(folder).revision, warnings=[])
+
+    monkeypatch.setattr(by_hand, "render", draw)
 
 
-def build(middle, first=None, last=None, **parts):
-    shots = [first or shot(**{"in": 0}), middle, last or shot("c002", **{"in": 0.5})]
+def shot(clip="c001", start=1.5, **more):
+    return {"clip": clip, "in": start} | more
+
+
+def build(middle=None, first=None, last=None, **parts):
+    shots = [first or shot(start=0), middle or shot(), last or shot("c002", 0.5)]
     placed = [each | {"until": n * 0.5} for n, each in enumerate(shots, 1)]
     return pmag("build", json.dumps({"clips": placed} | parts))
 
@@ -32,24 +64,566 @@ def zoom(*values):
     return {"move": "frame", "settings": {"zoom": keys}}
 
 
-def reasons(folder):
-    return {each.part: each.reason for each in changeable(folder).shots if each.reason}
+def effect(name, start, end, **settings):
+    return {"effect": name, "from": start, "to": end, "settings": settings}
 
 
-SMOOTHED = {"smoothing": 1, "edges": "zoom"}
-SLIDE = {"transition": "slide", "length": 0.2}
-FROM_ONE_TO_THREE = [
-    (shot(), {}),
-    (
-        shot(moves=[zoom(1, 1.3)], speed=0.5, steady=SMOOTHED, soft=0.01),
-        {},
-    ),
-    (shot(then=SLIDE), {"clips/2": by_hand.FLOWS, "clips/3": by_hand.FLOWS}),
-]
+def text(start=0, end=1.5, **settings):
+    return effect("text", start, end, **TITLE | settings)
 
 
-@pytest.mark.parametrize(("middle", "expected"), FROM_ONE_TO_THREE)
-def test_which_shots_can_be_swapped(three_shots, middle, expected):
-    build(middle)
+def inset(start, end):
+    box = {"width": 0.5, "height": 0.5}
+    return {"clip": "c002", "in": 0, "box": box, "from": start, "to": end}
 
-    assert reasons(three_shots) == expected
+
+def printed():
+    return json.loads(CliRunner().invoke(app, ["build"]).stdout)
+
+
+def reasons(rows):
+    return {row.part: row.reason for row in rows if row.reason}
+
+
+def swap(part, clip, at):
+    return {"part": part, "clip": clip, "at": at}
+
+
+def reword(part, words):
+    return {"part": part, "words": words}
+
+
+def change(*changes, **options):
+    given = [word for name, value in options.items() for word in (f"--{name}", value)]
+    return pmag("by-hand", json.dumps(changes), *given)
+
+
+def refused(*changes, **options):
+    given = [word for name, value in options.items() for word in (f"--{name}", value)]
+    return fails("by-hand", json.dumps(changes), *given)
+
+
+@pytest.mark.parametrize(
+    ("shots", "expected"),
+    [
+        ({}, {}),
+        (
+            {"middle": shot(moves=[zoom(1, 1.3)], speed=0.5, steady=SMOOTHED)},
+            {},
+        ),
+        ({"last": shot("c002", 0.5, then=DIP)}, {}),
+        ({"middle": shot(then=SLIDE)}, {2: by_hand.FLOWS, 3: by_hand.FLOWS}),
+        ({"middle": shot(then=DIP)}, {2: by_hand.FLOWS, 3: by_hand.FLOWS}),
+        (
+            {"middle": shot(start=0.54)},
+            {1: by_hand.ONE_MOVEMENT, 2: by_hand.ONE_MOVEMENT},
+        ),
+        (
+            {"middle": shot(start=0, reverse=True)},
+            {1: by_hand.ONE_MOVEMENT, 2: by_hand.ONE_MOVEMENT},
+        ),
+        (
+            {"middle": shot(speed=[{"at": 0.5, "value": 1}, {"at": 1, "value": 2}])},
+            {1: by_hand.ONE_MOVEMENT, 2: by_hand.ONE_MOVEMENT},
+        ),
+        (
+            {"middle": shot(zones=[{"key": {"light": [0, 0.5]}, "grade": WARM}])},
+            {2: by_hand.WORKED_ON},
+        ),
+        (
+            {"middle": shot(steady={"hold": 1.6})},
+            {2: by_hand.WORKED_ON},
+        ),
+        (
+            {"middle": shot(soft=[{"at": 0.5, "value": 0}, {"at": 1, "value": 0.1}])},
+            {2: by_hand.WORKED_ON},
+        ),
+        ({"middle": shot(moves=[zoom(1, 1.4)])}, {2: by_hand.WORKED_ON}),
+        ({"middle": shot(moves=[{"move": "shake"}])}, {2: by_hand.WORKED_ON}),
+        (
+            {"middle": shot(moves=[{"move": "frame", "settings": {"x": 0.4}}])},
+            {2: by_hand.WORKED_ON},
+        ),
+        ({"middle": shot(freeze=True)}, {2: by_hand.PLAYS_ANOTHER_WAY}),
+        (
+            {"middle": shot(start=2, reverse=True)},
+            {2: by_hand.PLAYS_ANOTHER_WAY},
+        ),
+        (
+            {"last": shot("c002", 0.5, speed=[{"at": 1, "value": 1}])},
+            {3: by_hand.PLAYS_ANOTHER_WAY},
+        ),
+        ({"insets": [inset(0.5, 1)]}, {2: by_hand.COVERED}),
+        ({"effects": [text(0.5, 1)]}, {}),
+        ({"effects": [effect("grain", 0, 1.5)]}, {}),
+        ({"effects": [effect("magpie", 0.5, 1)]}, {}),
+        ({"effects": [effect("grain", 0.5, 1)]}, {2: by_hand.EFFECT_FOR_IT}),
+        (
+            {"effects": [text(0.5, 1, mask={"matte": "wipe"})]},
+            {2: by_hand.EFFECT_FOR_IT},
+        ),
+        (
+            {"effects": [effect("grain", 0, 1.5, mask={"matte": "wipe"})]},
+            dict.fromkeys((1, 2, 3), by_hand.EFFECT_FOR_IT),
+        ),
+    ],
+)
+def test_a_shot_that_was_made_to_fit_its_moment_says_why_it_cannot_be_swapped(
+    three_shots, shots, expected
+):
+    build(**shots)
+
+    assert reasons(changeable(three_shots).shots) == {
+        f"clips/{number}": reason for number, reason in expected.items()
+    }
+
+
+def test_a_sound_of_typing_keeps_its_clip_and_a_clip_that_is_gone_says_so(three_shots):
+    pmag("sounds", "make", "whoosh", "--name", "key", "--length", 1)
+    build(sounds=[{"sound": "key", "at": 0.1, "typing_of": "c001"}])
+    timed = dict.fromkeys(("clips/1", "clips/2"), by_hand.SOUND_FOR_IT)
+    assert reasons(changeable(three_shots).shots) == timed
+
+    (three_shots.root / "b.mov").unlink()
+    pmag("scan")
+
+    gone = timed | {"clips/3": by_hand.GONE}
+    assert reasons(changeable(three_shots).shots) == gone
+
+
+def test_the_same_words_are_one_row_and_words_that_count_or_belong_to_a_picture_stay(
+    three_shots,
+):
+    build(
+        effects=[
+            text(0, 0.5),
+            effect("grain", 0, 1.5),
+            text(words="{number} km", number=5),
+            text(words="behind", mask={"matte": "wipe"}),
+            text(1, 1.5),
+            text(1, 1.5, words="under"),
+        ],
+        insets=[inset(1.2, 1.5)],
+    )
+
+    [same, count, behind, under] = changeable(three_shots).words
+
+    assert (same.part, same.words, same.start) == ("effects/1", "DAY ONE", 0)
+    assert same.parts == ["effects/1", "effects/5"]
+    assert same.reason == by_hand.PLACED_AROUND
+    assert count.reason == by_hand.COUNTS
+    assert behind.reason == under.reason == by_hand.PLACED_AROUND
+
+
+def test_another_moment_keeps_what_was_not_made_for_the_old_picture(
+    three_shots, drawn_at_once
+):
+    pmag("set", "formats=reels_vertical,square")
+    kept = {"speed": 0.5, "grade": WARM, "moves": [zoom(1, 1.2)], "steady": SMOOTHED}
+    crops = {
+        "square": {"mode": "fit", "behind": "blur"},
+        "reels_vertical": {"x": 0.2, "zoom": 1.5},
+    }
+    build(shot(**kept, crops=crops, why="The best smile"))
+    before = printed()
+
+    change(swap("clips/2", "c001", 0.25), revision=load_revision(three_shots).revision)
+
+    after = printed()
+    [new] = [clip for clip in after["clips"] if clip.get("by_hand")]
+    assert new == before["clips"][1] | {
+        "in": 0.25,
+        "crops": {"square": crops["square"]},
+        "why": BY_HAND_REASON,
+        "by_hand": True,
+    }
+    after["clips"][1] = before["clips"][1]
+    assert after == before
+
+
+def test_another_clip_keeps_the_place_the_cut_a_small_zoom_and_the_level_of_its_sound(
+    three_shots, drawn_at_once
+):
+    old = shot(
+        *("c002", 0.5),
+        speed=0.5,
+        sound=-6,
+        low_cut=80,
+        sound_before=0.1,
+        moves=[zoom(1, 1.2)],
+        crops={"reels_vertical": {"x": 0.2}},
+        grade=WARM,
+        then=DIP,
+    )
+    build(last=old | {"moves": [], "soft": 0.01})
+
+    change(swap("clips/3", "c001", 99))
+
+    assert printed()["clips"][2] == {
+        "clip": "c001",
+        "in": 2.5,
+        "until": 1.5,
+        "sound": -6,
+        "then": printed()["clips"][2]["then"],
+        "why": BY_HAND_REASON,
+        "by_hand": True,
+    }
+    assert printed()["clips"][2]["then"]["transition"] == "dip"
+
+
+@pytest.mark.parametrize(
+    ("more", "wanted", "start"),
+    [
+        ({}, 99, 2),
+        ({"speed": 0.5}, 99, 2.25),
+        ({"sound_before": 0.2}, 0, 0.2),
+        ({"sound_before": 0.2, "speed": 0.5}, 0, 0.1),
+        ({"sound_after": 0.2}, 99, 1.8),
+        ({"sound_after": 0.2, "speed": 0.5}, 99, 2.15),
+    ],
+)
+def test_a_start_leaves_room_for_the_footage_and_for_sound_that_leads_or_lags(
+    three_shots, drawn_at_once, more, wanted, start
+):
+    build(shot("c002", 0.5, sound=-6, **more), last=shot(start=2))
+
+    change(swap("clips/2", "c002", wanted))
+
+    assert printed()["clips"][1]["in"] == pytest.approx(start)
+
+
+def test_a_photo_takes_the_place_of_a_shot_and_a_shot_that_of_a_photo(
+    three_shots, drawn_at_once
+):
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=90x160", "-frames:v", 1, "p.jpg")
+    shutil.move("p.jpg", three_shots.root / "p.jpg")
+    pmag("scan")
+    pmag("proxies")
+    pmag("analyse")
+    build(shot("c002", 0.5, sound=-6))
+
+    change(swap("clips/2", "c003", 7))
+    photo = printed()["clips"][1]
+    change(swap("clips/2", "c002", 1))
+    back = printed()["clips"][1]
+
+    assert (photo["clip"], photo["in"], photo["freeze"]) == ("c003", 0, True)
+    assert "sound" not in photo
+    assert (back["clip"], back["in"], back["until"]) == ("c002", 1, photo["until"])
+    assert "freeze" not in back
+
+
+@pytest.mark.parametrize(
+    ("pieces", "words", "still_in_pieces"),
+    [
+        ({"piece": "word", "gap": 0.3}, "ONE MORE DAY", True),
+        ({"piece": "word", "gap": 0.3}, "ONE MORE VERY LONG DAY HERE", False),
+        ({"piece": "line", "gap": 0.3}, "ONE MORE VERY LONG DAY HERE", True),
+        ({"piece": "word", "times": [0, 0.4]}, "DAY TWO", True),
+        ({"piece": "word", "times": [0, 0.4]}, "DAY NUMBER TWO", False),
+        (
+            {"piece": "word", "one_at_a_time": True, "gap": 0.7},
+            "HELLO",
+            False,
+        ),
+    ],
+)
+def test_words_arrive_in_pieces_only_while_there_is_time_for_them(
+    three_shots, drawn_at_once, pieces, words, still_in_pieces
+):
+    quick = {"in_time": 0.2, "out_time": 0.2}
+    build(effects=[text(**quick, **pieces)])
+    [before] = printed()["effects"]
+
+    change(reword("effects/1", words))
+
+    [after] = printed()["effects"]
+    kept = before["settings"] | {"words": words}
+    if not still_in_pieces:
+        kept = {name: kept[name] for name in kept if name not in pieces}
+    assert after == before | {"settings": kept, "by_hand": True}
+
+
+def test_words_change_or_go_everywhere_they_stand(three_shots, drawn_at_once):
+    build(effects=[text(0, 0.5), text(0.5, 1, words="HI"), text(1, 1.5, size=0.1)])
+
+    change(reword("effects/3", "DAY\nTWO"))
+    changed = [each["settings"]["words"] for each in printed()["effects"]]
+    change(reword("effects/1", " "), swap("clips/1", "c002", 1))
+
+    assert changed == ["DAY\nTWO", "HI", "DAY\nTWO"]
+    assert [each["settings"]["words"] for each in printed()["effects"]] == ["HI"]
+    assert printed()["clips"][0]["clip"] == "c002"
+
+
+def test_what_cannot_be_changed_is_refused_before_anything_changes(
+    three_shots, drawn_at_once, monkeypatch
+):
+    build(shot(freeze=True), effects=[text(0, 0.5), text(1, 1.5)])
+    head = load_revision(three_shots)
+    first = swap("clips/1", "c002", 0)
+
+    assert by_hand.PLAYS_ANOTHER_WAY in refused(first, swap("clips/2", "c001", 0))
+    assert "given twice" in refused(first, first)
+    twice = [reword("effects/1", "A"), reword("effects/2", "B")]
+    assert "given twice" in refused(*twice)
+    assert "no shot clips/9" in refused(swap("clips/9", "c001", 0))
+    assert "no text clips/1" in refused(reword("clips/1", "A"))
+    assert "no clip c009" in refused(swap("clips/1", "c009", 0))
+    assert "isn't a list of changes" in refused(first | {"speed": 2})
+    assert "isn't a list of changes" in refused()
+    assert "changed since you opened" in refused(first, revision=head.revision - 1)
+    assert load_revision(three_shots) == head
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    assert "Only the user" in refused(first)
+    assert pmag("by-hand")["shots"]
+
+
+def test_a_clip_that_is_too_short_for_the_shot_is_refused(three_shots, drawn_at_once):
+    long = {"clip": "c001", "in": 0, "until": 2.8}
+    pmag("build", json.dumps({"clips": [long]}))
+
+    assert "too short for this shot, which needs 2.80 s" in refused(
+        swap("clips/1", "c002", 0)
+    )
+
+
+def middles(folder):
+    [video] = pmag("render", "--draft")["files"]
+    raw = run_tool("ffmpeg", "-i", video, "-pix_fmt", "gray", "-f", "rawvideo")
+    frames = np.frombuffer(raw, np.uint8).reshape(-1, test_transitions.SIZE)
+    return frames.mean(axis=1)
+
+
+def state(folder):
+    shown = {path.name for path in rendered(folder, None)}
+    files = ("edits/head.json", "project.json", "picks.json", "comments.json")
+    return shown, *((folder.artifacts / name).read_bytes() for name in files)
+
+
+@pytest.fixture
+def noted(three_shots):
+    build(effects=[text(1, 1.5)])
+    pmag("picks", "tick", "c001")
+    add_comment(three_shots, "Not this one", 0.5, part="clips/2")
+    return three_shots
+
+
+def test_a_draft_by_hand_is_as_long_and_is_cut_on_the_same_frames(three_shots):
+    build()
+    before = middles(three_shots)
+
+    made = change(swap("clips/2", "c002", 1))
+
+    after = middles(three_shots)
+    assert made["revision"] == load_revision(three_shots).revision
+    assert len(made["files"]) == 1
+    assert len(after) == len(before) == 45
+    assert np.abs(after[:15] - before[:15]).max() < 2
+    assert np.abs(after[30:] - before[30:]).max() < 2
+    assert np.abs(after[15:30] - before[15:30]).min() > 5
+
+
+@pytest.mark.parametrize("how", ["fails", "stopped"])
+def test_a_drawing_that_does_not_finish_leaves_the_edit_the_ticks_and_the_notes(
+    noted, monkeypatch, how
+):
+    pmag("set", "formats=reels_vertical,square")
+    pmag("render", "--draft")
+    draw = render.render_cut
+
+    def second_shape_fails(folder, cut, name, *args, **more):
+        if name == "square":
+            raise UserError("No room") if how == "fails" else KeyboardInterrupt
+        return draw(folder, cut, name, *args, **more)
+
+    monkeypatch.setattr(render, "render_cut", second_shape_fails)
+    before = state(noted)
+
+    said = CliRunner().invoke(
+        app, ["by-hand", json.dumps([swap("clips/2", "c002", 1)])]
+    )
+
+    assert said.exit_code != 0
+    assert how == "stopped" or "No room" in said.stderr
+    assert state(noted) == before
+
+
+@pytest.mark.parametrize("lock", ["edit.lock", "video.lock"])
+def test_nothing_changes_while_another_command_works_on_the_video(
+    noted, monkeypatch, lock
+):
+    monkeypatch.setattr("pocketmagpie.state.PATIENCE", 0.1)
+    before = state(noted)
+    is_held, may_end = threading.Event(), threading.Event()
+
+    def work():
+        with locked(noted.artifacts / "stamps" / lock):
+            is_held.set()
+            may_end.wait()
+
+    other = threading.Thread(target=work)
+    other.start()
+    is_held.wait()
+    said = refused(swap("clips/2", "c002", 1))
+    may_end.set()
+    other.join()
+
+    assert "Another command is still working on this" in said
+    assert state(noted) == before
+
+
+def gaps(folder):
+    found = pick_gaps(folder, used_parts(load_revision(folder)))
+    return found.missing, found.unticked, found.taken_out, found.dont_use
+
+
+def test_ticks_follow_a_swap_so_that_claude_neither_puts_the_old_shot_back_nor_the_new_away(
+    three_shots, drawn_at_once, monkeypatch
+):
+    build(last=shot(start=2.4))
+    pmag("picks", "tick", "c001", "--part", "0-0.5", "--part", "1.5-2")
+    pmag("picks", "dont-use", "c002")
+
+    change(swap("clips/2", "c002", 1), swap("clips/1", "c001", 0.8))
+
+    c001, c002 = pmag("picks", "list")["picks"]
+    assert (c001["parts"], c002["parts"]) == ([[0.8, 1.3]], [[1, 1.5]])
+    assert gaps(three_shots) == ([], ["c001 2.4-2.9 s"], [], [])
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    assert "The user ticked c002" in fails("picks", "untick", "c002")
+
+
+def test_a_note_closes_when_its_part_was_changed_and_others_say_that_it_was(
+    three_shots, drawn_at_once
+):
+    build(effects=[text(0, 0.5), text(1, 1.5, words="HI")])
+    about = [
+        ("the shot", 0.6, None, "clips/2"),
+        ("take this out", 0.5, 1, None),
+        ("the words", 0.2, None, "effects/1"),
+        ("its zoom", 0.6, None, "clips/2/zoom"),
+        ("the moment", 0.6, None, None),
+        ("the end", 1.2, None, None),
+        ("another shot", 1, 1.5, None),
+        ("other words", 1.2, None, "effects/2"),
+        ("everything", 0, None, "whole_video"),
+    ]
+    for said, start, end, part in about:
+        if part == "clips/2/zoom":
+            continue
+        add_comment(three_shots, said, start, end, part=part)
+    build(shot(start=1.4), first=shot(start=0), effects=[text(0, 0.5)])
+    pmag("edit", "undo")
+    pmag("edit", "grade", "--warmth", 0.1)
+
+    change(swap("clips/2", "c002", 1), reword("effects/1", ""))
+    change(swap("clips/3", "c001", 1))
+
+    closed = {each.text for each in comments(three_shots) if each.done}
+    flagged = {
+        each.text
+        for each in comments(three_shots)
+        if describe(three_shots, each).get("changed_by_hand")
+    }
+    assert closed == {"the shot", "take this out", "the words", "another shot"}
+    assert flagged == {"the moment", "the end"}
+    pmag("edit", "undo")
+    pmag("edit", "undo")
+    assert "changed_by_hand" not in describe(three_shots, comments(three_shots)[3])
+
+
+def test_only_a_change_by_hand_is_marked_and_a_build_that_loses_one_warns(
+    three_shots, drawn_at_once, monkeypatch
+):
+    build(effects=[text(0, 0.5)])
+    drawn_before = fingerprint(load_revision(three_shots).fingerprinted())
+    pmag("build", json.dumps(printed()))
+    assert fingerprint(load_revision(three_shots).fingerprinted()) == drawn_before
+    assert "by_hand" not in json.dumps(load_revision(three_shots).fingerprinted())
+
+    change(swap("clips/2", "c002", 1), reword("effects/1", "HELLO"))
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    CliRunner().invoke(app, ["build"])
+    kept = printed()
+    outline = pmag("build", "--outline")["outline"]
+    assert sum(line.endswith("by_hand") for line in outline) == 2
+
+    kept["clips"].insert(0, {"clip": "c001", "in": 1, "until": 0.2, "by_hand": True})
+    kept["effects"].append(text(1, 1.5, words="MINE") | {"by_hand": True})
+    [_, _, chosen, _], [words, _] = kept["clips"], kept["effects"]
+    made = pmag("build", json.dumps(kept))
+    marks = [each.get("by_hand", False) for each in printed()["clips"]]
+    assert marks == [False, False, True, False]
+    assert [each.get("by_hand", False) for each in printed()["effects"]] == [
+        True,
+        False,
+    ]
+    assert not [each for each in made["warnings"] if "by hand" in each]
+
+    del chosen["by_hand"], words["by_hand"]
+    [shot_lost, words_lost] = [
+        each
+        for each in pmag("build", json.dumps(kept), "--dry-run")["warnings"]
+        if "by hand" in each
+    ]
+    assert "Shot 3" in shot_lost and "leaves out its by_hand" in shot_lost
+    assert "HELLO" in words_lost
+    chosen["clip"] = "c001"
+    warnings = pmag("build", json.dumps(kept))["warnings"]
+    assert any("no longer shows it" in each for each in warnings)
+    assert "edit undo" in warnings[-1]
+
+
+def test_the_page_reads_and_makes_changes_by_hand_and_the_log_holds_no_words(
+    three_shots, address, monkeypatch
+):
+    build(effects=[text(0, 0.5)])
+    head = load_revision(three_shots)
+    asked = {
+        "folder": str(three_shots.root),
+        "alternative": "a",
+        "revision": head.revision,
+        "changes": [reword("effects/1", "SECRET")],
+    }
+    code, _, body = test_server.ask(address, "/api/by-hand")
+    assert (code, json.loads(body)) == (
+        200,
+        json.loads(changeable(three_shots).model_dump_json()),
+    )
+
+    def stops(*_, **__):
+        tools.stop.get().wait()
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(by_hand, "render", stops)
+        answers = []
+        making = threading.Thread(
+            target=lambda: answers.append(post(address, "by-hand", **asked))
+        )
+        making.start()
+        place = {"folder": str(three_shots.root)}
+        while load_revision(three_shots) == head:
+            pass
+        assert post(address, "stop", **place)[0] == 200
+        making.join()
+    assert answers == [(400, {"error": "Stopped."})]
+    assert load_revision(three_shots) == head
+
+    code, made = post(address, "by-hand", **asked)
+
+    assert (code, len(made["files"])) == (200, 1)
+    logged = f"by-hand --revision {head.revision} --alternative a <text>"
+    assert activities(three_shots)[-1].command == logged
+    assert "SECRET" not in (three_shots.state / "activity.jsonl").read_text()
+    [draft, *_] = json.loads(test_server.ask(address, "/api/review")[2])["drafts"]
+    assert draft["changed"] == "Your own changes"
+    code, said = post(address, "by-hand", **asked)
+    assert (code, said) == (
+        400,
+        {
+            "error": "The video changed since you opened this draft. Fix: open the "
+            "newest draft and try again"
+        },
+    )

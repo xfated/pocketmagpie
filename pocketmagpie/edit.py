@@ -30,6 +30,7 @@ from pocketmagpie import (
 )
 from pocketmagpie.analyse import Shot, footage_length, load_shots
 from pocketmagpie.assemble import (
+    BY_HAND_COMMAND,
     LETTERS,
     SHORTEST_SECONDS,
     SOUND_EDGES,
@@ -891,6 +892,9 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             mixed,
             warnings,
         ) = _checked(folder, text, settings, song, old)
+        if command != BY_HAND_COMMAND:
+            clips, kept_effects = _without_new_marks(old, clips, kept_effects)
+            added = added and kept_effects
         length = cuts[-1]
         counted = Beats.counted(song, heard.start)
         bars = [
@@ -924,6 +928,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
                     )
                 ),
                 *_lost_settings(old.clips if old else [], clips, dry_run),
+                *(_lost_by_hand(old, clips, kept_effects, dry_run) if old else []),
                 *magpie.build_warnings(added or [], presets(folder)),
             ],
             collages=len(kept),
@@ -1772,6 +1777,54 @@ def _lost_settings(old: list[Clip], new: list[Clip], dry_run: bool) -> list[str]
     before = "" if dry_run else "`pmag edit undo`, then "
     fix = f"Fix, if this isn't meant: {before}`pmag build` prints the edit that has {given}."
     return [f"{shots} {named}. {fix}"]
+
+
+def _without_new_marks(
+    old: Revision | None, clips: list[Clip], uses: list[effects.Use]
+) -> tuple[list[Clip], list[effects.Use]]:
+    chosen = [clip for clip in old.clips if clip.by_hand] if old else []
+    written = {_words_by_hand(use) for use in old.effects} if old else set()
+    unmarked = {"by_hand": False}
+    return (
+        [
+            clip
+            if any(_show_the_same_footage(each, clip) for each in chosen)
+            else clip.model_copy(update=unmarked)
+            for clip in clips
+        ],
+        [
+            use if _words_by_hand(use) in written else use.model_copy(update=unmarked)
+            for use in uses
+        ],
+    )
+
+
+def _words_by_hand(use: effects.Use) -> str | None:
+    return use.settings["words"] if use.by_hand else None
+
+
+def _lost_by_hand(
+    old: Revision, clips: list[Clip], uses: list[effects.Use], dry_run: bool
+) -> list[str]:
+    way = "give it back as pmag build prints it" if dry_run else "pmag edit undo"
+    fix = f"Fix, if they didn't ask for this: {way}"
+    lost = []
+    for number, chosen in enumerate(old.clips, 1):
+        same = [clip for clip in clips if _show_the_same_footage(chosen, clip)]
+        if chosen.by_hand and not any(clip.by_hand for clip in same):
+            change = "leaves out its by_hand" if same else "no longer shows it"
+            lost.append(
+                f"Shot {number} was chosen by the user by hand, and this edit "
+                f"{change}. {fix}"
+            )
+    kept = {_words_by_hand(use) for use in uses}
+    lost += [
+        f"The user wrote {json.dumps(words, ensure_ascii=False)} by hand, and this "
+        f"edit no longer has it with its by_hand. {fix}"
+        for words in dict.fromkeys(map(_words_by_hand, old.effects))
+        if words is not None and words not in kept
+    ]
+    return lost
 
 
 def _nearest_earlier(old: list[Clip], clip: Clip, number: int) -> Clip | None:

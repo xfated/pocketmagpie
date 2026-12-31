@@ -7,6 +7,7 @@ from helpers import fails, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie import draft_layers, edit, effects, transitions
+from pocketmagpie.assemble import BY_HAND_REASON
 from pocketmagpie.cli import app
 from pocketmagpie.layer_sentences import (
     clip_grade_words,
@@ -614,6 +615,7 @@ def test_a_lost_clip_is_refused_by_name_only_where_it_is_seen(made, address):
         ("St. Mark's square!", "St. Mark's square"),
         ("(the best) Waves", "Waves"),
         ("...", "Clip 3"),
+        (BY_HAND_REASON, "Clip 3"),
     ],
 )
 def test_a_clip_is_named_by_the_first_sentence_of_its_reason(why, name):

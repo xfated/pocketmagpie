@@ -28,8 +28,12 @@ session: after a merge GitHub runs those that the change can affect, and once a 
 - Don't hard-code sizes or frame rates. Every new capability gets a command with `--json`,
   settings, and an entry in the editor kit. Every page control calls the engine that the
   command calls. The page has controls for watching, ticking and describing scenes, notes, ideas,
-  asking Claude, answering Claude's questions, adding material, taste, approving and saving.
-  Changes to the edit itself go through Claude, except going back to an earlier draft.
+  asking Claude, answering Claude's questions, adding material, taste, approving and saving,
+  and for small changes by hand.
+  Changes to the edit itself go through Claude, with three exceptions: going back to an earlier
+  draft, another moment or clip for a shot, and other words (`pmag by-hand`). A change by hand
+  keeps every place and length, and is refused where something was made for the old picture. Add
+  no other without the owner's yes.
 - Build tools, not styles: never hard-code a creative choice (section 1).
 - Claude reads media only to understand it, through what the engine gives it: sheets of
   frames, text and timelines. All processing is done by tools in the engine. What Claude saw

@@ -815,6 +815,80 @@ def tick(
     )
 
 
+def _without_replaced(
+    known: _Clips, file: File, stretches: list[Part], replaced: list[Part]
+) -> list[Part]:
+    scenes, shots = known.scenes(file), (known.cut or {}).get(file.id, [])
+    unseen = [part for part in replaced if not _is_shown(part, shots)]
+    gone = [
+        scene for scene in _scenes_shown(scenes, unseen) if not _is_shown(scene, shots)
+    ]
+    return [
+        each
+        for each in _without(scenes, stretches, gone)
+        if not _is_shown(each, unseen)
+        or _is_shown(each, shots)
+        or len(_scenes_shown(scenes, [each])) > 1
+    ]
+
+
+def _whole_photo_or(part: Part, file: File) -> Part:
+    assert file.video
+    if file.kind == "photo":
+        return (0.0, file.video.duration)
+    return (part[0], min(part[1], file.video.duration))
+
+
+def follow_swaps(
+    folder: Folder, replaced: dict[str, list[Part]], chosen: dict[str, list[Part]]
+) -> None:
+    files = clips(folder)
+    _untick_replaced(
+        folder,
+        [file for file in files if file.id in replaced and file.id not in chosen],
+        replaced,
+    )
+    wanted = {
+        file.id: [_whole_photo_or(part, file) for part in chosen[file.id]]
+        for file in files
+        if file.id in chosen
+    }
+
+    def target(known: _Clips, file: File, pick: Pick) -> list[Part]:
+        now = known.picked(file, pick)
+        if pick.ticked is None and known.cut:
+            others = [
+                shot
+                for shot in known.cut.get(file.id, [])
+                if not _is_shown(shot, chosen[file.id])
+            ]
+            now = _scenes_shown(known.scenes(file), others)
+        now = _without_replaced(known, file, now, replaced.get(file.id, []))
+        return [*now, *wanted[file.id]]
+
+    chosen_files = [file for file in files if file.id in chosen]
+    _save_ticks(folder, chosen_files, True, target, wanted, by_parts=True)
+
+
+def _untick_replaced(
+    folder: Folder, files: list[File], replaced: dict[str, list[Part]]
+) -> None:
+    with _changed(folder) as saved:
+        known = _Clips(folder)
+        for file in files:
+            pick = saved.get(file.id)
+            if not pick or not pick.ticked:
+                continue
+            now = known.ticked(file, pick)
+            left = _without_replaced(known, file, now, replaced[file.id])
+            if left:
+                _ticked_by_owner(known, file, pick, left, by_parts=True, why=None)
+            else:
+                pick.ticked = pick.actor = pick.why = None
+                pick.part, pick.part_by_claude = [], False
+                pick.forget_before()
+
+
 def tick_scenes(
     folder: Folder,
     stretches: dict[str, list[Part]],

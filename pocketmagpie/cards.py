@@ -5,6 +5,8 @@ from typing import Any
 from pocketmagpie import recipes, tags
 from pocketmagpie.assemble import (
     AUTOMATIC_REASON,
+    BY_HAND_COMMAND,
+    BY_HAND_REASON,
     HISTORY,
     Edit,
     Revision,
@@ -38,6 +40,8 @@ NOT_FITTING = {
 
 
 def plain_why(why: str) -> str:
+    if why == BY_HAND_REASON:
+        return "You chose this moment."
     found = AUTOMATIC_REASON.fullmatch(why)
     if not found:
         return why
@@ -159,9 +163,22 @@ def draft_numbers(folder: Folder, drafts: list[Made]) -> dict[CutKey, int]:
     return {head: number for number, head in enumerate(ordered, 1)}
 
 
+def made_by_hand(folder: Folder) -> set[CutKey]:
+    return {
+        (line.alternative, line.revision)
+        for line in Edit.load_lines(folder.artifacts / HISTORY)
+        if line.command == BY_HAND_COMMAND
+    }
+
+
 def draft_changes(
-    numbers: dict[CutKey, int], head: CutKey, found: list[Comment]
+    numbers: dict[CutKey, int],
+    head: CutKey,
+    found: list[Comment],
+    by_hand: set[CutKey],
 ) -> str | None:
+    if head in by_hand:
+        return "Your own changes"
     letter, revision = head
     before = max(
         (other for alt, other in numbers if alt == letter and other < revision),

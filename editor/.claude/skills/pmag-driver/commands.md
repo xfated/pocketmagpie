@@ -280,6 +280,16 @@ Make the video of the reel: a quick draft, or the final one.
 - `--dry-run` (bool): Show what it would do, and change nothing.
 - `--json` (bool): Print a short JSON result.
 
+### pmag by-hand
+
+Swap the moment of shots or change words, without Claude. Without changes, list what can be changed. A change is {"part": "clips/3", "clip": "c014", "at": 12.5}, where at is the second of the clip to start at, or {"part": "effects/2", "words": "DAY ONE"}, where empty words take the text away. All of them make one new draft. Only the user makes them. A swap keeps the shot's place, length, cut and small zoom, and from the same clip also its colours, speed and sound. Words change everywhere they stand. A row with a reason can't be changed by hand. seconds is how long a shot is in the reel, and footage_seconds how much of its clip it shows.
+
+- `<changes>` (str): A JSON list of changes. Left out: list what can be changed.
+- `--revision` (int): The draft that you saw. Refused if it isn't the newest.
+- `--alternative` (str): Of that revision.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag sizes
 
 Show the width, height and framing of each video that render would make.
