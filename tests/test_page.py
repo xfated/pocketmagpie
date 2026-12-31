@@ -45,7 +45,13 @@ from pocketmagpie.comments import (
     remove_comment,
 )
 from pocketmagpie.moments import add_moment
-from pocketmagpie.notes import brief, owner_notes, set_brief, set_note
+from pocketmagpie.notes import (
+    brief,
+    mark_changed_on_page,
+    owner_notes,
+    set_brief,
+    set_note,
+)
 from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
@@ -1905,7 +1911,7 @@ def test_your_words_give_way_to_an_idea_and_come_back(page, address, trip):
     wait_for_in(page, lambda: brief(trip).mood == "Lots of sea")
 
     page.reload()
-    button(page, "See other ideas").click()
+    button(page, "Show starting points").click()
     expect(button(page, "Cinematic")).to_be_focused()
 
 
@@ -1949,10 +1955,13 @@ def test_what_is_chosen_outlasts_polls_and_words_being_typed_do_too(
 
 
 def test_a_choice_that_the_server_refuses_is_put_back(page, address, trip):
+    page.set_viewport_size({"width": 360, "height": 740})
     visit(page, address, "wishes", key=False)
-    director(page, "Movie").check()
+    director(page, "Cinematic").click()
     reason = page.get_by_role("alert").filter(has_text="can only look")
-    expect(reason).to_be_visible()
+    expect(reason).to_be_in_viewport(ratio=1)
+    assert reason.bounding_box()["y"] < director(page, "Highlights").bounding_box()["y"]
+    director(page, "Movie").click()
     expect(page.locator("#wishes .directors")).to_have_accessible_description(
         re.compile("can only look")
     )
@@ -1962,6 +1971,26 @@ def test_a_choice_that_the_server_refuses_is_put_back(page, address, trip):
     with page.expect_response("**/api/wishes"):
         box.blur()
     expect(box).to_have_value("Lots of sea")
+
+    rows = [
+        colour_choices.ChoiceRow(choice, 30, library(trip).files[:3])
+        for choice in (ColourChoice.warm_and_cool, ColourChoice.soft_and_pale)
+    ]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(colour_choices, "colour_choices", lambda _: rows)
+        page.locator("#wish-colours summary").click()
+        warm = page.locator("#colour-warm_and_cool")
+        warm.click()
+        under = warm.locator("+ [role=alert]")
+        expect(under).to_contain_text("can only look")
+        expect(under).to_be_in_viewport(ratio=1)
+
+    page.route("**/api/wishes", lambda route: route.abort())
+    director(page, "Movie").click()
+    stopped = page.locator("#wishes .warning:visible").filter(has_text="isn’t running")
+    expect(stopped).to_have_count(1)
+    page.unroute("**/api/wishes")
+    expect(stopped).to_have_count(0)
 
 
 def test_a_change_after_a_draft_is_marked_and_sent_to_claude(
@@ -2003,22 +2032,31 @@ def test_a_change_after_a_draft_is_marked_and_sent_to_claude(
         ),
     )
     wait_for_in(page, lambda: polls)
+    held = len(polls)
     with page.expect_response(lambda answer: answer.request.method == "POST"):
-        director(page, "Calm film").check()
-    page.wait_for_timeout(200)
-    expect(make).to_be_visible()
+        director(page, "Cinematic").check()
+    wait_for_in(page, lambda: len(polls) > held)
+    assert make.is_visible()
     page.unroute("**/api/wishes")
     light.check()
+    mark_changed_on_page(trip, "inspo", None, "ref")
+    said = page.locator("#wish-announce")
+    expect(said).to_have_attribute("aria-live", "polite")
+    expect(said).to_contain_text("Song and inspo: Not in your draft yet")
 
     expect(page.locator("#wishes .not-yet:visible")).to_have_text(
         [
             "Not in your draft yet. Press Make draft 3 to bring it in.",
             "Not in your draft yet.",
+            "Not in your draft yet.",
         ]
     )
-    expect(light).to_have_accessible_description(re.compile("Not in your draft yet"))
+    expect(light).to_have_accessible_description(
+        re.compile("dims the rest.*Not in your draft yet")
+    )
     page.get_by_label("Length").select_option("30 seconds")
-    expect(page.locator("#wish-length option", has_text="45 s")).to_have_count(1)
+    kept = page.locator("#wish-length").get_by_role("option", name="45 s", exact=True)
+    expect(kept).to_have_count(1)
     page.goto(f"http://{address}/#scenes")
     expect(page.locator("#scenes .changes")).to_contain_text("Your idea changed")
     page.goto(f"http://{address}/#wishes")
@@ -2048,9 +2086,15 @@ def test_a_first_video_is_described_and_made_with_the_words_still_in_the_box(
     button(page, "Describe your video").click()
     expect(checkbox(page, "Light that guides the eye")).to_be_checked()
     expect(page.get_by_role("link", name="Or see a few ideas first")).to_be_visible()
+    page.set_viewport_size({"width": 360, "height": 740})
     wish_words(page).fill("Lots\u200bof sea")
     button(page, "Make my video").click()
-    expect(page.get_by_role("status").filter(has_text="visible text")).to_be_visible()
+    pointer = page.get_by_role("status").filter(has_text="What should it feel like?")
+    expect(pointer).to_be_in_viewport(ratio=1)
+    expect(pointer).not_to_contain_text("hidden character")
+    expect(page.get_by_role("alert").filter(has_text="hidden character")).to_have_count(
+        1
+    )
     expect(button(page, "Make my video")).to_be_enabled()
     with page.expect_response(
         lambda answer: answer.request.method == "POST" and not answer.ok
@@ -2069,6 +2113,7 @@ def test_a_first_video_is_described_and_made_with_the_words_still_in_the_box(
         True,
         True,
     )
+    expect(page.locator("#wishes .warning:visible")).to_have_count(0)
     page.get_by_label("Length").select_option("30 seconds")
     expect(page.locator("#wishes .not-yet:visible")).to_have_text(
         "Claude doesn’t have this yet. Press Make my video to bring it in."
@@ -2081,7 +2126,9 @@ def test_your_idea_says_when_no_clip_is_ready_and_opens_add(page, address, tmp_p
     visit(page, address, "wishes")
     expect(button(page, "Make my video")).to_be_disabled()
     expect(page.locator("#wishes")).to_contain_text("still getting ready")
-    expect(page.locator("#wishes")).to_contain_text("Song: none yet. Inspo: none yet.")
+    expect(page.locator("#wishes")).to_contain_text(
+        "Song: none yet. Claude will suggest some. Inspo: none yet."
+    )
     expect(page.locator("#wish-colours")).to_be_hidden()
     wish_words(page).fill("Calm")
     wish_words(page).blur()
@@ -2109,7 +2156,9 @@ def test_a_colour_choice_is_picked_from_tinted_pictures_and_undone(page, address
         expect(fold).to_contain_text("couldn’t look at your clips")
         patch.setattr(colour_choices, "colour_choices", lambda _: [])
         button(fold, "Try again").click()
+        expect(fold.locator("summary")).to_be_focused()
         expect(fold).to_contain_text("Claude picks what suits these clips.")
+        expect(button(fold, "Try again")).to_be_hidden()
         patch.setattr(colour_choices, "colour_choices", lambda _: rows)
         fold.locator("summary").click()
         fold.locator("summary").click()
@@ -2150,6 +2199,19 @@ OFF_THE_SIDE = """() => {
 }"""
 
 
+LENGTH_WITH_DOUBLED_TEXT = """() => {
+    const select = document.querySelector('#wish-length');
+    const room = select.parentElement.clientWidth;
+    const doubled = [select, select.parentElement];
+    const sizes = doubled.map((part) => parseFloat(getComputedStyle(part).fontSize));
+    doubled.forEach((part, n) => (part.style.fontSize = `${2 * sizes[n]}px`));
+    select.style.cssText += 'width: max-content; max-width: none';
+    const over = select.offsetWidth - room;
+    doubled.forEach((part) => part.removeAttribute('style'));
+    return over;
+}"""
+
+
 STOPS_THAT_TOUCH = """() => {
     const parts = [...document.querySelectorAll('#home .stop')]
         .map((stop) => [...stop.children].map((part) => part.getBoundingClientRect()));
@@ -2182,6 +2244,18 @@ def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     page.get_by_role("button", name=re.compile("^Look at a{20}")).click()
     expect(sheet(page)).to_be_visible()
     assert page.evaluate(OFF_THE_SIDE) == []
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 320, "height": 740})
+    page.goto(f"http://{address}/#wishes")
+    set_brief(trip, {"length": "About 15 seconds"})
+    expect(page.get_by_label("Length")).to_have_value("About 15 seconds")
+    assert page.evaluate(LENGTH_WITH_DOUBLED_TEXT) <= 0
+    long_song = {"song": {"kept": "s" * 90}, "references": []}
+    answer_with(page, "**/api/project", lambda found: found | long_song)
+    button(page, "Add or change").click()
+    expect(sheet(page)).to_contain_text("s" * 90)
+    assert page.evaluate(OFF_THE_SIDE) == []
+    assert sheet(page).evaluate("part => part.scrollWidth <= part.clientWidth")
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 240, "height": 740})
     assert page.evaluate(OFF_THE_SIDE) == []

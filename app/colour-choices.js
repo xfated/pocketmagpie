@@ -25,6 +25,8 @@ export function colourPart({ save }) {
   let lookedAt = null;
   let failed = false;
   let clips = 0;
+  let tapped = null;
+  let refusal = null;
 
   function drawRows() {
     const found = offered ?? [];
@@ -32,7 +34,7 @@ export function colourPart({ save }) {
     hint.textContent = `The pictures give a rough idea.${chosen === LEFT_TO_CLAUDE ? "" : " Tap again to undo."}`;
     again.hidden = !failed;
     status.textContent = found.length ? "" : withoutRows();
-    draw(rows, [found, chosen], () => found.map(row));
+    draw(rows, [found, chosen, tapped], () => found.flatMap((each) => [row(each), each.choice === tapped && refusal]));
   }
 
   function withoutRows() {
@@ -42,10 +44,11 @@ export function colourPart({ save }) {
 
   function row({ choice, hue, files }) {
     const pressed = chosen === choice;
-    const made = button("colour-row", "", () => save("colours", pressed ? LEFT_TO_CLAUDE : choice), {
-      id: `colour-${choice}`,
-      ariaPressed: String(pressed),
-    });
+    const tap = () => {
+      tapped = choice;
+      save("colours", pressed ? LEFT_TO_CLAUDE : choice);
+    };
+    const made = button("colour-row", "", tap, { id: `colour-${choice}`, ariaPressed: String(pressed) });
     made.replaceChildren(
       el("span", { className: "colour-name" }, NAMES[choice]),
       el("span", { className: "colour-pictures" }, ...files.map((file) => tinted(file, choice, hue))),
@@ -73,6 +76,9 @@ export function colourPart({ save }) {
   return {
     control: summary,
     node: fold,
+    holdRefusal(element) {
+      refusal = element;
+    },
     show(shown) {
       chosen = shown.colours;
       clips = shown.clips;
