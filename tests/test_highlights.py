@@ -385,6 +385,18 @@ def test_the_small_stills_of_a_cut_off_clip_end_where_it_does(folder, monkeypatc
     assert cut_off.video and cut_off.video.duration == pytest.approx(12, abs=0.1)
     held = float(stream_values(proxy_path(folder, cut_off), "duration")[0])
     assert held < 8
+    pmag(
+        "moments",
+        "add",
+        cut_off.clip,
+        "--start",
+        10,
+        "--end",
+        11,
+        "--tags",
+        "sea",
+        "Gone",
+    )
     in_short_only()
     captions = captions_of_each_sheet(monkeypatch)
 
@@ -399,6 +411,20 @@ def test_the_small_stills_of_a_cut_off_clip_end_where_it_does(folder, monkeypatc
         if caption.startswith(f"{cut_off.clip} ")
     ]
     assert seconds and max(seconds) < held
+
+    analyse.clip_features(folder, cut_off)
+    probed = []
+
+    def probe(path, entry):
+        probed.append(path)
+        return stream_values(path, entry)
+
+    monkeypatch.setattr(highlights, "stream_values", probe)
+    again = pmag("highlights")
+
+    assert again["in_short"] == found["in_short"]
+    assert probed and proxy_path(folder, cut_off) not in probed
+    assert len(list((folder.analysis / "features").glob("*.json"))) == 1
 
 
 def test_the_small_stills_spread_over_the_clip_and_take_in_what_matters(folder):

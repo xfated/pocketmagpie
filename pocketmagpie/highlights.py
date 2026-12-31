@@ -11,6 +11,7 @@ from pocketmagpie.analyse import (
     analysed,
     load_scores_of_each_second,
     load_shots,
+    measured_length,
     rough_stretches,
 )
 from pocketmagpie.assemble import Part
@@ -199,10 +200,12 @@ def _as_long_as_its_small_copy(folder: Folder, file: File) -> File:
     assert file.video
     if file.kind == "photo":
         return file
-    try:
-        [held] = map(float, stream_values(proxy_path(folder, file), "duration"))
-    except ToolError:
-        return file
+    held = measured_length(folder, file)
+    if held is None:
+        try:
+            [held] = map(float, stream_values(proxy_path(folder, file), "duration"))
+        except ToolError:
+            return file
     video = file.video.model_copy(update={"duration": min(file.video.duration, held)})
     return file.model_copy(update={"video": video})
 
@@ -302,7 +305,8 @@ def _small_still_times(file: File, known: Known, count: int) -> list[Seconds]:
         worth_showing.append(known.best_shot[file.id])
     not_replaced = list(range(count))
     for at in dict.fromkeys(worth_showing):
-        if not_replaced and not _is_unwanted(at, unwanted):
+        inside = at < file.video.duration
+        if not_replaced and inside and not _is_unwanted(at, unwanted):
             nearest = min(not_replaced, key=lambda number: abs(times[number] - at))
             times[nearest] = at
             not_replaced.remove(nearest)
