@@ -23,9 +23,9 @@ PLAIN = "a plain clip"
 WORK_LIMIT = 3.0
 MEMORY_LIMIT = 3.5
 MEASURED_FOLDERS = (
-    "pocketmagpie/effects",
-    "pocketmagpie/transitions",
-    "pocketmagpie/layers",
+    "pocketmagpie/effects/",
+    "pocketmagpie/transitions/",
+    "pocketmagpie/layers/",
 )
 
 
