@@ -2124,6 +2124,8 @@ def build(
 
     The answer's `picks` compares the edit with the ticks of pmag picks: `missing`
     lists ticked clips that it doesn't use and `taken_out` unticked clips that it uses.
+    An entry can name a part, such as "c014 31-36 s": a ticked part that no shot shows,
+    or a shot outside the ticked parts.
 
     Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix.
     song_start is the song time that is heard first, and song_delay is the seconds of
@@ -4343,7 +4345,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    picks compares the draft with the ticks of pmag picks, as pmag build does.
+    picks compares the draft with the ticks of pmag picks, as pmag build does: missing and taken_out can name a part of a clip.
 
     reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
