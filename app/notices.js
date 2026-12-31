@@ -125,19 +125,21 @@ function prepareWhenNeeded(status) {
 
 const scenesTriedKey = (folder) => `scenes:${folder}`;
 let findingScenes = false;
+let findingFailedFor = null;
 
 async function findScenes(folder) {
   findingScenes = true;
-  await answerOf("/api/scenes/find", inShownPlace({}));
-  const found = await ask("/api/status");
-  if (found) sessionStorage.setItem(scenesTriedKey(folder), found.project.scenes.waiting);
+  const { result, error } = await answerOf("/api/scenes/find", inShownPlace({}));
+  if (error) findingFailedFor = folder;
+  else sessionStorage.setItem(scenesTriedKey(folder), result.failed);
   findingScenes = false;
   refreshNow();
 }
 
 function findScenesWhenNeeded(status) {
   const { waiting, working } = status.project.scenes;
-  const tried = sessionStorage.getItem(scenesTriedKey(status.folder)) === String(waiting);
+  const sameAsLeftOver = sessionStorage.getItem(scenesTriedKey(status.folder)) === String(waiting);
+  const tried = sameAsLeftOver || findingFailedFor === status.folder;
   if (!waiting || working || tried || findingScenes || clipsAreComing(status)) return;
   findScenes(status.folder);
 }

@@ -1,6 +1,7 @@
 import { button, el, icon, shownFolder, span } from "./common.js";
 import { tagCounts } from "./scene-tags.js";
 import { showStill, stillOf } from "./still.js";
+import { spans } from "./trim.js";
 
 const NARROWEST_TILE_PIXELS = 172;
 const FEWEST_COLUMNS = 2;
@@ -122,10 +123,10 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     tile.picture = el("img", { alt: "", loading: "lazy", draggable: false });
     tile.changed = el("b", { className: "new" });
     tile.star = el("b", { className: "star", title: "Good moment" }, "★");
-    tile.name = el("span", {});
-    tile.times = el("small", {});
+    tile.title = el("span", {});
+    tile.under = el("small", {});
     tile.see = button("see", "", () => open(id), { id: `see-${id}` });
-    tile.see.replaceChildren(tile.picture, tile.changed, tile.star, tile.name, tile.times);
+    tile.see.replaceChildren(tile.picture, tile.changed, tile.star, tile.title, tile.under);
     tile.box = el("input", { type: "checkbox", id: `in-${id}`, onchange: () => choose([sceneOf(id)], tile.box.checked) });
     tile.word = el("span", { ariaHidden: "true" }, "In video");
     tile.item = el("li", { className: "scene" }, tile.see, el("label", { className: "tick" }, tile.box, tile.word));
@@ -136,7 +137,9 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     if (!tiles.has(scene.id)) tiles.set(scene.id, newTile(scene.id));
     const tile = tiles.get(scene.id);
     const times = scene.several ? span(scene.start, scene.end) : "";
-    const stamp = JSON.stringify([scene.name, times, scene.ticked, scene.good, scene.changed, stillOf(scene)]);
+    const used = scene.several && scene.parts.length ? `Using ${spans(scene.parts)}` : "";
+    const title = used || times || scene.name;
+    const stamp = JSON.stringify([scene.name, times, title, scene.ticked, scene.good, scene.changed, stillOf(scene)]);
     if (tile.stamp === stamp) return tile.item;
     tile.stamp = stamp;
     showStill(tile.picture, scene);
@@ -145,9 +148,9 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     tile.changed.textContent = scene.changed === "added" ? "Claude added" : "Claude took out";
     tile.changed.classList.toggle("gone", scene.changed === "taken_out");
     tile.star.hidden = !scene.good;
-    tile.name.textContent = scene.name;
-    tile.times.textContent = times;
-    tile.times.hidden = !times;
+    tile.title.textContent = title;
+    tile.under.textContent = scene.name;
+    tile.under.hidden = !scene.several;
     tile.see.title = scene.name;
     const called = times ? `${scene.name}, ${times}` : scene.name;
     tile.see.ariaLabel = `Look at ${called}${scene.good ? ", a good moment" : ""}`;

@@ -1,10 +1,10 @@
-import { $, ask, button, change, count, el, icon, post, refreshNow } from "./common.js";
+import { $, ask, button, change, clock, count, el, icon, post, refreshNow } from "./common.js";
 import { drawChanges, readScenes } from "./changes.js";
 import { clipsAreComing, isLooking, lookingThroughFolder, noClips, notReady } from "./notices.js";
 import { sceneGroups } from "./scene-groups.js";
 import { sceneSheet } from "./scene-sheet.js";
 import { drawTagChips } from "./scene-tags.js";
-import { tilesOf } from "./scene-tiles.js";
+import { tilesOf, wholeClip } from "./scene-tiles.js";
 import { isPhoto } from "./still.js";
 
 const FILTERS = { all: "All", in: "In video", good: "★ Good moments" };
@@ -21,6 +21,7 @@ let byDay = false;
 const picked = new Set();
 const pending = new Map();
 const whole = new Set();
+const shownByScene = new Set();
 let sending = Promise.resolve();
 
 export async function refresh() {
@@ -37,14 +38,29 @@ export async function refresh() {
     if (!status.project.scenes.working) whole.clear();
   }
   data = found.error && !found.scenes.length && data ? { ...data, error: found.error } : found;
-  for (const clip of data.scenes) if (!clip.split) whole.add(clip.id);
+  keepUnfoundClipsWhole();
   for (const [id, wanted] of pending) if (wanted.after !== null && mine > wanted.after) pending.delete(id);
   render();
   return true;
 }
 
-const scenes = () => tilesOf(data.scenes, whole).map((scene) => ({ ...scene, ...pending.get(scene.id)?.shown }));
-const sceneOf = (id) => scenes().find((scene) => scene.id === id);
+function keepUnfoundClipsWhole() {
+  const working = status?.project.scenes.working;
+  for (const clip of data.scenes) {
+    if (!clip.split || (working && !shownByScene.has(clip.id))) whole.add(clip.id);
+    else if (!whole.has(clip.id)) shownByScene.add(clip.id);
+  }
+}
+
+const withPending = (scene) => ({ ...scene, ...pending.get(scene.id)?.shown });
+const scenes = () => tilesOf(data.scenes, whole).map(withPending);
+
+function sceneOf(id) {
+  const tile = scenes().find((scene) => scene.id === id);
+  if (tile) return tile;
+  const clip = data.scenes.find((each) => each.id === id);
+  return clip && withPending(wholeClip(clip));
+}
 const clipsComing = () => status && clipsAreComing(status);
 const clipCounts = () => status?.project.clips ?? { ready: 0, total: 0 };
 const watchForNews = () => {
@@ -113,8 +129,8 @@ function build() {
   const title = el(
     "div",
     {},
-    el("h2", {}, "Tick what goes in your video"),
-    el("p", { className: "soft" }, "★ marks a good moment, in your video or not."),
+    el("h2", {}, "Tick your favorites"),
+    el("p", { className: "soft" }, "Claude can choose the rest. ★ marks a good moment."),
   );
   const tools = el("div", { className: "row filter-row" }, seg, find, foldAll);
   $("scenes").replaceChildren(bar, problem, title, claudeChanges, tools, findRow, tags, preparing, splitting, groups.list, empty);
@@ -165,8 +181,12 @@ function matches(all) {
     (scene) =>
       (shown === "all" || (shown === "in" ? scene.ticked : scene.good)) &&
       [...picked].every((tag) => scene.tags.includes(tag)) &&
-      (!word || [scene.name, scene.clip, scene.file, scene.description, ...scene.tags].join(" ").toLowerCase().includes(word)),
+      (!word || searchedText(scene).includes(word)),
   );
+}
+
+function searchedText({ name, clip, file, description, tags, several, start }) {
+  return [name, clip, file, description, several ? clock(start) : "", ...tags].join(" ").toLowerCase();
 }
 
 function renderEmpty(all, matching) {
@@ -175,7 +195,8 @@ function renderEmpty(all, matching) {
   const done = videos.filter((clip) => clip.split).length;
   const working = status?.project.scenes.working;
   view.splitting.hidden = !working;
-  view.splitting.textContent = working ? `Finding the scenes in your clips. ${done} of ${videos.length} are done.` : "";
+  const finding = `Finding the scenes in your clips. ${done} of ${videos.length} are done. Tick a clip now to use all of it.`;
+  view.splitting.textContent = working ? finding : "";
   view.preparing.hidden = !unready;
   view.preparing.textContent = clipsComing()
     ? `Still getting ${count(unready, "clip")} ready. You can tick ${unready === 1 ? "it" : "them"} now.`

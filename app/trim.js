@@ -5,6 +5,8 @@ const PART_STEP_SECONDS = 0.5;
 
 export const usedSpan = ({ start, end, parts }) => (parts.length ? [parts[0][0], parts.at(-1)[1]] : [start, end]);
 
+export const spans = (parts) => parts.map((part) => span(...part)).join(" and ");
+
 const ARROWS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
 
 export function partPicker(made, length, { sceneOf, choose }) {
@@ -95,7 +97,7 @@ export function partPicker(made, length, { sceneOf, choose }) {
     if (made.dragging) return;
     show(usedSpan(shown));
     bar.classList.toggle("off", !shown.ticked);
-    const using = shown.parts.map((part) => span(...part)).join(" and ");
+    const using = spans(shown.parts);
     const of = shown.several ? "" : ` of ${clock(length)}`;
     hint.textContent = using
       ? `Using ${using}${of}. Slide along the bar to pick another part.`
