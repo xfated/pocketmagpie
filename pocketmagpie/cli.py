@@ -496,6 +496,7 @@ _KNOWN_IN = {
         "--every-video",
     },
     "notes": {"--asked"},
+    "comment": {"--part", "--love"},
     "comments": {"--remove"},
     "effect-choice": {
         "effect-choice",
@@ -580,7 +581,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             kept.append(arg)
         elif previous == "--format":
             kept.append("<name>")
-        elif "<text>" not in kept or previous == "--changes":
+        elif "<text>" not in kept or previous == "--changes" or kept[-1] == "--":
             kept.append("<text>")
     joined = shlex.join(kept).replace("'<name>'", "<name>")
     return joined.replace("'<text>'", "<text>")
@@ -9521,6 +9522,16 @@ def comment_(
     like: Annotated[
         bool, typer.Option("--like", help="Something they like, to keep as it is.")
     ] = False,
+    part: Annotated[
+        str | None,
+        typer.Option(
+            help="What it is about: a part of pmag layers, look or whole_video."
+        ),
+    ] = None,
+    love: Annotated[
+        bool,
+        typer.Option("--love", help="They want more of it in future videos too."),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Leave a comment at a moment, or on a part, of a draft.
@@ -9535,7 +9546,9 @@ def comment_(
         raise UserError("A spot has two parts. Fix: give both --x and --y")
     spot = None if x is None or y is None else (x, y, format_)
     folder = announced_folder()
-    made = add_comment(folder, words, at, to, revision, alternative, spot, like)
+    made = add_comment(
+        folder, words, at, to, revision, alternative, spot, like, part, love
+    )
     if as_json:
         _print_json(comment_view(folder, made))
     else:
@@ -9632,6 +9645,10 @@ def comments_(
             f"{each['start']:.1f}{end} s of revision {each['revision']}"
             f"{each['alternative']}{place}: {each['text']}"
         )
+        if each["about"]:
+            say(f"  About: {each['about']}")
+        if each["to_learn"]:
+            say("  Loved: to learn from")
         if each["x"] is not None:
             across, down = round(100 * each["x"]), round(100 * each["y"])
             say(f"  At a spot {across}% across and {down}% down the picture.")

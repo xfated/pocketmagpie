@@ -457,6 +457,22 @@ def test_a_spot_comment_is_saved_and_recorded_as_the_command_that_makes_it(
     )
 
 
+def test_a_loved_part_answers_its_number_and_reaches_the_page(address, trip):
+    add_cut(trip, 1)
+    body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": None}
+    body |= {"alternative": "a", "revision": 1, "part": "clips/1", "loved": True}
+    assert post(address, "comment", **body) == (200, {"id": 1})
+    [shown] = json.loads(ask(address, "/api/review")[2])["comments"]
+    assert (shown["part"], shown["loved"], shown["to_learn"]) == ("clips/1", True, True)
+    assert shown["about"]
+    assert [line.command for line in activities(trip)][-1] == (
+        "comment --at 0.5 --revision 1 --alternative a --part <text> --love -- <text>"
+    )
+    body["part"] = "Q" * 5000
+    status_, answer = post(address, "comment", **body)
+    assert status_ == 400 and "Q" * 41 not in json.dumps(answer)
+
+
 def test_a_spot_format_that_is_not_a_name_is_refused_unread(address, trip):
     add_cut(trip, 1)
     body = {"folder": str(trip.root), "text": "x", "start": 0.5, "end": None}

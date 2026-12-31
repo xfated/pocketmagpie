@@ -14,6 +14,7 @@ from pocketmagpie.comments import (
     comments,
     describe,
     finish_comment,
+    keep_comment,
     reopen_comment,
     sorted_since,
 )
@@ -80,7 +81,7 @@ def test_a_spot_at_the_very_end_is_on_the_last_frame(folder):
 def test_a_comment_without_a_spot_is_saved_and_shown_as_before(folder):
     assert "still" not in comment_view(folder, add_comment(folder, "the sky", 3.0))
     [saved] = json.loads((folder.artifacts / "comments.json").read_text())["comments"]
-    assert not {"x", "y", "format"} & set(saved)
+    assert not {"x", "y", "format", "part", "about", "loved"} & set(saved)
 
 
 @pytest.mark.parametrize(
@@ -348,6 +349,41 @@ def test_a_comment_without_clips_does_not_name_a_slot(folder):
     add_comment(folder, "x", 1)
     (folder.artifacts / "edits/a/r0001.json").write_text("{")
     assert "slot" not in pmag("comments").output
+
+
+def test_a_note_names_its_part_and_a_loved_one_waits_until_claude_sorts_it(
+    folder, monkeypatch
+):
+    command = ("comment", "more", "--at", "3", "--part", "clips/2/speed", "--love")
+    made = json.loads(pmag(*command, "--json").stdout)
+    assert (made["part"], made["about"]) == ("clips/2/speed", "Slow motion: Clip 2")
+    assert (made["liked"], made["loved"], made["to_learn"]) == (True, True, True)
+    assert (
+        "About: Slow motion: Clip 2\n  Loved: to learn from" in pmag("comments").output
+    )
+    keep_comment(folder, made["id"], True)
+    assert describe(folder, comments(folder)[0])["to_learn"]
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    listed = json.loads(pmag("comments", "--sort", "1", "--keep", "--json").stdout)
+    assert not listed["comments"][0]["to_learn"]
+    reopen_comment(folder, made["id"])
+    [saved] = comments(folder)
+    assert (saved.loved, saved.liked, saved.about) == (False, False, made["about"])
+
+
+def test_a_note_on_the_whole_video_runs_to_its_end_and_lists_no_clips(folder):
+    made = add_comment(folder, "calmer", 3.0, part="whole_video")
+    assert (made.start, made.end, made.about) == (0, 5, "The whole video")
+    assert describe(folder, made)["clips"] == []
+    with pytest.raises(UserError, match="one moment"):
+        add_comment(folder, "x", 1, spot=(0.5, 0.5, None), part="whole_video")
+
+
+def test_a_part_that_the_watched_revision_does_not_have_is_refused(folder):
+    add_revision(folder, None, "shorter", [clip(1, 0, 2)])
+    with pytest.raises(UserError, match="no part 'clips/2'"):
+        add_comment(folder, "x", 1, part="clips/2")
+    assert add_comment(folder, "x", 1, revision=1, part="clips/2").about == "Clip 2"
 
 
 def test_the_text_of_a_comment_is_not_logged(folder):

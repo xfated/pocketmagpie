@@ -642,7 +642,10 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
     try:
-        remarks = [each.model_dump(mode="json") for each in comments(folder)]
+        remarks = [
+            each.model_dump(mode="json") | {"to_learn": each.to_learn}
+            for each in comments(folder)
+        ]
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
     found = vetting_if_readable(folder) if any(v.current for v in drafts) else None
@@ -1117,6 +1120,9 @@ class NewSpot(State):
     format: Annotated[str, Field(pattern=FORMAT_NAME)]
 
 
+PART_NAME = r"^[a-z0-9_/]{1,40}$"
+
+
 class NewComment(InFolder):
     text: str
     start: float
@@ -1125,6 +1131,8 @@ class NewComment(InFolder):
     revision: int
     spot: NewSpot | None = None
     liked: bool = False
+    part: Annotated[str, Field(pattern=PART_NAME)] | None = None
+    loved: bool = False
 
 
 def _comment(asked: NewComment) -> dict[str, Any]:
@@ -1139,10 +1147,14 @@ def _comment(asked: NewComment) -> dict[str, Any]:
         at_spot = ["--x", str(across), "--y", str(down)]
         at_spot += ["--format", asked.spot.format]
     words = ["comment", "--at", str(asked.start), *part, *of, *at_spot]
-    words += ["--like"] if asked.liked else []
+    words += ["--part", asked.part] if asked.part else []
+    if asked.loved:
+        words += ["--love"]
+    elif asked.liked:
+        words += ["--like"]
     words += ["--", asked.text]
     with recorded(logged(words)):
-        add_comment(
+        made = add_comment(
             folder,
             asked.text,
             asked.start,
@@ -1151,8 +1163,10 @@ def _comment(asked: NewComment) -> dict[str, Any]:
             asked.alternative,
             spot,
             asked.liked,
+            asked.part,
+            asked.loved,
         )
-    return {}
+    return {"id": made.id}
 
 
 class Reopen(InFolder):
