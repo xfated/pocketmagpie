@@ -1257,7 +1257,13 @@ class SceneSettings(State):
         description="How much the picture must change for a new scene. "
         "The scale depends on the method.",
     )
-    min_seconds: Seconds = Field(default=3, ge=1, description="The shortest scene.")
+    min_seconds: Seconds = Field(default=5, ge=1, description="The shortest scene.")
+    max_seconds: Seconds = Field(
+        default=30,
+        ge=2,
+        description="The longest scene. A longer one is cut again where it changes the "
+        "most.",
+    )
 
 
 class MotionSettings(State):

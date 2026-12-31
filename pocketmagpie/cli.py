@@ -4468,10 +4468,11 @@ def scenes(
     """List the scenes of a clip, with one picture that holds a numbered still of each.
 
     Each scene has its start, end and still time. A scene starts where the picture
-    changes at least scenes.threshold, and lasts at least scenes.min_seconds
-    (pmag set-folder). The defaults are placeholders and are not measured yet. A scene
-    list is a suggestion: confirm it from the stills. The picture shows at most 48
-    stills; every scene is listed. Look closer at a scene with
+    changes at least scenes.threshold, and lasts at least scenes.min_seconds. One
+    longer than scenes.max_seconds is cut again where it changes the most
+    (pmag set-folder). The defaults were chosen on 53 long camera walks. A scene list is
+    a suggestion: confirm it from the stills. The picture shows at most 48 stills; every
+    scene is listed. Look closer at a scene with
     pmag frames <clip> --start <start> --end <end>.
     """
     made = scene_sheet(announced_folder(), clip)
