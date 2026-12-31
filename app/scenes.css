@@ -79,3 +79,7 @@
   #scenes .tag-row .chip { flex: none; }
   #scenes .on .tick, #scenes .off .tick { font-size: 14px; }
 }
+@media (max-width: 360px) {
+  #scenes .filter-row .seg button { padding: 0 2px; font-size: 14px; }
+  #scenes .off .tick { left: 7px; padding-right: 7px; gap: 2px; }
+}
