@@ -504,10 +504,6 @@ def used_parts(revision: Revision) -> dict[str, list[Part]]:
     return parts_shown(revision.clips, revision.insets, revision.collages)
 
 
-def used_files(revision: Revision) -> set[str]:
-    return set(used_parts(revision))
-
-
 def uses_left_out(
     insets: list[Inset], collages: list[Collage], left_out: set[str]
 ) -> tuple[list[int], list[int]]:

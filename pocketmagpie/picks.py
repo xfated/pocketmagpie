@@ -2,9 +2,9 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 
-from pydantic import Field
+from pydantic import BeforeValidator, Field, PlainSerializer
 
 from pocketmagpie.assemble import Part, last_revision, used_parts
 from pocketmagpie.moments import moment_actions
@@ -36,13 +36,30 @@ WAS_TICKED: dict[Was, bool | None] = {"ticked": True, "unticked": False, "unset"
 Change = Literal["added", "taken_out"]
 
 
+def _read_stretches(saved: Any) -> Any:
+    if saved is None:
+        return []
+    one = isinstance(saved, list) and saved and not isinstance(saved[0], list | tuple)
+    return [saved] if one else saved
+
+
+def _written_stretches(stretches: list[Part]) -> Part | list[Part] | None:
+    if len(stretches) > 1:
+        return stretches
+    return stretches[0] if stretches else None
+
+
+Stretches = Annotated[
+    list[Part],
+    BeforeValidator(_read_stretches),
+    PlainSerializer(_written_stretches),
+]
+
+
 class Pick(State):
     ticked: bool | None = None
     good: bool | None = None
-    part: Part | None = None
-    more_parts: list[Part] = Field(
-        default_factory=list, exclude_if=lambda all_: not all_
-    )
+    part: Stretches = Field(default_factory=list)
     good_parts: list[Part] = Field(
         default_factory=list, exclude_if=lambda all_: not all_
     )
@@ -50,36 +67,15 @@ class Pick(State):
     actor: str | None = None
     before: Was | None = None
     before_actor: str | None = None
-    before_part: Part | None = None
-    before_more_parts: list[Part] = Field(
-        default_factory=list, exclude_if=lambda all_: not all_
-    )
+    before_part: Stretches = Field(default_factory=list)
     before_part_by_claude: bool = False
     before_ticked: bool = False
     before_left_out: bool = False
     part_by_claude: bool = False
 
-    @property
-    def parts(self) -> list[Part]:
-        return [self.part, *self.more_parts] if self.part else []
-
-    @parts.setter
-    def parts(self, parts: list[Part]) -> None:
-        self.part, self.more_parts = parts[0] if parts else None, parts[1:]
-
-    @property
-    def before_parts(self) -> list[Part]:
-        first = self.before_part
-        return [first, *self.before_more_parts] if first else []
-
-    @before_parts.setter
-    def before_parts(self, parts: list[Part]) -> None:
-        self.before_part = parts[0] if parts else None
-        self.before_more_parts = parts[1:]
-
     def forget_before(self) -> None:
         self.before = self.before_actor = None
-        self.before_parts = []
+        self.before_part = []
         self.before_ticked = self.before_left_out = False
         self.before_part_by_claude = False
 
@@ -149,8 +145,12 @@ def shows(one: Part, other: Part) -> bool:
     return shared >= min(one[1] - one[0], other[1] - other[0]) / 2
 
 
+def _is_shown(scene: Part, stretches: list[Part]) -> bool:
+    return any(shows(each, scene) for each in stretches)
+
+
 def _scenes_shown(scenes: list[Part], stretches: list[Part]) -> list[Part]:
-    return [scene for scene in scenes if any(shows(each, scene) for each in stretches)]
+    return [scene for scene in scenes if _is_shown(scene, stretches)]
 
 
 def _same_tiles(scenes: list[Part], one: list[Part], other: list[Part]) -> bool:
@@ -159,16 +159,15 @@ def _same_tiles(scenes: list[Part], one: list[Part], other: list[Part]) -> bool:
     )
 
 
-def _holds(stretch: Part, part: Part) -> bool:
+def _holds(stretch: Part, part: Part, slack: float = ROUNDING_SECONDS) -> bool:
     start, end = stretch
-    return start - ROUNDING_SECONDS <= part[0] and part[1] <= end + ROUNDING_SECONDS
+    return start - slack <= part[0] and part[1] <= end + slack
 
 
-def _with(stretches: list[Part], added: Sequence[Part]) -> list[Part]:
-    for new in added:
-        if not any(_holds(each, new) for each in stretches):
-            stretches = [*(x for x in stretches if not _holds(new, x)), new]
-    return sorted(stretches)
+def _same_stretches(one: list[Part], other: list[Part]) -> bool:
+    return len(one) == len(other) and all(
+        _holds(x, y) and _holds(y, x) for x, y in zip(one, other)
+    )
 
 
 def _without(
@@ -182,7 +181,7 @@ def _without(
             for first, last in ((one, min(other, start)), (max(one, end), other))
             if last - first > ROUNDING_SECONDS
         ]
-    return [each for each in stretches if _scenes_shown(shown_before, [each])]
+    return [each for each in stretches if _is_shown(each, shown_before)]
 
 
 class _Clips:
@@ -220,12 +219,14 @@ class _Clips:
         return (0.0, file.video.duration)
 
     def tidy(self, file: File, stretches: list[Part]) -> list[Part]:
-        last_end = min(self.whole(file)[1], self.scenes(file)[-1][1])
-        if len(stretches) == 1:
-            start, end = stretches[0]
-            if start <= WHOLE_SLACK_SECONDS and end >= last_end - WHOLE_SLACK_SECONDS:
-                return [self.whole(file)]
-        return sorted(stretches)
+        kept: list[Part] = []
+        for each in sorted(stretches, key=lambda x: (x[0], -x[1])):
+            if not any(_holds(other, each) for other in kept):
+                kept.append(each)
+        every_scene = (0.0, self.scenes(file)[-1][1])
+        if len(kept) == 1 and _holds(kept[0], every_scene, WHOLE_SLACK_SECONDS):
+            return [self.whole(file)]
+        return kept
 
     def saved_parts(self, file: File, stretches: list[Part]) -> list[Part]:
         tidy = self.tidy(file, stretches)
@@ -246,13 +247,19 @@ class _Clips:
     def ticked(self, file: File, pick: Pick) -> list[Part]:
         if pick.ticked is None:
             return self.default(file, pick)
-        return (pick.parts or [self.whole(file)]) if pick.ticked else []
+        return (pick.part or [self.whole(file)]) if pick.ticked else []
 
     def in_video(self, file: File, pick: Pick) -> list[Part]:
         return [] if file.id in self.left_out else self.ticked(file, pick)
 
     def before(self, file: File, pick: Pick) -> list[Part]:
-        return (pick.before_parts or [self.whole(file)]) if pick.before_ticked else []
+        if not pick.before_ticked:
+            return []
+        if pick.before_part:
+            return pick.before_part
+        if pick.before == "unset" and (default := self.default(file, pick)):
+            return default
+        return [self.whole(file)]
 
 
 def _by(pick: Pick) -> Literal["you", "claude"] | None:
@@ -276,11 +283,7 @@ def _shown_in(parts: list[Part], scene: Part) -> list[Part]:
         for start, end in parts
         if shows((start, end), scene)
     ]
-    whole = any(
-        start <= scene[0] + WHOLE_SLACK_SECONDS
-        and end >= scene[1] - WHOLE_SLACK_SECONDS
-        for start, end in cut_to_it
-    )
+    whole = any(_holds(each, scene, WHOLE_SLACK_SECONDS) for each in cut_to_it)
     return [] if whole else cut_to_it
 
 
@@ -289,17 +292,17 @@ def _scene_rows(known: _Clips, file: File, pick: Pick) -> list[SceneRow]:
     before = known.before(file, pick)
     rows = []
     for scene in known.scenes(file):
-        ticked = bool(_scenes_shown([scene], in_video))
+        ticked = _is_shown(scene, in_video)
         changed: Change | None = None
-        if pick.before is not None and ticked != bool(_scenes_shown([scene], before)):
+        if pick.before is not None and ticked != _is_shown(scene, before):
             changed = "added" if ticked else "taken_out"
         rows.append(
             SceneRow(
                 start=scene[0],
                 end=scene[1],
                 ticked=ticked,
-                good=bool(_scenes_shown([scene], good)),
-                parts=_shown_in(pick.parts, scene) if ticked and pick.ticked else [],
+                good=_is_shown(scene, good),
+                parts=_shown_in(pick.part, scene) if ticked and pick.ticked else [],
                 changed=changed,
             )
         )
@@ -317,7 +320,7 @@ def clip_rows(folder: Folder, read: Reading = strictly) -> dict[str, ClipRows]:
             clip=file.clip,
             ticked=bool(known.in_video(file, pick)),
             good=bool(known.good(file, pick)),
-            parts=pick.parts,
+            parts=pick.part,
             why=pick.why,
             by=_by(pick),
             changed=_clip_change(known, file, pick),
@@ -330,10 +333,6 @@ def clip_rows(folder: Folder, read: Reading = strictly) -> dict[str, ClipRows]:
 
 def pick_rows(folder: Folder, read: Reading = strictly) -> dict[str, PickRow]:
     return {id: rows.pick for id, rows in clip_rows(folder, read).items()}
-
-
-def scene_rows(folder: Folder, read: Reading = strictly) -> dict[str, list[SceneRow]]:
-    return {id: rows.scenes for id, rows in clip_rows(folder, read).items()}
 
 
 def _waiting(picks: dict[str, Pick]) -> list[str]:
@@ -353,20 +352,16 @@ def pick_gaps(folder: Folder, used: dict[str, list[Part]]) -> PickGaps:
             continue
         shots, clip = used.get(file.id, []), str(file.clip)
         if pick.ticked and file.id not in left_out:
-            if not pick.parts and not shots:
+            if not pick.part and not shots:
                 missing.append(clip)
             missing += [
-                _named(file, part)
-                for part in pick.parts
-                if not any(shows(shot, part) for shot in shots)
+                _named(file, part) for part in pick.part if not _is_shown(part, shots)
             ]
         if pick.ticked is False and shots:
             taken_out.append(clip)
-        elif pick.ticked and pick.parts:
+        elif pick.ticked and pick.part:
             unwanted = (
-                _named(file, shot)
-                for shot in shots
-                if not any(shows(part, shot) for part in pick.parts)
+                _named(file, shot) for shot in shots if not _is_shown(shot, pick.part)
             )
             taken_out += dict.fromkeys(unwanted)
     return PickGaps(missing=missing, taken_out=taken_out)
@@ -438,7 +433,7 @@ def _refuse_clearing_the_owners_ticks(
 
 def _owners_stretches(known: _Clips, file: File, pick: Pick) -> list[Part] | None:
     if pick.actor in OWNER_ACTORS and pick.ticked and not pick.part_by_claude:
-        return pick.parts or [known.whole(file)]
+        return pick.part or [known.whole(file)]
     taken_out = pick.before_actor in OWNER_ACTORS and not pick.ticked
     if taken_out and pick.before_ticked and not pick.before_part_by_claude:
         return known.before(file, pick)
@@ -453,11 +448,12 @@ def _refuse_the_owners_parts(
         for file, target in targets
         if (pick := saved.get(file.id))
         and (owners := _owners_stretches(known, file, pick)) is not None
-        and known.tidy(file, target) != known.tidy(file, owners)
+        and not _same_stretches(known.tidy(file, target), known.tidy(file, owners))
     ]
     if clashes:
         raise UserError(
-            f"The user chose the part of {and_joined(clashes)}, so nothing changed. "
+            f"The user chose how much of {and_joined(clashes)} to use, so nothing "
+            "changed. "
             "Fix: leave that as it is, or add --asked only if the user asked for it "
             "in words"
         )
@@ -468,7 +464,7 @@ def _remember_before(
 ) -> None:
     names: dict[bool | None, Was] = {v: k for k, v in WAS_TICKED.items()}
     pick.before = names[pick.ticked]
-    pick.before_actor, pick.before_parts = pick.actor, known.saved_parts(file, was)
+    pick.before_actor, pick.before_part = pick.actor, known.saved_parts(file, was)
     pick.before_ticked, pick.before_left_out = bool(was), left_out
     pick.before_part_by_claude = pick.part_by_claude
 
@@ -483,7 +479,7 @@ def _put_back(known: _Clips, file: File | None, pick: Pick) -> None:
     else:
         pick.ticked = saved
         pick.actor = None if saved is None else pick.before_actor
-    pick.parts = pick.before_parts if pick.ticked else []
+    pick.part = pick.before_part if pick.ticked else []
     pick.why, pick.part_by_claude = None, pick.before_part_by_claude
     pick.forget_before()
 
@@ -514,9 +510,10 @@ def _ticked_by_claude(
     pick.why = why or (pick.why if same else None)
     pick.ticked = bool(target)
     parts = known.saved_parts(file, target)
-    if by_parts and target and parts != pick.parts:
-        pick.part_by_claude = True
-    pick.parts = parts
+    if not _same_stretches(parts, pick.part):
+        if by_parts and target:
+            pick.part_by_claude = True
+        pick.part = parts
     return leave_out
 
 
@@ -532,7 +529,7 @@ def _ticked_by_owner(
     pick.ticked = bool(target)
     if by_parts:
         pick.part_by_claude = False
-    pick.parts = known.saved_parts(file, target)
+    pick.part = known.saved_parts(file, target)
     pick.actor = actor()
     pick.forget_before()
 
@@ -610,11 +607,11 @@ def tick(
         if wanted:
             if not ticked:
                 return _without(known.scenes(file), now, wanted)
-            return _with(now, wanted) if also else sorted(wanted)
+            return [*now, *wanted] if also else wanted
         if not ticked:
             return []
         if pick.ticked:
-            return pick.parts or [known.whole(file)]
+            return known.ticked(file, pick)
         if actor() == "claude" and pick.before is not None and pick.before_ticked:
             return known.before(file, pick)
         return [known.whole(file)]
@@ -644,8 +641,8 @@ def tick_scenes(
         if not ticked:
             return _without(known.scenes(file), now, scenes)
         if trimmed:
-            return _with(_without(known.scenes(file), now, scenes), [trimmed])
-        return _with(now, scenes)
+            return [*_without(known.scenes(file), now, scenes), trimmed]
+        return [*now, *scenes]
 
     return _save_ticks(folder, files, ticked, target, by_parts=True)
 
@@ -682,9 +679,7 @@ def mark_good(
                 continue
             now = known.good(file, pick)
             stretches = (
-                _with(now, wanted)
-                if good
-                else _without(known.scenes(file), now, wanted)
+                [*now, *wanted] if good else _without(known.scenes(file), now, wanted)
             )
             pick.good = bool(stretches)
             pick.good_parts = known.saved_parts(file, stretches)

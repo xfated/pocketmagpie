@@ -85,14 +85,16 @@ def clips_without_scenes(folder: Folder) -> list[File]:
     ]
 
 
-def find_scenes(folder: Folder) -> None:
+def find_scenes(folder: Folder) -> int:
     health.wait_for_room("finding scenes", folder_settings(folder).health)
     setup = proxy_setup(folder)
+    failed = 0
     for file in clips_without_scenes(folder):
         try:
             _measure(folder, file, _changes_path(folder, file, setup))
         except UserError:
-            continue
+            failed += 1
+    return failed
 
 
 def _changes_path(folder: Folder, file: File, setup: ProxySetup) -> Path:

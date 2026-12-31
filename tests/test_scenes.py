@@ -144,6 +144,9 @@ def test_a_clip_with_two_scenes_lists_both_with_a_numbered_still_each(
     assert len(json.loads(pmag("scenes", "c001", "--json").stdout)["scenes"]) == 1
     assert len(scenes.saved_scenes(folder, file)) == 1
     assert "isn't a clip" in pmag("scenes", "c099").stderr
+    other = {"tones": "colour_window", "colour_window": "tones"}[method]
+    assert pmag("set-folder", f"scenes.method={other}").exit_code == 0
+    assert scenes.saved_scenes(folder, file) is None
 
 
 def test_a_broken_copy_is_skipped_and_a_photo_is_one_scene(folder):
@@ -153,7 +156,7 @@ def test_a_broken_copy_is_skipped_and_a_photo_is_one_scene(folder):
     pmag("proxies")
     broken, whole = scenes.clips_without_scenes(folder)
     proxy_path(folder, broken).write_bytes(b"not a video")
-    scenes.find_scenes(folder)
+    assert scenes.find_scenes(folder) == 1
     assert scenes.clips_without_scenes(folder) == [broken]
     assert scenes.saved_scenes(folder, whole)
     [photo] = [file for file in clips(folder) if file.kind == "photo"]

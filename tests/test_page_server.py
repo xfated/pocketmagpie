@@ -360,7 +360,7 @@ def test_finding_scenes_makes_a_tile_for_each_scene_of_a_clip(
         "working": False,
     }
 
-    sent(address, empty, "scenes/find")
+    assert sent(address, empty, "scenes/find") == {"failed": 0}
     [card] = scenes(address).values()
     assert card["split"] is True
     first, second = card["scenes"]
@@ -368,6 +368,11 @@ def test_finding_scenes_makes_a_tile_for_each_scene_of_a_clip(
     assert (first["name"], first["moments"], first["ticked"]) == ("two.mp4", [], False)
     assert (second["name"], second["ticked"]) == ("A car passes", True)
     assert got(address, "/api/status")["project"]["scenes"]["waiting"] == 0
+
+    pmag("picks", "tick", "c001")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    pmag("picks", "untick", "c001", "--asked")
+    assert got(address, "/api/scenes")["waiting"] == 2
 
 
 def test_a_reference_is_added_under_a_free_name_and_shown_as_frames(

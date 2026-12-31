@@ -1721,8 +1721,7 @@ def _find_scenes(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
 
     def work() -> dict[str, Any]:
-        find_scenes(folder)
-        return {}
+        return {"failed": find_scenes(folder)}
 
     return _stoppable(_finding_place(folder), work)
 

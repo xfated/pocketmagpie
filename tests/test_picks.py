@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 from pocketmagpie.assemble import Clip, Head, Revision, last_revision
 from pocketmagpie.cli import app
 from pocketmagpie.moments import add_moment
-from pocketmagpie.picks import pick_gaps, scene_rows, tick_scenes
+from pocketmagpie.picks import clip_rows, pick_gaps, tick_scenes
 from pocketmagpie.project import ProjectSettings, change_settings, project_settings
 from pocketmagpie.proxies import proxy_path
 from pocketmagpie.scan import library
@@ -246,11 +246,13 @@ def test_taking_a_change_back_keeps_the_new_part_and_reason(folder, claude, aske
     assert "changed" not in row
 
 
-def test_taking_a_change_back_does_not_move_the_owners_part(folder, claude):
+def test_taking_a_change_back_does_not_move_the_owners_part(scenes, claude):
     pmag("picks", "tick", "c001", "--part", "1-2")
     claude()
     pmag("picks", "untick", "c001", "--asked")
     assert "--asked" in fails("picks", "tick", "c001", "--part", "2-3")
+    pmag("picks", "tick", "c001")
+    assert rows()["c001"]["parts"] == [[1, 2]]
 
 
 def test_undo_knows_whose_part_it_puts_back(folder, claude):
@@ -272,7 +274,8 @@ def test_claude_does_not_move_the_owners_part_unless_asked(folder, claude):
     claude()
     said = fails("picks", "tick", "c001", "--part", "2-3")
     assert "c001" in said and "--asked" in said and rows()["c001"]["parts"] == [[1, 2]]
-    pmag("picks", "tick", "c001")
+    pmag("picks", "tick", "c001", "--why", "the view")
+    assert rows()["c001"]["parts"] == [[1, 2]]
     pmag("picks", "tick", "c001", "--part", "2-3", "--asked")
     pmag("picks", "tick", "c001", "--part", "3-4")
     assert rows()["c001"]["parts"] == [[3, 4]]
@@ -284,8 +287,9 @@ def test_a_missing_clip_is_not_a_change_to_look_at(folder, claude):
     library = json.loads((folder.analysis / "library.json").read_text())
     library["files"][2]["missing"] = True
     (folder.analysis / "library.json").write_text(json.dumps(library))
-    assert all(row.changed is None for row in scene_rows(folder)["a"])
-    assert "c" not in scene_rows(folder)
+    found = clip_rows(folder)
+    assert all(row.changed is None for row in found["a"].scenes)
+    assert "c" not in found
 
 
 def found_scenes(folder, *cuts, length=40):
@@ -309,7 +313,8 @@ def scenes(folder, claude):
 
 def tiles(folder, clip="a"):
     return [
-        (row.parts or True) if row.ticked else False for row in scene_rows(folder)[clip]
+        (row.parts or True) if row.ticked else False
+        for row in clip_rows(folder)[clip].scenes
     ]
 
 
@@ -319,10 +324,6 @@ def saved(folder, clip="a"):
 
 def click(folder, start, ticked=True, part=None):
     tick_scenes(folder, {"c001": [(start, start + 10)]}, ticked, part=part)
-
-
-def parts_of(row):
-    return [row.get("part"), *row.get("more_parts", [])]
 
 
 @pytest.mark.parametrize(
@@ -372,10 +373,10 @@ def parts_of(row):
             [True, [(12, 15)], True, True],
         ),
         (
-            ["tick", "--part", "1-2", "--part", "31-36"],
-            [],
-            [[1, 2], [31, 36]],
-            [[(1, 2)], False, False, [(31, 36)]],
+            ["tick", "--part", "8-23"],
+            [(20, True), (10, False)],
+            [[20, 30]],
+            [False, False, True, False],
         ),
     ],
     ids=[
@@ -387,7 +388,7 @@ def parts_of(row):
         "a small leftover goes",
         "the last scene unticks the clip",
         "trim",
-        "two parts",
+        "a stretch inside another goes",
     ],
 )
 def test_the_stretches_of_a_clip_follow_each_click(
@@ -399,7 +400,8 @@ def test_the_stretches_of_a_clip_follow_each_click(
         click(scenes, *click_on)
     row = saved(scenes)
     if parts:
-        assert parts_of(row) == parts and row["ticked"]
+        assert row["part"] == (parts if len(parts) > 1 else parts[0])
+        assert row["ticked"]
     else:
         assert row["part"] is None and row["ticked"] is (parts is None)
     assert tiles(scenes) == shown
@@ -410,13 +412,16 @@ def test_the_first_click_keeps_the_scenes_that_the_cut_shows(scenes):
     assert tiles(scenes) == [True, False, False, False]
     assert "parts" not in rows()["c001"]
     click(scenes, 20)
-    assert parts_of(saved(scenes)) == [[0, 10], [20, 30]]
+    assert saved(scenes)["part"] == [[0, 10], [20, 30]]
 
 
 def test_the_command_adds_and_takes_out_parts(scenes):
+    pmag("picks", "tick", "c001", "--part", "0-10", "--part", "0-10")
+    assert saved(scenes)["part"] == [0, 10]
     pmag("picks", "tick", "c001", "--part", "1-2")
     pmag("picks", "tick", "c001", "--also", "--part", "31-36")
-    assert rows()["c001"]["parts"] == [[1, 2], [31, 36]]
+    pmag("picks", "tick", "c001", "--also", "--part", "0-5")
+    assert rows()["c001"]["parts"] == [[0, 5], [31, 36]]
     pmag("picks", "untick", "c001", "--part", "0-10")
     assert rows()["c001"]["parts"] == [[31, 36]]
     pmag("picks", "tick", "c001", "--part", "0-40")
@@ -425,7 +430,7 @@ def test_the_command_adds_and_takes_out_parts(scenes):
 
 def test_each_scene_has_its_own_star(scenes):
     add_moment(scenes, "c001", 12, 14, "car", "", "A car passes.")
-    good = lambda: [row.good for row in scene_rows(scenes)["a"]]
+    good = lambda: [row.good for row in clip_rows(scenes)["a"].scenes]
     assert good() == [False, True, False, False] and tiles(scenes)[1] is True
     pmag("picks", "good", "c001", "--part", "30-40")
     assert good() == [False, True, False, True]
@@ -433,6 +438,8 @@ def test_each_scene_has_its_own_star(scenes):
     assert good() == [False, False, False, True]
     pmag("picks", "clear", "c001")
     assert good() == [False, False, False, True]
+    pmag("picks", "not-good", "c001", "--part", "30-40")
+    assert good() == [False] * 4
     pmag("picks", "good", "c001")
     assert good() == [True] * 4 and "good_parts" not in saved(scenes)
 
@@ -441,18 +448,18 @@ def test_claude_does_not_change_the_owners_parts_of_a_clip(scenes, claude):
     pmag("picks", "tick", "c001")
     claude()
     for change in (["untick", "--part", "0-10"], ["tick", "--part", "0-10"]):
-        assert "--asked" in fails("picks", change[0], "c001", *change[1:])
+        said = fails("picks", change[0], "c001", *change[1:])
+        assert "--asked" in said and "chose how much of c001" in said
     pmag("picks", "tick", "c001", "--also", "--part", "0-10")
     pmag("picks", "tick", "c001", "--part", "0-40")
     assert tiles(scenes) == [True] * 4 and "changed" not in rows()["c001"]
 
 
 def test_each_scene_claude_changed_is_marked_and_undone_by_clip(scenes, claude):
-    pmag("picks", "tick", "c001", "--part", "0-10")
-    pmag("picks", "seen")
+    pmag("picks", "tick", "c001", "--part", "0-10", "--part", "31-36")
     claude()
-    changed = lambda: [row.changed for row in scene_rows(scenes)["a"]]
-    pmag("picks", "tick", "c001", "--part", "1-9", "--asked")
+    changed = lambda: [row.changed for row in clip_rows(scenes)["a"].scenes]
+    pmag("picks", "tick", "c001", "--part", "1-9", "--part", "31-36", "--asked")
     assert changed() == [None] * 4
     pmag("picks", "tick", "c001", "--also", "--part", "20-30", "--asked")
     assert changed() == [None, None, "added", None]
@@ -461,9 +468,33 @@ def test_each_scene_claude_changed_is_marked_and_undone_by_clip(scenes, claude):
     assert changed() == [None] * 4
     pmag("picks", "untick", "c001", "--part", "0-10", "--asked")
     assert changed() == ["taken_out", None, None, None]
+    assert rows()["c001"]["changed"] == "taken_out"
     claude("you-ui")
     pmag("picks", "undo")
-    assert tiles(scenes) == [[(1, 9)], False, False, False]
+    assert tiles(scenes) == [[(1, 9)], False, False, [(31, 36)]]
+
+
+def test_claude_adds_a_scene_to_a_clip_that_only_the_cut_shows(scenes, claude):
+    use_clips(scenes, "a", "b")
+    claude()
+    pmag("picks", "tick", "c001", "--also", "--part", "20-30")
+    changed = [row.changed for row in clip_rows(scenes)["a"].scenes]
+    assert changed == [None, None, "added", None]
+
+
+def test_a_scene_of_a_left_out_clip_comes_back_alone(scenes):
+    pmag("picks", "tick", "c001")
+    change_settings(scenes, {"exclude_clips": ["c001"]})
+    click(scenes, 10)
+    assert tiles(scenes) == [False, True, False, False]
+
+
+def test_the_last_scene_can_be_ticked_when_its_end_rounds_past_the_clip(scenes):
+    stored = library(scenes)
+    stored.files[0].video.duration = 39.9996
+    stored.save(scenes.analysis / "library.json")
+    click(scenes, 30)
+    assert tiles(scenes) == [False, False, False, True]
 
 
 def test_an_old_file_with_one_part_is_saved_the_same(scenes):
@@ -473,11 +504,39 @@ def test_an_old_file_with_one_part_is_saved_the_same(scenes):
     path.write_text(json.dumps(old))
     assert rows()["c001"]["parts"] == [[1, 2]]
     pmag("picks", "good", "c002")
-    text = path.read_text()
-    assert not {"more_parts", "good_parts", "before_more_parts"} & set(
-        json.loads(text)["picks"]["a"]
-    )
-    assert json.loads(text)["picks"]["a"]["part"] == [1, 2]
+    assert "good_parts" not in saved(scenes)
+    assert saved(scenes)["part"] == [1, 2] and saved(scenes)["before_part"] is None
+    assert saved(scenes, "b")["part"] is None
+
+
+def test_an_old_change_from_before_scenes_marks_and_undoes_what_the_cut_shows(
+    scenes, claude
+):
+    use_clips(scenes, "a", "b")
+    old = {"ticked": False, "actor": "claude", "before": "unset", "before_ticked": True}
+    path = scenes.artifacts / "picks.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"picks": {"a": old}}))
+    changed = [row.changed for row in clip_rows(scenes)["a"].scenes]
+    assert changed == ["taken_out", None, None, None]
+    claude("you-ui")
+    pmag("picks", "undo")
+    assert tiles(scenes) == [True, False, False, False]
+    assert saved(scenes)["ticked"] is None
+
+
+def test_claude_may_send_the_owners_part_again_however_it_is_rounded(scenes, claude):
+    stored = library(scenes)
+    stored.files[0].video.duration = 40.3414
+    stored.save(scenes.analysis / "library.json")
+    owners = {"ticked": True, "part": [10.0, 40.3414], "actor": "you-ui"}
+    path = scenes.artifacts / "picks.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"picks": {"a": owners}}))
+    claude()
+    pmag("picks", "tick", "c001", "--part", "10.0-40.3414")
+    assert saved(scenes)["part"] == owners["part"]
+    assert saved(scenes)["part_by_claude"] is False
 
 
 def test_a_tick_is_used_or_not_part_by_part(scenes):
