@@ -1725,7 +1725,7 @@ Grade files. An entry replaces the grade of that file. Each entry is {"grade": {
 
 ### pmag grades list
 
-List each photo and video with its grade, zones and graded copy. copy is current, old (the grade changed since it was exported), none, or not_ours: a file at the place of the copy that isn't pmag's own, or was changed since, which export leaves alone. undecided names the files without a grade, and unreadable the photos that can't be graded, such as DNG.
+List each photo and video with its grade, zones and graded copy. copy is current, old (the grade changed since it was exported), none, or not_ours: a file at the place of the copy that isn't pmag's own, or was changed since, which export leaves alone. undecided names the files without a grade, and unreadable the photos that can't be graded, such as DNG. path is the clip's file in the folder, also for a clip that is left out (exclude_clips).
 
 - `<clips>` (list[str], repeatable): Clip names such as c001. Without any, every file.
 - `--json` (bool): Print a short JSON result.

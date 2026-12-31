@@ -4651,7 +4651,8 @@ def list_file_grades(clips: Clips = None, as_json: Json = False) -> None:
     copy is current, old (the grade changed since it was exported), none, or
     not_ours: a file at the place of the copy that isn't pmag's own, or was changed
     since, which export leaves alone. undecided names the files without a grade, and
-    unreadable the photos that can't be graded, such as DNG.
+    unreadable the photos that can't be graded, such as DNG. path is the clip's file
+    in the folder, also for a clip that is left out (exclude_clips).
     """
     found = file_grades.listing(announced_folder(), clips or [])
     if as_json:
