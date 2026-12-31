@@ -65,7 +65,13 @@ from pocketmagpie.comments import (
 from pocketmagpie.draft_layers import draft_layers
 from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
-from pocketmagpie.picks import mark_good, see_changes, tick_scenes, undo_changes
+from pocketmagpie.picks import (
+    mark_dont_use,
+    mark_good,
+    see_changes,
+    tick_scenes,
+    undo_changes,
+)
 from pocketmagpie.pitches import (
     behind,
     choose_pitch,
@@ -300,6 +306,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/scenes", _scenes),
             _post("/api/picks", Picked, _pick),
             _post("/api/picks/good", MarkedGood, _mark_good),
+            _post("/api/picks/dont-use", MarkedDontUse, _mark_dont_use),
             _post("/api/picks/undo", InFolder, _undo_picks),
             _post("/api/picks/seen", InFolder, _see_picks),
             _post("/api/describe", Described, _describe),
@@ -1597,6 +1604,23 @@ def _mark_good(asked: MarkedGood) -> dict[str, Any]:
     verb = "good" if asked.good else "not-good"
     with recorded(logged(["picks", verb, asked.clip, *_part_words(part)])):
         mark_good(folder, [asked.clip], asked.good, parts=[part])
+    return {}
+
+
+class MarkedDontUse(InFolder):
+    clip: str
+    start: float
+    end: float
+    dont_use: bool
+
+
+def _mark_dont_use(asked: MarkedDontUse) -> dict[str, Any]:
+    folder = asked.open()
+    part = (asked.start, asked.end)
+    back = [] if asked.dont_use else ["--take-back"]
+    command = ["picks", "dont-use", asked.clip, *_part_words(part), *back]
+    with recorded(logged(command)):
+        mark_dont_use(folder, [asked.clip], asked.dont_use, parts=[part])
     return {}
 
 

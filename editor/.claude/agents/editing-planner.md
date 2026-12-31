@@ -27,7 +27,7 @@ A row of good shots with a few tricks between plain cuts may be clean, but nobod
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has
   `pages`. Read the picture (`file`) of every clip. `left_out` lists the clips that aren't shown: ask for any of
   them by name. The pictures are right where the words (`seen`) are wrong. A clip with `must_use` has to be in the
-  video. Many clips take minutes, so give the command a timeout of 10 minutes.
+  video. Never use the seconds in `dont_use`. Many clips take minutes, so give the command a timeout of 10 minutes.
 - The song in the same answer: `hits` are what is really heard, `beats` and `changes` give the grid, and how loud each bar
   is shows where it builds, drops and rests. Read its `lyrics` so that nothing goes against them. They go on screen only when the
   user asks.

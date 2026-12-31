@@ -74,7 +74,7 @@ from pocketmagpie.moments import (
     require_moments,
 )
 from pocketmagpie.notes import brief
-from pocketmagpie.picks import PickGaps, pick_gaps
+from pocketmagpie.picks import PickGaps, pick_gaps, wanted_moments
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
 from pocketmagpie.reference import (
@@ -1113,6 +1113,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         landings = draft_landings(folder, cut, Path(rendered.files[0]), size, fps)
     except (Busy, ShortOfMemory) as error:
         warnings.append(f"The landings of the draft were not measured. {error}")
+    unused_moments = wanted_moments(folder, used.unused_moments)
     scenes_may_return = brief(folder).director is not Director.story_first
     levels = sound_levels(folder)
     return ReviewPack(
@@ -1146,7 +1147,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
             footage_lengths,
             checks,
             song_parts=parts,
-            unused_moments=used.unused_moments,
+            unused_moments=unused_moments,
             hits=hits_in_reel(folder, cut.settings.song),
             beats=beats_in_reel(folder, cut.settings.song),
             reference=reference,
@@ -1168,7 +1169,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
         song_parts=parts,
         clips_used=used.clips_used,
         usable_clips=used.usable_clips,
-        unused_moments=used.unused_moments,
+        unused_moments=unused_moments,
         effects=edit.get("effects", []),
         insets=edit.get("insets", []),
         mix=edit.get("mix", {}),
