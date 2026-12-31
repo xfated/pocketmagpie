@@ -351,7 +351,7 @@ def _go_back(
 ) -> None:
     if after.revision == before.revision:
         return
-    edit.restore(folder, before.revision, before.alternative)
+    edit.restore(folder, before.revision)
     settings.save(folder.artifacts / "project.json")
     for path, video in rendered(folder, None).items():
         made_from = (video.alternative, video.revision)
