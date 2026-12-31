@@ -57,7 +57,11 @@ export function makeDraft({ target }, { ticksSaved, redraw, onlyByHand = false }
 }
 
 const askForTheNextDraft = (onAsked) =>
-  askClaude(async () => ((await change("/api/draft/make")) ? onAsked() : openWithProblem()));
+  askClaude(async () => {
+    if (!(await change("/api/draft/make"))) return openWithProblem();
+    window.dispatchEvent(new Event("pmag:draft-asked"));
+    return onAsked();
+  });
 
 async function handOver() {
   await askForTheNextDraft(async () => {

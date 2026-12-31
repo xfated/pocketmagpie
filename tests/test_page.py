@@ -3060,6 +3060,7 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     with changed_questions(trip) as kept:
         kept[0].read = True
     expect(home).to_contain_text("Claude answered in the chat")
+    expect(home).to_contain_text("See your story: read what Claude said, or use")
     answer_with(page, "**/api/talk", lambda found: found | {"terminal_listens": True})
     expect(home).to_contain_text("Claude writes your version")
     button(home, "See your story").click()
@@ -3597,16 +3598,18 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     talk_state.update(working=True, terminal_listens=False)
     expect(story).to_contain_text("When Claude is done, press Make my video.")
     of_director = page.locator("#wish-note-director")
-    expect(of_director).to_have_text(re.compile("Claude doesn’t have this yet."))
+    expect(of_director).to_have_text("Claude doesn’t have this yet.")
     talk._add(trip, talk._line("you", talk.NEXT_DRAFT_MESSAGE))
     expect(title).to_have_text("Claude is looking for stories in your clips")
     expect(of_director).to_be_hidden()
+    talk._add(trip, talk._line("pmag", "Claude stopped."))
+    expect(title).to_have_text("Your story")
     talk_state["working"] = False
     expect(of_director).to_be_visible()
 
     offer(road, sea)
     expect(title).to_have_text("Pick your story")
-    expect(story.get_by_text("I would make the first.")).to_be_visible()
+    expect(story.get_by_text("Claude: I would make the first.")).to_be_visible()
     expect(story).to_contain_text("Your video is only made once you agree.")
     expect(send).to_be_disabled()
     expect(send).to_have_accessible_description(
@@ -3746,7 +3749,7 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     expect(box).to_have_value("the sea")
     hear()
     box.press("Control+Enter")
-    expect(title).to_have_text("Claude has your words")
+    expect(title).to_have_text("You asked for another story")
     expect(of_director).to_be_hidden()
     wait_for_in(page, lambda: brief(trip).story == "")
     assert heard[-1] == server.ANOTHER_STORY_MESSAGE.format("the sea")
@@ -3771,13 +3774,13 @@ def test_words_for_claude_never_hold_or_come_back_on_your_idea(
     send = page.locator("#story-send")
     make = page.locator("#wish-make")
     theirs = story.get_by_role("figure")
-    read_there = story.get_by_text("If Claude answered in the chat, read it there.")
+    read_there = story.get_by_text("See in the chat what Claude said.")
 
     def send_another(text):
         button(page, "Change it").click()
         words.fill(text)
         send.click()
-        expect(title).to_have_text("Claude has your words")
+        expect(title).to_have_text("You asked for another story")
         for _ in range(2):
             with page.expect_response("**/api/wishes"):
                 pass
@@ -3810,18 +3813,20 @@ def test_words_for_claude_never_hold_or_come_back_on_your_idea(
     page.route("**/api/wishes", lambda route: asked_before.append(route))
     wait_for_in(page, lambda: asked_before)
     send.click()
-    expect(title).to_have_text("Claude has your words")
+    expect(title).to_have_text("You asked for another story")
     page.route("**/api/wishes", lambda route: route.fulfill(json=stale))
     for route in asked_before:
         route.fulfill(json=stale)
     expect(button(page, "Change it")).to_be_visible()
     page.unroute("**/api/wishes")
 
-    expect(title).to_have_text("Claude has your words")
+    expect(title).to_have_text("You asked for another story")
     expect(theirs).to_contain_text("the sea")
     expect(read_there).to_be_visible()
     expect(button(page, "Open the chat")).to_have_class("plain")
     expect(make).to_be_enabled()
+    offered = "Or press Make my video, and Claude suggests a few stories first."
+    expect(story).to_contain_text(offered)
     expect(send).to_be_disabled()
     words.fill("the hills")
     send.click()
@@ -3834,9 +3839,15 @@ def test_words_for_claude_never_hold_or_come_back_on_your_idea(
     expect(words).to_be_hidden()
     expect(make).to_be_disabled()
     talk_state.update(working=False, terminal_listens=True)
-    expect(title).to_have_text("Claude has your words")
+    expect(title).to_have_text("You asked for another story")
     expect(words).to_be_visible()
     expect(make).to_be_enabled()
+    talk._add(trip, talk._line("pmag", "Claude stopped."))
+    talk_state["terminal_listens"] = False
+    expect(title).to_have_text("You asked for another story")
+    make.click()
+    expect(title).to_have_text("Your story")
+    wait_for_in(page, lambda: heard[-1] == talk.NEXT_DRAFT_MESSAGE)
 
     chat_agrees("The same again.")
     expect(story.locator(".story-told")).to_be_hidden()
@@ -4760,7 +4771,7 @@ def test_a_waiting_question_comes_first_and_a_newer_one_takes_its_place(
     assert questions.question(trip, 1).answer.words == "None of these"
     see = button(page, "See what Claude says")
     expect(see).to_be_hidden()
-    with questions._changed(trip) as kept:
+    with changed_questions(trip) as kept:
         kept[0].read = True
     see.click()
     expect(panel(page)).to_be_visible()

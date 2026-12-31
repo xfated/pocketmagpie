@@ -15,6 +15,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager, suppress
 from functools import partial
+from itertools import zip_longest
 from pathlib import Path
 from types import FrameType
 from typing import Annotated, Any, NamedTuple
@@ -1884,14 +1885,15 @@ def _story_card(folder: Folder) -> dict[str, Any] | None:
 
 
 def _stories_are_wanted(folder: Folder, said: list[talk.Line]) -> bool:
-    met = [each.at for each in asked_questions(folder) if each.story]
+    answered_at = [each.at for each in asked_questions(folder) if each.story]
     if drafted := cut_changed_at(folder):
-        met.append(drafted)
+        answered_at.append(drafted)
     return any(
         line.from_ == "you"
         and line.text == talk.NEXT_DRAFT_MESSAGE
-        and all(line.at > at for at in met)
-        for line in said
+        and all(line.at > at for at in answered_at)
+        and (after is None or after.from_ != "pmag")
+        for line, after in zip_longest(said, said[1:])
     )
 
 

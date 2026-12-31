@@ -9,6 +9,8 @@ const NEXT = {
 };
 const CLOSED = "Claude closed this question.";
 const NONE_OF_THESE = "None of these";
+export const CLAUDE_WRITES = "Claude writes your version";
+export const SEEN_BEFORE_MADE = "You see it before your video is made.";
 const LAID_OUT = new Set(["picture", "video"]);
 
 const drawn = new Map();

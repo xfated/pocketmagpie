@@ -2,6 +2,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from pocketmagpie.proxies import clips
@@ -202,14 +203,18 @@ def _names(people: list[str]) -> list[str]:
     return list(dict.fromkeys(name for name in names if name))
 
 
+def _head_of_the_cut(folder: Folder) -> Path:
+    return folder.artifacts / "edits/head.json"
+
+
 def has_a_cut(folder: Folder) -> bool:
-    return (folder.artifacts / "edits/head.json").exists()
+    return _head_of_the_cut(folder).exists()
 
 
 def cut_changed_at(folder: Folder) -> datetime | None:
     if not has_a_cut(folder):
         return None
-    changed = (folder.artifacts / "edits/head.json").stat().st_mtime
+    changed = _head_of_the_cut(folder).stat().st_mtime
     return datetime.fromtimestamp(changed).astimezone()
 
 

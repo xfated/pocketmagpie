@@ -395,10 +395,12 @@ function show() {
   let first = true;
   const waiting = [];
   const storyUnderway = parts.some((part) => part.underway?.(shown));
+  const storySaysWhen = parts.some((part) => part.saysWhenToPress?.(shown));
   sections.forEach(({ note, refusal }, at) => {
     const { fields, title, control, describedBy, quiet } = parts[at];
     const waits = !quiet?.(shown, storyUnderway) && fields.some((field) => shown.waiting.includes(field));
-    sayUnder(note, waits ? (first ? `${missing} ${next}`.trim() : missing) : "");
+    const alone = !first || (storySaysWhen && fields.includes("director"));
+    sayUnder(note, waits ? (alone ? missing : `${missing} ${next}`.trim()) : "");
     note.classList.toggle("first", waits && first);
     note.classList.toggle("soft", waits && !first);
     if (waits) {

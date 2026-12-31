@@ -1,7 +1,7 @@
 import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
 import { changesWaiting, readScenes } from "./changes.js";
 import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
-import { storiesOffered, storyToPick, storyWaits } from "./questions.js";
+import { CLAUDE_WRITES, SEEN_BEFORE_MADE, storiesOffered, storyToPick, storyWaits } from "./questions.js";
 import { wantExample } from "./effect-examples.js";
 import { listedEffects } from "./effect-sheet.js";
 import { openSheet } from "./sheet.js";
@@ -130,9 +130,9 @@ function storyStep(waits) {
       `${one ? "Use it" : "Pick the one you like"}, or say what you would change.`,
       one ? "See your story" : "Pick your story",
     ],
-    claude: ["Claude writes your version", "You see it before your video is made."],
+    claude: [CLAUDE_WRITES, SEEN_BEFORE_MADE],
     retry: ["Claude hasn’t read your words yet", `They are saved. Tell Claude again, or ${instead}.`],
-    chat: ["Claude answered in the chat", `Read it there, or ${instead}.`],
+    chat: ["Claude answered in the chat", `See your story: read what Claude said, or ${instead}.`],
   }[waits];
   return { title, text, buttons: [[label, toYourIdea]] };
 }
