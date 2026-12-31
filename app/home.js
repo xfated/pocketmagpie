@@ -33,7 +33,6 @@ export async function refresh({ folder, recent, workflow }) {
   if (status.unreachable) return false;
   if (status.error) return needsFixing(status.error);
   const { project, steps } = status.result;
-  view.idea.hidden = !project.clips.ready;
   const stamp = JSON.stringify([project.videos, project.clips, steps]);
   if (!scenes || scenes.error || stamp !== seen || turns++ % SCENES_EVERY === 0) {
     const found = await readScenes();
@@ -49,6 +48,7 @@ export async function refresh({ folder, recent, workflow }) {
   const drafts = videos.filter((video) => !video.final);
   const finals = videos.filter((video) => video.final);
   const now = happening(status.result, pitches.result.pitches, videos);
+  view.idea.hidden = !project.clips.ready || now.buttons.some(([, go]) => go === toYourIdea);
   announce(now.title, now.text, now.buttons, now);
   placeStops(stopsFor(drafts[0], finals[0]));
   return true;

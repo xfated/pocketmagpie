@@ -5,7 +5,7 @@ import { openSheet } from "./sheet.js";
 const CHOOSE = "Choose it in the window on your Mac.";
 const DROPPED = "A dropped file isn’t added. Choose it here.";
 
-export async function openAdd(hint) {
+export async function openAdd(hint, { songAndInspo = false } = {}) {
   const project = await ask("/api/project");
   if (!project) return;
   const rows = el("div", { className: "more" });
@@ -48,12 +48,13 @@ export async function openAdd(hint) {
             run("/api/song/from-inspo", "Taking the song.", { name: each.name }),
           ),
         ),
-        entry("More clips", "From this Mac", showClips),
+        !songAndInspo && entry("More clips", "From this Mac", showClips),
       ),
     );
   }
   fill(project);
-  openSheet(hint ? "add-dropped" : "add", "Add to this trip", null, () => [hint && el("p", {}, hint), rows, look]);
+  const [name, title] = songAndInspo ? ["song-and-inspo", "Song and inspo"] : ["add", "Add to this trip"];
+  openSheet(hint ? "add-dropped" : name, title, null, () => [hint && el("p", {}, hint), rows, look]);
 }
 
 const carriesFiles = ({ dataTransfer }) => dataTransfer?.types.includes("Files");

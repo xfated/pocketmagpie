@@ -42,6 +42,7 @@ from pocketmagpie.comments import (
     describe,
     finish_comment,
     keep_comment,
+    remove_comment,
 )
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import brief, owner_notes, set_brief, set_note
@@ -52,6 +53,7 @@ from pocketmagpie.render import render
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import (
+    Brief,
     ColourChoice,
     Folder,
     FolderSettings,
@@ -1808,6 +1810,8 @@ def test_your_words_give_way_to_an_idea_and_come_back(page, address, trip):
     chip.click()
     expect(box).to_have_value("Lots of sea")
     chip.click()
+    wait_for_in(page, lambda: brief(trip).mood.startswith("Like a film"))
+    page.reload()
     button(page, "Bring my words back").click()
     expect(box).to_have_value("Lots of sea")
     wait_for_in(page, lambda: brief(trip).mood == "Lots of sea")
@@ -1828,7 +1832,15 @@ def test_what_is_chosen_outlasts_polls_and_words_being_typed_do_too(
     stale.holding = False
     director(page, "Movie").check()
     wait_for_in(page, lambda: brief(trip).director == "movie")
+    stale.holding = True
+    wait_for_in(page, lambda: len(stale.routes) > 1)
+    held = len(stale.routes)
     stale.release()
+    wait_for_in(page, lambda: len(stale.routes) == held)
+    assert director(page, "Movie").is_checked()
+    stale.holding = False
+    while stale.routes:
+        stale.release()
     page.get_by_label("Length").select_option("30 seconds")
     wait_for_in(page, lambda: brief(trip).length == "30 seconds")
     expect(director(page, "Movie")).to_be_checked()
@@ -1840,12 +1852,22 @@ def test_what_is_chosen_outlasts_polls_and_words_being_typed_do_too(
     expect(box).to_have_value("Half a thou")
     page.reload()
     expect(box).to_have_value("Half a thou")
+    wait_for_in(page, lambda: brief(trip).mood == "Half a thou")
+    box.fill("")
+    page.reload()
+    expect(page.get_by_label("Length")).to_have_value("45 s")
+    wait_for_in(page, lambda: brief(trip).mood == "")
+    expect(box).to_have_value("")
 
 
 def test_a_choice_that_the_server_refuses_is_put_back(page, address, trip):
     visit(page, address, "wishes", key=False)
     director(page, "Movie").check()
-    expect(page.get_by_role("status").filter(has_text="can only look")).to_be_visible()
+    reason = page.get_by_role("alert").filter(has_text="can only look")
+    expect(reason).to_be_visible()
+    expect(page.locator("#wishes .directors")).to_have_accessible_description(
+        re.compile("can only look")
+    )
     expect(director(page, "Highlights")).to_be_checked()
     box = wish_words(page)
     box.fill("Lots of sea")
@@ -1858,18 +1880,46 @@ def test_a_change_after_a_draft_is_marked_and_sent_to_claude(
     page, address, trip, claude, monkeypatch
 ):
     monkeypatch.setattr(talk, "NEXT_DRAFT_MESSAGE", "slow")
+    (trip.artifacts / "audio").mkdir(exist_ok=True)
+    (trip.artifacts / "audio/song.flac").touch()
+    Brief(length="45 s").save(trip.artifacts / "brief.json")
     visit(page, address)
     button(page, "Your trips").click()
-    sheet(page).get_by_role("link", name="Change your idea").click()
+    link = sheet(page).get_by_role("link", name="Change your idea")
+    assert link.bounding_box()["height"] >= 44
+    link.click()
     expect(sheet(page)).to_be_hidden()
     page.goto(f"http://{address}/#home")
     button(page, "Your idea").click()
     expect(page.get_by_role("link", name="Watch your draft")).to_be_visible()
     expect(page.locator("#wish-make")).to_be_hidden()
+    expect(page.get_by_role("link", name="Or see a few ideas first")).to_be_hidden()
+    expect(page.locator("#wishes")).to_contain_text("Song: Your song. Inspo: ref.")
     light = checkbox(page, "Light that guides the eye")
     expect(light).not_to_be_checked()
+    make = page.locator("#wish-make")
+    wish_words(page).fill("Slow")
+    expect(make).to_be_visible()
+    wish_words(page).fill("")
+    expect(make).to_be_hidden()
+    note = add_comment(trip, "Too fast", 0.5, revision=2, alternative="a")
+    expect(make).to_be_visible()
+    remove_comment(trip, note.id)
+    expect(make).to_be_hidden()
 
-    director(page, "Calm film").check()
+    polls = []
+    page.route(
+        "**/api/wishes",
+        lambda route: (
+            polls.append(route) if route.request.method == "GET" else route.continue_()
+        ),
+    )
+    wait_for_in(page, lambda: polls)
+    with page.expect_response(lambda answer: answer.request.method == "POST"):
+        director(page, "Calm film").check()
+    page.wait_for_timeout(200)
+    expect(make).to_be_visible()
+    page.unroute("**/api/wishes")
     light.check()
 
     expect(page.locator("#wishes .not-yet:visible")).to_have_text(
@@ -1878,6 +1928,9 @@ def test_a_change_after_a_draft_is_marked_and_sent_to_claude(
             "Not in your draft yet.",
         ]
     )
+    expect(light).to_have_accessible_description(re.compile("Not in your draft yet"))
+    page.get_by_label("Length").select_option("30 seconds")
+    expect(page.locator("#wish-length option", has_text="45 s")).to_have_count(1)
     page.goto(f"http://{address}/#scenes")
     expect(page.locator("#scenes .changes")).to_contain_text("Your idea changed")
     page.goto(f"http://{address}/#wishes")
@@ -1902,12 +1955,19 @@ def test_a_first_video_is_described_and_made_with_the_words_still_in_the_box(
     shutil.rmtree(trip.output)
     shutil.rmtree(trip.artifacts / "edits")
     visit(page, address)
+    expect(button(page, "Describe your video")).to_be_visible()
+    expect(page.locator("#home-idea")).to_be_hidden()
     button(page, "Describe your video").click()
     expect(checkbox(page, "Light that guides the eye")).to_be_checked()
     expect(page.get_by_role("link", name="Or see a few ideas first")).to_be_visible()
     wish_words(page).fill("Lots\u200bof sea")
     button(page, "Make my video").click()
     expect(page.get_by_role("status").filter(has_text="visible text")).to_be_visible()
+    expect(button(page, "Make my video")).to_be_enabled()
+    with page.expect_response(
+        lambda answer: answer.request.method == "POST" and not answer.ok
+    ):
+        button(page, "Make my video").click()
     expect(button(page, "Make my video")).to_be_enabled()
     assert sent == []
     wish_words(page).fill("Lots of sea")
@@ -1920,6 +1980,10 @@ def test_a_first_video_is_described_and_made_with_the_words_still_in_the_box(
         "Lots of sea",
         True,
         True,
+    )
+    page.get_by_label("Length").select_option("30 seconds")
+    expect(page.locator("#wishes .not-yet:visible")).to_have_text(
+        "Claude doesn’t have this yet. Press Make my video to bring it in."
     )
 
 
@@ -1934,7 +1998,9 @@ def test_your_idea_says_when_no_clip_is_ready_and_opens_add(page, address, tmp_p
     wish_words(page).fill("Calm")
     wish_words(page).blur()
     button(page, "Add or change").click()
+    expect(sheet(page).get_by_role("heading")).to_have_text("Song and inspo")
     expect(sheet(page)).to_contain_text("A song")
+    expect(sheet(page)).not_to_contain_text("More clips")
 
 
 def test_a_colour_choice_is_picked_from_tinted_pictures_and_undone(page, address, trip):
@@ -1943,9 +2009,22 @@ def test_a_colour_choice_is_picked_from_tinted_pictures_and_undone(page, address
         for choice in (ColourChoice.warm_and_cool, ColourChoice.soft_and_pale)
     ]
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(colour_choices, "colour_choices", lambda _: rows)
+        patch.setattr(colour_choices, "colour_choices", lambda _: [])
         visit(page, address, "wishes")
-        page.locator("#wish-colours summary").click()
+
+        def fail(_):
+            raise UserError("No picture.")
+
+        patch.setattr(colour_choices, "colour_choices", fail)
+        fold = page.locator("#wish-colours")
+        fold.locator("summary").click()
+        expect(fold).to_contain_text("couldn’t look at your clips")
+        patch.setattr(colour_choices, "colour_choices", lambda _: [])
+        button(fold, "Try again").click()
+        expect(fold).to_contain_text("Claude picks what suits these clips.")
+        patch.setattr(colour_choices, "colour_choices", lambda _: rows)
+        fold.locator("summary").click()
+        fold.locator("summary").click()
         warm = page.locator("#colour-warm_and_cool")
         expect(warm.locator("img")).to_have_count(3)
         expect(warm.locator("img").first).to_have_js_property("naturalWidth", 216)

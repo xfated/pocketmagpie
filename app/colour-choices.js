@@ -1,4 +1,4 @@
-import { $, ask, button, draw, el, picture } from "./common.js";
+import { answerOf, button, draw, el, picture } from "./common.js";
 
 const NAMES = { warm_and_cool: "Warm and cool", soft_and_pale: "Soft and pale", one_bright_colour: "One bright colour" };
 const LEFT_TO_CLAUDE = "claude_picks";
@@ -11,25 +11,33 @@ export function colourPart({ save }) {
   const rows = el("div", { className: "colour-rows" });
   const hint = el("p", { className: "soft small" });
   const status = el("p", { className: "soft", role: "status" });
-  const fold = el(
-    "details",
-    { id: "wish-colours" },
-    el("summary", {}, el("span", {}, "Colours ", picked)),
-    hint,
-    rows,
-    status,
-  );
+  const again = button("link", "Try again", () => {
+    summary.focus();
+    failed = false;
+    drawRows();
+    look(clips);
+  });
+  again.hidden = true;
+  const summary = el("summary", {}, el("span", {}, "Colours ", picked));
+  const fold = el("details", { id: "wish-colours" }, summary, hint, rows, status, again);
   let chosen = LEFT_TO_CLAUDE;
   let offered = null;
   let lookedAt = null;
+  let failed = false;
   let clips = 0;
 
   function drawRows() {
     const found = offered ?? [];
     hint.hidden = !found.some(({ files }) => files.length);
     hint.textContent = `The pictures give a rough idea.${chosen === LEFT_TO_CLAUDE ? "" : " Tap again to undo."}`;
-    status.textContent = found.length ? "" : offered ? "Claude picks what suits these clips." : "Looking at your clips…";
+    again.hidden = !failed;
+    status.textContent = found.length ? "" : withoutRows();
     draw(rows, [found, chosen], () => found.map(row));
+  }
+
+  function withoutRows() {
+    if (failed) return "PocketMagpie couldn’t look at your clips.";
+    return offered ? "Claude picks what suits these clips." : "Looking at your clips…";
   }
 
   function row({ choice, hue, files }) {
@@ -47,24 +55,23 @@ export function colourPart({ save }) {
 
   async function look(clips) {
     lookedAt = clips;
-    const found = await ask("/api/colour-choices");
+    const { result } = await answerOf("/api/colour-choices");
     if (lookedAt !== clips) return;
-    if (!found) {
-      lookedAt = null;
-      status.textContent = "";
-      return;
-    }
-    offered = found.choices;
+    failed = !result;
+    if (result) offered = result.choices;
+    else lookedAt = null;
     drawRows();
   }
 
   fold.ontoggle = () => {
     if (!fold.open) return (lookedAt = null);
+    failed = false;
     drawRows();
     look(clips);
   };
 
   return {
+    control: summary,
     node: fold,
     show(shown) {
       chosen = shown.colours;
