@@ -1,6 +1,7 @@
 """The local server behind the UI. Only its own page, on this Mac, may use it."""
 
 import fcntl
+import json
 import logging
 import os
 import re
@@ -31,6 +32,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from pocketmagpie import (
+    by_hand,
     cards,
     chat,
     edit,
@@ -50,6 +52,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie.assemble import (
     Head,
     Revision,
+    asked_head,
     footage_span,
     load_revision,
     reel_starts,
@@ -343,6 +346,8 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/reveal", VideoName, _reveal),
             Route("/api/black-bars/{name}", _bars_on_offer),
             _post("/api/black-bars", BlackBars, _save_with_bars),
+            Route("/api/by-hand", _changeable_by_hand),
+            _post("/api/by-hand", ByHandAsked, _make_by_hand),
             _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
             Route("/api/look", _look),
@@ -1109,6 +1114,29 @@ def _save_with_bars(asked: BlackBars) -> dict[str, Any]:
             video = finished_video(folder, asked.name)
             files = save_with_bars(folder, video, [asked.format])
         return {"files": [str(path) for path in files]}
+
+    return _stoppable(folder.artifacts, work)
+
+
+def _changeable_by_hand(request: Request) -> Response:
+    return JSONResponse(by_hand.changeable(active_folder()).model_dump(mode="json"))
+
+
+class ByHandAsked(InFolder):
+    alternative: str
+    revision: int
+    changes: Annotated[list[by_hand.Change], Field(min_length=1)]
+
+
+def _make_by_hand(asked: ByHandAsked) -> dict[str, Any]:
+    folder = asked.open()
+    head = asked_head(folder, asked.revision, asked.alternative)
+
+    def work() -> dict[str, Any]:
+        changes = json.dumps([each.model_dump() for each in asked.changes])
+        of = ["--revision", str(asked.revision), "--alternative", asked.alternative]
+        with recorded(logged(["by-hand", *of, changes])):
+            return by_hand.make_by_hand(folder, head, asked.changes).model_dump()
 
     return _stoppable(folder.artifacts, work)
 

@@ -16,6 +16,7 @@ from pocketmagpie import effects, making_of
 from pocketmagpie import fonts as font_set
 from pocketmagpie.analyse import analyse_step
 from pocketmagpie.assemble import (
+    BY_HAND_COMMAND,
     HISTORY,
     Clip,
     Edit,
@@ -457,7 +458,7 @@ def _bound_setting_changes(cut: Revision, parent: Revision) -> list[str]:
 def _was_reassembled_by_the_app(cut: Revision, parent: Revision | None) -> bool:
     return (
         parent is not None
-        and not cut.command.startswith("build")
+        and not cut.command.startswith(("build", BY_HAND_COMMAND))
         and cut.settings != parent.settings
     )
 

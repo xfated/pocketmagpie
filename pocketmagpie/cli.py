@@ -433,7 +433,7 @@ _PRIVATE = {
     "comments",
 }
 _PRIVATE |= {"request-tool", "technique", "picks", "workflow"}
-_PRIVATE |= {"ask", "questions", "reference", "effect-choice"}
+_PRIVATE |= {"ask", "questions", "reference", "effect-choice", "by-hand"}
 _WORKFLOW_WORDS = {"list", "new", "switch", "rename", "remove", "restore"}
 _WORKFLOW_FLAGS = {"--copy", "--as", "--json", "--"}
 _NUMBERED = {"--at", "--to", "--revision", "--alternative", "--done", "--reopen"}
@@ -475,6 +475,7 @@ _TAKES_TEXT = {
 
 _KNOWN_IN = {
     "ask": {"ask", "--wait"},
+    "by-hand": {"by-hand"},
     "questions": {
         "questions",
         "answer",

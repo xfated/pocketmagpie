@@ -79,6 +79,8 @@ AUTOMATIC_REASON = re.compile(
     r"(?:, 1 of (?P<shots>\d+) shots from this clip)?"
     r"(?P<slow>, slow motion)?"
 )
+BY_HAND_REASON = "The user chose this moment by hand"
+BY_HAND_COMMAND = "by-hand"
 SOUND_EDGES = ("sound_before", "sound_after", "sound_fade_in", "sound_fade_out")
 
 type Letter = Literal["a", "b", "c"]
@@ -123,6 +125,7 @@ class Clip(State):
     )
     then: Then = Field(default_factory=Then)
     moves: list[Moved] = Field(default_factory=list)
+    by_hand: bool = Field(default=False, exclude_if=lambda by_hand: not by_hand)
 
     @property
     def playback(self) -> Playback:

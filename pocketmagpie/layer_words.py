@@ -2,7 +2,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from pocketmagpie.assemble import AUTOMATIC_REASON
+from pocketmagpie.assemble import AUTOMATIC_REASON, BY_HAND_REASON
 from pocketmagpie.effects.colour_map import USUAL_HIGHLIGHTS, USUAL_SHADOWS
 from pocketmagpie.effects.light_leak import USUAL_COLOUR as USUAL_LIGHT_LEAK
 from pocketmagpie.layer_sentences import (
@@ -215,7 +215,7 @@ def transition_name(identifier: str) -> str:
 
 def clip_name(why: str, number: int) -> str:
     said = plain(why)
-    if not AUTOMATIC_REASON.fullmatch(said):
+    if said != BY_HAND_REASON and not AUTOMATIC_REASON.fullmatch(said):
         without_brackets = " ".join(BRACKETS.sub("", said).split())
         sentence = first_sentence(without_brackets).strip()
         if sentence:

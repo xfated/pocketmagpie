@@ -150,6 +150,14 @@ SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
 
 
+ByHand = Annotated[
+    bool,
+    Field(
+        strict=True,
+        description="true: the user changed it by hand, with pmag by-hand. Give it back "
+        "as printed. Build never adds it.",
+    ),
+]
 Length = Annotated[
     float, Field(gt=0, le=LONGEST_TIME_SECONDS), BeforeValidator(read_length)
 ]
@@ -248,6 +256,7 @@ class Part(State):
     remove_flicker: RemoveFlicker = "auto"
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
+    by_hand: ByHand = False
 
 
 class Laid(State):
@@ -450,6 +459,7 @@ class Added(State):
         "lines they add, and with --replace take out only lines that carry it. Keep it "
         "on an effect that you change.",
     )
+    by_hand: ByHand = False
 
     @field_validator("effect")
     @classmethod
@@ -541,6 +551,7 @@ def show(
                     "voices": clip.voices,
                     "steady": clip.steady,
                     "remove_flicker": clip.remove_flicker,
+                    "by_hand": clip.by_hand,
                     **{name: getattr(clip, name) for name in SOUND_EDGES},
                 }
             )
@@ -587,6 +598,7 @@ def printed_effect(use: effects.Use, to: float, beats: Beats | None) -> dict[str
     facts["to"] = to
     facts["settings"] = defaults.model_dump(mode="json", exclude_defaults=True)
     facts["made_by"] = use.made_by
+    facts["by_hand"] = use.by_hand
     return Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
 
 
@@ -1076,6 +1088,7 @@ def _effects(
                     effect=each.effect,
                     settings=settings,
                     made_by=each.made_by,
+                    by_hand=each.by_hand,
                     **times,
                 )
             )
@@ -2082,6 +2095,7 @@ def _clips(
                         remove_flicker=part.remove_flicker,
                         then=then,
                         moves=moved,
+                        by_hand=part.by_hand,
                     )
                 )
                 ended = follow_from(clips[-1])
@@ -2365,6 +2379,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "making_of": None,
             "steady": None,
             "remove_flicker": "auto",
+            "by_hand": False,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         if photo:
