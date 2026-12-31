@@ -73,7 +73,8 @@ export async function openAdd(hint) {
     if (now) fill(now);
     show();
     rows.querySelector("button").focus({ preventScroll: true });
-    say(`“${title}” is in use. It’s ${clock(seconds)} long. For a longer video, add the whole song. Make a new draft to hear it.`);
+    const next = now?.videos?.length === 0 ? "Your first draft will play it." : "Make a new draft to hear it.";
+    say(`“${title}” is in use. It’s ${clock(seconds)} long. For a longer video, add the whole song. ${next}`);
     refreshNow();
   }
   fill(project);

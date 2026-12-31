@@ -1486,6 +1486,7 @@ def test_a_used_song_deleted_while_it_is_offered_is_dropped(
     button(sheet(page), "Play clicks").click()
     button(sheet(page), "Pause clicks").click()
     expect(button(sheet(page), "Play clicks")).to_be_visible()
+    assert not page.locator("#sheet audio").evaluate("audio => audio.ended")
     used_songs.remove_used(used_id)
 
     button(sheet(page), "Use this: clicks").click()

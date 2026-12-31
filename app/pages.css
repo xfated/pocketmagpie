@@ -20,7 +20,7 @@
 #sheet .used .plain { flex: none; padding: 0 14px; }
 #sheet .quiet-actions { gap: 4px 28px; }
 #style-songs .soft + .list { margin-top: 12px; }
-#used-deleted { position: sticky; bottom: 12px; margin-top: 12px; background: var(--band); border-radius: var(--round); padding: 12px 20px; font-weight: 600; }
+#used-deleted { position: sticky; bottom: 12px; margin-top: 12px; font-weight: 600; }
 #used-deleted:empty { display: none; }
 @media (max-width: 360px) {
   #sheet .used { flex-wrap: wrap; }

@@ -1,4 +1,4 @@
-import { answerOf, button, change, count, draw, el, say, whileBusy } from "./common.js";
+import { answerOf, button, capitalised, change, count, draw, el, say, whileBusy } from "./common.js";
 import { askClaude, openTalk, openWithProblem, talkIsWorking } from "./talk.js";
 
 const NO_SCENES = { scenes: [], waiting: 0, added: 0, taken_out: 0, open_notes: 0, next_draft: 1, has_cut: false, new_song: false };
@@ -27,8 +27,7 @@ function waiting({ has_cut, added, taken_out, open_notes, new_song }, ticked) {
 }
 
 export function changesWaiting(found, ticked = 0) {
-  const words = waiting(found, ticked).filter(Boolean).join(", ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return capitalised(waiting(found, ticked).filter(Boolean).join(", "));
 }
 
 export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {

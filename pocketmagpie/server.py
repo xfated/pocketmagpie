@@ -1335,12 +1335,12 @@ def _song_facts(folder: Folder) -> dict[str, Any] | None:
     if not song_path(folder).is_file():
         return None
     source = load_source(folder)
-    kept = song_library.placed(folder)
+    placed = song_library.placed(folder)
     stat = song_path(folder).stat()
     facts: dict[str, Any] = {
         "version": f"{stat.st_mtime_ns:x}-{stat.st_size:x}",
         "kept": source and source.kept,
-        "title": kept and kept.record.title,
+        "title": placed and placed.record.title,
         "from_reference": source and source.from_reference,
         "tempo": None,
         "length": None,
