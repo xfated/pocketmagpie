@@ -82,7 +82,7 @@ def test_my_style_lists_answers_and_the_window_saves_a_changed_one(page, address
     expect(button(window, "Save")).to_be_disabled()
     words_box(window).fill("Only on beaches")
 
-    effect_choices.choose(["Echo"], "liked")
+    effect_choices.choose(["Film burn"], "liked")
     expect(part.locator("summary").first).to_have_text("You love (2)")
     expect(words_box(window)).to_have_value("Only on beaches")
 
