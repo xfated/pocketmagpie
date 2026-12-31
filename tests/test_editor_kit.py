@@ -629,6 +629,12 @@ DIRECTOR_NAMES = {
 }
 
 
+def test_the_page_offers_every_director_by_its_name():
+    page = (ROOT / "app/wishes.js").read_text()
+    cards = re.findall(r'"(\w+)",\s*"([\w ]+ director)"', page)
+    assert dict(cards) == DIRECTOR_NAMES
+
+
 @pytest.mark.parametrize(
     "path",
     ["editor/.claude/skills/brief/SKILL.md", "editor/examples/good-session-brief.md"]

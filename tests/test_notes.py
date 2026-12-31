@@ -285,12 +285,16 @@ def test_the_brief_keeps_the_story_the_owner_agreed_to(folder):
     assert brief_json("set", "--story", "")["story"] == ""
 
 
-def test_a_change_of_director_asks_for_a_story_anew(folder):
+def test_a_change_of_director_asks_for_a_story_anew_but_not_on_the_page(
+    folder, monkeypatch
+):
     agreed = "The road home. Two friends find the sea."
     both = brief_json("set", "--director", "movie", "--story", agreed)
     assert both["story"] == agreed
     assert brief_json("set", "--director", "movie")["story"] == agreed
-    assert brief_json("set", "--director", "story_first")["story"] == ""
+    on_the_page(folder, monkeypatch, director=Director.ad)
+    assert on_the_page(folder, monkeypatch, director=Director.movie).story == agreed
+    assert brief_json("set", "--director", "story_first", "--asked")["story"] == ""
 
 
 def test_a_brief_without_the_new_choices_is_saved_as_before(folder):
@@ -318,6 +322,7 @@ def on_the_page(folder, monkeypatch, **changes):
 
 
 def test_claude_changes_a_choice_made_on_the_page_only_when_asked(folder, monkeypatch):
+    brief_json("set", "--one-pass")
     on_the_page(folder, monkeypatch, mood="calm", guiding_light=True)
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     refused = pmag("brief", "set", "--mood", "wild", "--audience", "Gran")
@@ -327,6 +332,7 @@ def test_claude_changes_a_choice_made_on_the_page_only_when_asked(folder, monkey
     assert brief_json("set", "--mood", "calm", "--guiding-light")["mood"] == "calm"
     asked = brief_json("set", "--mood", "wild", "--asked")
     assert (asked["mood"], asked["from_page"]) == ("wild", ["guiding_light"])
+    assert "waiting" not in asked
     assert brief_json("set", "--mood", "slow")["mood"] == "slow"
 
 
@@ -364,13 +370,6 @@ def test_the_edit_follows_a_change_only_if_the_brief_is_as_it_was_read(
     commands = [a.command for a in activities(folder)]
     assert "brief done mood colours --read <text>" in commands
     assert not any("Cliffs" in command for command in commands)
-
-
-def test_a_director_changed_on_the_page_keeps_the_story(folder, monkeypatch):
-    agreed = "The road home. Two friends find the sea."
-    brief_json("set", "--director", "movie", "--story", agreed)
-    passed_by = on_the_page(folder, monkeypatch, director=Director.ad)
-    assert passed_by.story == agreed
 
 
 def test_how_closely_to_follow_belongs_to_one_reference(folder):

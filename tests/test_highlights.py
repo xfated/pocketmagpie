@@ -442,13 +442,15 @@ def test_the_brief_is_told_without_what_is_empty(folder):
     assert found["song"] is None
 
 
-def test_the_brief_tells_the_light_colours_and_only_a_movies_story(folder):
+def test_the_brief_tells_the_light_colours_and_only_a_movies_story(folder, monkeypatch):
     story = "The road home."
     pmag("brief", "set", "--director", "movie", "--story", story)
     pmag("brief", "set", "--guiding-light", "--colours", "warm_and_cool")
     told = {"guiding_light": True, "colours": "warm_and_cool"}
     assert pmag("highlights", "c001")["brief"] == told | {"story": story}
-    set_brief(folder, {"director": Director.ad, "story": story})
+    pmag("brief", "set", "--one-pass")
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    assert set_brief(folder, {"director": Director.ad}).waiting
     assert pmag("highlights", "c001")["brief"] == told
 
 
