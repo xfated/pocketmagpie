@@ -16,6 +16,7 @@ from pocketmagpie.layers.light import channel_shares
 
 SIZE = Keyed(0.05, 3)
 PLANE_ROWS = 48
+USUAL_COLOUR = "#ff9040"
 X_VARIABLE, Y_VARIABLE, SIZE_VARIABLE, STRENGTH_VARIABLE, GLOW_VARIABLE = range(
     FIRST_FREE_REGISTER, FIRST_FREE_REGISTER + 5
 )
@@ -49,7 +50,7 @@ def _glow(on: Canvas, plane_width: int, settings: dict[str, float | list[Key]]) 
 )
 def light_leak(
     on: Canvas,
-    colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)] = "#ff9040",
+    colour: Annotated[KeyedColour, Field(description=KEYED_COLOUR_HELP)] = USUAL_COLOUR,
     strength: Annotated[
         KeyedFraction, Field(description="0 is none, 1 is full.")
     ] = 0.8,

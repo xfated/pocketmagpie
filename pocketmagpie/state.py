@@ -988,6 +988,10 @@ def recorded(command: str) -> Iterator[None]:
 
 
 PATIENCE = 5.0
+PAGE_DRAWS = "The app is drawing a before and after. Fix: try again in a moment"
+# On four cloud processors one shot took up to 3.7 s to draw for a before and after, a
+# reversed one or one with an echo. Longer shots and a Mac are not measured.
+PAGE_DRAWS_PATIENCE_SECONDS = 60.0
 _held = threading.local()
 
 
@@ -1018,11 +1022,14 @@ def locked_one_of(
     if not held.isdisjoint(paths):
         yield
         return
-    end = time.monotonic() + (PATIENCE if patience is None else patience)
+    started = time.monotonic()
+    end = started + (PATIENCE if patience is None else patience)
     while not (free := _first_free(paths, kind)):
         if time.monotonic() > end:
             said = next(filter(None, map(holder_words, paths)), "")
-            raise Busy((busy == BUSY and said) or busy)
+            waited = time.monotonic() - started
+            if said != PAGE_DRAWS or waited > PAGE_DRAWS_PATIENCE_SECONDS:
+                raise Busy((busy == BUSY and said) or busy)
         if while_waiting:
             while_waiting()
         time.sleep(0.05)
