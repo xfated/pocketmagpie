@@ -1,13 +1,15 @@
-import { button, el, icon, prefersStillness, stillAt } from "./common.js";
+import { button, el, icon, picture, prefersStillness, stillAt } from "./common.js";
 import { player } from "./player.js";
 import { tilesOf } from "./scene-tiles.js";
 import { closeSheet, openSheet } from "./sheet.js";
 import { fileOf, isPhoto, showStill } from "./still.js";
 
 const SLIDER_STEP_SECONDS = 0.1;
+const SAME_FOOTAGE_SECONDS = 0.4 * SLIDER_STEP_SECONDS;
 const ROUNDED_AWAY_SECONDS = 0.01;
+const HARDLY_CUT_OFF = 0.95;
 
-const isSame = (one, other) => one.clip === other.clip && Math.abs(one.at - other.at) < ROUNDED_AWAY_SECONDS;
+export const isSameFootage = (one, other) => one.clip === other.clip && Math.abs(one.at - other.at) < SAME_FOOTAGE_SECONDS;
 const isOver = (start, end) => (moment) => moment.start < end - ROUNDED_AWAY_SECONDS && moment.end > start + ROUNDED_AWAY_SECONDS;
 const roundedDown = (seconds) => Math.floor(seconds * 1000) / 1000;
 
@@ -68,7 +70,7 @@ function loopingPreview(tallestShape) {
 }
 
 function momentSlider({ onSlide, onRest }) {
-  const range = el("input", { type: "range", id: "swap-moment", min: 0, step: SLIDER_STEP_SECONDS });
+  const range = el("input", { type: "range", id: "swap-moment", step: SLIDER_STEP_SECONDS });
   const mark = el("i", { className: "swap-mark", ariaHidden: "true" });
   const node = el(
     "div",
@@ -76,62 +78,84 @@ function momentSlider({ onSlide, onRest }) {
     el("label", { htmlFor: "swap-moment" }, "Slide to another moment"),
     el("div", {}, mark, range),
   );
-  range.addEventListener("input", () => onSlide(Number(range.value)));
+  let before = null;
+  let valueBefore = null;
+  range.addEventListener("input", () => onSlide(range.value === valueBefore ? before : Number(range.value)));
   range.addEventListener("change", onRest);
   return {
     node,
-    show(at, latest, before) {
-      node.hidden = latest < SLIDER_STEP_SECONDS;
+    show(at, [earliest, latest], startBefore) {
+      node.hidden = latest - earliest < SLIDER_STEP_SECONDS;
+      range.min = earliest;
       range.max = latest;
+      before = startBefore;
+      range.value = before ?? at;
+      valueBefore = before === null ? null : range.value;
       range.value = at;
       range.setAttribute("aria-valuetext", `From second ${at.toFixed(1)}`);
       mark.hidden = before === null;
-      mark.style.setProperty("--at", (before ?? 0) / latest);
+      mark.style.setProperty("--at", ((before ?? earliest) - earliest) / (latest - earliest));
     },
   };
 }
 
 const secondsShown = (shot, { clip }) => (clip === shot.clip ? shot.footage_seconds : shot.seconds);
 
-function startIn(scene, seconds) {
-  if (isPhoto(scene)) return 0;
-  const chosen = scene.parts[0]?.[0] ?? scene.start;
-  return roundedDown(Math.max(scene.start, Math.min(chosen, scene.end - seconds)));
+function startsIn(scene, shot) {
+  if (isPhoto(scene)) return [0, 0];
+  const isOwn = scene.clip === shot.clip;
+  const latest = scene.end - secondsShown(shot, scene);
+  return isOwn ? [Math.max(scene.start, shot.earliest), Math.min(latest, shot.latest)] : [scene.start, latest];
+}
+
+function startIn(scene, shot) {
+  const [first, last] = startsIn(scene, shot);
+  return roundedDown(Math.max(first, Math.min(scene.parts[0]?.[0] ?? first, last)));
+}
+
+function sidesCutOff({ ratio, fillsWithThisClip, fillsWithOthers }, { shape }, isOwn) {
+  const fills = isOwn ? fillsWithThisClip : fillsWithOthers;
+  if (!fills || !ratio || Math.min(ratio / shape, shape / ratio) > HARDLY_CUT_OFF) return "";
+  const video = ratio === 1 ? "square" : ratio < 1 ? "upright" : "wide";
+  return `Your video is ${video}, so the ${ratio < shape ? "sides are" : "top and bottom are"} cut off.`;
 }
 
 function scenesToSwapIn({ shot, clips, shots }) {
   const isUsed = (scene) =>
     shots.some((each) => each.clip === scene.clip && isOver(scene.start, scene.end)({ start: each.in, end: each.in + each.footage_seconds }));
   const holdsTheShot = ({ clip, start, end }) => clip === shot.clip && start <= shot.in && shot.in < end;
-  const fits = (scene) => isPhoto(scene) || scene.end - scene.start >= secondsShown(shot, scene);
+  const fits = (scene) => {
+    const [first, last] = startsIn(scene, shot);
+    return first <= last;
+  };
   return tilesOf(clips.filter(({ proxy, left_out }) => proxy && !left_out), new Set())
     .filter((scene) => !scene.dont_use && fits(scene) && !holdsTheShot(scene))
     .map((scene) => ({ ...scene, isUsed: isUsed(scene) }))
     .sort((one, other) => one.isUsed - other.isUsed);
 }
 
-function sceneTile({ picture, label, badge, onPick }) {
+function sceneTile({ still, label, badge, onPick }) {
   const node = button("swap-scene", "", onPick, { ariaLabel: label, title: label });
-  node.append(picture, badge ? el("b", {}, badge) : "");
+  node.append(still, badge ? el("b", {}, badge) : "");
   return node;
 }
 
 function sceneChoices({ shot, own, scenes, onPick }) {
   const asItWas = { clip: shot.clip, at: shot.in };
   const nowTile = sceneTile({
-    picture: el("img", { alt: "", src: stillAt(own.id, shot.in) }),
+    still: picture(stillAt(own.id, shot.in)),
     label: `${own.name}, as it is now`,
     badge: "Now",
     onPick: () => onPick(asItWas),
   });
   const tiles = scenes.map((scene) => {
-    const picture = el("img", { alt: "", loading: "lazy" });
-    showStill(picture, scene);
+    const still = el("img", { alt: "", loading: "lazy" });
+    showStill(still, scene);
     const node = sceneTile({
-      picture,
+      still,
       label: scene.isUsed ? `${scene.name}, already in the video` : scene.name,
       badge: scene.isUsed && "Used",
-      onPick: () => onPick({ clip: scene.clip, at: startIn(scene, secondsShown(shot, scene)) }),
+      onPick: () => onPick({ clip: scene.clip, at: startIn(scene, shot) }),
     });
     return { scene, node };
   });
@@ -151,7 +175,7 @@ function sceneChoices({ shot, own, scenes, onPick }) {
   return {
     node,
     showPicked(chosen) {
-      const isAsItWas = isSame(chosen, asItWas);
+      const isAsItWas = isSameFootage(chosen, asItWas);
       nowTile.ariaPressed = String(isAsItWas);
       for (const { scene, node: tile } of tiles) {
         const isInside = scene.clip === chosen.clip && scene.start <= chosen.at && chosen.at < scene.end;
@@ -161,8 +185,7 @@ function sceneChoices({ shot, own, scenes, onPick }) {
   };
 }
 
-export function openSwap({ shot, now, clips, shots, onUse }) {
-  const asItWas = { clip: shot.clip, at: shot.in };
+export function openSwap({ shot, now, clips, shots, frame, onUse }) {
   const clipOf = (name) => clips.find(({ clip }) => clip === name);
   const own = clipOf(shot.clip);
   let chosen = now;
@@ -172,12 +195,11 @@ export function openSwap({ shot, now, clips, shots, onUse }) {
   const slider = momentSlider({
     onSlide(at) {
       preview.pause();
-      const slid = { clip: chosen.clip, at };
-      const isBack = slid.clip === shot.clip && Math.abs(at - shot.in) < SLIDER_STEP_SECONDS;
-      choose(isBack ? asItWas : slid);
+      choose({ clip: chosen.clip, at });
     },
     onRest: preview.playUnlessStillIsPreferred,
   });
+  const cutOff = el("p", { className: "soft small" });
   const taken = el("p", { className: "soft", role: "status" });
   const use = button("go", "", () => {
     onUse(chosen);
@@ -198,21 +220,22 @@ export function openSwap({ shot, now, clips, shots, onUse }) {
     const clip = clipOf(chosen.clip);
     const isOwn = chosen.clip === shot.clip;
     const seconds = secondsShown(shot, chosen);
-    const latest = isPhoto(clip) ? 0 : clip.scenes.at(-1).end - seconds;
+    const ends = isOwn ? [shot.earliest, shot.latest] : [0, isPhoto(clip) ? 0 : clip.scenes.at(-1).end - seconds];
     const isUnwanted = clip.scenes.filter((scene) => scene.dont_use).some(isOver(chosen.at, chosen.at + seconds));
     preview.show(clip, chosen.at, seconds);
-    slider.show(chosen.at, latest, isOwn ? shot.in : null);
+    slider.show(chosen.at, ends, isOwn ? shot.in : null);
     choices.showPicked(chosen);
+    cutOff.textContent = sidesCutOff(frame, clip, isOwn);
     taken.textContent = isUnwanted ? "You marked this Don’t use. Using it takes that back." : "";
-    use.disabled = isSame(chosen, now);
+    use.disabled = isSameFootage(chosen, now);
     use.textContent = use.disabled ? "Pick another moment or scene" : "Use this";
   }
 
-  openSheet("swap", "Swap this shot", [shot, now], () => [
+  openSheet("swap", "Swap this clip", [shot, now], () => [
     el(
       "div",
       { className: "swap" },
-      el("div", { className: "swap-look" }, preview.node, slider.node, taken),
+      el("div", { className: "swap-look" }, preview.node, cutOff, slider.node, taken),
       choices.node,
       el("div", { className: "swap-use" }, use),
     ),
@@ -235,7 +258,7 @@ export function openWords({ part, now, onUse }) {
     { className: "new-words" },
     box,
     part.parts.length > 1 && el("p", { className: "soft" }, "They change everywhere they stand in this video."),
-    el("div", { className: "row" }, use, now.words && button("link", "Show no words", () => finish(""))),
+    el("div", { className: "row" }, use, now.words && button("link", "Take the words out", () => finish(""))),
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();

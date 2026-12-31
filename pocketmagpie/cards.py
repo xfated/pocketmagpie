@@ -15,9 +15,16 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.comments import Comment, comments
 from pocketmagpie.layer_sentences import first_sentence
+from pocketmagpie.machines import last_job
 from pocketmagpie.notes import waiting_fields
 from pocketmagpie.picks import SceneRow, clip_rows, pick_gaps, shows
-from pocketmagpie.render import Made, recipe_fingerprints, rendered, song_fingerprint
+from pocketmagpie.render import (
+    Made,
+    recipe_fingerprints,
+    render_step,
+    rendered,
+    song_fingerprint,
+)
 from pocketmagpie.scan import library
 from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
 
@@ -222,18 +229,21 @@ def scene_summary(
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": next_draft(folder, drafts),
         "has_cut": cut is not None,
-        "edit": cut and _newest_edit(cut, drafts),
+        "edit": cut and _newest_edit(folder, cut, drafts),
         "new_song": new_song,
         "idea_changed": bool(set(waiting_fields(folder)) - reported_separately),
     }
 
 
-def _newest_edit(cut: Revision, drafts: list[Made]) -> dict[str, Any]:
+def _newest_edit(folder: Folder, cut: Revision, drafts: list[Made]) -> dict[str, Any]:
     head = (cut.alternative, cut.revision)
+    drawing = last_job(render_step(folder, final=False))
+    is_being_drawn = drawing is not None and drawing.state == "running"
     return {
         "alternative": cut.alternative,
         "revision": cut.revision,
-        "drawn": any((each.alternative, each.revision) == head for each in drafts),
+        "drawn": not is_being_drawn
+        and any((each.alternative, each.revision) == head for each in drafts),
     }
 
 

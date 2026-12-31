@@ -92,7 +92,7 @@ export function layersPanel({ byHand, compared, sentenceOf, onLoad, onPick }) {
   }
 
   function row(layer, inTheLook) {
-    const words = layer.part === LOOK ? wordsOfTheLook(inTheLook) : layer.short.words;
+    const words = layer.part === LOOK ? wordsOfTheLook(inTheLook) : (byHand.invitationTo(layer) ?? layer.short.words);
     const made = button("layer", "", () => choose(layer.part), { id: idOf(layer.part), ariaPressed: "false" });
     made.append(el("b", {}, layer.short.name), el("span", {}, words ?? ""), ...marks(layer, inTheLook).filter(Boolean));
     return made;
@@ -125,7 +125,7 @@ export function layersPanel({ byHand, compared, sentenceOf, onLoad, onPick }) {
     const did = layer && layer.part !== LOOK && (layer.did ?? sentenceOf(layer) ?? layer.short.words);
     const focused = node.contains(document.activeElement) && document.activeElement.id;
     draw(top, [layer, did, inTheLook.length], () => (layer ? [pickedRow(layer), did && el("p", {}, did)] : []));
-    draw(list, [others, inTheLook, shown.notes], () => others.map((each) => row(each, inTheLook)));
+    draw(list, [others, others.map(byHand.invitationTo), inTheLook, shown.notes], () => others.map((each) => row(each, inTheLook)));
     byHand.show(layer ?? null);
     if (focused && !node.contains(document.activeElement)) document.getElementById(focused)?.focus({ preventScroll: true });
     if (layer?.part === LOOK || layer?.in_look) comparison.show(compared());
@@ -149,6 +149,7 @@ export function layersPanel({ byHand, compared, sentenceOf, onLoad, onPick }) {
     goBack,
     isOn: (part, at) => [...rowsAt(layers(), at), ...partsOfTheLook(layers(), at)].some((layer) => layer.part === part),
     nameOf: (part) => layerOf(part)?.short.name,
+    question: () => byHand.questionAbout(pickedLayer()),
     called(part) {
       const layer = layerOf(part);
       return layer ? inASentence(layer) : null;

@@ -726,8 +726,10 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     found = presets(folder)
     known = found.formats.get(video.format)
     fps = known.fps if known else found.defaults.fps
+    framing = project_settings(folder).framing.default_mode
     return {
         "fps": fps,
+        "framing": (known and known.mode) or framing,
         "frames": frame_at(length, fps),
         "film": film.film_facts(),
         "length": length,

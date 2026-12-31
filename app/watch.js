@@ -194,13 +194,12 @@ export async function refresh() {
   drawWork(work, found);
   layout();
   refreshDrafts(sheetState());
-  if (makingByHand()) notes.tell(null);
   tellWhatWasMadeByHand();
   return true;
 }
 
 async function openWhatWasMadeByHand({ detail }) {
-  const isOnItsWay = ["#scenes", "#watch"].includes(location.hash.split("/")[0]) && !notes.writing;
+  const isOnItsWay = ["#scenes", "#watch", "#wishes"].includes(location.hash.split("/")[0]) && !notes.writing;
   const found = await review("");
   if (!found?.drafts) return;
   madeByHand = detail;
@@ -211,10 +210,10 @@ async function openWhatWasMadeByHand({ detail }) {
 
 function tellWhatWasMadeByHand() {
   if (!state || state.shown.number !== madeByHand?.number) return;
-  const { number, claudeDoes } = madeByHand;
+  const { number, isSaidInTheBar } = madeByHand;
   madeByHand = null;
-  const next = claudeDoes ? `Claude does ${claudeDoes} next.` : `Draft ${number - 1} is still in the menu.`;
-  notes.tell({ lead: `Draft ${number}`, then: `has your changes. ${next}` });
+  const wayBack = `Draft ${number - 1} is still there: press “Draft ${number} ▾”.`;
+  notes.tell({ lead: isSaidInTheBar ? "" : `Draft ${number} has your changes.`, then: wayBack });
   if (document.activeElement === document.body) notes.focusTitle();
 }
 
@@ -397,7 +396,13 @@ function whatIsShown() {
   const { shown, found, scenes } = state;
   const newest = found.drafts.find(({ name }) => name === found.newest);
   const isNewest = shown.alternative === newest.alternative && shown.revision === newest.revision;
-  return { draft: shown, isNewest, nextDraft: scenes.next_draft };
+  return { draft: shown, isNewest, nextDraft: scenes.next_draft, frame: frameOfTheDraft() };
+}
+
+function frameOfTheDraft() {
+  const { data, shown } = state;
+  const chosen = data.clips[shotAt(at)].crops[shown.format]?.mode;
+  return { ratio: ratioOf(draftVideo), fillsWithThisClip: (chosen ?? data.framing) === "fill", fillsWithOthers: data.framing === "fill" };
 }
 
 function whatTheClipShows({ group, name }) {
@@ -613,6 +618,7 @@ window.addEventListener("hashchange", () => {
   leaveLarge();
 });
 window.addEventListener("resize", refit);
+window.addEventListener("pmag:making-by-hand", () => notes.tell(null));
 window.addEventListener("pmag:made-by-hand", openWhatWasMadeByHand);
 window.addEventListener("pmag:sheet", () => page.hidden || halt());
 const resized = new ResizeObserver(refit);

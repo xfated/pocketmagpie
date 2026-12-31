@@ -267,7 +267,7 @@ one on a spot. With the cursor in the note box, **From here to…** marks a long
 this bit** tells Claude to leave something as it is. The × at the top drops a note that you started
 by accident.
 
-**Do it yourself.** Pick a clip and press **Swap this shot** to use another moment or another scene, or pick
+**Do it yourself.** Pick a clip and press **Swap this clip** to use another moment or another scene, or pick
 words and press **Change the words**. **Make draft** then draws it on your Mac without Claude, in the same
 place and just as long. Some shots are made to fit their moment, such as one that flows into the next. The
 page says so, and Claude can change those.

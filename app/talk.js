@@ -70,7 +70,9 @@ async function bringClaude({ target }) {
 
 const isOpen = () => !$("talk").hidden;
 
-export function openTalk(text) {
+export const openTalkIfThePageStaysInView = () => WIDE.matches && openTalk("", { takesFocus: false });
+
+export function openTalk(text, { takesFocus = true } = {}) {
   view ??= build();
   $("talk").hidden = false;
   document.body.classList.add("chatting");
@@ -78,6 +80,7 @@ export function openTalk(text) {
   if (text) addToBox(text);
   render();
   view.lines.scrollTop = view.lines.scrollHeight;
+  if (!takesFocus) return;
   if (text || KEYBOARD.matches) view.box.focus({ preventScroll: true });
   else view.close.focus({ preventScroll: true });
 }
