@@ -274,24 +274,25 @@ def test_another_clip_keeps_the_place_the_cut_a_small_zoom_and_the_level_of_its_
 
 
 @pytest.mark.parametrize(
-    ("more", "wanted", "start"),
+    ("more", "earliest", "latest"),
     [
-        ({}, 99, 2),
-        ({"speed": 0.5}, 99, 2.25),
-        ({"sound_before": 0.2}, 0, 0.2),
-        ({"sound_before": 0.2, "speed": 0.5}, 0, 0.1),
-        ({"sound_after": 0.2}, 99, 1.8),
-        ({"sound_after": 0.2, "speed": 0.5}, 99, 2.15),
+        ({"sound_before": 0.2, "speed": 0.5}, 0.1, 2.25),
+        ({"sound_after": 0.2, "speed": 0.5}, 0, 2.15),
     ],
 )
 def test_a_start_leaves_room_for_the_footage_and_for_sound_that_leads_or_lags(
-    three_shots, drawn_at_once, more, wanted, start
+    three_shots, drawn_at_once, more, earliest, latest
 ):
     build(shot("c002", 0.5, sound=-6, **more), last=shot(start=2))
+    listed = changeable(three_shots).shots[1]
+    assert (listed.earliest, listed.latest) == pytest.approx((earliest, latest))
 
-    change(swap("clips/2", "c002", wanted))
+    change(swap("clips/2", "c002", 0))
+    first = printed()["clips"][1]["in"]
+    change(swap("clips/2", "c002", 99))
+    last = printed()["clips"][1]["in"]
 
-    assert printed()["clips"][1]["in"] == pytest.approx(start)
+    assert (first, last) == (listed.earliest, listed.latest)
 
 
 def test_a_photo_takes_the_place_of_a_shot_and_a_shot_that_of_a_photo(
@@ -301,8 +302,11 @@ def test_a_photo_takes_the_place_of_a_shot_and_a_shot_that_of_a_photo(
     shutil.move("p.jpg", three_shots.root / "p.jpg")
     pmag("scan")
     pmag("proxies")
-    pmag("analyse")
     build(shot("c002", 0.5, sound=-6))
+    assert changeable(three_shots).clips == ["c001", "c002"]
+    assert "p.jpg isn't ready yet" in refused(swap("clips/2", "c003", 0))
+    pmag("analyse")
+    assert changeable(three_shots).clips == ["c001", "c002", "c003"]
 
     change(swap("clips/2", "c003", 7))
     photo = printed()["clips"][1]

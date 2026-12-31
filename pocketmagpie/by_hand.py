@@ -1,12 +1,13 @@
 import json
 from collections.abc import Iterator
 from itertools import pairwise
+from pathlib import Path
 from typing import Annotated, Any, NamedTuple
 
 from pydantic import Field, TypeAdapter, ValidationError
 
 from pocketmagpie import edit, effects, health, transitions
-from pocketmagpie.analyse import footage_length, load_shots
+from pocketmagpie.analyse import is_analysed, load_shots
 from pocketmagpie.assemble import (
     BY_HAND_COMMAND,
     BY_HAND_REASON,
@@ -28,7 +29,7 @@ from pocketmagpie.machines import render_holder
 from pocketmagpie.picks import follow_swaps
 from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings, project_settings
-from pocketmagpie.proxies import clips
+from pocketmagpie.proxies import clips, proxy_path, proxy_setup
 from pocketmagpie.render import Rendered, render, render_step, rendered
 from pocketmagpie.scan import File
 from pocketmagpie.state import (
@@ -74,6 +75,8 @@ class ShotByHand(State):
     start: Seconds
     seconds: Seconds
     footage_seconds: Seconds
+    earliest: Seconds
+    latest: Seconds
     reason: str | None
 
 
@@ -90,6 +93,7 @@ class ByHand(State):
     alternative: str
     shots: list[ShotByHand]
     words: list[WordsByHand]
+    clips: list[str]
 
 
 class Swap(State):
@@ -111,6 +115,7 @@ class _Reel(NamedTuple):
     plan: Facts
     seconds: Seconds
     files: dict[str, File]
+    ready: dict[str, Seconds]
     shows_magpie: bool
 
     def numbered(self, name: str) -> Iterator[tuple[str, Facts]]:
@@ -132,37 +137,78 @@ def changeable(folder: Folder) -> ByHand:
         alternative=reel.cut.alternative,
         shots=_shots(reel),
         words=_words(reel),
+        clips=[str(reel.files[id].clip) for id in reel.ready],
     )
 
 
 def _read(folder: Folder) -> _Reel:
     cut = load_revision(folder)
+    files = clips(folder)
     return _Reel(
         cut,
         edit.show(folder, as_seconds=True, cut=cut),
         edit.reel_length(cut),
-        {file.id: file for file in clips(folder)},
+        {file.id: file for file in files},
+        _lengths_of_ready_clips(folder, files),
         presets(folder).magpie.hidden_in_videos,
     )
 
 
+def _lengths_of_ready_clips(folder: Folder, files: list[File]) -> dict[str, Seconds]:
+    if not is_analysed(folder):
+        return {}
+    lengths, setup = load_shots(folder).lengths, proxy_setup(folder)
+    return {
+        file.id: lengths[file.id]
+        for file in files
+        if file.id in lengths and proxy_path(folder, file, setup).exists()
+    }
+
+
 def _shots(reel: _Reel) -> list[ShotByHand]:
+    starts = reel_starts(reel.cut.clips)
+    placed = zip(reel.plan["clips"], starts, strict=True)
     return [
-        ShotByHand.model_validate(
-            {
-                "part": f"clips/{number}",
-                "clip": printed["clip"],
-                "in": clip.in_,
-                "start": round(start, 6),
-                "seconds": round(clip.length, 6),
-                "footage_seconds": round(clip.out - clip.in_, 6),
-                "reason": _why_no_swap(reel, number, printed, start),
-            }
-        )
-        for number, (printed, (clip, start)) in enumerate(
-            zip(reel.plan["clips"], reel_starts(reel.cut.clips), strict=True), 1
-        )
+        _shot(reel, number, printed, clip, start)
+        for number, (printed, (clip, start)) in enumerate(placed, 1)
     ]
+
+
+def _shot(
+    reel: _Reel, number: int, printed: Facts, clip: Clip, start: Seconds
+) -> ShotByHand:
+    earliest, latest = _other_starts(reel, clip)
+    return ShotByHand.model_validate(
+        {
+            "part": f"clips/{number}",
+            "clip": printed["clip"],
+            "in": clip.in_,
+            "start": round(start, 6),
+            "seconds": round(clip.length, 6),
+            "footage_seconds": round(clip.out - clip.in_, 6),
+            "earliest": earliest,
+            "latest": latest,
+            "reason": _why_no_swap(reel, number, printed, start),
+        }
+    )
+
+
+def _other_starts(reel: _Reel, clip: Clip) -> Span:
+    file = reel.files.get(clip.file)
+    if file is None or clip.file not in reel.ready:
+        return clip.in_, clip.in_
+    return _starts(file, reel.ready[clip.file], *_lead_and_footage(clip))
+
+
+def _lead_and_footage(clip: Clip) -> tuple[Seconds, Seconds]:
+    first_heard, last_heard = heard_footage(clip)
+    return clip.in_ - first_heard, last_heard - clip.in_
+
+
+def _starts(file: File, length: Seconds, lead: Seconds, footage: Seconds) -> Span:
+    if file.kind == "photo":
+        return 0.0, 0.0
+    return round(lead, 6), round(length - footage, 6)
 
 
 def _why_no_swap(
@@ -333,8 +379,9 @@ def make_by_hand(folder: Folder, head: Head | None, changes: list[Change]) -> Re
                 "draft and try again"
             )
         settings = project_settings(folder)
-        listed = json.dumps(_as_build_changes(folder, before, changes))
-        whole = json.dumps(changed(edit.show(folder), listed))
+        plan = edit.show(folder)
+        asked = _as_build_changes(folder, _read(folder), plan, changes)
+        whole = json.dumps(changed(plan, json.dumps(asked)))
         edit.build(folder, whole, dry_run=False, command=BY_HAND_COMMAND)
         after = load_revision(folder)
         try:
@@ -381,11 +428,10 @@ def _move_ticks(folder: Folder, after: Revision, replaced: Replaced) -> None:
 
 
 def _as_build_changes(
-    folder: Folder, cut: Revision, changes: list[Change]
+    folder: Folder, reel: _Reel, plan: Facts, changes: list[Change]
 ) -> list[Facts]:
-    listed, plan = changeable(folder), edit.show(folder)
-    shots = {each.part: each for each in listed.shots}
-    words = {part: each for each in listed.words for part in each.parts}
+    shots = {each.part: each for each in _shots(reel)}
+    words = {part: each for each in _words(reel) for part in each.parts}
     made: list[Facts] = []
     done: set[str] = set()
     for change in changes:
@@ -405,13 +451,11 @@ def _as_build_changes(
                 "Fix: ask Claude for it in a note"
             )
         if isinstance(change, Swap):
-            number = _number_in(row.part)
-            old = plan["clips"][number - 1]
-            new = _swapped(folder, old, cut.clips[number - 1], change)
-            made.append({"set": row.part, "to": new})
+            old = plan["clips"][_number_in(row.part) - 1]
+            made.append({"set": row.part, "to": _swapped(reel, old, change)})
         else:
             assert isinstance(row, WordsByHand)
-            made += _reworded(folder, cut, plan, row.parts, change.words)
+            made += _reworded(folder, reel, plan, row.parts, change.words)
     return made
 
 
@@ -419,23 +463,28 @@ def _number_in(part: str) -> int:
     return int(part.rpartition("/")[2])
 
 
-def _swapped(folder: Folder, printed: Facts, old: Clip, wanted: Swap) -> Facts:
-    file = next((each for each in clips(folder) if each.clip == wanted.clip), None)
+def _swapped(reel: _Reel, printed: Facts, wanted: Swap) -> Facts:
+    old = reel.cut.clips[_number_in(wanted.part) - 1]
+    file = next(
+        (each for each in reel.files.values() if each.clip == wanted.clip), None
+    )
     if file is None:
         raise UserError(f"There is no clip {wanted.clip}. Fix: choose another clip")
+    if file.id not in reel.ready:
+        raise UserError(
+            f"{Path(file.path).name} isn't ready yet, so it can't be used in the video. "
+            "Fix: choose another clip, or run pmag proxies and pmag analyse"
+        )
     if wanted.clip == printed["clip"]:
         kept = printed | {"crops": _without_places(printed.get("crops", {}))}
-        first_heard, last_heard = heard_footage(old)
-        lead, footage = old.in_ - first_heard, last_heard - old.in_
+        lead, footage = _lead_and_footage(old)
     else:
         names = KEPT_BY_A_PHOTO if file.kind == "photo" else KEPT_BY_ANOTHER_CLIP
         kept = {name: printed[name] for name in names if name in printed}
         lead, footage = 0, old.length
     return kept | {
         "clip": wanted.clip,
-        "in": 0.0
-        if file.kind == "photo"
-        else _start(folder, file, wanted.at, lead, footage),
+        "in": _start(file, reel.ready[file.id], wanted.at, lead, footage),
         "why": BY_HAND_REASON,
         "by_hand": True,
     }
@@ -450,32 +499,31 @@ def _without_places(crops: Facts) -> Facts:
 
 
 def _start(
-    folder: Folder, file: File, wanted: Seconds, lead: Seconds, footage: Seconds
+    file: File, length: Seconds, wanted: Seconds, lead: Seconds, footage: Seconds
 ) -> Seconds:
-    latest = footage_length(load_shots(folder).lengths, file) - footage
-    if latest < lead - ROUNDED_TIME_SECONDS:
+    earliest, latest = _starts(file, length, lead, footage)
+    if latest < earliest - ROUNDED_TIME_SECONDS:
         raise UserError(
-            f"{file.clip} is too short for this shot, which needs "
+            f"{Path(file.path).name} is too short for this shot, which needs "
             f"{lead + footage:.2f} s of it. Fix: choose another clip"
         )
-    return round(max(lead, min(wanted, latest)), 6)
+    return max(earliest, min(wanted, latest))
 
 
 def _reworded(
-    folder: Folder, cut: Revision, plan: Facts, parts: list[str], words: str
+    folder: Folder, reel: _Reel, plan: Facts, parts: list[str], words: str
 ) -> list[Facts]:
     if pieces_of(words, "letter") == 0:
         return [{"remove": part} for part in parts]
-    in_seconds = edit.show(folder, as_seconds=True, cut=cut)["effects"]
     found = presets(folder)
-    shapes = cut.settings.formats or found.defaults.formats
+    shapes = reel.cut.settings.formats or found.defaults.formats
     rates = {found.formats[shape].fps for shape in shapes}
     made = []
     for part in parts:
         number = _number_in(part) - 1
         effect = plan["effects"][number]
         settings = effect["settings"] | {"words": words}
-        if not _come_in_time(in_seconds[number], words, rates):
+        if not _come_in_time(reel.plan["effects"][number], words, rates):
             settings = {k: v for k, v in settings.items() if k not in IN_PIECES}
         new = effect | {"settings": settings, "by_hand": True}
         made.append({"set": part, "to": new})
