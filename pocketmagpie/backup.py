@@ -66,6 +66,7 @@ NEVER_EXPORTED = (
     "models",
     "fonts",
     "samples",
+    "effect-examples",
     "app.log",
     "shell.log",
     "app-start.json",

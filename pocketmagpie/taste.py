@@ -14,6 +14,15 @@ TASTE_LENGTH = 300
 MAX_TASTES = 100
 VIDEO_TYPE_LENGTH = 40
 MAX_VIDEO_TYPES = 10
+VIDEO_TYPES = (
+    "Cinematic",
+    "Fast and fun",
+    "Morning to night",
+    "All about us",
+    "Soft memories",
+    "The funny side",
+    "Food and details",
+)
 
 Kind = Literal["like", "dislike", "habit"]
 KINDS: tuple[Kind, ...] = get_args(Kind)

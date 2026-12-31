@@ -138,7 +138,7 @@ progress::-webkit-progress-value { background: var(--pop); }
   #workflow { order: 2; width: 100%; }
   #open-workflows { max-width: 100%; }
   #tabs { order: 3; width: 100%; }
-  #tabs a { flex: 1 0 auto; padding: 0 4px; font-size: 14px; }
+  #tabs a { flex: 1 0 auto; min-width: 44px; padding: 0 4px; font-size: 14px; }
   #open-talk { margin-left: auto; }
   kbd { display: none; }
   .changes { padding: 10px 10px 10px 16px; border-radius: 22px; }
@@ -149,3 +149,9 @@ progress::-webkit-progress-value { background: var(--pop); }
   .told .plain { padding: 0 16px; }
 }
 .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 380px) {
+  #tabs a { padding: 0 2px; }
+}
+@media (max-width: 345px) {
+  #tabs a { flex-basis: 33%; }
+}

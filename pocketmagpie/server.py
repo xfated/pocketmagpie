@@ -37,11 +37,11 @@ from pocketmagpie import (
     chat,
     colour_choices,
     edit,
+    effect_page,
     film,
     health,
     pipeline,
     proxies,
-    samples,
     tags,
     talk,
     techniques,
@@ -385,7 +385,6 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/project", _project),
             Route("/reference/{name}", _reference),
             Route("/technique/{name}", _technique_example),
-            Route("/sample/{name}", _sample),
             Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
@@ -396,6 +395,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/layers", _draft_layers),
             Route("/poster/{name}", _poster),
             Route("/film/{name}/{sheet:int}", _film),
+            *effect_page.routes(_post),
             Mount("/", StaticFiles(directory=PAGES, html=True)),
         ],
         middleware=[Middleware(BaseHTTPMiddleware, dispatch=guard)],
@@ -1307,7 +1307,6 @@ def _taste(request: Request) -> Response:
             "taste": rows,
             "kept": kept,
             "techniques": _technique_rows(),
-            "samples": samples.listed(),
             "about": about_style(),
             "unsure": [each.model_dump() for each in guesses()],
         }
@@ -1601,13 +1600,6 @@ def _technique_example(request: Request) -> Response:
     if path is None:
         raise HTTPException(404)
     return FileResponse(path, media_type="video/mp4")
-
-
-def _sample(request: Request) -> Response:
-    name = request.path_params["name"]
-    if name not in samples.names():
-        raise HTTPException(404)
-    return FileResponse(samples.sample(name), media_type="video/mp4")
 
 
 def _sheet(request: Request) -> Response:

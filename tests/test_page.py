@@ -16,7 +16,6 @@ from test_server import (
     SYNTHETIC,
     add_reference_file,
     address,
-    few_small_samples,
     keep_pitches,
     wait_for,
 )
@@ -78,7 +77,7 @@ from pocketmagpie.variants import add_variant, variants
 from pocketmagpie.vet import Vetting
 from pocketmagpie.watch import ClipNotes, ClipResult
 
-__all__ = ["address", "claude", "few_small_samples"]
+__all__ = ["address", "claude"]
 
 FPS = 30
 DRAFT_SECONDS = 4
@@ -2729,20 +2728,6 @@ def test_a_kept_bit_of_this_trip_can_be_let_go(page, address, trip):
     assert comments(trip)[0].sort.keep is False
 
 
-def test_samples_are_made_only_when_their_section_is_opened(
-    page, address, few_small_samples
-):
-    asked = []
-    page.on("request", lambda each: "/sample/" in each.url and asked.append(each.url))
-    visit(page, address, "style")
-    section = page.locator("#style details").filter(has_text="Transitions and effects")
-    expect(section).to_be_visible()
-    assert asked == []
-    section.get_by_text("Transitions and effects").click()
-    expect(section.locator("video")).to_have_count(2)
-    expect(section).to_contain_text("needs a picture")
-
-
 def test_an_idea_is_sent_back_and_another_picked(page, address, trip):
     keep_pitches(trip, 1, 2)
     visit(page, address, "ideas")
@@ -3378,7 +3363,17 @@ def test_a_colour_choice_is_picked_from_tinted_pictures_and_undone(page, address
         wait_for_in(page, lambda: brief(trip).colours == "claude_picks")
 
 
-PAGES = ["home", "clips", "scenes", "watch", "wishes", "ideas", "finished", "style"]
+PAGES = [
+    "home",
+    "clips",
+    "scenes",
+    "watch",
+    "wishes",
+    "ideas",
+    "finished",
+    "effects",
+    "style",
+]
 SHOWN_BY_EACH = {
     "home": "#home a",
     "clips": "#clips li",
@@ -3387,6 +3382,7 @@ SHOWN_BY_EACH = {
     "wishes": "#wishes .director",
     "ideas": "#ideas button",
     "finished": "#finished li",
+    "effects": "#effects .grid li",
     "style": "#style li",
 }
 OFF_THE_SIDE = """() => {
@@ -3435,12 +3431,17 @@ STOPS_THAT_TOUCH = """() => {
 }"""
 
 
+def keep_off_the_internet(page):
+    page.route("**/effect-example/**", lambda route: route.fulfill(status=502))
+
+
 def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     long_words(trip)
     workflows.new_workflow(trip.root, "W" * 40, copy=True, chat_running=False)
     workflows.switch_workflow(trip.root, "first", chat_running=False)
     workflows.rename_workflow(trip.root, "first", "M" * 40)
     page = new_page(viewport={"width": 360, "height": 740})
+    keep_off_the_internet(page)
     visit(page, address)
     for name in PAGES:
         page.goto(f"http://{address}/#{name}")
@@ -3473,7 +3474,7 @@ def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     page.set_viewport_size({"width": 240, "height": 740})
     assert page.evaluate(OFF_THE_SIDE) == []
     page.goto(f"http://{address}/#home")
-    expect(page.locator("#home .stop")).to_have_count(5)
+    expect(page.locator("#home .stop")).to_have_count(6)
     wait_for_in(page, lambda: page.evaluate(STOPS_THAT_TOUCH) == [])
     assert page.evaluate(OFF_THE_SIDE) == []
 
@@ -3488,6 +3489,7 @@ REACHABLE = f"""() => [...document.querySelectorAll('{CONTROLS}')]
 
 def test_every_control_is_reached_with_the_keyboard(page, address, trip):
     long_words(trip)
+    keep_off_the_internet(page)
     visit(page, address)
     for name in PAGES:
         page.goto(f"http://{address}/#{name}")
@@ -3755,15 +3757,6 @@ def test_a_file_dropped_on_the_page_opens_the_add_sheet(page, address, trip):
     )
     assert kept == [True, True]
     expect(sheet(page)).to_contain_text("Choose it here")
-
-
-def test_leaving_my_style_pauses_its_samples(page, address, few_small_samples):
-    visit(page, address, "style")
-    page.get_by_text("Transitions and effects").click()
-    sample = page.locator("#style video").first
-    sample.evaluate("video => video.play()")
-    page.goto(f"http://{address}/#home")
-    expect(sample).to_have_js_property("paused", True)
 
 
 def test_finished_does_not_wait_for_posters(page, address, trip):

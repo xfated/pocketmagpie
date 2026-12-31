@@ -46,7 +46,7 @@ up.
 
 Only now read what is ready: `pmag effects-menu --video-type <the kind of this video> --json`, every page, `pmag taste list --json`,
 `pmag effect-choice list --json` and `pmag reference parts --json`. Read earlier, a menu replaces the clips' ideas. Open the `recipe` of at most eight that
-could carry yours, to see what they need from a shot. Plan nothing that this user dislikes, and an effect that is `sometimes` only where its `condition`
+could carry yours, to see what they need from a shot. Plan nothing that this user dislikes, and an effect with a `condition`, liked or `sometimes`, only where it
 holds. Follow a note with `video_types` only when this video is of that kind.
 
 ## 3. Compose each picture

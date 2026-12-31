@@ -18,8 +18,9 @@ There is no fixed style. What the user likes is kept in three places:
   video is of that kind.
 - Effects they like, like only sometimes or don't want, one by one, for every folder:
   `pmag effect-choice --json`. `pmag effects-fit` follows them, with `--video-type` for the kind
-  of this video. Never use one that they dislike for this kind of video, and use one that is
-  `sometimes` only as its `condition` says. One with a `guide` is made anew for this video,
+  of this video. Never use one that they dislike for this kind of video, and use one with a
+  `condition`, liked or `sometimes`, only as it says. Liked and disliked answers may hold words that
+  the user wrote on the app's Effects page. One with a `guide` is made anew for this video,
   never pasted from saved settings.
 
 ## Learning it
@@ -40,8 +41,9 @@ There is no fixed style. What the user likes is kept in three places:
   swipes" or how collages should look, is kept as a choice and not as a note, because only a
   choice can be filtered by `pmag effects-fit`: `pmag effect-choice like "Match cut"`, `dislike`,
   or `sometimes "Speed ramp" --condition "On vehicles, never on people"`. Give one answer for each
-  effect that it means, with its name from the effects skill. How they want it is `sometimes` too,
-  such as `--condition "Slow, with soft edges"`: say how it should be, not only what was wrong.
+  effect that it means, with its name from the effects skill. Words on how they want one that
+  they love go with `like`, such as `--condition "Slow, with soft edges"`: say how it should be,
+  not only what was wrong. Use `sometimes` only when it isn't always wanted.
   "It was too fast" is no dislike. Look at `pmag effect-choice list --json` first: a new answer
   replaces the words, so join them with what was there unless they changed their mind. Add
   `--own-name` for one that isn't in the effects skill, and `--video-type <kind>` when it holds only
