@@ -32,7 +32,7 @@ skill says how, and the other skills cover each part of the work.
   `pmag plan save`, `pmag pitch add`, `pmag pitch revise`, `pmag pitch choose`, `pmag pitch back`,
   `pmag variant add`, `pmag variant pick`, `pmag ask`,
   `pmag questions answer`, `pmag questions withdraw`, `pmag comment`, `pmag comments --done`, `pmag comments --like`,
-  `pmag picks tick`, `pmag picks untick`, `pmag picks clear`, `pmag picks good`, `pmag picks not-good`, `pmag picks undo`, `pmag request-tool`,
+  `pmag picks tick`, `pmag picks untick`, `pmag picks clear`, `pmag picks good`, `pmag picks not-good`, `pmag picks undo`, `pmag picks dont-use`, `pmag request-tool`,
   `pmag notes remove`, `pmag taste about`, `pmag taste unsure add`, `pmag taste unsure remove`,
   `pmag taste unsure answer`, `pmag vet <ids> good|bad`, `pmag screens draw`, `pmag grades set`,
   `pmag workflow new`, `pmag workflow switch`, `pmag workflow rename`, `pmag workflow remove` and
@@ -40,7 +40,8 @@ skill says how, and the other skills cover each part of the work.
   After each change, say in one line what changed. Save a `--story` only on the user's yes to its text. Choose a pitch only on the user's words, or in
   one pass. Send one back, pick a variant, or answer a guess about their taste, only on the
   user's words. Revising a pitch needs none.
-- Never change a tick or part the user saved unless they asked (pmag-driver, **Ticks**).
+- Never undo a tick, a part or a "don't use" that the user saved unless they asked (pmag-driver,
+  **Ticks**).
 - To change a built edit, never print or write all of it. `pmag build --outline` names each part with
   its time; choose from it, then `pmag build --show clips/8-9,insets/13` prints only the parts you change and
   those that lie across the same time. Send every change in one list, with the same names, counted from 1:

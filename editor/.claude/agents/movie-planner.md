@@ -59,7 +59,7 @@ The form, the look and the material are the film, not a finish that is added to 
   the `hits` that are really heard, `changes`, how loud each bar is, and `lyrics`. `left_out` lists the clips that aren't shown:
   ask for any of them by name. The pictures are right where the words (`seen`) are wrong. `rough` names dark, soft or shaky
   stretches: some are exactly the mood a film needs, others are mistakes. A clip with `must_use` has to be in the
-  video. Many clips take minutes, so give the command a timeout of 10 minutes.
+  video. Never use the seconds in `dont_use`. Many clips take minutes, so give the command a timeout of 10 minutes.
 - Look for events, not views: what changes, who is in it, where they look, which way things move, when the action starts and is
   done. Note pairs: the same person, place, shape, gesture or direction at another distance, time or light.
 - Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything.

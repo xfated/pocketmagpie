@@ -7,8 +7,8 @@ from typer.testing import CliRunner
 
 from pocketmagpie.assemble import Clip, Head, Revision, last_revision
 from pocketmagpie.cli import app
-from pocketmagpie.moments import add_moment
-from pocketmagpie.picks import clip_rows, pick_gaps, tick_scenes
+from pocketmagpie.moments import UnusedMoment, add_moment
+from pocketmagpie.picks import clip_rows, pick_gaps, tick_scenes, wanted_moments
 from pocketmagpie.project import ProjectSettings, change_settings, project_settings
 from pocketmagpie.proxies import proxy_path
 from pocketmagpie.scan import library
@@ -616,6 +616,11 @@ def test_dont_use_lies_over_the_ticks(scenes, claude):
     gaps = pick_gaps(scenes, {"a": [(13, 17), (22, 24)]})
     assert (gaps.dont_use, gaps.missing, gaps.unticked) == (["c001 13-17 s"], [], [])
     assert "doesn't want: c001 13-17 s" in gaps.line()
+    moments = [
+        UnusedMoment(id=id, clip="c001", start=start, end=start + 2, text="A wave.")
+        for id, start in (("m1", 12), ("m2", 22))
+    ]
+    assert [each.id for each in wanted_moments(scenes, moments)] == ["m2"]
     taken_back = pmag("picks", "dont-use", "c001", "--part", "10-20", "--take-back")
     assert taken_back == {"taken_back": ["c001"]}
     assert tiles(scenes) == [True] * 4 and "dont_use" not in saved(scenes)
