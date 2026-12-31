@@ -12,7 +12,7 @@ export function openSheet(name, title, data, make) {
   if (!sheet.open) opener = document.activeElement?.id;
   if (!sheet.open || shown !== name) {
     sheet.replaceChildren(
-      el("div", { className: "head" }, el("h2", {}, title), button("arrow", "×", closeSheet, { ariaLabel: "Close" })),
+      el("div", { className: "head" }, el("h2", { id: "sheet-title" }, title), button("arrow", "×", closeSheet, { ariaLabel: "Close" })),
       el("div", { className: "more" }),
       el("p", { id: "sheet-said", role: "status" }),
     );

@@ -1,4 +1,5 @@
 import { ask, button, change, draw, el, post, refreshNow, say } from "./common.js";
+import { countByHand, makingByHand } from "./by-hand.js";
 import { makeDraft } from "./changes.js";
 import { draftTitle, openSave } from "./drafts.js";
 import { JOBS, noClips } from "./notices.js";
@@ -66,15 +67,16 @@ export function drawWork(work, found) {
 
 export function drawTop(topRow, state, onPick) {
   const { shown, ofNewestCut, scenes } = state;
-  const changed = scenes.has_cut && (scenes.added || scenes.taken_out || scenes.open_notes);
-  draw(topRow, [shown.name, shown.number, ofNewestCut, Boolean(changed), saving], () => {
+  const changed = scenes.has_cut && (scenes.added || scenes.taken_out || scenes.open_notes || countByHand());
+  const making = Boolean(makingByHand());
+  draw(topRow, [shown.name, shown.number, ofNewestCut, Boolean(changed), saving, making], () => {
     const pick = button("pick", draftTitle(shown), onPick, { id: "watch-pick", ariaHasPopup: "dialog" });
     pick.append(el("small", { ariaHidden: "true" }, " ▾"));
     const save = () => openSave((confirmed) => saveFinal(confirmed, () => drawTop(topRow, state, onPick)));
     return [
       el("h2", {}, pick),
       ofNewestCut
-        ? button(changed ? "plain" : "go", "Save this one", save, { id: "watch-save", disabled: saving })
+        ? button(changed ? "plain" : "go", "Save this one", save, { id: "watch-save", disabled: saving || making })
         : button("plain", "Use this draft again", () => goBack(shown), { id: "watch-restore" }),
     ];
   });

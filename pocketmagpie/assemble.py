@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from collections.abc import Iterator, Sequence
 from datetime import datetime
@@ -45,6 +46,7 @@ from pocketmagpie.songs import known_beats
 from pocketmagpie.sound import Decibels, Placed, VoicesKept
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import (
+    OWNER_ACTORS,
     Folder,
     Seconds,
     SongChangesSettings,
@@ -55,6 +57,7 @@ from pocketmagpie.state import (
     file_hash,
     folder_settings,
     frame_at,
+    locked,
 )
 from pocketmagpie.steady import Steadying
 from pocketmagpie.timing import Playback, Speed
@@ -62,6 +65,7 @@ from pocketmagpie.transitions import Then
 from pocketmagpie.zones import Zones
 
 HISTORY = "history.jsonl"
+CLAUDE_READ_EDIT = "claude-read-edit.json"
 SHORTEST_SECONDS = 0.25
 NEAR_SECONDS = 4
 TOLERANCE = 1.01  # Between frame rates that are meant to be the same.
@@ -74,6 +78,8 @@ AUTOMATIC_REASON = re.compile(
     r"(?:, 1 of (?P<shots>\d+) shots from this clip)?"
     r"(?P<slow>, slow motion)?"
 )
+BY_HAND_REASON = "The user chose this moment by hand"
+BY_HAND_COMMAND = "by-hand"
 SOUND_EDGES = ("sound_before", "sound_after", "sound_fade_in", "sound_fade_out")
 
 type Letter = Literal["a", "b", "c"]
@@ -118,6 +124,7 @@ class Clip(State):
     )
     then: Then = Field(default_factory=Then)
     moves: list[Moved] = Field(default_factory=list)
+    by_hand: bool = Field(default=False, exclude_if=lambda by_hand: not by_hand)
 
     @property
     def playback(self) -> Playback:
@@ -206,6 +213,14 @@ class Edit(Head):
     at: AwareDatetime
     actor: str
     command: str
+
+
+class EditRead(Head):
+    history_lines: int
+
+
+class ClaudeReadEdit(State):
+    by_session: dict[str, EditRead] = Field(default_factory=dict)
 
 
 class Revision(Head):
@@ -518,6 +533,66 @@ def note_edit(folder: Folder, new: Revision, command: str) -> None:
         {**head, "at": now, "actor": actor(), "command": command}
     )
     edit.append(folder.artifacts / HISTORY)
+    note_claude_read(folder, new)
+
+
+def _claude_session() -> str:
+    # Claude Code gives each of its commands this id, and a new one after /clear.
+    return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+
+
+def note_claude_read(folder: Folder, head: Head | None = None) -> None:
+    read = head or last_revision(folder)
+    if actor() != "claude" or read is None:
+        return
+    lines = len(Edit.load_lines(folder.artifacts / HISTORY))
+    path = folder.artifacts / CLAUDE_READ_EDIT
+    with locked(path.with_suffix(".lock")):
+        kept = ClaudeReadEdit.load(path) if path.exists() else ClaudeReadEdit()
+        kept.by_session[_claude_session()] = EditRead(
+            alternative=read.alternative, revision=read.revision, history_lines=lines
+        )
+        kept.save(path)
+
+
+def refuse_unread_change(folder: Folder) -> None:
+    path, now = folder.artifacts / CLAUDE_READ_EDIT, last_revision(folder)
+    if actor() != "claude" or now is None or not path.exists():
+        return
+    read = ClaudeReadEdit.load(path).by_session
+    oldest = min(read.values(), key=lambda each: each.history_lines)
+    seen = read.get(_claude_session(), oldest)
+    unread = Edit.load_lines(folder.artifacts / HISTORY)[seen.history_lines :]
+    if any(line.actor in OWNER_ACTORS for line in unread) and (
+        _shown_and_played(load_revision(folder, seen)) != _shown_and_played(now)
+    ):
+        raise UserError(
+            "The user changed the edit since you read it. "
+            "Fix: pmag build --outline, then make your change again"
+        )
+
+
+def _shown_and_played(cut: Revision) -> tuple[object, ...]:
+    settings = cut.settings
+    return (
+        *(cut.clips, cut.effects, cut.insets, cut.collages, cut.sounds, cut.mix),
+        *(settings.song, settings.look, settings.grade),
+    )
+
+
+def changes_by_hand(
+    folder: Folder, newest: Revision, since_revision: int = 0
+) -> Iterator[tuple[Revision, Revision]]:
+    history = Edit.load_lines(folder.artifacts / HISTORY)
+    if not any(line.command == BY_HAND_COMMAND for line in history):
+        return
+    after = newest
+    while after.parent is not None and after.revision > since_revision:
+        parent = Head(alternative=after.alternative, revision=after.parent)
+        before = load_revision(folder, parent)
+        if after.command == BY_HAND_COMMAND:
+            yield before, after
+        after = before
 
 
 def move_head(folder: Folder, new: Revision) -> None:
@@ -572,6 +647,8 @@ def _without_left_out(
 def assemble(
     folder: Folder, command: str = "assemble", alternatives: int = 1
 ) -> Revision:
+
+    refuse_unread_change(folder)
 
     def work() -> tuple[Revision, list[Path]]:
         place = folder.artifacts

@@ -30,6 +30,7 @@ from pocketmagpie import (
 )
 from pocketmagpie.analyse import Shot, footage_length, load_shots
 from pocketmagpie.assemble import (
+    BY_HAND_COMMAND,
     LETTERS,
     SHORTEST_SECONDS,
     SOUND_EDGES,
@@ -40,6 +41,7 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
+    changes_by_hand,
     follow_from,
     footage_span,
     framed_parts,
@@ -50,6 +52,7 @@ from pocketmagpie.assemble import (
     output_fps,
     parts_shown,
     reel_starts,
+    refuse_unread_change,
     revision_numbers,
     revision_path,
     same_cut,
@@ -149,6 +152,14 @@ SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
 
 
+MarkedByHand = Annotated[
+    bool,
+    Field(
+        strict=True,
+        description="true: the user changed it by hand, with pmag by-hand. Give it back "
+        "as printed. Build never adds it.",
+    ),
+]
 Length = Annotated[
     float, Field(gt=0, le=LONGEST_TIME_SECONDS), BeforeValidator(read_length)
 ]
@@ -247,6 +258,7 @@ class Part(State):
     remove_flicker: RemoveFlicker = "auto"
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
+    by_hand: MarkedByHand = False
 
 
 class Laid(State):
@@ -449,6 +461,7 @@ class Added(State):
         "lines they add, and with --replace take out only lines that carry it. Keep it "
         "on an effect that you change.",
     )
+    by_hand: MarkedByHand = False
 
     @field_validator("effect")
     @classmethod
@@ -541,6 +554,7 @@ def show(
                     "voices": clip.voices,
                     "steady": clip.steady,
                     "remove_flicker": clip.remove_flicker,
+                    "by_hand": clip.by_hand,
                     **{name: getattr(clip, name) for name in SOUND_EDGES},
                 }
             )
@@ -587,6 +601,7 @@ def printed_effect(use: effects.Use, to: float, beats: Beats | None) -> dict[str
     facts["to"] = to
     facts["settings"] = defaults.model_dump(mode="json", exclude_defaults=True)
     facts["made_by"] = use.made_by
+    facts["by_hand"] = use.by_hand
     return Added.model_validate(facts).model_dump(exclude_defaults=True, context=beats)
 
 
@@ -859,6 +874,7 @@ def _checked(
 def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> Built:
     step = assemble_step(folder)
     with locked(step.lock):
+        refuse_unread_change(folder)
         if song_step(folder).status(needs={}).status != "ready":
             analyse_song(folder, partial(known_beats, folder))
         song = load_song(folder)
@@ -878,6 +894,10 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
             mixed,
             warnings,
         ) = _checked(folder, text, settings, song, old)
+        if command != BY_HAND_COMMAND:
+            clips, kept_effects = _without_new_marks(old, clips, kept_effects)
+            if added:
+                added = kept_effects
         length = cuts[-1]
         counted = Beats.counted(song, heard.start)
         bars = [
@@ -912,6 +932,11 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
                     )
                 ),
                 *_lost_settings(old.clips if old else [], clips, dry_run),
+                *(
+                    _undone_by_hand(folder, old, clips, kept_effects, dry_run)
+                    if old
+                    else []
+                ),
                 *magpie.build_warnings(added or [], presets(folder)),
             ],
             collages=len(kept),
@@ -1076,6 +1101,7 @@ def _effects(
                     effect=each.effect,
                     settings=settings,
                     made_by=each.made_by,
+                    by_hand=each.by_hand,
                     **times,
                 )
             )
@@ -1761,6 +1787,81 @@ def _lost_settings(old: list[Clip], new: list[Clip], dry_run: bool) -> list[str]
     return [f"{shots} {named}. {fix}"]
 
 
+def _without_new_marks(
+    old: Revision | None, clips: list[Clip], uses: list[effects.Use]
+) -> tuple[list[Clip], list[effects.Use]]:
+    chosen = [clip for clip in old.clips if clip.by_hand] if old else []
+    written = {_words_by_hand(use) for use in old.effects} if old else set()
+    unmarked = {"by_hand": False}
+    return (
+        [
+            clip
+            if any(_show_the_same_footage(each, clip) for each in chosen)
+            else clip.model_copy(update=unmarked)
+            for clip in clips
+        ],
+        [
+            use if _words_by_hand(use) in written else use.model_copy(update=unmarked)
+            for use in uses
+        ],
+    )
+
+
+def _words_by_hand(use: effects.Use) -> str | None:
+    return use.settings["words"] if use.by_hand else None
+
+
+def words_in(uses: Iterable[effects.Use]) -> set[str]:
+    return {use.settings["words"] for use in uses if use.effect == "text"}
+
+
+def _undone_by_hand(
+    folder: Folder,
+    old: Revision,
+    clips: list[Clip],
+    uses: list[effects.Use],
+    dry_run: bool,
+) -> list[str]:
+    fix = "Fix, if they didn't ask for this: "
+    give_back = "give it back as pmag build prints it" if dry_run else "pmag edit undo"
+    leave_out = "leave it out" if dry_run else "pmag edit undo"
+    new_words = words_in(uses) - words_in(old.effects)
+    taken_away = {
+        words
+        for before, after in (changes_by_hand(folder, old) if new_words else ())
+        for words in words_in(before.effects) - words_in(after.effects)
+    }
+    return [
+        *(f"{lost}. {fix}{give_back}" for lost in _lost_by_hand(old, clips, uses)),
+        *(
+            f"The user took away {json.dumps(words, ensure_ascii=False)} by hand, and "
+            f"this edit brings it back. {fix}{leave_out}"
+            for words in sorted(new_words & taken_away)
+        ),
+    ]
+
+
+def _lost_by_hand(
+    old: Revision, clips: list[Clip], uses: list[effects.Use]
+) -> list[str]:
+    lost = []
+    for number, chosen in enumerate(old.clips, 1):
+        same = [clip for clip in clips if _show_the_same_footage(chosen, clip)]
+        if chosen.by_hand and not any(clip.by_hand for clip in same):
+            change = "leaves out its by_hand" if same else "no longer shows it"
+            lost.append(
+                f"Shot {number} was chosen by the user by hand, and this edit {change}"
+            )
+    kept = {_words_by_hand(use) for use in uses}
+    lost += [
+        f"The user wrote {json.dumps(words, ensure_ascii=False)} by hand, and this "
+        "edit no longer has it with its by_hand"
+        for words in dict.fromkeys(map(_words_by_hand, old.effects))
+        if words is not None and words not in kept
+    ]
+    return lost
+
+
 def _nearest_earlier(old: list[Clip], clip: Clip, number: int) -> Clip | None:
     start, end = footage_span(clip)
 
@@ -2082,6 +2183,7 @@ def _clips(
                         remove_flicker=part.remove_flicker,
                         then=then,
                         moves=moved,
+                        by_hand=part.by_hand,
                     )
                 )
                 ended = follow_from(clips[-1])
@@ -2236,6 +2338,7 @@ def revise(
 ) -> Revision:
     require_agreed_story(folder)
     with locked(assemble_step(folder).lock):
+        refuse_unread_change(folder)
         old = load_revision(folder)
         if not same_cut(old.settings, project_settings(folder)):
             raise UserError(
@@ -2364,6 +2467,7 @@ def swap(folder: Folder, number: int, shot: str) -> Revision:
             "making_of": None,
             "steady": None,
             "remove_flicker": "auto",
+            "by_hand": False,
         }
         facts |= {"out": round(start + length, 6), "why": "your choice"}
         if photo:
@@ -2733,6 +2837,7 @@ def _known_letter(letter: str) -> None:
 def fork(folder: Folder, letter: str) -> Revision:
     _known_letter(letter)
     with locked(assemble_step(folder).lock):
+        refuse_unread_change(folder)
         here = load_revision(folder)
         if letter == here.alternative:
             others = " or ".join(x for x in LETTERS if x != letter)
@@ -2763,6 +2868,7 @@ def _go(
     if alternative:
         _known_letter(alternative)
     with locked(assemble_step(folder).lock):
+        refuse_unread_change(folder)
         here = load_revision(folder)
         number = find(here)
         if number is None:

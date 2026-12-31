@@ -15,6 +15,8 @@ shots, or a folder), and sometimes the plan's id and a workflow's id: then every
 4. Go through the checks of its section 4 once more with fresh eyes, on new sheets, and fix what fails.
 
 - Change only grades, zones, the look and its effects. Never touch cuts, times, text or sound.
+- When `pmag` says that the user changed the edit since you read it, stop and report that. Reading it again
+  yourself would hide the change from your caller.
 - Run only plain `pmag` commands, joined with `;`, and give one that renders or makes cut-outs a timeout of 10 minutes.
   No final render and no export: the user is asked first.
 - Never name a place or give coordinates.

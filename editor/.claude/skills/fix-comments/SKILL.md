@@ -53,6 +53,12 @@ its settings. `look` is everything that changes how the picture looks, so find w
 they mean; a part such as `clips/3/grade` is only that one. `whole_video` is about the whole
 video and names no clips.
 
+## Changed by hand since
+
+With `changed_by_hand` the user swapped the shot or changed the words themselves after the note
+(pmag-driver, **Changed by hand**). Look at the new shot first. If the note no longer fits, say so
+and leave it open.
+
 ## Loved, to learn from
 
 A comment with `to_learn` asks you to learn from it, also when nothing else is asked: they

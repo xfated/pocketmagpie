@@ -145,6 +145,10 @@ def footage_length(lengths: dict[str, Seconds], file: File) -> Seconds:
     return lengths[file.id]
 
 
+def is_analysed(folder: Folder) -> bool:
+    return _shots_path(folder).exists()
+
+
 def load_shots(folder: Folder) -> Shots:
     path = _shots_path(folder)
     if not path.exists():

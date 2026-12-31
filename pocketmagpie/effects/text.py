@@ -479,6 +479,14 @@ def _refuse_bad_timing(settings: dict[str, Any], fps: float, frames: int) -> Non
         )
 
 
+def pieces_have_time(settings: dict[str, Any], fps: float, frames: int) -> bool:
+    try:
+        _refuse_bad_timing(settings, fps, frames)
+    except UserError:
+        return False
+    return True
+
+
 DRAWN_AS_OLD_EASE: dict[str, str] = {
     **{old: old for old in get_args(OldEase)},
     "linear": "none",

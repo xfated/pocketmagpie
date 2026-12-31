@@ -1,6 +1,7 @@
 """The local server behind the UI. Only its own page, on this Mac, may use it."""
 
 import fcntl
+import json
 import logging
 import os
 import re
@@ -31,6 +32,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from pocketmagpie import (
+    by_hand,
     cards,
     chat,
     colour_choices,
@@ -51,6 +53,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie.assemble import (
     Head,
     Revision,
+    asked_head,
     footage_span,
     load_revision,
     reel_starts,
@@ -357,6 +360,8 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/reveal", VideoName, _reveal),
             Route("/api/black-bars/{name}", _bars_on_offer),
             _post("/api/black-bars", BlackBars, _save_with_bars),
+            Route("/api/by-hand", _changeable_by_hand),
+            _post("/api/by-hand", ByHandAsked, _make_by_hand),
             _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
             Route("/api/look", _look),
@@ -651,6 +656,7 @@ def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
 def _numbered_drafts(folder: Folder, drafts: list[Made]) -> list[dict[str, Any]]:
     numbers = _part(lambda: cards.draft_numbers(folder, drafts))
     found = _part(lambda: comments(folder))
+    own = _part(lambda: cards.made_by_hand(folder))
     shown = []
     for video in drafts:
         head = (video.alternative, video.revision)
@@ -658,7 +664,7 @@ def _numbered_drafts(folder: Folder, drafts: list[Made]) -> list[dict[str, Any]]
         if head in numbers:
             facts["number"] = numbers[head]
         if isinstance(found, list):
-            facts["changed"] = cards.draft_changes(numbers, head, found)
+            facts["changed"] = cards.draft_changes(numbers, head, found, own)
             facts["open_notes"] = cards.open_notes(found, head)
         shown.append(facts)
     return shown
@@ -669,9 +675,14 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     newest = next((v for v in drafts if v.current), drafts[0] if drafts else None)
     shown = next((v for v in drafts if v.name == wanted), newest)
     jobs = pipeline.status(folder).jobs
-    errors, timeline, remarks = [], None, []
+    errors, timeline, remarks, same_places = [], None, [], []
     try:
         timeline = shown and _timeline(folder, shown)
+        if shown:
+            head = Head.model_validate(
+                shown.model_dump(include={"alternative", "revision"})
+            )
+            same_places = cards.revisions_with_the_same_places(folder, head)
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
     try:
@@ -688,6 +699,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
+        "same_places": same_places,
         "reference_facts": _newest_facts(folder, followed_reference(folder)),
         "vetting": found and found.model_dump(),
         **({"error": " ".join(map(for_page, errors))} if errors else {}),
@@ -720,8 +732,10 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     found = presets(folder)
     known = found.formats.get(video.format)
     fps = known.fps if known else found.defaults.fps
+    framing = project_settings(folder).framing.default_mode
     return {
         "fps": fps,
+        "framing": (known and known.mode) or framing,
         "frames": frame_at(length, fps),
         "film": film.film_facts(),
         "length": length,
@@ -1105,6 +1119,29 @@ def _save_with_bars(asked: BlackBars) -> dict[str, Any]:
             video = finished_video(folder, asked.name)
             files = save_with_bars(folder, video, [asked.format])
         return {"files": [str(path) for path in files]}
+
+    return _stoppable(folder.artifacts, work)
+
+
+def _changeable_by_hand(request: Request) -> Response:
+    return JSONResponse(by_hand.changeable(active_folder()).model_dump(mode="json"))
+
+
+class ByHandAsked(InFolder):
+    alternative: str
+    revision: int
+    changes: by_hand.Changes
+
+
+def _make_by_hand(asked: ByHandAsked) -> dict[str, Any]:
+    folder = asked.open()
+    head = asked_head(folder, asked.revision, asked.alternative)
+
+    def work() -> dict[str, Any]:
+        changes = json.dumps([each.model_dump() for each in asked.changes])
+        of = ["--revision", str(asked.revision), "--alternative", asked.alternative]
+        with recorded(logged(["by-hand", *of, changes])):
+            return by_hand.make_by_hand(folder, head, asked.changes).model_dump()
 
     return _stoppable(folder.artifacts, work)
 

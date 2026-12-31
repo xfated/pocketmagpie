@@ -249,6 +249,7 @@ class Use(State):
     to: Seconds
     settings: dict[str, Any]
     made_by: MadeBy | None = Field(default=None, exclude_if=lambda made: made is None)
+    by_hand: bool = Field(default=False, exclude_if=lambda by_hand: not by_hand)
 
 
 EFFECTS = Registry("effect")

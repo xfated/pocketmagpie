@@ -43,4 +43,5 @@ starts with `pmag --workflow <id>`.
   shows, and `main move` when it is one. Worst first, at most ten. Then the main moves that work and must
   stay as they are. Praise nothing else. When you find no fault, say so, and don't invent one.
 - Run only `pmag review-pack`, `pmag plan show`, `pmag brief` and `pmag frames --draft`. Change nothing.
+- Never ask for another shot, or other words, in place of one with `by_hand`: the user chose it themselves.
 - Never name a place or give coordinates, except words the user wants on screen.

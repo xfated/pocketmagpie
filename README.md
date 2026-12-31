@@ -269,6 +269,11 @@ one on a spot. With the cursor in the note box, **From here to…** marks a long
 this bit** tells Claude to leave something as it is. The × at the top drops a note that you started
 by accident.
 
+**Do it yourself.** Pick a clip and press **Swap this clip** to use another moment or another scene, or pick
+words and press **Change the words**. **Make draft** then draws it on your Mac without Claude, in the same
+place and just as long. Some shots are made to fit their moment, such as one that flows into the next. The
+page says so, and Claude can change those.
+
 The menu on the draft's name holds every earlier draft, and your ideas for other videos.
 
 The button on the picture's corner shows the draft on the full screen. There, a press on the
@@ -492,6 +497,8 @@ pmag scopes --clip 2                      # measure its light and colour, and it
 pmag colours c003 c014                    # which colours those clips hold
 pmag edit zones 2 '[{"grade": {"exposure": -0.5}, "key": {"light": [0.7, 1]}, "invert": true}]'
                                 # darken all but the light parts of clip 2
+pmag by-hand                    # list the shots and words you can change in place
+pmag by-hand '[{"part": "clips/3", "clip": "c004", "at": 12.5}]'   # another moment, and a new draft
 pmag edit undo                  # changed your mind
 pmag render                     # a new draft of the latest cut
 ```
