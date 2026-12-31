@@ -42,6 +42,7 @@ skill says how, and the other skills cover each part of the work.
   user's words. Revising a pitch needs none.
 - Never undo a tick, a part or a "don't use" that the user saved unless they asked (pmag-driver,
   **Ticks**).
+- Never undo what the user changed by hand (pmag-driver, **Changed by hand**).
 - To change a built edit, never print or write all of it. `pmag build --outline` names each part with
   its time; choose from it, then `pmag build --show clips/8-9,insets/13` prints only the parts you change and
   those that lie across the same time. Send every change in one list, with the same names, counted from 1:

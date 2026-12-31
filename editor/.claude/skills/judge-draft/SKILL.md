@@ -17,7 +17,8 @@ the plan's, such as a blur, a fade or a plain cut that the plan doesn't have, ma
 For every other move: is it there, does it show what turns into what, and would a stranger get it? A
 move that is missing or can't be understood comes before everything below. When a check below
 disagrees with the plan, the plan wins, unless the picture is really broken. The user's comments,
-the brief and the taste notes win over the plan: a move they ruled out isn't missing.
+the brief and the taste notes win over the plan: a move they ruled out isn't missing. A part with `by_hand` is the user's own choice: never
+ask for another shot or other words in its place (pmag-driver, **Changed by hand**).
 
 ## Look
 
