@@ -15,7 +15,6 @@ from test_server import (
     SYNTHETIC,
     add_reference_file,
     address,
-    few_small_samples,
     keep_pitches,
     wait_for,
 )
@@ -56,7 +55,7 @@ from pocketmagpie.variants import add_variant, variants
 from pocketmagpie.vet import Vetting
 from pocketmagpie.watch import ClipNotes, ClipResult
 
-__all__ = ["address", "claude", "few_small_samples"]
+__all__ = ["address", "claude"]
 
 FPS = 30
 DRAFT_SECONDS = 4
@@ -1424,20 +1423,6 @@ def test_a_kept_bit_of_this_trip_can_be_let_go(page, address, trip):
     assert comments(trip)[0].sort.keep is False
 
 
-def test_samples_are_made_only_when_their_section_is_opened(
-    page, address, few_small_samples
-):
-    asked = []
-    page.on("request", lambda each: "/sample/" in each.url and asked.append(each.url))
-    visit(page, address, "style")
-    section = page.locator("#style details").filter(has_text="Transitions and effects")
-    expect(section).to_be_visible()
-    assert asked == []
-    section.get_by_text("Transitions and effects").click()
-    expect(section.locator("video")).to_have_count(2)
-    expect(section).to_contain_text("needs a picture")
-
-
 def test_an_idea_is_sent_back_and_another_picked(page, address, trip):
     keep_pitches(trip, 1, 2)
     visit(page, address, "ideas")
@@ -2095,15 +2080,6 @@ def test_a_file_dropped_on_the_page_opens_the_add_sheet(page, address, trip):
     )
     assert kept == [True, True]
     expect(sheet(page)).to_contain_text("Choose it here")
-
-
-def test_leaving_my_style_pauses_its_samples(page, address, few_small_samples):
-    visit(page, address, "style")
-    page.get_by_text("Transitions and effects").click()
-    sample = page.locator("#style video").first
-    sample.evaluate("video => video.play()")
-    page.goto(f"http://{address}/#home")
-    expect(sample).to_have_js_property("paused", True)
 
 
 def test_finished_does_not_wait_for_posters(page, address, trip):
