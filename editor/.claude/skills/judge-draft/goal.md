@@ -6,9 +6,10 @@ let someone who didn't make the draft judge it.
 
 ## Does this change need it?
 
-Ask what could be wrong in the new draft. When their words say exactly what to do, and everything around it stays as they watched it,
-they have judged the rest already: make the change, look at that place, show it. When you have to decide how, or when it changes how the
-whole video feels, a fresh look is worth its cost. If one message holds both kinds, it needs one.
+Ask what could be wrong in the new draft. When their words say exactly what to do, and everything around it stays as they watched
+it, they have judged the rest already: make the change, look at that place, show it. Then skip the rest of this page, but if a
+saved goal says otherwise, correct it. When you have to decide how, or when it changes how the whole video feels, a fresh look is
+worth its cost. If one message holds both kinds, it needs one.
 
 ## Work it out
 

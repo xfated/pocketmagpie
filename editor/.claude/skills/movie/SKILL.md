@@ -79,7 +79,8 @@ Then:
   swapped for a plain cut. What is under "Protect" stays as it is.
 - Its one point about the idea is yours to decide. Follow it when the film gets stronger with the clips you have. Don't start the
   video over for it. If you leave it, tell the user in one line.
-- When the brief has a `goal`, judge-draft's `goal.md` says how to go on. Without one, after the repairs, start one more `movie-reviewer`, tell it
-  that it is the second look, and give it the first answer too. After a "not yet" it judges the whole film again, and if it still says
-  "not yet", build once more what it names, and tell the user plainly what the film still lacks. Fix what is still broken, then show the
-  draft. Two looks are enough. With a `goal`, the reviewer's `Goal` line decides, not the `Verdict`.
+- When the brief has a `goal`, the reviewer's `Goal` line decides, not the `Verdict`, and judge-draft's `goal.md` says
+  how to go on. Without one, after the repairs, start one more `movie-reviewer`, tell it that it is the second look, and
+  give it the first answer too. After a "not yet" it judges the whole film again, and if it still says "not yet", build
+  once more what it names, and tell the user plainly what the film still lacks. Fix what is still broken, then show the
+  draft. Two looks are enough.
