@@ -6,11 +6,11 @@ This holds in one pass too, and when they want everything at once.
 
 ## 1. See what their clips can tell
 
-Once the brief is agreed and the clips are studied, read every page of `pmag highlights --json`, with the picture of every clip and every sheet. Read at most 6
-sheets in one message, and before you open the next ones, write down which clips on them are worth a large picture and why, because earlier pictures can drop
-out of view. Choose from those notes of all sheets. Then ask for the large pictures of the clips that may carry a story, `pmag highlights <names> --json`. Look
-for who returns, what changes from the first to the last, pairs that answer each other, and the light and the mood. The user knows what the pictures don't show:
-who these people are to each other, and what the day meant. Ask when a story depends on it.
+Once the brief is agreed and the clips are studied, read every page of `pmag highlights --json`, with the picture of every clip and every sheet. Open at most 6
+pictures in one message, sheets or large ones, and before you open the next ones, write down what is worth using on them and why, because earlier pictures can
+drop out of view. Choose from your notes of all of them. Then ask for the large pictures of the clips that may carry a story, `pmag highlights <names> --json`.
+Look for who returns, what changes from the first to the last, pairs that answer each other, and the light and the mood. The user knows what the pictures don't
+show: who these people are to each other, and what the day meant. Ask when a story depends on it.
 
 ## 2. Propose three
 

@@ -24,10 +24,10 @@ A row of held shots with a few tricks between them may be clean, but nobody asks
   windows that make one view there may say nothing with your clips. When you leave something out, say what does its job now.
 - `pmag taste list --json` and `pmag effect-choice list --json`. What they dislike is ruled out from the start, in
   any form, and an effect with a `condition`, liked or `sometimes`, fits only as it says. Follow a note with `video_types` only when this video is of that kind.
-- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read the picture (`file`) of
-  every clip. In a big folder `clips` is empty, and `in_short` and `sheets` show every clip with a few small stills. Look at every sheet before you choose:
-  the other half of a pair can be anywhere. Read at most 6 sheets in one message, and before you open the next ones, write down which clips on them are worth a
-  large picture and why, because earlier pictures can drop out of view. Choose from those notes of all sheets. Then ask for the large pictures of all clips that
+- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read the picture (`file`) of every
+  clip. Open at most 6 pictures in one message, sheets or large ones, and before you open the next ones, write down what is worth using on them and why, because
+  earlier pictures can drop out of view. Choose from your notes of all of them. In a big folder `clips` is empty, and `in_short` and `sheets` show every clip
+  with a few small stills. Look at every sheet before you choose: the other half of a pair can be anywhere. Then ask for the large pictures of all clips that
   you may use or are unsure of, `pmag highlights <names> --json`, as many as you like. Small stills don't show everything that happens, so never plan a clip
   that you saw only small. `unreadable` names clips that nobody can see yet: name them in your report. The pictures are right where the words (`seen`) are
   wrong. A clip with `must_use` has to be in the video. Never use the seconds in `dont_use`. Many clips take minutes, so give the command a timeout of 10
