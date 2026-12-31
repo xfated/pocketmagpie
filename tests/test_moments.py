@@ -129,7 +129,10 @@ def test_moments_are_saved_listed_by_tag_clip_and_person_and_removed(folder):
     assert saved["moments"][0]["file"] == "b"
 
     commands = [a.command for a in activities(folder) if "moments" in a.command]
-    assert "moments add c002 --start <text> --end --tags --people --json --" in commands
+    assert (
+        "moments add c002 --start <text> --end --tags --people --json -- <text>"
+        in commands
+    )
     assert "moments remove m2 m4 --json" in commands
     assert "moments remove m3" in commands
     assert "moments --clip c002" in commands
@@ -222,7 +225,7 @@ def test_moment_text_that_cannot_be_parsed_is_not_logged(folder):
 def test_a_known_word_given_as_a_tag_is_not_logged_as_one(folder):
     assert add("c001", 1, 2, "list", "Sea.").exit_code == 0
     logged = [a.command for a in activities(folder) if a.command.startswith("moments")]
-    assert logged == ["moments add c001 --start <text> --end --tags --json --"]
+    assert logged == ["moments add c001 --start <text> --end --tags --json -- <text>"]
 
 
 def test_a_filter_without_a_match_is_not_an_empty_list(folder):

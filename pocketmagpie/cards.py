@@ -1,30 +1,27 @@
-import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie import tags
-from pocketmagpie.assemble import HISTORY, Edit, last_revision, used_parts
+from pocketmagpie import recipes, tags
+from pocketmagpie.assemble import (
+    AUTOMATIC_REASON,
+    HISTORY,
+    Edit,
+    last_revision,
+    used_parts,
+)
 from pocketmagpie.comments import Comment, comments
+from pocketmagpie.layer_sentences import first_sentence
 from pocketmagpie.notes import waiting_fields
 from pocketmagpie.picks import SceneRow, clip_rows, pick_gaps, shows
-from pocketmagpie.render import Made
+from pocketmagpie.render import Made, recipe_fingerprints, rendered, song_fingerprint
 from pocketmagpie.scan import library
 from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
 
 NAME_CHARACTERS = 60
-SENTENCE_END = re.compile(r"(?<![MSD]t\.)(?<![MD]r\.)(?<!Mrs\.)(?<!Ms\.)(?<=[.!?])\s")
 
 CutKey = tuple[str, int]
 
-AUTOMATIC_REASON = re.compile(
-    r"(?:(?P<first>hero shot|must be in the reel), )?"
-    r"(?:(?P<stars>[1-5]) of 5 stars, )?"
-    r"quality (?P<quality>\d+\.\d\d), "
-    r"(?P<fit>\d+)% fit for a (?P<band>low|mid|high)-energy part"
-    r"(?:, 1 of (?P<shots>\d+) shots from this clip)?"
-    r"(?P<slow>, slow motion)?"
-)
 FIRST_REASONS = {"hero shot": "A hero shot.", "must be in the reel": "It must be in."}
 QUALITY_WORDS = (
     (0.7, "Sharp and steady"),
@@ -58,7 +55,7 @@ def plain_why(why: str) -> str:
 
 
 def short_name(text: str) -> str:
-    first = SENTENCE_END.split(" ".join(text.split()), maxsplit=1)[0].rstrip(".!?")
+    first = first_sentence(" ".join(text.split()))
     if len(first) <= NAME_CHARACTERS:
         return first
     return f"{first[:NAME_CHARACTERS].rsplit(' ', 1)[0]}…"
@@ -195,6 +192,8 @@ def scene_summary(
 ) -> dict[str, Any]:
     cut = last_revision(folder)
     gaps = read(lambda: pick_gaps(folder, used_parts(cut)), None) if cut else None
+    new_song = read(lambda: _has_new_song(folder), False)
+    reported_separately = {"song"} if new_song else set()
     return {
         "waiting": sum(
             scene["changed"] is not None for card in cards for scene in card["scenes"]
@@ -204,5 +203,14 @@ def scene_summary(
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": next_draft(folder, drafts),
         "has_cut": cut is not None,
-        "idea_changed": bool(waiting_fields(folder)),
+        "new_song": new_song,
+        "idea_changed": bool(set(waiting_fields(folder)) - reported_separately),
     }
+
+
+def _has_new_song(folder: Folder) -> bool:
+    for video in rendered(folder, None).values():
+        made_from = recipe_fingerprints(folder, Path(video.name))
+        if made_from is not None:
+            return made_from.get(recipes.SONG_KEY) != song_fingerprint(folder)
+    return False

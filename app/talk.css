@@ -9,7 +9,6 @@
 #talk .said.you p { border-radius: 20px 20px 6px 20px; background: var(--band); }
 #talk .said.pmag p { background: var(--deep); }
 #talk .said.waiting p { opacity: .65; }
-#talk .who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 #talk .said.pmag .who { position: static; width: auto; height: auto; clip-path: none; font-size: 14px; font-weight: 700; }
 #talk .said small { color: var(--soft); font-size: 14px; }
 #talk .talk-working { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 650; }

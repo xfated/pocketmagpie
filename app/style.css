@@ -75,7 +75,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; pa
 
 #message:empty, #notices:empty { display: none; }
 #message, #notices { width: min(1080px, 100% - 32px); margin: 0 auto 14px; }
-#message, #sheet-said { background: var(--band); border-radius: var(--round); padding: 12px 20px; overflow-wrap: anywhere; }
+#message, #sheet-said, #used-deleted { background: var(--band); border-radius: var(--round); padding: 12px 20px; overflow-wrap: anywhere; }
 #message.failed, #sheet-said.failed { background: var(--deep); }
 #sheet-said { position: sticky; bottom: 0; margin-top: 14px; font-weight: 600; box-shadow: 0 8px 22px var(--shade); }
 #sheet-said:empty { margin: 0; padding: 0; box-shadow: none; }
@@ -109,6 +109,7 @@ details[open] > summary::after { content: "–"; }
 .list.workflows > li > button { padding-left: 20px; overflow-wrap: anywhere; }
 .list b { display: block; font-weight: 700; }
 .list small { font-size: 15px; color: var(--soft); }
+.list > li > button > span { overflow-wrap: anywhere; }
 details .list > li > button { background: var(--bg); }
 kbd { display: inline-block; min-width: 27px; padding: 5px 8px; border-radius: 7px; background: var(--card); font: 600 14px/1 Figtree, sans-serif; text-align: center; }
 
@@ -147,3 +148,4 @@ progress::-webkit-progress-value { background: var(--pop); }
   .told p { flex-basis: 150px; }
   .told .plain { padding: 0 16px; }
 }
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

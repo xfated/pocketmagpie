@@ -117,7 +117,8 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         ("c001", "At 41\uff0e40338\uff0c2\uff0e17403.", "where a clip was filmed"),
         ("c001", "At lat41.40338.", "lat or lon"),
         ("c001", "At 41d24m12sN 2d10m26sE.", "where a clip was filmed"),
-        ("c001", "Cliffs.\u200b", "one paragraph"),
+        ("c001", "Cliffs.\u200b", "a hidden character"),
+        ("c001", "One.\tTwo.\nThree.", "a hidden character"),
     ],
 )
 def test_a_note_that_breaks_a_rule_is_refused_and_nothing_is_saved(

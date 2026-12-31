@@ -60,6 +60,8 @@ from pocketmagpie.assemble import (
     makes_pictures,
     reel_starts,
     too_slow,
+    used_parts,
+    uses_left_out,
 )
 from pocketmagpie.cell_edges import cell_edge
 from pocketmagpie.collage_room import room_warnings
@@ -72,6 +74,7 @@ from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key, moved_in_time
 from pocketmagpie.layers import made_by_one_thread, paint
+from pocketmagpie.library import hash_of
 from pocketmagpie.machine_budget import (
     MachineBudget,
     NotStarted,
@@ -150,7 +153,6 @@ from pocketmagpie.state import (
     UserError,
     and_joined,
     empty_folder,
-    file_hash,
     fingerprint,
     folder_settings,
     frame_at,
@@ -173,6 +175,7 @@ from pocketmagpie.tools import (
     stream_values,
 )
 from pocketmagpie.transitions.dip import hold_frames
+from pocketmagpie.used_songs import save_used_song
 from pocketmagpie.windows import (
     Joined,
     behind_problems,
@@ -217,9 +220,13 @@ class Rendered(State):
     credits: list[str] = Field(default_factory=list)
 
 
+def song_fingerprint(folder: Folder) -> str:
+    song = song_path(folder)
+    return hash_of(song) if song.exists() else recipes.MISSING
+
+
 def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     files = {file.id: file for file in clips(folder)}
-    song = song_path(folder)
     used: list[Clip | Inset] = [*cut.clips, *cut.insets]
     found = presets(folder)
     drawn = _drawn_effects(cut, found, found.defaults.fps)
@@ -229,7 +236,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     unrendered = unrendered_parts(found, cut.settings.formats)
     return {
         "revision": fingerprint(cut.fingerprinted()),
-        recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
+        recipes.SONG_KEY: song_fingerprint(folder),
         **used_hashes(cut.sounds),
         **effects.used_hashes(drawn),
         **effects.used_inputs(folder, drawn),
@@ -468,6 +475,7 @@ def _rendered_now(
                 paths.append(path)
                 warnings += [each for each in warning if each not in warnings]
                 warnings += _keep_recipe(folder, cut, name, path, final, inputs)
+        warnings += _keep_used_song(folder, cut)
         warnings += [
             each.text
             for each in soft_zooms(
@@ -514,6 +522,15 @@ def _keep_recipe(
             recipes.write(folder, cut, name, output, final, inputs)
     except Exception as error:  # noqa: BLE001
         return [f"The recipe of {output.name} couldn't be written: {error}"]
+    return []
+
+
+def _keep_used_song(folder: Folder, cut: Revision) -> list[str]:
+    try:
+        save_used_song(folder, cut)
+    except (UserError, OSError, ValidationError) as error:
+        said = "The video is ready, but its song couldn't be saved for your next ones"
+        return [f"{said}: {error}"]
     return []
 
 
@@ -943,6 +960,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     counts, borders = shot_frames(cut.clips, style.fps)
     cache = folder.state / "cache/effects"
     total_frames = sum(counts)
+    _refuse_overlays_without_files(cut, files, style.fps, total_frames)
     for number, use in enumerate(cut.effects, 1):
         if magpie.left_out(use, found):
             continue
@@ -1750,6 +1768,25 @@ def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:
     return files
 
 
+def _refuse_overlays_without_files(
+    cut: Revision, files: dict[str, File], fps: float, total_frames: int
+) -> None:
+    insets, collages = uses_left_out(
+        cut.insets, cut.collages, used_parts(cut).keys() - files.keys()
+    )
+
+    def is_seen(overlay: Inset | collage.Collage) -> bool:
+        return frame_at(overlay.from_, fps) < total_frames
+
+    gone = [f"inset {n}" for n in insets if is_seen(cut.insets[n - 1])]
+    gone += [f"collage {n}" for n in collages if is_seen(cut.collages[n - 1])]
+    if gone:
+        raise UserError(
+            f"The files of {', '.join(gone)} are gone. Fix: put them back, or leave "
+            "them out of the insets and collages that you give to pmag build"
+        )
+
+
 class PlannedSize(State):
     format: str
     width: int
@@ -2048,8 +2085,10 @@ def frame_options(
     return with_long_filters_in_files(folder, options)
 
 
-def planned_sizes(folder: Folder, *, final: bool) -> list[PlannedSize]:
-    cut = load_revision(folder)
+def planned_sizes(
+    folder: Folder, *, final: bool, cut: Revision | None = None
+) -> list[PlannedSize]:
+    cut = cut or load_revision(folder)
     found = presets(folder)
     names = cut.settings.formats or found.defaults.formats
     check_formats(found, names)

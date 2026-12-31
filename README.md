@@ -139,7 +139,7 @@ Claude plans each video in one of five ways. Say which you want, or Claude asks:
 
 - **Highlights director** tells a story from your best shots and what happened, with a few big moments and mostly clean cuts between. Good for
   memories, people and real moments. Any clips will do.
-- **Cinematic director** runs one editing idea through the video, such as places that arrive piece by piece, and picks only the shots that suit it.
+- **Flashy edit director** runs one editing idea through the video, such as places that arrive piece by piece, and picks only the shots that suit it.
   Nearly every join is special and different, in time with the song. Good for showing off a trip with an edit that people watch twice. It needs
   clips held still, with clear things in them: windows, boats, towers, people.
 - **Movie director** has one visual idea that keeps coming back and grows, and sets rushes of quick glimpses against long looks, all
@@ -149,14 +149,14 @@ Claude plans each video in one of five ways. Say which you want, or Claude asks:
   around it: two moments side by side, one bowl on a plain background, or a person in front of big words. Good for a trip, a place, a meal or
   something you made that should look as strong as a great ad. It doesn't sell or boast. It needs clips in which people or things stand out
   clearly, and a song with a strong beat and quiet parts helps.
-- **Calm film director** does little to your clips: only your most beautiful shots, the same colours throughout, as in a film, and mostly plain cuts
+- **Cinematic director** is calm and does little to your clips: only your most beautiful shots, the same colours throughout, as in a film, and mostly plain cuts
   that follow the light of the day. Good for a quiet trip or day that should feel like a film. It needs clips held still with one clear thing in
   them, best with soft or low light. Words are few.
 
 With the Movie director, Claude first offers you up to three stories that your clips can show, such as the day as it was, a couple from
 first love to marriage, or a tale everybody knows. You pick one and change it together, and Claude builds only once you both like it.
 
-The Highlights director is what you get when you don't choose. The Cinematic director learns most from videos you like, so
+The Highlights director is what you get when you don't choose. The Flashy edit director learns most from videos you like, so
 add one or two.
 
 ## Several videos from the same clips
@@ -220,7 +220,8 @@ goes to that chat.
 Press the name of your trip on any page to come back here. **Your trips** opens another folder.
 
 **Ask Claude** is on every page. Write what you want, such as "add more animals", and Claude does
-it while you watch. The **+** adds a song, a video you love, that video's song, or more clips.
+it while you watch. The **+** adds a song, a video you love, that video's song, or more clips. **A song you've used**
+there takes one from an earlier video.
 This uses your own Claude Code, so sign in to it once first. If Claude is open in `pmag chat`,
 it answers there. To move the conversation to the page instead, press **Bring Claude here**: Claude
 then stops in Terminal.
@@ -260,10 +261,18 @@ What you changed waits in the bar at the top. **Make draft** asks Claude for a n
 
 ### Watch: see the draft and say what to change
 
-Drag along the timeline to move through the draft. Press the picture to leave a note on a spot, or
-press the time in the note box to choose a longer part. **Cancel** drops a note that you started
-by accident. **Keep this bit** tells Claude to leave something as it is. The menu on the draft's
-name holds every earlier draft, and your ideas for other videos.
+Drag along the timeline to move through the draft. Whenever it stands still, the page lists what is
+in the picture and the sound at that moment. Press what you mean, or just write. **Look** also shows
+the shot before and after its colours and effects, with a line to slide between them.
+
+**Change this** asks for a change in this video. **Love this** keeps it, and Claude learns from it for
+your next videos. The × beside **You love this** takes it back, unless you said why: then you change
+or remove it in the list. You can also write a note on the whole video, or press the picture to leave
+one on a spot. With the cursor in the note box, **From here to…** marks a longer part, and **Keep
+this bit** tells Claude to leave something as it is. The × at the top drops a note that you started
+by accident.
+
+The menu on the draft's name holds every earlier draft, and your ideas for other videos.
 
 The button on the picture's corner shows the draft on the full screen. There, a press on the
 picture plays or pauses.
@@ -283,7 +292,7 @@ moment beside it.
 | X | Take this shot out |
 | K | Keep this bit |
 | R (hold) | Your inspiration video over the draft |
-| Esc | Leave the note box, full screen, or frame by frame |
+| Esc | Leave the note box, then what you picked, then frame by frame. Also leaves full screen |
 | ? | Show this list |
 
 **Save this one** makes the finished video in full quality.
@@ -291,12 +300,17 @@ moment beside it.
 ### Finished: your videos
 
 Every video you finished, to play or to show in Finder. A new one never replaces an old one.
+Open a horizontal one to save a copy in another shape, with the whole picture and black bars.
 
 ### My style: what Claude thinks you like
 
 What Claude learned about your taste, and where from. It counts for every trip. Correct it, remove
 it, add to it, or answer what Claude isn't sure about. The looks you saved are here too, and a
 short sample of each built-in transition and effect.
+
+**Songs you've used** lists, for each video idea, the part of the song that its newest draft or final
+plays, without any other sound. Play, rename or delete them. The most saved is 300: change it with
+`most_used_songs` in `~/.pocketmagpie/config.json` (0 saves none).
 
 Say "tidy my preferences" in the chat, and Claude merges the ones that say the same and asks you
 about those that contradict. Say "undo" to get them back, for up to 30 days.
@@ -487,7 +501,8 @@ stay.
 
 **4. Save it.** Press **Save this one** on Watch, or run
 `pmag render --final`. The finished videos go in an `Exports` folder inside your project
-folder, ready to post.
+folder, ready to post. For another shape with nothing cut off, `pmag black-bars <video>` lists
+the shapes, and `--formats` saves them with black bars.
 
 ## More about `pmag chat`
 
@@ -702,6 +717,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
+| `pmag songs used` | List the parts of songs that your videos played. Use one again with `pmag song --used <id>`; rename or remove one with `pmag songs used rename` and `remove` |
 | `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
 | `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
 | `pmag songs over <voice> <band>` | Find where one kept song's band fits under another's voice |
@@ -723,6 +739,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
+| `pmag black-bars <video> [--formats ...]` | Save a finished horizontal video in other shapes, with black bars |
 | `pmag screens draw`, `list` | Draw a made-up chat, folder of clips or timeline as a clip in `Exports/Screens`, to show how something is done |
 | `pmag signoff` | Add or remove the "made with PocketMagpie" end card (off by default) |
 | `pmag magpie` | A magpie flies into one scene of each video and perches (off by default) |

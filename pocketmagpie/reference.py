@@ -441,7 +441,7 @@ def free_reference_name(folder: Folder, source: Path) -> str:
     wanted = _name_from(source)
     base = wanted if may_be_added(wanted) else "inspo"
     name, number = base, 1
-    while (references_folder(folder) / f"{name}.mp4").exists():
+    while added_reference_file(folder, name).exists():
         number += 1
         end = f"_{number}"
         name = base[: 40 - len(end)] + end
@@ -473,7 +473,7 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
             f"{source.name} is longer than {LONGEST_SECONDS // 60} minutes. "
             "Fix: give a reel or a trailer"
         )
-    target = references_folder(folder) / f"{name}.mp4"
+    target = added_reference_file(folder, name)
     with locked(folder.state / "stamps/references.lock"):
         if target.exists():
             raise UserError(f"The name {name} is used. Fix: choose another --name")

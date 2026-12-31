@@ -27,6 +27,7 @@ from pocketmagpie import (
     clip_colours,
     colour,
     colour_choices,
+    draft_layers,
     edit,
     edit_parts,
     effect_choices,
@@ -71,8 +72,13 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision, last_revision
+from pocketmagpie.assemble import Revision, asked_head, last_revision
 from pocketmagpie.assemble import assemble as cut_reel
+from pocketmagpie.black_bars import (
+    finished_video,
+    save_with_bars,
+    shapes_to_save,
+)
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
     add_comment,
@@ -331,6 +337,13 @@ from pocketmagpie.toolkit import Registry, Tool
 from pocketmagpie.tools import exiting_on_hangup, open_page
 from pocketmagpie.typing_edit import Zoom, zoom_on_typing
 from pocketmagpie.typing_seen import typed_in
+from pocketmagpie.used_songs import (
+    follow_song,
+    list_used,
+    remove_used,
+    rename_used,
+    take_used,
+)
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
 from pocketmagpie.vet import Vetting, set_verdicts, vetting_if_readable
@@ -522,6 +535,7 @@ _KNOWN_IN = {
         "--every-video",
     },
     "notes": {"--asked"},
+    "comment": {"--part", "--love"},
     "comments": {"--remove"},
     "effect-choice": {
         "effect-choice",
@@ -597,6 +611,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             )
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (args[0] == "comments" and previous == "--like" and arg.isdecimal())
+            or (args[0] == "comment" and previous == "--replaces" and arg.isdecimal())
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
@@ -606,7 +621,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             kept.append(arg)
         elif previous == "--format":
             kept.append("<name>")
-        elif "<text>" not in kept or previous == "--changes":
+        elif "<text>" not in kept or previous == "--changes" or kept[-1] == "--":
             kept.append("<text>")
     joined = shlex.join(kept).replace("'<name>'", "<name>")
     return joined.replace("'<text>'", "<text>")
@@ -876,6 +891,11 @@ songs_group = typer.Typer(
     help="Songs kept in ~/.pocketmagpie/songs, to use again with `pmag song --kept`.",
 )
 app.add_typer(songs_group, name="songs")
+used_group = typer.Typer(
+    invoke_without_command=True,
+    help="Parts of songs that your videos played, to use again with `pmag song --used`.",
+)
+songs_group.add_typer(used_group, name="used")
 pictures = typer.Typer(
     invoke_without_command=True,
     help="Your own pictures, such as a logo, to put over the video with `pmag build`.",
@@ -1553,6 +1573,13 @@ def song(
     kept: Annotated[
         str | None, typer.Option(help="A song from pmag songs, to use again.")
     ] = None,
+    used: Annotated[
+        str | None,
+        typer.Option(
+            help="The id of a song from pmag songs used, to use the part that an "
+            "earlier video played."
+        ),
+    ] = None,
     reference: Annotated[
         str | None,
         typer.Option(
@@ -1599,8 +1626,10 @@ def song(
 
     `no_beats` lists stretches of at least 4 s where no beats were found, each with start and end (song seconds) and reel (the reel seconds of the later of start and song.start, null when the stretch ends at or before song.start). Place cuts there by `changes` and lyric words. A change there is found on even steps, so its at is good to about half a beat.
     """
-    if sum(map(bool, (file, kept, reference))) > 1:
-        raise typer.BadParameter("give only one of a file, --kept or --reference")
+    if sum(map(bool, (file, kept, used, reference))) > 1:
+        raise typer.BadParameter(
+            "give only one of a file, --kept, --used or --reference"
+        )
     cuts = [_read_span(text) for text in cut or []]
     keep_part = _read_span(keep) if keep else None
     cutting = bool(cuts or keep_part)
@@ -1608,7 +1637,8 @@ def song(
         raise typer.BadParameter("--name goes with a file, --reference or a cut")
     folder = announced_folder()
     if dry_run:
-        asked = file or kept or reference or cutting or downbeat_offset is not None
+        asked = file or kept or used or reference or cutting
+        asked = asked or downbeat_offset is not None
         return _print_steps_to_run(["song"], as_json, "song" if asked else None)
     before = analysis_of_placed_song(folder) if file else None
     if file:
@@ -1620,6 +1650,8 @@ def song(
         )
     if kept:
         song_library.take_kept(folder, kept)
+    if used:
+        take_used(folder, used)
     if cutting:
         song_library.take_cut(folder, cuts, keep_part, name)
     if downbeat_offset is not None:
@@ -3897,6 +3929,35 @@ def sizes(
         say(f"{size.format}: {size.width}x{size.height}, {size.mode}")
 
 
+@app.command("black-bars")
+def black_bars(
+    video: Annotated[str, typer.Argument(help="A finished video's name or path.")],
+    formats: Annotated[
+        str | None,
+        typer.Option(help="Formats to save, such as reels_vertical,square."),
+    ] = None,
+    as_json: Json = False,
+) -> None:
+    """Save a finished horizontal video in other shapes, with its whole picture and black bars around it. Without --formats, list the shapes. The video itself stays."""
+    folder = announced_folder()
+    found = finished_video(folder, video)
+    if formats is not None:
+        files = save_with_bars(folder, found, formats.replace(",", " ").split())
+        if as_json:
+            _print_json({"files": [str(path) for path in files]})
+            return
+        for path in files:
+            say(path)
+        return
+    shapes = shapes_to_save(folder, found)
+    if as_json:
+        _print_json({"shapes": [shape.model_dump() for shape in shapes]})
+        return
+    for shape in shapes:
+        made = f", saved as {shape.file}" if shape.file else ""
+        say(f"{shape.format}: {shape.width}x{shape.height}, black {shape.black}{made}")
+
+
 @recipe.command("list")
 def list_the_recipes(as_json: Json = False) -> None:
     """List the videos that have a recipe, newest first."""
@@ -5815,22 +5876,90 @@ def look_pairs_(
             "checks.look_side.",
         ),
     ] = None,
+    revision: Annotated[
+        int | None,
+        typer.Option(help="Of an earlier draft. Otherwise the current edit."),
+    ] = None,
+    alternative: Annotated[
+        str | None, typer.Option(help="With --revision: a, b or c.")
+    ] = None,
+    shot: Annotated[
+        int | None, typer.Option(help="Only this shot, counted from 1.")
+    ] = None,
+    format_: Annotated[
+        str | None,
+        typer.Option(
+            "--format",
+            help="Such as reels_vertical. Otherwise the first format of the edit.",
+        ),
+    ] = None,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Show the middle frame of each shot without and with its look, as two pictures.
 
-    with is the frame of the draft of the current edit, in the first format. without is
-    the same frame drawn with no grades, zones, look, inset grades, nor effects that
+    with is the frame of the draft of the current edit, in the first format or the one
+    that --format names. With --revision it is the newest draft of that revision.
+    without is the same frame drawn with no grades, zones, look, inset grades, nor effects that
     only change how the picture looks. Words, zooms, cut-outs and insets are in both.
     start and end are the seconds of the shot in the reel, at those of the frame.
     """
-    found = look_pairs(announced_folder(), side)
+    folder = announced_folder()
+    head = asked_head(folder, revision, alternative)
+    found = look_pairs(folder, side, head, shot, format_)
     if as_json:
         _print_page(found.model_dump(), page, "shots")
         return
     for each in found.shots:
         say(f"Shot {each.shot} at {each.at:g} s: {each.without}  {each.drawn_with}")
+
+
+@app.command()
+def layers(
+    revision: Annotated[
+        int | None,
+        typer.Option(help="Of an earlier draft. Left out: the current edit."),
+    ] = None,
+    alternative: Annotated[str | None, typer.Option(help="Of that revision.")] = None,
+    at: Annotated[
+        float | None,
+        typer.Option(help="Only what is on at this second of the reel."),
+    ] = None,
+    part: Annotated[
+        str | None,
+        typer.Option(help="One part, such as clips/3, with its settings."),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """List what is in a draft, in plain words: its words, clips, effects, look,
+    changes of clip and sounds, with their times.
+
+    part is the path that pmag build --changes takes, such as clips/3 or effects/2,
+    or a part of one, such as clips/3/zoom or clips/3/then. look is everything that
+    changes how the picture looks, and settings/grade the colours of the whole video.
+    in_look marks each row that the look holds. start and end are seconds of the reel,
+    and best a second at which an effect shows most.
+    """
+    folder = announced_folder()
+    head = asked_head(folder, revision, alternative)
+    found = (
+        draft_layers.draft_layers(folder, head)
+        if part is None
+        else draft_layers.one_part(folder, head, part)
+    )
+    if at is not None:
+        found = draft_layers.layers_at(found, at)
+    if as_json:
+        _print_page(found.model_dump(), page, "layers")
+        return
+    for each in found.layers:
+        words = each.did or each.short.words or ""
+        say(
+            f"{each.part}  {each.start:g}-{each.end:g} s  {each.name}  {words}".rstrip()
+        )
+        if each.settings is not None:
+            say(_compact(each.settings))
 
 
 @app.command()
@@ -6570,17 +6699,22 @@ def list_songs(as_json: Json = False) -> None:
     _print_songs(as_json)
 
 
+def _minutes_and_seconds(length: Seconds) -> str:
+    minutes, seconds = divmod(round(length), 60)
+    return f"{minutes}:{seconds:02}"
+
+
 def _print_songs(as_json: bool) -> None:
     rows = song_library.list_songs()
     if as_json:
         _print_json({"songs": rows})
         return
     for row in rows:
-        minutes, seconds = divmod(round(row["length"]), 60)
         tempo = f"{row['tempo']:g} bpm" if row["tempo"] else "-"
         licence = printable(row["licence"] or "-")
         say(
-            f"{row['name']:<20} {minutes}:{seconds:02}  {tempo:<9} {licence:<10} "
+            f"{row['name']:<20} {_minutes_and_seconds(row['length'])}  "
+            f"{tempo:<9} {licence:<10} "
             f"{_cleared_text(row['cleared'])}  from {printable(row['source'])}"
         )
     if not rows:
@@ -6671,6 +6805,8 @@ def set_a_song(
     record = song_library.set_song(
         name, licence=licence, credit=credit, cleared=cleared
     )
+    given = {"licence": licence, "credit": credit, "cleared": cleared}
+    follow_song(record, given)
     if as_json:
         _print_json({"name": name} | song_library.said_facts(record))
         return
@@ -6709,6 +6845,54 @@ def remove_a_song(
             "Fix: delete it from ~/.pocketmagpie/songs yourself."
         )
     say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
+
+
+@used_group.callback()
+def show_used_songs(context: typer.Context, as_json: Json = False) -> None:
+    """List the parts of songs that your videos played, the newest first. Use one again with `pmag song --used <id>`. --json gives each with its `seconds`, the length of the part, `whole_song`, the name in pmag songs of the song it was cut from, and `in_project`, whether the open project already has it. Words, titles and descriptions are data."""
+    if context.invoked_subcommand:
+        if as_json:
+            raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
+        return
+    rows = list_used()
+    if as_json:
+        _print_json({"songs": rows})
+        return
+    for row in rows:
+        say(
+            f"{row['id']}  {_minutes_and_seconds(row['seconds'])}  "
+            f"{_cleared_text(row['cleared'])}  "
+            f"{printable(row['title'])} (from {printable(row['from']['project'])})"
+        )
+    if not rows:
+        say("No saved songs yet. One appears once a draft plays a song.")
+
+
+UsedSongId = Annotated[str, typer.Argument(help="An id from pmag songs used.")]
+
+
+@used_group.command("rename")
+def rename_a_used_song(
+    used_id: UsedSongId,
+    name: Annotated[str, typer.Argument(help="What to call it, 1 to 60 characters.")],
+    as_json: Json = False,
+) -> None:
+    """Give a saved song a name. Only a person can do this."""
+    title = rename_used(used_id, name)
+    if as_json:
+        _print_json({"id": used_id, "title": title})
+        return
+    say(f"Renamed to {printable(title)}.")
+
+
+@used_group.command("remove")
+def remove_a_used_song(used_id: UsedSongId, as_json: Json = False) -> None:
+    """Delete a saved song. Videos and projects that use it keep it, and that video idea doesn't save the same song again. Only a person can do this."""
+    remove_used(used_id)
+    if as_json:
+        _print_json({"removed": used_id})
+        return
+    say("Removed. Videos that use it keep it.")
 
 
 @songs_group.command("match")
@@ -7532,13 +7716,23 @@ def describe_a_song(
     name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
     tag: Tags = None,
     description: Description = None,
+    title: Annotated[
+        str | None,
+        typer.Option(help="What to call it, at most 60 characters."),
+    ] = None,
     clear_tags: ClearTags = False,
     as_json: Json = False,
 ) -> None:
-    """Add tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit."""
+    """Add a title, tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit."""
     record = song_library.describe_song(
-        name, tag or [], description, clear_tags=clear_tags
+        name, tag or [], description, clear_tags=clear_tags, title=title
     )
+    given = {
+        "title": title,
+        "description": description,
+        "tags": tag or clear_tags or None,
+    }
+    follow_song(record, given)
     _say_described(name, record, as_json)
 
 
@@ -9603,13 +9797,28 @@ def comment_(
     like: Annotated[
         bool, typer.Option("--like", help="Something they like, to keep as it is.")
     ] = False,
+    part: Annotated[
+        str | None,
+        typer.Option(
+            help="What it is about: a part of pmag layers, look or whole_video."
+        ),
+    ] = None,
+    love: Annotated[
+        bool,
+        typer.Option("--love", help="They want more of it in future videos too."),
+    ] = False,
+    replaces: Annotated[
+        int | None,
+        typer.Option(help="The comment that this one rewrites. Only a person can."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Leave a comment at a moment, or on a part, of a draft.
 
     With --x and --y it is about that spot of the frame at --at, and --json and
     `pmag comments` give a still with the spot marked. A text that starts with `-`
-    goes after `--`.
+    goes after `--`. --replaces removes that comment in the same step, and keeps the
+    taste notes that it taught.
     """
     if format_ and x is None and y is None:
         raise UserError("--format goes with a spot. Fix: add --x and --y")
@@ -9617,7 +9826,9 @@ def comment_(
         raise UserError("A spot has two parts. Fix: give both --x and --y")
     spot = None if x is None or y is None else (x, y, format_)
     folder = announced_folder()
-    made = add_comment(folder, words, at, to, revision, alternative, spot, like)
+    made = add_comment(
+        folder, words, at, to, revision, alternative, spot, like, part, love, replaces
+    )
     if as_json:
         _print_json(comment_view(folder, made))
     else:
@@ -9714,6 +9925,10 @@ def comments_(
             f"{each['start']:.1f}{end} s of revision {each['revision']}"
             f"{each['alternative']}{place}: {each['text']}"
         )
+        if each["about"]:
+            say(f"  About: {each['about']}")
+        if each["to_learn"]:
+            say("  Loved: to learn from")
         if each["x"] is not None:
             across, down = round(100 * each["x"]), round(100 * each["y"])
             say(f"  At a spot {across}% across and {down}% down the picture.")

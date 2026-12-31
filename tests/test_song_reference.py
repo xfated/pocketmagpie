@@ -90,7 +90,7 @@ def test_a_reference_cannot_be_combined(folder, others):
     add_reference(folder)
     result = CliRunner().invoke(app, ["song", "--reference", "canada", *others])
     assert result.exit_code != 0
-    assert "give only one of a file, --kept or --reference" in (
+    assert "give only one of a file, --kept, --used or --reference" in (
         result.output + result.stderr
     )
 

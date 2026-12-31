@@ -77,6 +77,7 @@ Copy a song into the project and find its beats and bars. It is also kept in ~/.
 
 - `<file>` (path): An audio file, or a video with sound.
 - `--kept` (str): A song from pmag songs, to use again.
+- `--used` (str): The id of a song from pmag songs used, to use the part that an earlier video played.
 - `--reference` (str): A reference from pmag reference, to take its song from. Only when the owner asks for the reference's song.
 - `--name` (str): Letters, digits and _: the name it is kept under. The file's name, if left out. With --cut or --keep it names the cut copy.
 - `--downbeat-offset` (int range): Beats to move the start of every bar by.
@@ -284,6 +285,14 @@ Make the video of the reel: a quick draft, or the final one.
 Show the width, height and framing of each video that render would make.
 
 - `--final, --draft` (bool, default True): The sizes of the final videos.
+- `--json` (bool): Print a short JSON result.
+
+### pmag black-bars
+
+Save a finished horizontal video in other shapes, with its whole picture and black bars around it. Without --formats, list the shapes. The video itself stays.
+
+- `<video>` (str, required): A finished video's name or path.
+- `--formats` (str): Formats to save, such as reels_vertical,square.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag make-reel
@@ -513,9 +522,24 @@ Build the edit that is given, if any, then render the draft and give everything 
 
 ### pmag look-pairs
 
-Show the middle frame of each shot without and with its look, as two pictures. with is the frame of the draft of the current edit, in the first format. without is the same frame drawn with no grades, zones, look, inset grades, nor effects that only change how the picture looks. Words, zooms, cut-outs and insets are in both. start and end are the seconds of the shot in the reel, at those of the frame.
+Show the middle frame of each shot without and with its look, as two pictures. with is the frame of the draft of the current edit, in the first format or the one that --format names. With --revision it is the newest draft of that revision. without is the same frame drawn with no grades, zones, look, inset grades, nor effects that only change how the picture looks. Words, zooms, cut-outs and insets are in both. start and end are the seconds of the shot in the reel, at those of the frame.
 
 - `--side` (int range): The longest side of each picture, in pixels. Left out: the setting checks.look_side.
+- `--revision` (int): Of an earlier draft. Otherwise the current edit.
+- `--alternative` (str): With --revision: a, b or c.
+- `--shot` (int): Only this shot, counted from 1.
+- `--format` (str): Such as reels_vertical. Otherwise the first format of the edit.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
+### pmag layers
+
+List what is in a draft, in plain words: its words, clips, effects, look, changes of clip and sounds, with their times. part is the path that pmag build --changes takes, such as clips/3 or effects/2, or a part of one, such as clips/3/zoom or clips/3/then. look is everything that changes how the picture looks, and settings/grade the colours of the whole video. in_look marks each row that the look holds. start and end are seconds of the reel, and best a second at which an effect shows most.
+
+- `--revision` (int): Of an earlier draft. Left out: the current edit.
+- `--alternative` (str): Of that revision.
+- `--at` (float): Only what is on at this second of the reel.
+- `--part` (str): One part, such as clips/3, with its settings.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
@@ -600,7 +624,7 @@ Show what the user pressed or wrote on the page for the Claude that is open in a
 
 ### pmag comment
 
-Leave a comment at a moment, or on a part, of a draft. With --x and --y it is about that spot of the frame at --at, and --json and `pmag comments` give a still with the spot marked. A text that starts with `-` goes after `--`.
+Leave a comment at a moment, or on a part, of a draft. With --x and --y it is about that spot of the frame at --at, and --json and `pmag comments` give a still with the spot marked. A text that starts with `-` goes after `--`. --replaces removes that comment in the same step, and keeps the taste notes that it taught.
 
 - `<words>` (str, required): 1 to 1,000 characters.
 - `--at` (float, required): Seconds of the reel.
@@ -611,6 +635,9 @@ Leave a comment at a moment, or on a part, of a draft. With --x and --y it is ab
 - `--y` (float): And parts of its height from the top.
 - `--format` (str): The format of the draft the spot is on.
 - `--like` (bool): Something they like, to keep as it is.
+- `--part` (str): What it is about: a part of pmag layers, look or whole_video.
+- `--love` (bool): They want more of it in future videos too.
+- `--replaces` (int): The comment that this one rewrites. Only a person can.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag comments
@@ -913,11 +940,12 @@ Lay parts of kept songs on one beat grid into a new kept song. Parts may overlap
 
 ### pmag songs describe
 
-Add tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit.
+Add a title, tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit.
 
 - `<name>` (str, required): A song from pmag songs.
 - `--tag` (list[str]): A short word or phrase. Added to the tags there.
 - `--description` (str): One line, at most 300 characters.
+- `--title` (str): What to call it, at most 60 characters.
 - `--clear-tags, --no-clear-tags` (bool): Start the tags over.
 - `--json` (bool): Print a short JSON result.
 
@@ -936,6 +964,27 @@ Save the timed lyrics of a kept song, line by line and with the start of each wo
 - `<name>` (str, required): A song from pmag songs.
 - `--language` (str): A language code such as en, or auto. The captions setting, if left out.
 - `--again, --no-again` (bool): Transcribe again, even if the lyrics are saved.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs used
+
+Parts of songs that your videos played, to use again with `pmag song --used`.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs used rename
+
+Give a saved song a name. Only a person can do this.
+
+- `<used-id>` (str, required): An id from pmag songs used.
+- `<name>` (str, required): What to call it, 1 to 60 characters.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs used remove
+
+Delete a saved song. Videos and projects that use it keep it, and that video idea doesn't save the same song again. Only a person can do this.
+
+- `<used-id>` (str, required): An id from pmag songs used.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pictures

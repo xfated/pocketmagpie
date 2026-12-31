@@ -622,10 +622,10 @@ def test_the_changes_that_build_edit_shows_are_ones_that_build_takes():
 
 DIRECTOR_NAMES = {
     Director.story_first: "Highlights director",
-    Director.editing_first: "Cinematic director",
+    Director.editing_first: "Flashy edit director",
     Director.movie: "Movie director",
     Director.ad: "TV ad director",
-    Director.calm_film: "Calm film director",
+    Director.calm_film: "Cinematic director",
 }
 
 

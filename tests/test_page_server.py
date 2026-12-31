@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 import pytest
-from helpers import ffmpeg, pmag
+from helpers import ffmpeg, pmag, save_a_used_song
 from test_moments import make_folder
 from test_server import SYNTHETIC, address, ask, post
 from test_talk import claude, until
@@ -24,7 +24,7 @@ from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import brief, set_brief, set_note
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import Made
-from pocketmagpie.state import activities, fingerprint, open_folder
+from pocketmagpie.state import Follow, activities, fingerprint, open_folder
 
 __all__ = ["address", "claude"]
 
@@ -86,6 +86,7 @@ def test_a_scene_says_its_name_who_described_it_and_whether_it_is_ticked(
         "open_notes": 0,
         "next_draft": 1,
         "has_cut": False,
+        "new_song": False,
         "idea_changed": False,
     }
 
@@ -417,6 +418,15 @@ def test_a_reference_is_added_under_a_free_name_and_shown_as_frames(
     assert ask(address, "/film/nothing/0?kind=inspo")[0] == 404
     assert ask(address, "/film/landscape/0")[0] == 404
     assert ask(address, "/poster/landscape?kind=inspo")[0] == 200
+    set_brief(empty, {"reference": "landscape", "follow": Follow.exactly})
+    sent(address, empty, "inspo/add")
+    saved = brief(empty)
+    assert (saved.reference, saved.follow, saved.waiting) == ("landscape_3", None, {})
+    set_brief(empty, {"one_pass": True, "follow": Follow.feel})
+    sent(address, empty, "inspo/add")
+    saved = brief(empty)
+    assert (saved.reference, saved.follow) == ("landscape_4", None)
+    assert saved.waiting == {"inspo": "landscape_3"}
     assert list((empty.state / "cache/film").glob("*.jpg"))
 
 
@@ -454,20 +464,28 @@ def test_the_page_takes_a_song_from_a_file_or_an_inspo(address, empty, monkeypat
     monkeypatch.setattr(server, "choose_file", lambda prompt, types: clicks)
     sent(address, empty, "song/add")
     assert got(address, "/api/project")["song"]["kept"] == "clicks"
+    assert got(address, "/api/wishes")["song"] == "clicks"
+    pmag("songs", "describe", "clicks", "--title", "Night drive")
+    assert got(address, "/api/wishes")["song"] == "Night drive"
     assert brief(empty).waiting == {}
-    set_brief(empty, {"one_pass": True})
+    set_brief(empty, {"one_pass": True, "reference": "landscape"})
     sent(address, empty, "song/add")
-    assert brief(empty).waiting == {}
+    saved = brief(empty)
+    assert (saved.waiting, saved.reference) == ({}, "landscape")
     monkeypatch.setattr(
         server, "choose_file", lambda prompt, types: SYNTHETIC / "landscape.mp4"
     )
     assert sent(address, empty, "inspo/add") == {"added": True}
+    read_early = brief(empty).at
     added = sent(address, empty, "song/from-inspo", name="landscape")
     assert added == {"added": True}
     assert got(address, "/api/project")["song"]["from_reference"] == "landscape"
     assert brief(empty).waiting == {"inspo": None, "song": "clicks"}
+    assert brief(empty).at != read_early
     read = brief(empty).at.isoformat()
-    pmag("brief", "done", "song", "inspo", "--read", read)
+    pmag("brief", "done", "inspo", "--read", read)
+    assert got(address, "/api/scenes")["idea_changed"]
+    pmag("brief", "done", "song", "--read", read)
     assert brief(empty).waiting == {}
 
 
@@ -629,3 +647,29 @@ def test_a_broken_file_does_not_empty_the_scenes(address, folder, name):
     found = got(address, "/api/scenes")
     assert [each["clip"] for each in found["scenes"]] == ["c001", "c002", "c003"]
     assert name in found["error"] and "pmag" not in found["error"]
+
+
+def test_songs_used_before_are_listed_played_used_renamed_and_removed(
+    address, empty, monkeypatch
+):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    assert got(address, "/api/songs/used") == {"songs": []}
+    song_id = save_a_used_song(empty)
+
+    [row] = got(address, "/api/songs/used")["songs"]
+    assert (row["id"], row["title"], row["in_project"]) == (song_id, "clicks", True)
+    status, headers, sound = ask(address, f"/used-song/{song_id}")
+    assert (status, headers["content-type"], sound[:4]) == (200, "audio/flac", b"fLaC")
+    assert ask(address, "/used-song/0123456789abcdef")[0] == 404
+    assert sent(address, empty, "song/used", id=song_id) == {"added": True}
+    assert activities(empty)[-1].command == f"song --used {song_id}"
+    status, answer = post(address, "songs/used/rename", id=song_id, name="Road trip")
+    assert (status, answer) == (200, {})
+
+    shutil.rmtree(empty.root)
+
+    [row] = got(address, "/api/songs/used")["songs"]
+    assert (row["title"], row["in_project"]) == ("Road trip", False)
+    assert post(address, "songs/used/remove", id=song_id) == (200, {})
+    assert got(address, "/api/songs/used") == {"songs": []}
+    assert ask(address, f"/used-song/{song_id}")[0] == 404
