@@ -3943,10 +3943,12 @@ def change_by_hand(
     A change is {"part": "clips/3", "clip": "c014", "at": 12.5}, where at is the second
     of the clip to start at, or {"part": "effects/2", "words": "DAY ONE"}, where empty
     words take the text away. All of them make one new draft. Only the user makes them.
-    A swap keeps the shot's place, length, cut and small zoom, and from the same clip also its colours,
-    speed and sound. Words change everywhere they stand. A row with a reason can't be
-    changed by hand. seconds is how long a shot is in the reel, and footage_seconds how
-    much of its clip it shows.
+    A swap keeps the shot's place, length, cut and small zoom, and from the same clip also
+    its colours, speed and sound. When another video clip comes in, the level of the sound
+    stays. Words change everywhere they stand. A row with a reason can't be
+    changed by hand. seconds is how long a shot is in the reel, footage_seconds how much
+    of its clip it shows, and earliest and latest the first and last second of the clip
+    it can start at. clips are the ones that are ready to swap in.
     """
     folder = announced_folder()
     if changes is not None:

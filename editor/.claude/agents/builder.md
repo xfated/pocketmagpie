@@ -28,6 +28,8 @@ make, rename or remove a workflow.
 5. Look at the draft's sheets, and fix what is broken or hides the idea, with `--changes` and `--rough`. Render at most
    three drafts in all.
 
+- When `pmag` says that the user changed the edit since you read it, stop and report that. Reading it again
+  yourself would hide the change from your caller.
 - Cut-outs take 1 to 10 seconds a frame: keep their ranges short, and judge each one from its sheet
   (`pmag check-cutout`).
 - Run only plain `pmag` commands, joined with `;`, and give a call that renders or makes cut-outs a

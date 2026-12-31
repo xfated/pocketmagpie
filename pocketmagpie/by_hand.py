@@ -124,6 +124,7 @@ class Reword(State):
 
 
 Change = Swap | Reword
+Changes = Annotated[list[Change], Field(min_length=1)]
 
 
 class Started(Head):
@@ -380,14 +381,9 @@ def _why_no_other_words(reel: _Reel, shown: list[Facts]) -> str | None:
     return None
 
 
-CHANGES: TypeAdapter[list[Change]] = TypeAdapter(
-    Annotated[list[Change], Field(min_length=1)]
-)
-
-
 def parsed_changes(text: str) -> list[Change]:
     try:
-        return CHANGES.validate_json(text)
+        return TypeAdapter[list[Change]](Changes).validate_json(text)
     except ValidationError:
         raise UserError(
             "That isn't a list of changes by hand. Fix: give a list such as "

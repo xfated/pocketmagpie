@@ -17,7 +17,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.by_hand import changeable
 from pocketmagpie.cli import app
-from pocketmagpie.comments import add_comment, comments, describe
+from pocketmagpie.comments import add_comment, comments, describe, finish_comment
 from pocketmagpie.picks import pick_gaps
 from pocketmagpie.render import Rendered, rendered
 from pocketmagpie.state import UserError, activities, fingerprint, locked
@@ -55,7 +55,7 @@ def shot(clip="c001", start=1.5, **more):
 
 def build(middle=None, first=None, last=None, **parts):
     shots = [first or shot(start=0), middle or shot(), last or shot("c002", 0.5)]
-    placed = [each | {"until": n * 0.5} for n, each in enumerate(shots, 1)]
+    placed = [{"until": n * 0.5} | each for n, each in enumerate(shots, 1)]
     return pmag("build", json.dumps({"clips": placed} | parts))
 
 
@@ -187,6 +187,20 @@ def refused(*changes, **options):
         ({"effects": [effect("magpie", 0.5, 1)]}, {}),
         ({"effects": [effect("grain", 0.5, 1)]}, {2: by_hand.EFFECT_FOR_IT}),
         (
+            {
+                "effects": [effect("trace", 0, 1.5, around={"at": [0.5, 0.5]})],
+            },
+            dict.fromkeys((1, 2, 3), by_hand.EFFECT_FOR_IT),
+        ),
+        (
+            {
+                "first": shot(start=0, until=0.3),
+                "middle": shot(until=1.2),
+                "effects": [effect("erase", 0.3, 1.2, object={"at": [0.5, 0.5]})],
+            },
+            {2: by_hand.EFFECT_FOR_IT},
+        ),
+        (
             {"effects": [text(0.5, 1, mask={"matte": "wipe"})]},
             {2: by_hand.EFFECT_FOR_IT},
         ),
@@ -204,6 +218,12 @@ def test_a_shot_that_was_made_to_fit_its_moment_says_why_it_cannot_be_swapped(
     assert reasons(changeable(three_shots).shots) == {
         f"clips/{number}": reason for number, reason in expected.items()
     }
+
+
+def test_a_hidden_magpie_that_is_turned_on_keeps_its_shot(three_shots):
+    build(effects=[effect("magpie", 0.5, 1)])
+    pmag("magpie", "--hide")
+    assert reasons(changeable(three_shots).shots) == {"clips/2": by_hand.EFFECT_FOR_IT}
 
 
 def test_a_sound_of_typing_keeps_its_clip_and_a_clip_that_is_gone_says_so(three_shots):
@@ -227,6 +247,7 @@ def test_the_same_words_are_one_row_and_words_that_count_or_belong_to_a_picture_
             text(0, 0.5),
             effect("grain", 0, 1.5),
             text(words="{number} km", number=5),
+            text(words="12", piece="letter", roll={"through": "digits"}),
             text(words="behind", mask={"matte": "wipe"}),
             text(1, 1.5),
             text(1, 1.5, words="under"),
@@ -234,12 +255,12 @@ def test_the_same_words_are_one_row_and_words_that_count_or_belong_to_a_picture_
         insets=[inset(1.2, 1.5)],
     )
 
-    [same, count, behind, under] = changeable(three_shots).words
+    [same, count, rolls, behind, under] = changeable(three_shots).words
 
     assert (same.part, same.words, same.start) == ("effects/1", "DAY ONE", 0)
-    assert same.parts == ["effects/1", "effects/5"]
+    assert same.parts == ["effects/1", "effects/6"]
     assert same.reason == by_hand.PLACED_AROUND
-    assert count.reason == by_hand.COUNTS
+    assert count.reason == rolls.reason == by_hand.COUNTS
     assert behind.reason == under.reason == by_hand.PLACED_AROUND
 
 
@@ -254,13 +275,16 @@ def test_another_moment_keeps_what_was_not_made_for_the_old_picture(
     }
     build(shot(**kept, crops=crops, why="The best smile"))
     before = printed()
+    row = changeable(three_shots).shots[1]
+    assert (row.start, row.seconds, row.footage_seconds) == (0.5, 0.5, 0.25)
 
-    change(swap("clips/2", "c001", 0.25), revision=load_revision(three_shots).revision)
+    change(swap("clips/2", "c001", 0.5), revision=load_revision(three_shots).revision)
 
+    assert reasons(changeable(three_shots).shots) == {}
     after = printed()
     [new] = [clip for clip in after["clips"] if clip.get("by_hand")]
     assert new == before["clips"][1] | {
-        "in": 0.25,
+        "in": 0.5,
         "crops": {"square": crops["square"]},
         "why": BY_HAND_REASON,
         "by_hand": True,
@@ -278,12 +302,12 @@ def test_another_clip_keeps_the_place_the_cut_a_small_zoom_and_the_level_of_its_
         sound=-6,
         low_cut=80,
         sound_before=0.1,
-        moves=[zoom(1, 1.2)],
+        moves=[{"move": "frame", "settings": {"zoom": 1.2}}],
         crops={"reels_vertical": {"x": 0.2}},
         grade=WARM,
         then=DIP,
     )
-    build(last=old | {"moves": [], "soft": 0.01})
+    build(last=old | {"soft": 0.01})
 
     change(swap("clips/3", "c001", 99))
 
@@ -292,6 +316,7 @@ def test_another_clip_keeps_the_place_the_cut_a_small_zoom_and_the_level_of_its_
         "in": 2.5,
         "until": 1.5,
         "sound": -6,
+        "moves": old["moves"],
         "then": printed()["clips"][2]["then"],
         "why": BY_HAND_REASON,
         "by_hand": True,
@@ -336,11 +361,13 @@ def test_a_photo_takes_the_place_of_a_shot_and_a_shot_that_of_a_photo(
 
     change(swap("clips/2", "c003", 7))
     photo = printed()["clips"][1]
+    tick = pmag("picks", "list")["picks"][2]
     change(swap("clips/2", "c002", 1))
     back = printed()["clips"][1]
 
     assert (photo["clip"], photo["in"], photo["freeze"]) == ("c003", 0, True)
     assert "sound" not in photo
+    assert tick["ticked"] and "parts" not in tick
     assert (back["clip"], back["in"], back["until"]) == ("c002", 1, photo["until"])
     assert "freeze" not in back
 
@@ -349,7 +376,7 @@ def test_a_photo_takes_the_place_of_a_shot_and_a_shot_that_of_a_photo(
     ("pieces", "words", "still_in_pieces"),
     [
         ({"piece": "word", "gap": 0.3}, "ONE MORE DAY", True),
-        ({"piece": "word", "gap": 0.3}, "ONE MORE VERY LONG DAY", False),
+        ({"piece": "word", "gap": 0.2}, "ONE MORE VERY LONG DAY", False),
         ({"piece": "line", "gap": 0.3}, "ONE MORE VERY LONG DAY HERE", True),
         ({"piece": "word", "times": [0, 0.4]}, "DAY TWO", True),
         ({"piece": "word", "times": [0, 0.4]}, "DAY NUMBER TWO", False),
@@ -399,6 +426,21 @@ def test_words_change_or_go_everywhere_they_stand_and_a_build_that_brings_them_b
     assert pmag(*changes)["warnings"] == []
 
 
+def test_a_draft_whose_notes_could_not_follow_is_still_given_with_a_warning(
+    three_shots, drawn_at_once, monkeypatch
+):
+    def disk_is_full(*_):
+        raise OSError("No space left")
+
+    build()
+    monkeypatch.setattr(by_hand, "close_replaced", disk_is_full)
+
+    made = change(swap("clips/2", "c002", 1))
+
+    assert "couldn't follow it: No space left" in made["warnings"][-1]
+    assert printed()["clips"][1]["clip"] == "c002"
+
+
 def test_what_cannot_be_changed_is_refused_before_anything_changes(
     three_shots, drawn_at_once, monkeypatch
 ):
@@ -419,7 +461,11 @@ def test_what_cannot_be_changed_is_refused_before_anything_changes(
     assert load_revision(three_shots) == head
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     assert "Only the user" in refused(first)
-    assert pmag("by-hand")["shots"]
+    assert CliRunner().invoke(app, ["by-hand"]).stdout.splitlines()[-3:] == [
+        f"clips/2  0.5-1 s  c001 from 1.5 s  {by_hand.PLAYS_ANOTHER_WAY}",
+        "clips/3  1-1.5 s  c002 from 0.5 s",
+        'effects/1  0 s  "DAY ONE"',
+    ]
 
 
 def test_a_clip_that_is_too_short_for_the_shot_is_refused(three_shots, drawn_at_once):
@@ -580,12 +626,16 @@ def test_ticks_follow_a_swap_so_that_claude_neither_puts_the_old_shot_back_nor_t
 def test_a_note_closes_when_its_part_was_changed_and_others_say_that_it_was(
     three_shots, drawn_at_once
 ):
-    build(effects=[text(0, 0.5), text(1, 1.5, words="HI")])
+    sounding, title = shot(sound=-6), text(0, 0.3)
+    hello = text(1, 1.5, words="HI")
+    build(sounding, effects=[title, hello])
     about = [
         ("the shot", 0.6, None, "clips/2"),
         ("take this out", 0.5, 1, None),
         ("the words", 0.2, None, "effects/1"),
-        ("its zoom", 0.6, None, "clips/2/zoom"),
+        ("its sound", 0.6, None, "clips/2/sound"),
+        ("two shots", 0, 1, None),
+        ("after the words", 0.4, None, None),
         ("the moment", 0.6, None, None),
         ("the end", 1.2, None, None),
         ("another shot", 1, 1.5, None),
@@ -593,12 +643,11 @@ def test_a_note_closes_when_its_part_was_changed_and_others_say_that_it_was(
         ("everything", 0, None, "whole_video"),
     ]
     for said, start, end, part in about:
-        if part == "clips/2/zoom":
-            continue
         add_comment(three_shots, said, start, end, part=part)
     build(shot(start=1.4), first=shot(start=0), effects=[text(0, 0.5)])
     pmag("edit", "undo")
-    pmag("edit", "grade", "--warmth", 0.1)
+    build(sounding, first=shot(start=0.9), effects=[title, hello])
+    finish_comment(three_shots, 1, "Brighter now.")
 
     change(swap("clips/2", "c002", 1), reword("effects/1", ""))
     change(swap("clips/3", "c001", 1))
@@ -609,8 +658,9 @@ def test_a_note_closes_when_its_part_was_changed_and_others_say_that_it_was(
         for each in comments(three_shots)
         if describe(three_shots, each).get("changed_by_hand")
     }
+    assert comments(three_shots)[0].done.note == "Brighter now."
     assert closed == {"the shot", "take this out", "the words", "another shot"}
-    assert flagged == {"the moment", "the end"}
+    assert flagged == {"the moment", "the end", "its sound", "two shots"}
     pmag("edit", "undo")
     pmag("edit", "undo")
     assert "changed_by_hand" not in describe(three_shots, comments(three_shots)[3])
@@ -675,7 +725,10 @@ def test_the_page_reads_and_makes_changes_by_hand_and_the_log_holds_no_words(
         json.loads(changeable(three_shots).model_dump_json()),
     )
 
+    is_drawing = threading.Event()
+
     def stops(*_, **__):
+        is_drawing.set()
         tools.stop.get().wait()
         raise KeyboardInterrupt
 
@@ -687,8 +740,7 @@ def test_the_page_reads_and_makes_changes_by_hand_and_the_log_holds_no_words(
         )
         making.start()
         place = {"folder": str(three_shots.root)}
-        while load_revision(three_shots) == head:
-            pass
+        assert is_drawing.wait(timeout=20)
         assert post(address, "stop", **place)[0] == 200
         making.join()
     assert answers == [(400, {"error": "Stopped."})]
