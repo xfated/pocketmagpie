@@ -24,7 +24,7 @@ skill says how, and the other skills cover each part of the work.
 - You direct: say what is weak before the user has to, and offer something better with the
   reason. A clear instruction still wins.
 - Change the project only with `pmag build`, `pmag draft`, `pmag edit`, `pmag set`, `pmag set-folder`,
-  `pmag signoff`, `pmag magpie`, `pmag save-vibe`, `pmag brief set`, `pmag notes set`, `pmag moments add`,
+  `pmag signoff`, `pmag magpie`, `pmag save-vibe`, `pmag brief set`, `pmag brief done`, `pmag notes set`, `pmag moments add`,
   `pmag moments add-many`, `pmag moments remove`, `pmag tags add`, `pmag tags add-many`, `pmag tags remove`, `pmag taste add`, `pmag taste edit`, `pmag taste remove`,
   `pmag taste merge`, `pmag taste undo`, `pmag effect-choice like`, `pmag effect-choice sometimes`,
   `pmag effect-choice dislike`, `pmag effect-choice forget`,

@@ -73,7 +73,7 @@ from pocketmagpie.moments import (
     moment_rows,
     require_moments,
 )
-from pocketmagpie.notes import brief
+from pocketmagpie.notes import brief, waiting_fields
 from pocketmagpie.picks import PickGaps, pick_gaps, wanted_moments
 from pocketmagpie.presets import presets
 from pocketmagpie.proxies import clips, kept_clips, proxy_fps, ready_proxy
@@ -873,6 +873,7 @@ class ReviewPack(State):
     kept_comments: list[dict[str, Any]]
     reference: ReferenceCheck | None = None
     picks: PickGaps
+    brief_waiting: list[str] = Field(default=[], exclude_if=lambda found: not found)
 
 
 def spread_frames(frames: list[int]) -> list[int]:
@@ -1117,6 +1118,7 @@ def review_pack(folder: Folder, events: Sequence[Action]) -> ReviewPack:
     scenes_may_return = brief(folder).director is not Director.story_first
     levels = sound_levels(folder)
     return ReviewPack(
+        brief_waiting=waiting_fields(folder),
         picks=pick_gaps(folder, used_parts(cut)),
         revision=f"{cut.revision}{cut.alternative}",
         length=_reel_length(cut, fps),

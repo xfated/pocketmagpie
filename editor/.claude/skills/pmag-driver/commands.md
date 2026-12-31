@@ -387,9 +387,10 @@ List the song's hits (drum hits and other sudden sounds) in reel seconds, the ti
 
 ### pmag colours
 
-Measure which colours the clips hold. It changes nothing. Each clip has up to 5 colours from a few small pictures of its small copy, in normal colours and before any grade: hex, and share, the part of the picture from 0 to 1, largest first. Colours that look alike are one, and very small ones are dropped. project merges the colours of the clips asked for, each clip counting the same, up to 10, the strong and frequent ones first and greys last, and names those that hold each. With --json, a long answer has page and pages: read the rest of clips with --page. project is the same on every page.
+Measure which colours the clips hold. It changes nothing. Each clip has up to 5 colours from a few small pictures of its small copy, in normal colours and before any grade: hex, and share, the part of the picture from 0 to 1, largest first. Colours that look alike are one, and very small ones are dropped. project merges the colours of the clips asked for, each clip counting the same, up to 10, the strong and frequent ones first and greys last, and names those that hold each. With --json, a long answer has page and pages: read the rest of clips with --page. project is the same on every page. --choices reads one picture of each clip that isn't left out and has a small copy, and takes no clip names. Each choice is warm_and_cool, soft_and_pale or one_bright_colour, with hue, that of the strongest colour in degrees, and 3 clips that show it. None are given when fewer than 2 fit or there are fewer than 3 clips, except the one that the brief has.
 
 - `<clips>` (list[str], repeatable): Such as c003 c014. Left out: all that aren't left out.
+- `--choices` (bool): The colour choices that these clips can carry.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
@@ -1091,6 +1092,17 @@ Change the fields given, and keep the rest. `''` empties a field. A text that st
 - `--story` (str): The story the owner said yes to: its title, then what happens, in a few sentences. Only on their own yes. With the `movie` director, no plan, pitch or edit is saved without it.
 - `--paths` (int range): How many different videos the owner wants to see as rough drafts before they pick one. 0 means not asked yet.
 - `--one-pass, --no-one-pass` (bool): The owner asked for a finished edit: Claude picks its own pitch and improves the draft by itself before it shows it.
+- `--colours` (claude_picks|warm_and_cool|soft_and_pale|one_bright_colour): The colours the owner wants. `claude_picks` takes the choice back.
+- `--guiding-light, --no-guiding-light` (bool): Light that guides the eye, which editors call mask grading.
+- `--asked` (bool): The owner asked for this change in words, to a field they set on the page.
+- `--json` (bool): Print a short JSON result.
+
+### pmag brief done
+
+The edit follows these changed fields now. Refused if the brief changed since.
+
+- `<fields>` (list[str], repeatable, required): Fields named in waiting, such as mood.
+- `--read` (str, required): The `at` of the brief that you read, from pmag brief.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag workflow

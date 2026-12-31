@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -8,6 +9,7 @@ from pocketmagpie.scan import File, library
 from pocketmagpie.state import (
     OWNER_ACTORS,
     Brief,
+    ColourChoice,
     Director,
     Folder,
     Follow,
@@ -15,6 +17,7 @@ from pocketmagpie.state import (
     Notes,
     UserError,
     actor,
+    and_joined,
     clip_fix,
     locked,
     said_by,
@@ -22,6 +25,10 @@ from pocketmagpie.state import (
 
 NOTE_LENGTH = 1500
 BRIEF_FIELD_LENGTH = 500
+MOOD_LENGTH = 1000
+PAGE_ACTOR = "you-ui"
+PERMISSIONS_NOT_CHOICES = {"one_pass", "paths"}
+MATERIAL = {"song", "inspo"}
 STORY_LENGTH = 2000
 BRIEF_PEOPLE = 20
 BRIEF_NAME_LENGTH = 80
@@ -85,6 +92,7 @@ def place_rule(text: str) -> str | None:
 
 
 ZERO_WIDTH_JOINER = "\u200d"
+LINE_BREAKS = set("\r\n\u2028\u2029")
 
 
 def is_invisible(char: str) -> bool:
@@ -119,10 +127,15 @@ def checked_text(
         if lines
         else _without_emoji_joiners(text)
     )
-    if any(is_invisible(char) for char in seen):
-        kind = "visible text" if lines else "one paragraph of visible text"
-        ending = "." if lines else ", without line breaks."
-        raise UserError(f"{noun} is {kind}{ending}")
+    if hidden := {char for char in seen if is_invisible(char)}:
+        if hidden <= LINE_BREAKS and not lines:
+            raise UserError(
+                f"{noun} is one paragraph of visible text, without line breaks."
+            )
+        raise UserError(
+            "Your words have a hidden character in them. "
+            "Type them again instead of pasting."
+        )
     if rule := place_rule(joined if lines else text):
         raise UserError(
             "Saved text never says where a clip was filmed, "
@@ -189,32 +202,201 @@ def _names(people: list[str]) -> list[str]:
     return list(dict.fromkeys(name for name in names if name))
 
 
-def set_brief(folder: Folder, changes: dict[str, str | int | list[str]]) -> Brief:
+def has_a_cut(folder: Folder) -> bool:
+    return (folder.artifacts / "edits/head.json").exists()
+
+
+def has_a_plan_or_cut(folder: Folder) -> bool:
+    return has_a_cut(folder) or any((folder.artifacts / "plans").glob("plan-*.md"))
+
+
+def work_has_begun(folder: Folder, saved: Brief) -> bool:
+    return saved.one_pass or has_a_plan_or_cut(folder)
+
+
+def shown_light(folder: Folder, saved: Brief) -> bool:
+    if saved.guiding_light is None:
+        return not has_a_cut(folder)
+    return saved.guiding_light
+
+
+def waiting_fields(folder: Folder) -> list[str]:
+    try:
+        return list(brief(folder).waiting)
+    except UserError:
+        return []
+
+
+BriefValue = str | int | list[str]
+
+
+def _checked_brief_value(field: str, value: BriefValue) -> Any:
+    if isinstance(value, int | Follow | Director | ColourChoice):
+        return value
+    if isinstance(value, list):
+        if len(value) > BRIEF_PEOPLE:
+            raise UserError(f"A brief has at most {BRIEF_PEOPLE} people.")
+        return _names(value)
+    longest = {"story": STORY_LENGTH, "mood": MOOD_LENGTH}.get(
+        field, BRIEF_FIELD_LENGTH
+    )
+    noun = f"The {field.replace('_', ' ')}"
+    return checked_text(value, longest, noun, lines=field == "mood")
+
+
+def _refuse_over_the_page(saved: Brief, changes: dict[str, Any]) -> None:
+    taken = [
+        field.replace("_", " ")
+        for field, value in changes.items()
+        if field in saved.from_page and value != getattr(saved, field)
+    ]
+    if taken:
+        raise UserError(
+            f"The user chose the {and_joined(taken)} on the page. Fix: leave it, or "
+            "add --asked only if the user asked for the change in words"
+        )
+
+
+def _with_change(
+    waiting: dict[str, str | bool | None], field: str, before: Any, after: Any
+) -> dict[str, str | bool | None]:
+    made = dict(waiting)
+    if field not in made:
+        if before != after:
+            made[field] = before
+    elif made[field] == after:
+        del made[field]
+    return made
+
+
+def _waiting_after(
+    folder: Folder, saved: Brief, changes: dict[str, Any]
+) -> dict[str, str | bool | None]:
+    waiting = saved.waiting
+    for field, value in changes.items():
+        before = (
+            shown_light(folder, saved)
+            if field == "guiding_light"
+            else getattr(saved, field)
+        )
+        waiting = _with_change(waiting, field, before, value)
+    return waiting
+
+
+def _page_marks(
+    folder: Folder, saved: Brief, changes: dict[str, Any], who: str, asked: bool
+) -> dict[str, Any]:
+    chosen = {
+        field: value
+        for field, value in changes.items()
+        if field not in PERMISSIONS_NOT_CHOICES
+    }
+    if asked:
+        return {
+            "from_page": [each for each in saved.from_page if each not in chosen],
+            "waiting": {
+                field: before
+                for field, before in saved.waiting.items()
+                if field not in chosen
+            },
+        }
+    if who != PAGE_ACTOR:
+        return {}
+    begun = work_has_begun(folder, saved)
+    return {
+        "from_page": list(dict.fromkeys([*saved.from_page, *chosen])),
+        "waiting": _waiting_after(folder, saved, chosen) if begun else saved.waiting,
+    }
+
+
+def _stamp() -> dict[str, Any]:
+    return {"actor": actor(), "at": datetime.now().astimezone()}
+
+
+def set_brief(
+    folder: Folder, changes: dict[str, BriefValue], asked: bool = False
+) -> Brief:
     if not changes:
         raise UserError(
             "Say what to change, such as --mood. Fix: pmag brief set --help"
         )
-    checked: dict[str, Any] = {}
-    for field, value in changes.items():
-        if isinstance(value, int | Follow | Director):
-            checked[field] = value
-        elif isinstance(value, list):
-            if len(value) > BRIEF_PEOPLE:
-                raise UserError(f"A brief has at most {BRIEF_PEOPLE} people.")
-            checked[field] = _names(value)
-        else:
-            longest = STORY_LENGTH if field == "story" else BRIEF_FIELD_LENGTH
-            checked[field] = checked_text(
-                value, longest, f"The {field.replace('_', ' ')}"
-            )
-    stamp = {"actor": actor(), "at": datetime.now().astimezone()}
+    return change_brief(folder, lambda _: changes, asked)
+
+
+def change_brief(
+    folder: Folder,
+    changes_to: Callable[[Brief], dict[str, BriefValue]],
+    asked: bool = False,
+) -> Brief:
     with locked(folder.state / "stamps/brief.lock"):
         saved = brief(folder)
+        checked = {
+            field: _checked_brief_value(field, value)
+            for field, value in changes_to(saved).items()
+        }
+        if not checked:
+            return saved
+        who = actor()
+        if who == "claude" and not asked:
+            _refuse_over_the_page(saved, checked)
+        marks = _page_marks(folder, saved, checked, who, asked)
         if checked.get("reference", saved.reference) != saved.reference:
             checked.setdefault("follow", None)
-        if checked.get("director", saved.director) != saved.director:
+        another_director = checked.get("director", saved.director) != saved.director
+        if another_director and who != PAGE_ACTOR:
             checked.setdefault("story", "")
-        made = saved.model_copy(update=checked | stamp)
+        made = saved.model_copy(update=checked | marks | _stamp())
+        made.save(folder.artifacts / "brief.json")
+    return made
+
+
+def _reference_switch(saved: Brief, field: str, added: str | None) -> dict[str, Any]:
+    if field != "inspo" or not saved.reference or saved.reference == added:
+        return {}
+    return {"reference": added, "follow": None}
+
+
+def mark_changed_on_page(
+    folder: Folder, field: str, before: str | None, after: str | None
+) -> None:
+    with locked(folder.state / "stamps/brief.lock"):
+        saved = brief(folder)
+        changes = _reference_switch(saved, field, after)
+        if work_has_begun(folder, saved):
+            waiting = _with_change(saved.waiting, field, before, after)
+            if waiting != saved.waiting:
+                changes["waiting"] = waiting
+        if changes:
+            made = saved.model_copy(update=changes | _stamp())
+            made.save(folder.artifacts / "brief.json")
+
+
+def _time_given(text: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def finish_waiting(folder: Folder, fields: list[str], read_at: str) -> Brief:
+    done = {field.replace("-", "_") for field in fields}
+    if not done <= Brief.model_fields.keys() | MATERIAL:
+        raise UserError(
+            "That isn't a field of the brief. Fix: name the fields in waiting, from "
+            "pmag brief --json"
+        )
+    with locked(folder.state / "stamps/brief.lock"):
+        saved = brief(folder)
+        if saved.at is None or _time_given(read_at) != saved.at:
+            raise UserError(
+                "The brief changed since you read it. Fix: read pmag brief --json again"
+            )
+        waiting = {
+            field: before
+            for field, before in saved.waiting.items()
+            if field not in done
+        }
+        made = saved.model_copy(update={"waiting": waiting})
         made.save(folder.artifacts / "brief.json")
     return made
 

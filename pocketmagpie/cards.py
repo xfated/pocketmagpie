@@ -12,6 +12,7 @@ from pocketmagpie.assemble import (
 )
 from pocketmagpie.comments import Comment, comments
 from pocketmagpie.layer_sentences import first_sentence
+from pocketmagpie.notes import waiting_fields
 from pocketmagpie.picks import SceneRow, clip_rows, pick_gaps, shows
 from pocketmagpie.render import Made, recipe_fingerprints, rendered, song_fingerprint
 from pocketmagpie.scan import library
@@ -157,6 +158,10 @@ def draft_numbers(folder: Folder, drafts: list[Made]) -> dict[CutKey, int]:
     return {head: number for number, head in enumerate(ordered, 1)}
 
 
+def next_draft(folder: Folder, drafts: list[Made]) -> int:
+    return len(draft_numbers(folder, drafts)) + 1
+
+
 def draft_changes(
     numbers: dict[CutKey, int], head: CutKey, found: list[Comment]
 ) -> str | None:
@@ -187,6 +192,8 @@ def scene_summary(
 ) -> dict[str, Any]:
     cut = last_revision(folder)
     gaps = read(lambda: pick_gaps(folder, used_parts(cut)), None) if cut else None
+    new_song = read(lambda: _has_new_song(folder), False)
+    reported_separately = {"song"} if new_song else set()
     return {
         "waiting": sum(
             scene["changed"] is not None for card in cards for scene in card["scenes"]
@@ -194,9 +201,10 @@ def scene_summary(
         "added": len(gaps.missing) if gaps else 0,
         "taken_out": len(gaps.taken_out + gaps.dont_use) if gaps else 0,
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
-        "next_draft": len(draft_numbers(folder, drafts)) + 1,
+        "next_draft": next_draft(folder, drafts),
         "has_cut": cut is not None,
-        "new_song": read(lambda: _has_new_song(folder), False),
+        "new_song": new_song,
+        "idea_changed": bool(set(waiting_fields(folder)) - reported_separately),
     }
 
 
