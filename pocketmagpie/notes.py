@@ -92,6 +92,7 @@ def place_rule(text: str) -> str | None:
 
 
 ZERO_WIDTH_JOINER = "\u200d"
+LINE_BREAKS = set("\r\n\u2028\u2029")
 
 
 def is_invisible(char: str) -> bool:
@@ -126,10 +127,15 @@ def checked_text(
         if lines
         else _without_emoji_joiners(text)
     )
-    if any(is_invisible(char) for char in seen):
-        kind = "visible text" if lines else "one paragraph of visible text"
-        ending = "." if lines else ", without line breaks."
-        raise UserError(f"{noun} is {kind}{ending}")
+    if hidden := {char for char in seen if is_invisible(char)}:
+        if hidden <= LINE_BREAKS and not lines:
+            raise UserError(
+                f"{noun} is one paragraph of visible text, without line breaks."
+            )
+        raise UserError(
+            "Your words have a hidden character in them. "
+            "Type them again instead of pasting."
+        )
     if rule := place_rule(joined if lines else text):
         raise UserError(
             "Saved text never says where a clip was filmed, "
