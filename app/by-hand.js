@@ -10,6 +10,7 @@ let clips = [];
 let found = null;
 let askedFor = "";
 let making = "";
+let isDrawing = false;
 let problem = "";
 
 const isNear = (one, other) => Math.abs(one - other) <= SAME_MOMENT_SECONDS;
@@ -25,7 +26,7 @@ export async function noteTheEdit(scenes) {
   if (!edit || askedFor === key) return;
   askedFor = key;
   const { result, unreachable } = await answerOf("/api/by-hand");
-  if (askedFor !== key) return;
+  if (askedFor !== key || isDrawing) return;
   if (unreachable) askedFor = "";
   if (!result) return;
   found = result;
@@ -82,23 +83,26 @@ function wait(part, now) {
 
 export const countByHand = () => toMake().length;
 export const makingByHand = () => making;
+export const drawingByHand = () => isDrawing;
 export const problemByHand = () => problem;
 
-export async function makeByHand(number) {
+export async function makeByHand(number, onMade) {
   const sent = toMake();
   making = `Making draft ${number} with your changes…`;
   problem = "";
   const changes = sent.map(({ part, now }) => ({ part: part.part, ...now }));
   const { alternative, revision } = found;
+  isDrawing = true;
   const { error } = await answerOf("/api/by-hand", inShownPlace({ alternative, revision, changes }));
-  making = "";
+  isDrawing = false;
   if (error) {
     askedFor = "";
     problem = `${error} Your changes are still here.`;
-    return false;
+  } else {
+    keep(kept().filter((change) => !sent.some(isSameChange(change))));
+    await onMade();
   }
-  keep(kept().filter((change) => !sent.some(isSameChange(change))));
-  return true;
+  making = "";
 }
 
 const fileOfClip = (clip) => clips.find((each) => each.clip === clip)?.id;

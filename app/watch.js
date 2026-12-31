@@ -1,5 +1,5 @@
 import { $, ask, button, draw, el, icon, madeVideo, refreshNow } from "./common.js";
-import { byHandPanel } from "./by-hand.js";
+import { byHandPanel, makingByHand } from "./by-hand.js";
 import { drawChanges, readScenes } from "./changes.js";
 import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
 import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
@@ -165,7 +165,8 @@ export async function refresh() {
   if (stale() || startedHolding(found)) return true;
   const shown = found.drafts?.find(({ name }) => name === found.shown);
   const data = found.timeline;
-  const ofNewestCut = !shown || shown.current;
+  const isBeingChangedByHand = makingByHand() && shown?.number === scenes.next_draft - 1;
+  const ofNewestCut = !shown || shown.current || isBeingChangedByHand;
   const ideas = found.drafts && !found.drafts.length ? await ask("/api/pitches") : null;
   useReference(found.reference_facts);
   if (stale()) return true;
@@ -193,6 +194,7 @@ export async function refresh() {
   drawWork(work, found);
   layout();
   refreshDrafts(sheetState());
+  if (makingByHand()) notes.tell(null);
   tellWhatWasMadeByHand();
   return true;
 }

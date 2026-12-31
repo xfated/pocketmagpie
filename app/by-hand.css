@@ -8,6 +8,7 @@
 #watch .by-hand-waiting .note-words { flex-wrap: nowrap; }
 #watch .by-hand-waiting img { flex: none; width: 64px; height: 48px; border-radius: 10px; object-fit: cover; background: var(--line); }
 #watch .by-hand-waiting p { flex: 1; }
+.changes { min-height: 66px; }
 .changes p { text-wrap: balance; }
 .changes p small { display: block; font-weight: 500; overflow-wrap: anywhere; }
 

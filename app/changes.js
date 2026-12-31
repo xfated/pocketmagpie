@@ -1,4 +1,4 @@
-import { countByHand, makeByHand, makingByHand, noteTheEdit, problemByHand } from "./by-hand.js";
+import { countByHand, drawingByHand, makeByHand, makingByHand, noteTheEdit, problemByHand } from "./by-hand.js";
 import { answerOf, button, capitalised, change, count, draw, el, refreshNow, say, whileBusy } from "./common.js";
 import { askClaude, openTalk, openWithProblem, talkIsWorking } from "./talk.js";
 
@@ -9,9 +9,10 @@ let newestRead = 0;
 
 export async function readScenes() {
   const mine = ++reads;
+  const mayBeUndone = drawingByHand();
   const { result, error, unreachable } = await answerOf("/api/scenes");
   if (unreachable) return say(error, true);
-  if (result && mine > newestRead) {
+  if (result && !mayBeUndone && mine > newestRead) {
     newestRead = mine;
     noteTheEdit(result);
   }
@@ -27,17 +28,26 @@ export function makeDraft({ target }, { ticksSaved, number, redraw } = {}) {
 }
 
 async function makeByHandFirst(number, redraw) {
-  const coming = makeByHand(number);
-  redraw?.();
-  const isMade = await coming;
-  redraw?.();
+  let claudeIsNext = false;
+  const coming = makeByHand(number, async () => {
+    const left = await readScenes();
+    if (!left || left.error) return;
+    claudeIsNext = waitingForClaude(left).some(Boolean);
+    const detail = { number: left.next_draft - 1, claudeDoes: claudeIsNext && (left.open_notes ? "your notes" : "the rest") };
+    window.dispatchEvent(new CustomEvent("pmag:made-by-hand", { detail }));
+  });
+  redraw();
   refreshNow();
-  const left = isMade && (await readScenes());
-  if (!left || left.error) return false;
-  const claudeIsNext = waitingForClaude(left).some(Boolean);
-  const detail = { number: left.next_draft - 1, claudeDoes: claudeIsNext && (left.open_notes ? "your notes" : "the rest") };
-  window.dispatchEvent(new CustomEvent("pmag:made-by-hand", { detail }));
+  await coming;
+  if (problemByHand()) backToTheBar(redraw);
+  refreshNow();
   return claudeIsNext;
+}
+
+function backToTheBar(redraw) {
+  const isLost = document.activeElement === document.body || document.activeElement?.id === "watch-stop";
+  redraw();
+  if (isLost) document.getElementById("make-draft")?.focus();
 }
 
 function waitingForClaude({ has_cut, added, taken_out, open_notes, new_song }, ticked) {

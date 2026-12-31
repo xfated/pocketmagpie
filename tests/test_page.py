@@ -8,7 +8,7 @@ from datetime import datetime
 from itertools import pairwise
 
 import pytest
-from helpers import add_question_of, ffmpeg, save_a_used_song
+from helpers import add_question_of, ffmpeg, save_a_used_song, song_and_lengths
 from playwright.sync_api import expect, sync_playwright
 from test_page_server import got
 from test_server import (
@@ -51,7 +51,7 @@ from pocketmagpie.notes import owner_notes, set_note
 from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
-from pocketmagpie.render import render
+from pocketmagpie.render import Rendered, render
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import Folder, FolderSettings, UserError, open_folder
@@ -883,7 +883,7 @@ def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
 
     words.fill("Too slow")
     row(page, "Clip").click()
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_text([re.compile("^Clip"), "Swap this shot"])
     expect(words).to_have_attribute("placeholder", "What do you think of the clip?")
     rests_at(page, 0.7)
     expect(row(page, "Clip")).to_have_attribute("aria-pressed", "false")
@@ -968,7 +968,7 @@ def pressed_row(page):
 
 
 def open_draft(page, number):
-    page.get_by_role("button", name=re.compile("^Draft [12]")).click()
+    page.get_by_role("button", name=re.compile("^Draft [0-9]")).click()
     sheet(page).get_by_role("button", name=re.compile(f"Draft {number}")).click()
     draft, _ = videos(page)
     expect(draft).to_have_attribute("src", re.compile(f"-r{number}-draft-"))
@@ -1479,6 +1479,247 @@ def test_an_older_draft_can_be_gone_back_to(page, address, trip):
     ).to_be_visible()
     now = load_revision(trip)
     assert [clip.why for clip in now.clips] == ["Shot 1 of cut 1", "Shot 2 of cut 1"]
+
+
+def drawn_as_a_copy(trip, monkeypatch, problems=()):
+    problems = list(problems)
+    may_fail = threading.Event()
+
+    def draw(folder, *, final):
+        if problems:
+            may_fail.wait(10)
+            raise UserError(problems.pop())
+        revision = load_revision(folder).revision
+        made = folder.output / DRAFT.format(revision)
+        shutil.copy(folder.output / DRAFT.format(1), made)
+        return Rendered(files=[str(made)], revision=revision, warnings=[], credits=[])
+
+    song_and_lengths(trip)
+    beats = ([0.0, 0.5, 1.0, 1.5], [0.0])
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: beats)
+    monkeypatch.setattr("pocketmagpie.by_hand.render", draw)
+    monkeypatch.setattr("pocketmagpie.layers.text.font_set.file_of", lambda name: None)
+    monkeypatch.setattr(
+        "pocketmagpie.layers.text.installed_font", lambda name: (name, name)
+    )
+    return may_fail
+
+
+def scenes_read_after(revision):
+    return lambda answer: (
+        answer.url.endswith("/api/scenes")
+        and answer.json()["edit"]["revision"] > revision
+    )
+
+
+def asked_of_claude(monkeypatch):
+    asked = []
+    monkeypatch.setattr(server._talk, "send", lambda folder, text: asked.append(text))
+    return asked
+
+
+def save_a_cut_with_words(folder, revision, *words, lengths=(2, 2)):
+    save_cut(folder, revision, lengths)
+    saved = folder.artifacts / f"edits/a/r{revision:04}.json"
+    cut = Revision.model_validate_json(saved.read_text())
+    style = {"font": "Figtree", "size": 0.1, "colour": "#ffffff"}
+    effects = [
+        {
+            "effect": "text",
+            "from": 2 * n,
+            "to": 2 * n + 1.5,
+            "settings": {"words": each, **style},
+        }
+        for n, each in enumerate(words)
+    ]
+    Revision.model_validate(cut.model_dump() | {"effects": effects}).save(saved)
+
+
+def waits_by_hand(page):
+    return page.locator("#watch .by-hand-waiting li")
+
+
+def pick(page, share, name):
+    rests_at(page, share)
+    row(page, name).click()
+
+
+def test_a_shot_is_swapped_by_hand_and_drawn_without_claude(
+    page, address, trip, monkeypatch
+):
+    drawn_as_a_copy(trip, monkeypatch)
+    asked = asked_of_claude(monkeypatch)
+    mark_dont_use(trip, ["c003"], True)
+    save_cut(trip, 2)
+    draft = watch(page, address)
+    section, window = comment_section(page), sheet(page)
+    swap = button(section, "Swap this shot")
+    make = page.locator("#make-draft")
+    pick(page, 0.7, "Clip")
+
+    swap.press("Enter")
+    off = button(window, "Pick another moment or scene")
+    expect(off).to_be_disabled()
+    expect(window.get_by_role("button", name=re.compile("^Noodles"))).to_have_count(0)
+    moment = window.get_by_role("slider", name="Slide to another moment")
+    for _ in range(3):
+        moment.press("ArrowRight")
+    expect(button(window, "Use this")).to_be_enabled()
+    for _ in range(3):
+        moment.press("ArrowLeft")
+    expect(off).to_be_disabled()
+    window.get_by_role("button", name=re.compile("^A quiet start")).click()
+    moment.press("End")
+    expect(moment).to_have_js_property("value", "1")
+    button(window, "Use this").press("Enter")
+    expect(window).to_be_hidden()
+    expect(button(section, "Change again")).to_be_focused()
+    expect(section).to_contain_text("Got it. Press “Make draft 3” to see it")
+    expect(page.locator("#watch .changes")).to_contain_text("1 changed by you")
+    expect(waits_by_hand(page)).to_contain_text(["0:02Another scene"])
+
+    button(section, "Change again").click()
+    window.get_by_role("button", name=re.compile("as it is now$")).click()
+    button(window, "Use this").click()
+    expect(waits_by_hand(page)).to_have_count(0)
+    expect(swap).to_be_focused()
+    swap.click()
+    moment.press("End")
+    button(window, "Use this").click()
+    expect(waits_by_hand(page)).to_contain_text(["Another moment"])
+    page.reload()
+    expect(waits_by_hand(page)).to_contain_text(["Another moment"])
+    pick(page, 0.7, "Clip")
+    was_at = time_of(draft)
+
+    before = load_revision(trip).revision
+    make.dblclick()
+    expect(draft).not_to_have_attribute("src", re.compile("-r2-draft-"))
+    expect(section).to_contain_text(
+        "Draft 3 has your changes. Draft 2 is still in the menu."
+    )
+    expect(waits_by_hand(page)).to_have_count(0)
+    expect(make).to_have_count(0)
+    expect(section.get_by_role("heading")).to_be_focused()
+    wait_for_in(page, lambda: time_of(draft) == pytest.approx(was_at, abs=0.05))
+    made = load_revision(trip)
+    assert made.parent == before
+    assert made.clips[1].in_ == pytest.approx(1, abs=0.05)
+    assert asked == []
+
+    open_draft(page, 1)
+    pick(page, 0.2, "Clip")
+    expect(section).to_contain_text("press “Use this draft again” first.")
+    expect(swap).to_have_count(0)
+
+
+def test_words_change_by_hand_first_and_claude_does_the_notes_after(
+    page, address, trip, monkeypatch
+):
+    may_fail = drawn_as_a_copy(trip, monkeypatch, ["The disk is full."])
+    asked = asked_of_claude(monkeypatch)
+    save_a_cut_with_words(trip, 2, "DAY ONE", "DAY ONE")
+    add_comment(trip, "Shorter", 0.5, revision=2, alternative="a")
+    draft = watch(page, address)
+    section, window = comment_section(page), sheet(page)
+    bar = page.locator("#watch .changes")
+    revision = load_revision(trip).revision
+
+    pick(page, 0.6, "“DAY ONE”")
+    button(section, "Change the words").click()
+    expect(window).to_contain_text("They change everywhere they stand")
+    words = window.get_by_role("textbox", name="The words")
+    expect(words).to_be_focused()
+    expect(button(window, "Use these words")).to_be_disabled()
+    words.fill("DAY\nTWO")
+    button(window, "Use these words").click()
+    expect(bar).to_contain_text("1 changed by you, 1 note")
+
+    with page.expect_response(scenes_read_after(revision)):
+        button(page, "Make draft 3").click()
+    expect(bar).to_contain_text("Making draft 3 with your changes")
+    expect(waits_by_hand(page)).to_have_count(1)
+    may_fail.set()
+    expect(bar).to_contain_text("The disk is full. Your changes are still here.")
+    expect(button(page, "Make draft 3")).to_be_focused()
+    expect(waits_by_hand(page)).to_contain_text(["“DAY TWO”"], use_inner_text=True)
+    assert asked == []
+    assert [each.settings["words"] for each in load_revision(trip).effects] == [
+        "DAY ONE",
+        "DAY ONE",
+    ]
+
+    button(page, "Make draft 3").click()
+    expect(draft).not_to_have_attribute("src", re.compile("-r2-draft-"))
+    expect(section).to_contain_text("has your changes. Claude does your notes next.")
+    wait_for_in(page, lambda: asked == [talk.NEXT_DRAFT_MESSAGE])
+    assert [each.settings["words"] for each in load_revision(trip).effects] == [
+        "DAY\nTWO",
+        "DAY\nTWO",
+    ]
+    pick(page, 0.1, "“DAY TWO”")
+    button(section, "Change the words").click()
+    button(window, "Show no words").click()
+    expect(section).to_contain_text("“DAY TWO”")
+    expect(waits_by_hand(page)).to_contain_text(["No words"])
+
+
+def test_changes_by_hand_wait_for_the_shot_they_are_about(
+    page, address, trip, monkeypatch
+):
+    page.set_viewport_size(PHONE)
+    draft = watch(page, address)
+    section, window = comment_section(page), sheet(page)
+    bar = page.locator("#watch .changes")
+    for share in (0.2, 0.7):
+        pick(page, share, "Clip")
+        button(section, "Swap this shot").click()
+        window.get_by_role("slider").press("End")
+        assert page.evaluate(OFF_THE_SIDE) == []
+        assert page.evaluate(TOO_SMALL_TO_PRESS) == []
+        button(window, "Use this").click()
+    expect(bar).to_contain_text("2 changed by you")
+    assert page.evaluate(OFF_THE_SIDE) == []
+
+    save_cut(trip, 3, lengths=(1, 1))
+    expect(section).to_contain_text("Claude is changing the video.")
+    expect(bar).to_have_count(0)
+    expect(waits_by_hand(page)).to_have_count(2)
+    shutil.copy(trip.output / DRAFT.format(2), trip.output / DRAFT.format(3))
+    page.keyboard.press("Escape")
+    expect(draft).to_have_attribute("src", re.compile("-r3-draft-"))
+    expect(bar).to_contain_text("2 changed by you")
+    expect(waits_by_hand(page)).to_contain_text(["0:00", "0:01"])
+
+    save_cut(trip, 4, lengths=(1,))
+    shutil.copy(trip.output / DRAFT.format(2), trip.output / DRAFT.format(4))
+    expect(draft).to_have_attribute("src", re.compile("-r4-draft-"))
+    gone = waits_by_hand(page).filter(has_text="This shot isn’t in the newest draft")
+    expect(gone).to_have_count(1)
+    expect(bar).to_contain_text("1 changed by you")
+    gone.get_by_role("button").press("Enter")
+    expect(waits_by_hand(page)).to_have_count(1)
+    waits_by_hand(page).get_by_role("button", name=re.compile("^Drop")).press("Enter")
+    expect(section.get_by_role("heading")).to_be_focused()
+    expect(bar).to_have_count(0)
+
+
+def test_a_shot_that_can_not_be_swapped_says_why(page, address, trip):
+    save_a_cut_with_a_look(trip, 2)
+    saved = trip.artifacts / "edits/a/r0002.json"
+    cut = Revision.model_validate_json(saved.read_text())
+    cut.clips[1].reverse = True
+    cut.save(saved)
+    watch(page, address)
+    section = comment_section(page)
+    pick(page, 0.7, "Clip")
+    expect(section).to_contain_text(
+        "You can’t swap this one here: it is still, runs backwards or changes speed. "
+        "Write what you want instead, and Claude does it."
+    )
+    expect(button(section, "Swap this shot")).to_have_count(0)
+    pick(page, 0.2, "Clip")
+    expect(button(section, "Swap this shot")).to_be_visible()
 
 
 def test_two_versions_are_compared_and_one_is_picked(page, address, trip):
@@ -2557,6 +2798,15 @@ OFF_THE_SIDE = """() => {
         })
         .map((part) => part.outerHTML.slice(0, 80));
 }"""
+
+
+TOO_SMALL_TO_PRESS = """() => [...document.querySelectorAll('dialog button, dialog input')]
+    .filter((part) => part.checkVisibility())
+    .filter((part) => {
+        const { width, height } = part.getBoundingClientRect();
+        return width < 44 || height < 44;
+    })
+    .map((part) => part.outerHTML.slice(0, 80))"""
 
 
 STOPS_THAT_TOUCH = """() => {
