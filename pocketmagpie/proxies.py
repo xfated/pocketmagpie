@@ -190,7 +190,7 @@ def thumbnail(folder: Folder, file: File) -> Path:
     raw = run_tool(
         "ffmpeg",
         *decoder(),
-        *("-ss", f"{_thumbnail_moment(file):.6f}", "-i", source),
+        *("-ss", f"{thumbnail_moment(file):.6f}", "-i", source),
         *("-map", "0:V:0", "-frames:v", "1", "-vf", filters),
         *("-pix_fmt", "bgr24", "-f", "rawvideo"),
     )
@@ -199,7 +199,7 @@ def thumbnail(folder: Folder, file: File) -> Path:
     return _save_picture(raw, width, height, path)
 
 
-def _thumbnail_moment(file: File) -> Seconds:
+def thumbnail_moment(file: File) -> Seconds:
     assert file.video
     # ffmpeg finds no picture after the last one of a GIF starts, however long it is shown.
     return 0 if file.is_gif else file.video.duration / 2

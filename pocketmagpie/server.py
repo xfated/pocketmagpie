@@ -33,6 +33,7 @@ from starlette.staticfiles import StaticFiles
 from pocketmagpie import (
     cards,
     chat,
+    colour_choices,
     edit,
     film,
     health,
@@ -360,6 +361,8 @@ def _app(address: str, key: str) -> Starlette:
             Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
+            Route("/api/colour-choices", _colour_choices),
+            Route("/tinted/{id}", _tinted),
             Route("/video/{id}", _video),
             Route("/made/{name}", _made_video),
             Route("/poster/{name}", _poster),
@@ -1277,6 +1280,27 @@ def _still(request: Request) -> Response:
     except ValueError:
         raise HTTPException(404) from None
     return _send(folder, still(folder, _clip(folder, request), at))
+
+
+def _colour_choices(request: Request) -> Response:
+    rows = colour_choices.colour_choices(active_folder())
+    shown = [
+        {"choice": row.choice, "hue": row.hue, "files": [f.id for f in row.files]}
+        for row in rows
+    ]
+    return JSONResponse({"choices": shown})
+
+
+def _tinted(request: Request) -> Response:
+    folder = active_folder()
+    query = request.query_params
+    choice, hue = query.get("choice", ""), query.get("hue", "")
+    if choice not in colour_choices.TINTS or hue not in map(str, range(360)):
+        raise HTTPException(404)
+    picture = colour_choices.tinted_picture(
+        folder, _clip(folder, request), ColourChoice(choice), int(hue)
+    )
+    return Response(picture, media_type="image/jpeg")
 
 
 def _part(read: Callable[[], Any]) -> Any:

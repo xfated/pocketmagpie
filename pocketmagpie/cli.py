@@ -26,6 +26,7 @@ from pocketmagpie import (
     claude_skill,
     clip_colours,
     colour,
+    colour_choices,
     edit,
     edit_parts,
     effect_choices,
@@ -4850,6 +4851,12 @@ def colours_(
         list[str] | None,
         typer.Argument(help="Such as c003 c014. Left out: all that aren't left out."),
     ] = None,
+    choices: Annotated[
+        bool,
+        typer.Option(
+            "--choices", help="The colour choices that these clips can carry."
+        ),
+    ] = False,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
@@ -4863,12 +4870,37 @@ def colours_(
     each.
     With --json, a long answer has page and pages: read the rest of clips with --page.
     project is the same on every page.
+
+    --choices reads one picture of each clip that isn't left out and has a small copy,
+    and takes no clip names. Each choice is warm_and_cool, soft_and_pale or
+    one_bright_colour, with hue, that of the strongest colour in degrees, and 3 clips
+    that show it. None are given when fewer than 2 fit or there are fewer than 3 clips,
+    except the one that the brief has.
     """
+    if choices:
+        _show_choices(clips, as_json)
+        return
     answer = clip_colours.clip_colours(announced_folder(), clips or []).model_dump()
     if as_json:
         _print_page(answer, page, "clips")
     else:
         _say_colours(answer)
+
+
+def _show_choices(clips: list[str] | None, as_json: bool) -> None:
+    if clips:
+        raise UserError(
+            "--choices reads every clip that isn't left out. Fix: leave out the clip "
+            "names"
+        )
+    answer = colour_choices.offered_choices(announced_folder()).model_dump()
+    if as_json:
+        _print_json(answer)
+    else:
+        for each in answer["choices"]:
+            say(f"{each['choice']} (hue {each['hue']}): {' '.join(each['clips'])}")
+        if not answer["choices"]:
+            say("No colour choice fits these clips.")
 
 
 def _say_colours(answer: dict[str, Any]) -> None:
