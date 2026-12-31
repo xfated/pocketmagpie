@@ -71,7 +71,7 @@
 
 #watch .notes { display: grid; }
 #watch .notes:empty { display: none; }
-#watch .notes li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 44px; align-items: start; gap: 0 12px; padding: 4px; border-bottom: 2px solid var(--line); }
+#watch .notes li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 44px; align-items: center; gap: 0 12px; padding: 4px; border-bottom: 2px solid var(--line); }
 #watch .note-words { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
 #watch .note-words p { flex: 1 1 200px; overflow-wrap: anywhere; line-height: 1.35; padding: 10px 0; }
 #watch .notes .moment { text-align: left; line-height: 1.3; color: var(--pop); font-weight: 650; font-variant-numeric: tabular-nums; }

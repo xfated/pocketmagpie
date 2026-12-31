@@ -248,7 +248,7 @@ OTHER_WORKFLOWS_RENDER = (
 
 
 NO_BEFORE_AND_AFTER_WHILE_RENDERING = (
-    "A render is running, so there is no before and after yet. Fix: try again when "
+    "A video is being made, so there is no before and after yet. Fix: try again when "
     "it is done"
 )
 

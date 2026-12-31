@@ -724,6 +724,220 @@ def test_a_note_carries_its_moment_part_and_spot_on_a_letterboxed_video(
     assert at["y"] + at["height"] / 2 == pytest.approx(box["y"] + spot["y"], abs=2)
 
 
+def save_a_cut_with_a_look(folder, revision, lengths=(2, 2)):
+    save_cut(folder, revision, lengths)
+    saved = folder.artifacts / f"edits/a/r{revision:04}.json"
+    cut = Revision.model_validate_json(saved.read_text())
+    cut.settings.grade.warmth = 0.4
+    whole = {"from": 0, "to": DRAFT_SECONDS, "settings": {}}
+    vignette = {"effect": "vignette", **whole}
+    Revision.model_validate(cut.model_dump() | {"effects": [vignette]}).save(saved)
+
+
+def comment_section(page):
+    return page.get_by_role("region", name="Your comment")
+
+
+def moment_rows(page):
+    return page.get_by_role("group", name="What is in the video at this moment")
+
+
+def row(page, name):
+    return moment_rows(page).get_by_role("button", name=re.compile(f"^{name}"))
+
+
+def rests_at(page, share):
+    box = strip(page).bounding_box()
+    page.mouse.click(box["x"] + box["width"] * share, box["y"] + 20)
+
+
+def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
+    page, address, trip
+):
+    save_a_cut_with_a_look(trip, 2)
+    page.set_viewport_size({"width": 1320, "height": 900})
+    page.route("**/api/layers?*", lambda route: route.abort(), times=1)
+    draft = watch(page, address)
+    words, section = note_box(page), comment_section(page)
+    expect(section).to_contain_text("We can’t show what’s in this moment.")
+    button(section, "Try again").click()
+    rows = moment_rows(page).get_by_role("button")
+    expect(rows).to_contain_text(["Clip", "Look"])
+    expect(words).not_to_be_focused()
+    beside = section.bounding_box()
+    assert beside["x"] > draft.bounding_box()["x"] + draft.bounding_box()["width"]
+
+    held_at = words.bounding_box()["y"]
+    page.keyboard.press("Space")
+    expect(moment_rows(page)).to_be_hidden()
+    expect(section.get_by_role("button", name=re.compile("^Love"))).to_be_hidden()
+    assert words.bounding_box()["y"] == held_at
+    page.keyboard.press("Space")
+    expect(rows.first).to_be_visible()
+    rests_at(page, 0.2)
+
+    row(page, "Clip").click()
+    expect(rows).to_have_count(1)
+    expect(words).to_have_attribute("placeholder", "What do you think of the clip?")
+    words.fill("Too slow")
+    page.reload()
+    expect(words).to_have_value("Too slow")
+    expect(row(page, "Clip")).to_have_attribute("aria-pressed", "true")
+    section.get_by_role("button", name=re.compile("^Change this")).click()
+    expect(section).to_contain_text("Noted. Press “Make draft 3” to see it")
+    expect(row(page, "Clip")).to_contain_text("noted")
+
+    section.get_by_role("button", name=re.compile("^Love this")).click()
+    expect(section).to_contain_text("Saved. Claude learns from it")
+    button(section, "Say why").click()
+    words.fill("So calm")
+    words.press("Enter")
+    expect(page.locator("#watch .notes li")).to_have_count(2)
+    expect(page.locator("#watch .notes li").filter(has_text="So calm")).to_be_visible()
+
+    button(section, "Write a note on the whole video").click()
+    expect(section.get_by_role("heading")).to_have_text("The whole video")
+    words.fill("More sea")
+    words.press("Enter")
+    expect(button(page, "Whole video")).to_be_visible()
+    assert page.locator("#watch .dot").count() == 2
+    saved = [(c.text, c.part, c.loved, c.start > 0) for c in comments(trip)]
+    assert saved == [
+        ("Too slow", "clips/1", False, True),
+        ("So calm", None, True, True),
+        ("More sea", "whole_video", False, False),
+    ]
+
+    page.locator("#watch .notes li").filter(has_text="Too slow").get_by_role(
+        "button", name=re.compile("^Edit")
+    ).click()
+    expect(words).to_have_value("Too slow")
+    words.fill("Much too slow")
+    page.route("**/api/comment", lambda route: route.abort(), times=1)
+    words.press("Enter")
+    expect(page.locator("#message")).to_have_class(re.compile("failed"))
+    expect(words).to_have_value("Much too slow")
+    assert "Too slow" in [c.text for c in comments(trip)]
+    button(section, "Save").click()
+    expect(words).to_have_value("")
+    expect(
+        page.locator("#watch .notes li").filter(has_text="Much too slow")
+    ).to_be_visible()
+    wait_for_in(page, lambda: len(comments(trip)) == 3)
+    assert [(c.text, c.part) for c in comments(trip)][-1] == (
+        "Much too slow",
+        "clips/1",
+    )
+
+    for width in (800, 390):
+        page.set_viewport_size({"width": width, "height": 844})
+        expect(rows.first).to_be_visible()
+        wait_for_in(
+            page,
+            lambda: (
+                section.bounding_box()["y"]
+                > strip(page).bounding_box()["y"] + strip(page).bounding_box()["height"]
+            ),
+        )
+        assert page.evaluate(OFF_THE_SIDE) == []
+
+
+class LookPictures:
+    def __init__(self, page, tmp_path):
+        picture = tmp_path / "look.jpg"
+        ffmpeg("-f", "lavfi", "-i", "color=red:s=90x160", "-frames:v", "1", picture)
+        self.asked, self.kept, self.refusal = [], [], None
+        page.route("**/sheet/*", lambda route: route.fulfill(path=picture))
+        page.route("**/api/look?*", self.answer)
+
+    def answer(self, route):
+        shot = int(re.search(r"shot=(\d+)", route.request.url)[1])
+        self.asked.append(shot)
+        if self.refusal:
+            return route.fulfill(status=400, json={"error": self.refusal})
+        self.kept.append((shot, route))
+
+    def arrive(self, wanted):
+        [route] = [route for shot, route in self.kept if shot == wanted]
+        names = {half: f"shot{wanted}-{half}.jpg" for half in ("without", "with")}
+        route.fulfill(json=names)
+
+
+def test_the_look_is_compared_at_once_for_the_shot_that_is_paused(
+    page, address, trip, tmp_path
+):
+    save_a_cut_with_a_look(trip, 2, lengths=(1, 1, 1, 1))
+    pictures = LookPictures(page, tmp_path)
+    draft = watch(page, address)
+    comparison = page.get_by_role("group", name="Before and after")
+    line = comparison.get_by_role("slider", name="Slide between before and after")
+    rows = moment_rows(page).get_by_role("button")
+    row(page, "Look").click()
+    expect(comparison).to_contain_text("Loading before and after…")
+    height = comparison.bounding_box()["height"]
+    wait_for_in(page, lambda: pictures.asked == [1])
+    pictures.arrive(1)
+    expect(line).to_have_value("50")
+    assert comparison.bounding_box()["height"] == pytest.approx(height, abs=1)
+    page.wait_for_function(
+        "() => [...document.querySelectorAll('.sliding img')].every((i) => i.complete && i.naturalWidth)"
+    )
+
+    line.focus()
+    was_at = time_of(draft)
+    for _ in range(3):
+        page.keyboard.press("ArrowLeft")
+    expect(line).to_have_value("47")
+    assert time_of(draft) == was_at
+    add_comment(trip, "From elsewhere", 0.5, revision=2, alternative="a", part="look")
+    expect(page.locator("#watch .notes li")).to_have_count(1)
+    expect(line).to_be_focused()
+    expect(line).to_have_value("47")
+
+    button(comparison, "See bigger").click()
+    expect(sheet(page).get_by_role("slider")).to_have_value("50")
+    page.keyboard.press("Escape")
+    expect(sheet(page)).to_be_hidden()
+    expect(button(comparison, "See bigger")).to_be_focused()
+
+    row(page, "Darker edges").click()
+    expect(row(page, "Darker edges")).to_have_attribute("aria-pressed", "true")
+    expect(comparison).to_be_visible()
+    line.focus()
+    page.keyboard.press("Escape")
+    expect(row(page, "Look")).to_be_focused()
+    page.keyboard.press("c")
+    page.keyboard.press("Escape")
+    expect(row(page, "Look")).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+    expect(comparison).to_be_hidden()
+    expect(rows).to_have_count(2)
+
+    row(page, "Look").click()
+    rests_at(page, 0.375)
+    wait_for_in(page, lambda: pictures.asked == [1, 2])
+    page.keyboard.press("]")
+    page.keyboard.press("]")
+    wait_for_in(page, lambda: pictures.asked == [1, 2, 4])
+    pictures.arrive(2)
+    page.wait_for_timeout(200)
+    expect(comparison).to_contain_text("Loading before and after…")
+    pictures.arrive(4)
+    expect(comparison.locator("img").first).to_have_attribute(
+        "src", re.compile("shot4-with")
+    )
+
+    pictures.refusal = "A video is being made. Fix: try again when it is done"
+    page.keyboard.press("[")
+    expect(comparison).to_contain_text("A video is being made.")
+    expect(comparison).not_to_contain_text("Fix")
+    pictures.refusal = None
+    button(comparison, "Try again").click()
+    wait_for_in(page, lambda: pictures.kept[-1][0] == 3)
+    pictures.arrive(3)
+    expect(line).to_be_focused()
+
+
 def test_a_note_started_by_accident_is_cancelled(page, address, trip):
     draft = watch(page, address)
     words, pin = note_box(page), page.locator("#watch i.pin")

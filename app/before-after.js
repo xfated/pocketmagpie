@@ -19,7 +19,7 @@ async function decoded(sheetName) {
 
 async function askForPictures(draft, shot) {
   const { result, error } = await answerOf(`/api/look?${new URLSearchParams({ video: draft, shot })}`);
-  if (error) throw new Refused(error);
+  if (error) throw new Refused(error.split(" Fix: ")[0]);
   return Promise.all([result.without, result.with].map(decoded));
 }
 

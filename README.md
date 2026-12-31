@@ -246,10 +246,16 @@ What you changed waits in the bar at the top. **Make draft** asks Claude for a n
 
 ### Watch: see the draft and say what to change
 
-Drag along the timeline to move through the draft. Press the picture to leave a note on a spot, or
-press the time in the note box to choose a longer part. **Cancel** drops a note that you started
-by accident. **Keep this bit** tells Claude to leave something as it is. The menu on the draft's
-name holds every earlier draft, and your ideas for other videos.
+Drag along the timeline to move through the draft. Whenever it stands still, the page lists what is
+in the picture and the sound at that moment. Press what you mean, or just write. **Look** also shows
+the shot before and after its colours and effects, with a line to slide between them.
+
+**Change this** asks for a change in this video. **Love this** keeps it, and Claude learns from it for
+your next videos. You can also write a note on the whole video, or press the picture to leave one on
+a spot. With the cursor in the note box, **From here to…** marks a longer part, and **Keep this bit**
+tells Claude to leave something as it is. × drops a note that you started by accident.
+
+The menu on the draft's name holds every earlier draft, and your ideas for other videos.
 
 The button on the picture's corner shows the draft on the full screen. There, a press on the
 picture plays or pauses.
@@ -269,7 +275,7 @@ moment beside it.
 | X | Take this shot out |
 | K | Keep this bit |
 | R (hold) | Your inspiration video over the draft |
-| Esc | Leave the note box, full screen, or frame by frame |
+| Esc | Leave the note box, then what you picked, then frame by frame. Also leaves full screen |
 | ? | Show this list |
 
 **Save this one** makes the finished video in full quality.

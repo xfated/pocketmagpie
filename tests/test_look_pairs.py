@@ -182,6 +182,6 @@ def test_a_render_and_the_page_wait_out_a_drawing_of_the_page(two_shots, monkeyp
 def test_the_page_draws_nothing_while_a_render_runs(two_shots, final):
     pmag("render", "--draft")
     rendering = turn_at_rendering(two_shots, render_step(two_shots, final=final))
-    with rendering, pytest.raises(Busy, match="A render is running"):
+    with rendering, pytest.raises(Busy, match="A video is being made"):
         page_draws(two_shots)
     assert page_draws(two_shots).shots
