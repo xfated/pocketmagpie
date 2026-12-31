@@ -106,6 +106,7 @@ from pocketmagpie.proxies import (
     thumbnail,
 )
 from pocketmagpie.questions import (
+    Answer,
     Media,
     Question,
     QuestionMedia,
@@ -194,7 +195,7 @@ SONG_TYPES = ("public.audio", "public.movie")
 INSPO_TYPES = ("public.movie",)
 LOW_STORAGE_BYTES = 10_000_000_000
 
-_talk = talk.Talk()
+_talk = talk.Talk(lambda folder: _unread_answer_messages(folder))
 
 
 @asynccontextmanager
@@ -987,6 +988,7 @@ def _question_picture(
         "src": f"/question/{media.folder}/{shown.file}" if there else None,
         "caption": shown.caption,
         "colours": shown.colours,
+        "is_effect_example": shown.is_effect_example,
     }
 
 
@@ -1760,7 +1762,43 @@ def _tag(asked: Tagged) -> dict[str, Any]:
 
 
 def _talk_state(request: Request) -> Response:
-    return JSONResponse(_talk.state(active_folder()))
+    folder = active_folder()
+    state = _talk.state(folder)
+    lines = _with_answers_as_given(folder, state["lines"])
+    return JSONResponse(state | {"lines": lines})
+
+
+def _with_answers_as_given(
+    folder: Folder, lines: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    given = _answers_by_their_message(folder)
+    return [
+        line | {"text": given[line["text"]]}
+        if line["from"] == "you" and line["text"] in given
+        else line
+        for line in lines
+    ]
+
+
+def _answers_by_their_message(folder: Folder) -> dict[str, str]:
+    return {
+        ANSWERED_MESSAGE.format(each.id): _answer_in_words(each, each.answer)
+        for each in asked_questions(folder)
+        if each.answer
+    }
+
+
+def _unread_answer_messages(folder: Folder) -> list[str]:
+    return [
+        ANSWERED_MESSAGE.format(each.id)
+        for each in asked_questions(folder)
+        if each.unread
+    ]
+
+
+def _answer_in_words(found: Question, answer: Answer) -> str:
+    labels = ", ".join(found.options[number - 1].label for number in answer.picked)
+    return " · ".join(filter(None, [labels, answer.words]))
 
 
 class Said(InFolder):
@@ -1777,7 +1815,9 @@ def _say(asked: Said) -> dict[str, Any]:
 def _stop_talk(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
     with recorded("Stopped Claude"):
-        return {"dropped": _talk.stop(folder)}
+        dropped = _talk.stop(folder)
+    for_claude = _answers_by_their_message(folder)
+    return {"dropped": [text for text in dropped if text not in for_claude]}
 
 
 def _bring_talk(asked: InFolder) -> dict[str, Any]:

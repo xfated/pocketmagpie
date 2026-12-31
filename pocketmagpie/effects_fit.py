@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal, NamedTuple, Self, get_args
 
 from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
-from pocketmagpie import effect_choices, effect_recipes
+from pocketmagpie import effect_choices, effect_examples, effect_recipes
 from pocketmagpie.analyse import saved_movements
 from pocketmagpie.chat import KIT
 from pocketmagpie.edit import wrong_fields
@@ -744,7 +744,7 @@ def _liked_own_names(
     ]
 
 
-def menu(video_types: Sequence[str] = ()) -> dict[str, list[dict[str, Any]]]:
+def menu(video_types: Sequence[str] = (), *, with_tags: bool = False) -> dict[str, Any]:
     choices = {
         effect_choices.name_key(each.effect): each
         for each in effect_choices.for_video(video_types)
@@ -756,24 +756,38 @@ def menu(video_types: Sequence[str] = ()) -> dict[str, list[dict[str, Any]]]:
     offered = {
         name: entry
         for name, entry in sorted(index().items())
-        if entry.kind == "effect"
-        and not ((choice := choice_of(name)) and choice.choice == "disliked")
+        if not ((choice := choice_of(name)) and choice.choice == "disliked")
     }
 
-    def rows(of_joins: bool) -> list[dict[str, Any]]:
-        return [
-            {
-                "name": name,
-                "plain": entry.plain,
-                "recipe": effect_recipes.recipe_row(name, entry.plain)["recipe"],
+    def described(name: str, entry: Entry) -> dict[str, Any]:
+        if with_tags:
+            return entry.model_dump(include={"looks", "jobs", "bold", "moves"}) | {
+                "has_example": name in effect_examples.examples()
             }
+        return {"recipe": effect_recipes.recipe_row(name, entry.plain)["recipe"]}
+
+    def rows(kind: Kind, of_joins: bool | None = None) -> list[dict[str, Any]]:
+        return [
+            {"name": name, "plain": entry.plain}
+            | described(name, entry)
             | _how_it_is_built(entry)
             | (_answered(choice) if (choice := choice_of(name)) else {})
             for name, entry in offered.items()
-            if ("join" in entry.places) == of_joins
+            if entry.kind == kind
+            and (of_joins is None or ("join" in entry.places) == of_joins)
         ]
 
-    return {"transitions": rows(of_joins=True), "effects": rows(of_joins=False)}
+    found: dict[str, Any] = {
+        "transitions": rows("effect", of_joins=True),
+        "effects": rows("effect", of_joins=False),
+    }
+    if not with_tags:
+        return found
+    return found | {
+        "text_styles": rows("text style"),
+        "text_animations": rows("text animation"),
+        "words": {"looks": LOOKS, "jobs": JOBS, "moves": MOVES},
+    }
 
 
 def fit(

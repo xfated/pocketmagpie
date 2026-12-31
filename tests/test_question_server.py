@@ -5,7 +5,7 @@ import threading
 import pytest
 from helpers import add_question_of
 from test_server import address, ask, post
-from test_talk import claude
+from test_talk import claude, until
 
 from pocketmagpie import questions, server, talk
 from pocketmagpie.state import UserError, activities, open_folder
@@ -77,6 +77,34 @@ def test_a_claude_that_is_not_waiting_is_told(address, folder, claude):
     assert (card["answer"]["picked"], card["answer"]["words"]) == ([1], "warmer")
 
 
+def test_stop_gives_their_messages_back_and_not_the_words_for_claude(
+    address, folder, claude
+):
+    add_question_of(folder, COLOURS)
+    for text in ("slow", "and this"):
+        status, _ = post(address, "talk", folder=str(folder.root), text=text)
+        assert status == 200
+    assert answer(address, folder) == {"claude": "told"}
+    status, found = post(address, "talk/stop", folder=str(folder.root))
+    assert (status, found) == (200, {"dropped": ["and this"]})
+    post(address, "talk", folder=str(folder.root), text="more sea")
+    note = server.ANSWERED_MESSAGE.format(1)
+    until(lambda: f"more sea\n\n{note}" in [each["text"] for each in claude()])
+    lines = talk.conversation(folder).lines
+    assert [each.text for each in lines if each.from_ == "you"] == ["slow", "more sea"]
+
+
+def test_an_answer_still_in_the_queue_reaches_claude_once(address, folder, claude):
+    add_question_of(folder, COLOURS)
+    for text in ("slow", "and this"):
+        post(address, "talk", folder=str(folder.root), text=text)
+    assert answer(address, folder) == {"claude": "told"}
+    claude.go()
+    until(lambda: not json.loads(ask(address, "/api/talk")[2])["working"])
+    told = [each["text"] for each in claude()]
+    assert told == ["slow", "and this", server.ANSWERED_MESSAGE.format(1)]
+
+
 def test_an_answer_is_saved_when_claude_can_not_be_told(address, folder, monkeypatch):
     def busy(self, folder, text):
         raise UserError(talk.BUSY_IN_A_TERMINAL)
@@ -117,6 +145,22 @@ def test_the_page_learns_that_claude_has_the_answer_or_why_not(
     talk._add(folder, talk._line("pmag", talk.ENDED_EARLY))
     [card] = listed(address)["answered"]
     assert card["problem"] == talk.ENDED_EARLY
+
+
+def test_the_chat_shows_their_answer_in_place_of_the_words_for_claude(address, folder):
+    add_question_of(folder, COLOURS | {"several": True})
+    told = server.ANSWERED_MESSAGE.format(1)
+    talk._add(folder, talk._line("you", told))
+
+    def said():
+        return [
+            line["text"] for line in json.loads(ask(address, "/api/talk")[2])["lines"]
+        ]
+
+    assert said() == [told]
+    questions.answer_question(folder, 1, [1, 2], "and gold")
+    assert said() == ["Warm, Cool · and gold"]
+    assert talk.conversation(folder).lines[0].text == told
 
 
 def test_a_waiter_that_just_left_is_not_told_twice(

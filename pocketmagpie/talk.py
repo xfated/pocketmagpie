@@ -2,7 +2,7 @@ import json
 import re
 import threading
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
@@ -231,7 +231,10 @@ class Queued(NamedTuple):
 
 
 class Talk:
-    def __init__(self) -> None:
+    def __init__(
+        self, still_to_tell: Callable[[Folder], list[str]] = lambda folder: []
+    ) -> None:
+        self._still_to_tell = still_to_tell
         self._lock = threading.Lock()
         self._queue: deque[Queued] = deque()
         self._worker: threading.Thread | None = None
@@ -353,10 +356,20 @@ class Talk:
                 _add(folder, _line("pmag", ANOTHER_FOLDER))
                 return
             session = conversation(folder).session
-            outcome = self._ask(folder, item.line.text, session, stopped)
+            said = item.line.text
+            still = self._still_to_tell(folder)
+            with self._lock:
+                queued = {
+                    each.line.text
+                    for each in self._queue
+                    if each.folder.artifacts == folder.artifacts
+                }
+            unheard = [each for each in still if each != said and each not in queued]
+            text = "\n\n".join([said, *unheard])
+            outcome = self._ask(folder, text, session, stopped)
             if outcome.session_gone and session and not stopped.is_set():
                 _forget_session(folder)
-                outcome = self._ask(folder, item.line.text, None, stopped)
+                outcome = self._ask(folder, text, None, stopped)
             if outcome.problem and not stopped.is_set():
                 _add(folder, _line("pmag", for_page(outcome.problem)))
         except Exception as error:  # noqa: BLE001

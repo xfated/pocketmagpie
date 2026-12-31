@@ -415,6 +415,7 @@ def test_the_pressed_heart_stays_where_it_is(new_page, address, internet, anchor
     first, third = (tiles(page).nth(n).locator(".heart") for n in (0, 2))
 
     def stays(pressed, presses=1):
+        pressed.scroll_into_view_if_needed()
         at = pressed.evaluate(TOP)
         box = pressed.bounding_box()
         with page.expect_response("**/api/effects/tap"):
@@ -429,7 +430,6 @@ def test_the_pressed_heart_stays_where_it_is(new_page, address, internet, anchor
         page.evaluate(TWO_FRAMES)
         assert abs(pressed.evaluate(TOP) - at) <= 1
 
-    first.scroll_into_view_if_needed()
     stays(first)
     expect(liked(page)).to_be_visible()
     stays(third)
@@ -437,7 +437,7 @@ def test_the_pressed_heart_stays_where_it_is(new_page, address, internet, anchor
     page.evaluate("scrollTo(0, 0)")
     first.click()
     expect(liked(page)).to_have_count(0)
-    intro = page.locator("#effects > p").first.bounding_box()
+    intro = page.locator("#effects .learn-style").bounding_box()
     filters = page.locator("#effects .filter-row").bounding_box()
     assert filters["y"] - intro["y"] - intro["height"] < 24
     stays(third, presses=2)

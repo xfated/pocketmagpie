@@ -1,5 +1,6 @@
 import { $, ask, button, clock, draw, el, icon, inShownPlace, longDate, named, prefersStillness, refreshNow, say, span, whileBusy } from "./common.js";
 import { listedEffects } from "./effect-sheet.js";
+import { learnStyle } from "./learn-style.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 import { effectRows } from "./style-effects.js";
 import { listUsed, showUsed } from "./used-songs.js";
@@ -54,7 +55,7 @@ async function send(path, what) {
 }
 
 function build() {
-  const slot = (className) => el("div", { className });
+  const slot = (className = "") => el("div", { className });
   const made = {
     about: slot(),
     unsure: slot("guesses"),
@@ -66,7 +67,7 @@ function build() {
   };
   const folded = (id, title, ...children) => el("details", { id }, el("summary", {}, title), ...children);
   $("style").replaceChildren(
-    el("div", {}, el("h1", {}, "What Claude thinks you like"), made.about),
+    el("div", {}, el("h1", {}, "What Claude thinks you like"), made.about, learnStyle()),
     made.unsure,
     made.likes,
     adding(),

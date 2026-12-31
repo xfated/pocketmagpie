@@ -25,6 +25,7 @@ There is no fixed style. What the user likes is kept in three places:
 
 ## Learning it
 
+- When they ask you to learn their style, or don't know what they like, use the learn-style skill.
 - Ask about the video itself with the brief skill. Taste is what carries over between
   videos.
 - When the user settles on pacing or a look they like, offer to keep it as a vibe with

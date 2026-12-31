@@ -183,9 +183,11 @@ Your video files are never uploaded, and everything is rendered on your Mac. Cla
 small sheets of stills from your clips and text about them, and the words heard in your song, so
 that it can choose pictures that fit them. It isn't sent the location saved
 in your clips. To suggest songs, Claude searches the web with general words, such as a mood or an
-artist. It is told to leave out the people in your clips, file names and any place you didn't name. PocketMagpie has no account and no usage tracking of its own.
-The Effects page fetches its short example videos from pocketmagpie.com, each once. Nothing about
-you, your clips or your answers is sent.
+artist. It is told to leave out the people in your clips, file names and any place you didn't name. When you ask
+Claude to learn your style, it also reads what you wrote about your videos in the last ten folders
+you opened, with those folders' names. PocketMagpie has no account and no usage tracking of its own.
+The Effects page, and a question of Claude's that shows an effect, fetch short example videos from
+pocketmagpie.com, each once. Nothing about you, your clips or your answers is sent.
 
 ## More in this page
 
@@ -316,6 +318,9 @@ or get them all beforehand with `pmag effect-examples fetch`.
 What Claude learned about your taste, and where from. It counts for every trip. Correct it, remove
 it, add to it, or answer what Claude isn't sure about. The effects you love, love only sometimes or
 don't want are here too, and the looks you saved.
+
+Press **Learn my style** there or on the Effects page, or say "learn my style" to Claude, and it asks a question or two, then shows you things to tick.
+What you tick is kept here.
 
 **Songs you've used** lists, for each video idea, the part of the song that its newest draft or final
 plays, without any other sound. Play, rename or delete them. The most saved is 300: change it with

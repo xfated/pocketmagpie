@@ -26,7 +26,8 @@ their own answer under **Other**. The page adds Other to every question, so neve
   it would have in the video. A `sample` is a drawn example: use it only to show how something
   moves.
 - Two to four options that truly differ, each one you would be glad to build. In a question about
-  fonts, only the font changes.
+  fonts, only the font changes. A card of things to tick for their style may have more
+  (learn-style).
 - `label` is a plain name that the user understands, with the reason to choose it in `detail`. No
   setting names.
 - A still (`at`) for what stands still, a stretch (`from` and `to`) for what moves or sounds.
@@ -37,6 +38,7 @@ their own answer under **Other**. The page adds Other to every question, so neve
 | `clip`, `draft`, `reference` | A clip such as `c012`, a draft such as `5` or `2b`, a reference by name |
 | `song` | `true`, with `from` and `to` in the song |
 | `sound`, `technique`, `sample` | By name, from `pmag sounds`, `pmag technique`, `pmag effects` and `pmag transitions` |
+| `effect` | An effect's example video, by the name in `pmag effects-menu --tags`, where `has_example`. No times. It is not on their footage |
 | `colours` | A list such as `["#1b1340", "#f7a541"]` |
 
 The question's own `edit` is shared: each option's `edit` replaces only the keys that it gives.

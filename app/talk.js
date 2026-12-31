@@ -1,10 +1,13 @@
-import { $, ask, button, change, el, keepTyping, post, refreshNow, whileBusy } from "./common.js";
+import { $, ask, button, change, el, keepTyping, post, refreshNow, say, whileBusy, whyItFailed } from "./common.js";
 import { openAdd } from "./add.js";
 import { readScenes } from "./changes.js";
+import { focusQuestion, waiting } from "./questions.js";
 import { tagCounts } from "./scene-tags.js";
 
 const NEAR_END_PIXELS = 40;
 const WIDE = window.matchMedia("(min-width: 1001px)");
+const FULL = "Your message is full. Send it first, then press that button again.";
+export const LEARN_STYLE = "Learn my style.";
 const KEYBOARD = window.matchMedia("(pointer: fine)");
 
 let state = { lines: [], working: false, in_terminal: false, terminal_listens: false };
@@ -52,7 +55,7 @@ function runOrDropWhatWaited() {
 
 export function openWithProblem() {
   openTalk();
-  view.problem.textContent = $("message").textContent;
+  view.problem.textContent = whyItFailed();
 }
 
 async function bringClaude({ target }) {
@@ -79,18 +82,30 @@ export function openTalk(text, { takesFocus = true } = {}) {
   $("talk").hidden = false;
   document.body.classList.add("chatting");
   $("open-talk").ariaExpanded = "true";
-  if (text) addToBox(text);
+  if (text) addIfItFits(text);
   render();
   view.lines.scrollTop = view.lines.scrollHeight;
   if (!takesFocus) return;
   if (text || KEYBOARD.matches) view.box.focus({ preventScroll: true });
   else view.close.focus({ preventScroll: true });
+  if (text) view.box.scrollTop = view.box.scrollHeight;
+}
+
+function withAdded(text) {
+  const before = view.box.value.trimEnd();
+  if (before.endsWith(text)) return view.box.value;
+  return before ? `${before}\n${text}` : text;
 }
 
 function addToBox(text) {
-  const before = view.box.value.trimEnd();
-  if (!before.endsWith(text)) view.box.value = before ? `${before}\n${text}` : text;
+  view.box.value = withAdded(text);
   view.typing.save();
+}
+
+function addIfItFits(text) {
+  const fits = withAdded(text).length <= view.box.maxLength;
+  view.problem.textContent = fits ? "" : FULL;
+  if (fits) addToBox(text);
 }
 
 async function stopClaude() {
@@ -104,6 +119,13 @@ function closeTalk() {
   document.body.classList.remove("chatting");
   $("open-talk").ariaExpanded = "false";
   $("open-talk").focus({ preventScroll: true });
+}
+
+function showQuestion() {
+  location.hash = "#ask";
+  if (!WIDE.matches) closeTalk();
+  if (document.body.dataset.page === "ask") return focusQuestion();
+  window.addEventListener("hashchange", focusQuestion, { once: true });
 }
 
 function build() {
@@ -123,6 +145,7 @@ function build() {
     where,
     bring,
   );
+  const answer = button("go talk-question", "Answer Claude’s question", showQuestion);
   const ideas = el("div", { className: "row talk-ideas" });
   const problem = el("p", { className: "talk-problem warning", role: "alert" });
   const box = el("textarea", {
@@ -145,7 +168,11 @@ function build() {
   };
   const typing = keepTyping(box, "message");
   [box.value = ""] = typing.kept();
-  box.oninput = () => typing.save();
+  box.oninput = () => {
+    typing.save();
+    if (problem.textContent === FULL) problem.textContent = "";
+    render();
+  };
   box.onkeydown = (event) => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
@@ -156,11 +183,12 @@ function build() {
     lines,
     working,
     elsewhere,
+    answer,
     ideas,
     problem,
     form,
   );
-  return { close, lines, working, elsewhere, where, bring, ideas, problem, box, typing };
+  return { close, lines, working, elsewhere, where, bring, answer, ideas, problem, box, typing };
 }
 
 const send = (text, fromBox) => text.trim() && askClaude(() => sendNow(fromBox ? view.box.value : text, fromBox));
@@ -172,7 +200,8 @@ async function sendNow(text, fromBox) {
   view.typing.save();
   view.lines.scrollTop = view.lines.scrollHeight;
   if (await post("/api/talk", { text })) return refreshNow();
-  view.problem.textContent = $("message").textContent;
+  view.problem.textContent = whyItFailed();
+  say("");
   if (fromBox && !view.box.value) view.box.value = text;
   view.typing.save();
 }
@@ -193,22 +222,29 @@ function lineNode(line) {
   );
 }
 
+function emptyWords() {
+  return view.box.value.includes(LEARN_STYLE)
+    ? "Press Send, and Claude asks you a question or two."
+    : "Say what you’d like different, or ask a question.";
+}
+
 function render() {
   const { lines } = view;
   const atEnd = lines.scrollHeight - lines.scrollTop - lines.clientHeight < NEAR_END_PIXELS;
   let changed = false;
   const shown = state.lines.length ? state.lines : [null];
   shown.forEach((line, at) => {
-    const key = JSON.stringify([line, line?.waiting && state.terminal_listens]);
+    const key = JSON.stringify([line ?? emptyWords(), line?.waiting && state.terminal_listens]);
     const old = lines.children[at];
     if (old?.drawn === key) return;
-    const node = line ? lineNode(line) : el("p", { className: "soft" }, "Say what you’d like different, or ask a question.");
+    const node = line ? lineNode(line) : el("p", { className: "soft" }, emptyWords());
     node.drawn = key;
     if (old) old.replaceWith(node);
     else lines.append(node);
     changed = true;
   });
   while (lines.children.length > shown.length) lines.lastChild.remove();
+  view.answer.hidden = !waiting();
   view.working.hidden = !state.working;
   view.elsewhere.hidden = !state.in_terminal;
   view.where.textContent = mustBring() ? BRING_TO_CARRY_ON : ANSWERS_IN_TERMINAL;
