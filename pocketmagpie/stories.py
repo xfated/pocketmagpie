@@ -6,6 +6,7 @@ from pocketmagpie.notes import BriefValue, brief, set_brief
 from pocketmagpie.questions import (
     Question,
     changed_questions,
+    count_as_picked,
     newest_stories,
     questions,
     refuse_while_unread,
@@ -36,8 +37,15 @@ class ShownStory(State):
     agreed: AgreedStory | None = None
 
 
-def _offers(offer: Question, story: str) -> bool:
-    return any(story_paragraph(option) == story for option in offer.options)
+def _option_of(offer: Question, story: str) -> int | None:
+    return next(
+        (
+            number
+            for number, option in enumerate(offer.options, 1)
+            if story_paragraph(option) == story
+        ),
+        None,
+    )
 
 
 def save_brief(
@@ -47,20 +55,23 @@ def save_brief(
         return set_brief(folder, changes, asked)
     with changed_questions(folder) as kept:
         newest = newest_stories(kept)
-        if newest and "story" in changes:
-            refuse_while_unread(newest)
         director = brief(folder).director
+        another_director = changes.get("director", director) != director
+        if newest and ("story" in changes or another_director):
+            refuse_while_unread(newest)
         made = set_brief(folder, changes, asked)
-        story_or_director = "story" in changes or made.director != director
-        if newest and story_or_director and not _offers(newest, made.story):
-            newest.state = "withdrawn"
+        if newest and ("story" in changes or another_director):
+            if number := _option_of(newest, made.story):
+                count_as_picked(newest, number)
+            else:
+                newest.state = "withdrawn"
     return made
 
 
 def _agreed(offer: Question | None, story: str) -> AgreedStory:
-    for option in offer.options if offer else []:
-        if story_paragraph(option) == story:
-            return AgreedStory(title=option.label, text=option.detail or "")
+    if offer and (number := _option_of(offer, story)):
+        option = offer.options[number - 1]
+        return AgreedStory(title=option.label, text=option.detail or "")
     return AgreedStory(title=None, text=story)
 
 

@@ -94,11 +94,11 @@ def _strings(value: Any) -> Iterator[str]:
             yield from _strings(each)
 
 
-def _refuse_places(given: dict[str, Any] | None) -> None:
+def _refuse_places(given: dict[str, Any] | str | None, noun: str) -> None:
     for text in _strings(given):
         if rule := place_rule(text):
             raise UserError(
-                "Saved text never says where a clip was filmed, and an edit has "
+                f"Saved text never says where a clip was filmed, and {noun} has "
                 f"{rule}. Fix: leave it out"
             )
 
@@ -118,7 +118,7 @@ def _refuse_a_path_or_place(value: str | None, noun: str) -> None:
 def _checked_shown(shown: Shown) -> Shown:
     for name in NAMES_SHOWN:
         _refuse_a_path_or_place(getattr(shown, name), f"A picture's {name}")
-    _refuse_places(shown.edit)
+    _refuse_places(shown.edit, "an edit")
     caption = _optional(shown.caption, LONGEST_CAPTION, "A caption")
     return shown.model_copy(update={"caption": caption})
 
@@ -142,7 +142,7 @@ def _checked_story(option: Option) -> Option:
             "detail": _plain(option.detail or "", STORY_LENGTH, "A story", minimum=1),
         }
     )
-    checked_text(story_paragraph(checked), STORY_LENGTH, "A story")
+    _refuse_places(story_paragraph(checked), "a story")
     return checked
 
 
@@ -162,7 +162,7 @@ def checked_draft(text: str) -> QuestionDraft:
             "The question isn't JSON that ask can read. Fix: give one JSON object "
             'with "ask"'
         ) from None
-    _refuse_places(draft.edit)
+    _refuse_places(draft.edit, "an edit")
     _refuse_a_path_or_place(draft.format, "The format")
     check_option = _checked_story if draft.story else _checked_option
     return draft.model_copy(

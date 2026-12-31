@@ -285,20 +285,21 @@ def refuse_while_unread(offer: Question) -> None:
         raise UserError("The user has answered. Fix: pmag questions --json")
 
 
-def _make_way_for_new_stories(folder: Folder, kept: list[Question]) -> None:
-    saved = brief(folder)
-    if saved.director is not Director.movie:
+def _refuse_new_stories(folder: Folder, kept: list[Question]) -> None:
+    if brief(folder).director is not Director.movie:
         raise UserError(
             "Stories are offered only with the Movie director. Fix: pmag brief set "
             "--director movie"
         )
     if newest := newest_stories(kept):
         refuse_while_unread(newest)
-    if saved.story:
-        set_brief(folder, {"story": ""}, offered=True)
-    for each in kept:
-        if each.story and each.state == "open":
-            each.state = "withdrawn"
+
+
+def _make_way_for_new_stories(folder: Folder, kept: list[Question]) -> None:
+    if (newest := newest_stories(kept)) and newest.state == "open":
+        newest.state = "withdrawn"
+    if brief(folder).story:
+        set_brief(folder, {"story": ""}, by_story_question=True)
 
 
 def add_question(
@@ -306,7 +307,7 @@ def add_question(
 ) -> Question:
     with changed_questions(folder) as kept:
         if draft.story:
-            _make_way_for_new_stories(folder, kept)
+            _refuse_new_stories(folder, kept)
         id_ = max((each.id for each in kept), default=0) + 1
         place = media_folder(folder) / media.folder
         refuse_links(place)
@@ -318,6 +319,8 @@ def add_question(
             at=datetime.now().astimezone(),
             media=media,
         )
+        if draft.story:
+            _make_way_for_new_stories(folder, kept)
         kept.append(added)
     return added
 
@@ -345,6 +348,35 @@ def _still_offered(folder: Folder, kept: list[Question], found: Question) -> Non
             "Your idea"
         )
     refuse_while_unread(found)
+
+
+def _record_answer(found: Question, picked: list[int], words: str | None) -> None:
+    found.answer = Answer(
+        picked=picked, words=words, actor=actor(), at=datetime.now().astimezone()
+    )
+    found.state = "answered"
+    found.read = actor() == "claude"
+
+
+def count_as_picked(offer: Question, number: int) -> None:
+    said = offer.answer
+    if not said or (said.picked, said.words) != ([number], None):
+        _record_answer(offer, [number], None)
+
+
+def _saves_what_the_answer_agrees_on(
+    folder: Folder, found: Question, chosen: list[int], words: str | None
+) -> bool:
+    story = (
+        story_paragraph(found.options[chosen[0] - 1]) if chosen and not words else ""
+    )
+    before = brief(folder).story
+    said = found.answer
+    if said and (said.picked, said.words) == (chosen, words) and before == story:
+        return False
+    if story or before:
+        set_brief(folder, {"story": story}, by_story_question=True)
+    return True
 
 
 def answer_question(
@@ -378,25 +410,11 @@ def answer_question(
             )
         if len(chosen) > 1 and not found.several:
             raise UserError(f"Question {id_} takes one pick. Fix: pick one")
-        if found.story:
-            picked_alone = chosen and not checked
-            story = (
-                story_paragraph(found.options[chosen[0] - 1]) if picked_alone else ""
-            )
-            before = brief(folder).story
-            said_before = found.answer and (found.answer.picked, found.answer.words)
-            if said_before == (chosen, checked) and before == story:
-                return found
-            if story or before:
-                set_brief(folder, {"story": story}, offered=True)
-        found.answer = Answer(
-            picked=chosen,
-            words=checked,
-            actor=actor(),
-            at=datetime.now().astimezone(),
-        )
-        found.state = "answered"
-        found.read = actor() == "claude"
+        if found.story and not _saves_what_the_answer_agrees_on(
+            folder, found, chosen, checked
+        ):
+            return found
+        _record_answer(found, chosen, checked)
     return found
 
 
@@ -409,12 +427,12 @@ def withdraw_question(folder: Folder, id_: int) -> Question:
 
 
 def mark_read(folder: Folder, found: list[Question]) -> None:
-    unread = {each.id for each in found if each.unread}
-    if actor() != "claude" or not unread:
+    shown = {each.id: each.answer for each in found if each.unread}
+    if actor() != "claude" or not shown:
         return
     with changed_questions(folder) as kept:
         for each in kept:
-            if each.id in unread:
+            if each.id in shown and each.answer == shown[each.id]:
                 each.read = True
 
 
@@ -459,6 +477,14 @@ def wait_for(folder: Folder, id_: int, seconds: float, parent: int) -> Question:
     return found
 
 
+def _picked_row(found: Question, number: int) -> dict[str, Any]:
+    option = found.options[number - 1]
+    picked: dict[str, Any] = {"number": number, "label": option.label}
+    if found.story:
+        picked["detail"] = option.detail
+    return picked
+
+
 def row(found: Question) -> dict[str, Any]:
     shown: dict[str, Any] = {
         "id": found.id,
@@ -470,10 +496,7 @@ def row(found: Question) -> dict[str, Any]:
         shown["story"] = True
     if said := found.answer:
         shown["answer"] = {
-            "picked": [
-                {"number": number, "label": found.options[number - 1].label}
-                for number in said.picked
-            ],
+            "picked": [_picked_row(found, number) for number in said.picked],
             "words": said.words,
             "actor": said.actor,
             "at": said.at.isoformat(),

@@ -303,7 +303,7 @@ def _page_marks(
     }
 
 
-def _after_a_story_question(
+def _story_question_marks(
     folder: Folder, saved: Brief, story: str, who: str
 ) -> dict[str, Any]:
     chosen = [field for field in saved.from_page if field != "story"]
@@ -325,13 +325,15 @@ def set_brief(
     changes: dict[str, BriefValue],
     asked: bool = False,
     *,
-    offered: bool = False,
+    by_story_question: bool = False,
 ) -> Brief:
     if not changes:
         raise UserError(
             "Say what to change, such as --mood. Fix: pmag brief set --help"
         )
-    return change_brief(folder, lambda _: changes, asked, offered=offered)
+    return change_brief(
+        folder, lambda _: changes, asked, by_story_question=by_story_question
+    )
 
 
 def change_brief(
@@ -339,7 +341,7 @@ def change_brief(
     changes_to: Callable[[Brief], dict[str, BriefValue]],
     asked: bool = False,
     *,
-    offered: bool = False,
+    by_story_question: bool = False,
 ) -> Brief:
     with locked(folder.state / "stamps/brief.lock"):
         saved = brief(folder)
@@ -350,18 +352,18 @@ def change_brief(
         if not checked:
             return saved
         who = actor()
-        if who == "claude" and not (asked or offered):
+        another_director = checked.get("director", saved.director) != saved.director
+        if another_director and who != PAGE_ACTOR:
+            checked.setdefault("story", "")
+        if who == "claude" and not (asked or by_story_question):
             _refuse_over_the_page(saved, checked)
         marks = (
-            _after_a_story_question(folder, saved, str(checked["story"]), who)
-            if offered
+            _story_question_marks(folder, saved, str(checked["story"]), who)
+            if by_story_question
             else _page_marks(folder, saved, checked, who, asked)
         )
         if checked.get("reference", saved.reference) != saved.reference:
             checked.setdefault("follow", None)
-        another_director = checked.get("director", saved.director) != saved.director
-        if another_director and who != PAGE_ACTOR:
-            checked.setdefault("story", "")
         made = saved.model_copy(update=checked | marks | _stamp())
         made.save(folder.artifacts / "brief.json")
     return made

@@ -435,26 +435,66 @@ def test_a_joiner_that_could_hide_something_is_refused(hidden):
         checked_text(hidden, 100, "A note")
 
 
-def test_a_story_changed_by_a_question_waits_for_the_edit(folder, monkeypatch):
-    brief_json("set", "--director", "movie", "--one-pass")
-    road = {"label": "Road", "detail": "They lose it."}
-    sea = {"label": "Sea", "detail": "They find it."}
-    add_question_of(folder, {"story": True, "options": [road, sea]})
-    answer_question(folder, 1, [1], None)
-    first = brief_json()
-    assert first["story"] == "Road. They lose it."
-    assert "waiting" not in first and "from_page" not in first
+STORIES = {
+    "story": True,
+    "options": [
+        {"label": "Road", "detail": "They lose it."},
+        {"label": "Sea", "detail": "They find it."},
+    ],
+}
+
+
+def cut(folder):
     (folder.artifacts / "edits").mkdir(parents=True)
     (folder.artifacts / "edits/head.json").write_text("{}")
-    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
-    answer_question(folder, 1, [2], None)
-    monkeypatch.setenv("PMAG_ACTOR", "claude")
-    changed = brief_json()
-    assert changed["waiting"] == {"story": "Road. They lose it."}
-    assert changed["from_page"] == ["story"]
-    pmag("questions")
+
+
+@pytest.mark.parametrize(
+    ("one_pass", "has_cut", "picks", "waiting"),
+    [
+        (False, False, [1, 2], None),
+        (True, False, [1], None),
+        (True, False, [1, 2], {"story": "Road. They lose it."}),
+        (False, True, [1], {"story": ""}),
+    ],
+)
+def test_a_picked_story_waits_only_when_the_edit_lacks_it(
+    folder, one_pass, has_cut, picks, waiting
+):
+    set_brief(folder, {"director": Director.movie, "one_pass": one_pass})
+    if has_cut:
+        cut(folder)
+    add_question_of(folder, STORIES)
+    for pick in picks:
+        answer_question(folder, 1, [pick], None)
+    assert brief_json().get("waiting") == waiting
+
+
+def test_a_story_picked_on_the_page_is_theirs_until_they_say_otherwise(
+    folder, monkeypatch
+):
+    def on_their_page(*answer):
+        monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+        answer_question(folder, *answer)
+        monkeypatch.setenv("PMAG_ACTOR", "claude")
+        pmag("questions")
+
+    brief_json("set", "--director", "movie", "--one-pass")
+    add_question_of(folder, STORIES)
+    on_their_page(1, [1], None)
+    assert brief_json()["from_page"] == ["story"]
     refused = pmag("brief", "set", "--story", "Mine. All of it.")
     assert "chose the story on the page" in refused.stderr
-    answer_question(folder, 1, [1], None)
+    on_their_page(1, [], "about the food")
+    words = brief_json()
+    assert words["waiting"] == {"story": "Road. They lose it."}
+    assert "from_page" not in words
+    on_their_page(1, [2], None)
+    add_question_of(folder, STORIES)
+    answer_question(folder, 2, [1], None)
     back = brief_json()
     assert "waiting" not in back and "from_page" not in back
+    on_their_page(2, [2], None)
+    refused = pmag("brief", "set", "--director", "ad")
+    assert "chose the story on the page" in refused.stderr
+    assert "from_page" not in brief_json("set", "--director", "ad", "--asked")

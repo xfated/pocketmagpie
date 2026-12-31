@@ -55,13 +55,13 @@ Each story is one paragraph in the words they would agree to, at most 2,000 char
 - A tap on a story is their yes: the engine saves it in the brief. Go on.
 - A yes in the chat to a story on offer: `pmag questions answer <id> --pick 2`.
 - Words, or a wish in the chat, agree on nothing. Work the wish into the story they started from, or write their own story as close to their words as you can, and offer that one story with a new `pmag ask`. Say in one line when no clip can show a wish.
-- Only for a yes to a text that was never offered, only in the chat: `pmag brief set --director movie --story "The long way home. Two friends set out before sunrise, lose the road, and find the sea." --json`, the title first.
+- Only for a yes to a text that was never offered, only in the chat: `pmag brief set --director movie --story "The long way home. Two friends set out before sunrise, lose the road, and find the sea." --asked --json`, the title first.
 
 Without an agreed story, `pmag plan save`, `pmag pitch add` and every edit are refused. The planner reads it in the brief.
 
 - When the story itself changes later, offer the new one and get a new yes before the next draft. A new offer takes the old one out of the brief. How a scene is cut, a new look or another order isn't a new story.
 - When it changed after a draft, plan the whole video again with the `movie-planner`, keep what they love and asked for, then `pmag brief done story --read <at>`.
-- For a new video, take out the story of the last one first (`--story ""`), so that nothing is planned on a yes they gave for another.
+- For a new video, offer its own stories. A new offer takes out the last one, so nothing is planned on a yes they gave for another.
 - When a video was made before it had a story here, write down the one it tells and ask for a yes to that.
-- With several paths, all of them tell this story in different ways. If they want a different story for some, agree on each first, and
-  save the right one before its planner starts.
+- With several paths, all of them tell this story in different ways. If they want a different story for some, offer with `pmag ask`
+  in each of those workflows, and get each yes before its planner starts.

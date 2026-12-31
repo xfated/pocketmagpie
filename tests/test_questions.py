@@ -351,17 +351,27 @@ def test_stories_are_one_to_three_and_only_words(folder):
         {"options": [ROAD], "format": "landscape_1080"},
         {"options": [ROAD], "edit": WHOLE_EDIT},
         {"options": [{"label": "Long", "detail": "a" * 1995}]},
+        {"options": [ROAD | {"label": "/home/someone/a"}]},
+        {"options": [ROAD | {"detail": "See https://example.com"}]},
+        {"options": [{"label": "Lat", "detail": "47.1234 is cold."}]},
     ):
         assert "Fix:" in fails("ask", json.dumps({"story": True} | wrong))
     assert not asked.questions(folder)
     long = {"label": "Long", "detail": "a" * 1994}
     assert offer(long)["ask"] == "Is this your story?"
-    both = offer(ROAD, SEA)
-    assert (both["ask"], both["story"]) == ("Pick your story", True)
-    assert "200" in fails("ask", json.dumps({"ask": "Which?", "options": [long, ROAD]}))
+    most = offer(ROAD, SEA, long)
+    assert (most["ask"], most["story"]) == ("Pick your story", True)
+
+
+def test_another_question_keeps_its_rules_and_stays_open_beside_stories(folder):
+    long = ROAD | {"detail": "a" * 201}
+    assert "200" in fails("ask", json.dumps({"ask": "Which?", "options": [long, SEA]}))
+    assert "no choice" in fails("ask", json.dumps({"ask": "This?", "options": [SEA]}))
     assert "story" not in open_question()
-    saved_questions = json.loads((folder.artifacts / "questions.json").read_text())
-    assert "story" not in saved_questions["questions"][-1]
+    assert "story" not in (folder.artifacts / "questions.json").read_text()
+    movie_director()
+    offer(ROAD)
+    assert asked.question(folder, 1).state == "open"
 
 
 def test_a_picked_story_is_agreed_and_words_agree_on_nothing(folder):
@@ -369,7 +379,8 @@ def test_a_picked_story_is_agreed_and_words_agree_on_nothing(folder):
     offer(ROAD, SEA)
     pmag("questions", "answer", 1, "--pick", 2)
     assert agreed(folder) == SEA_PARAGRAPH
-    pmag("questions", "answer", 1, "--pick", 1)
+    picked = pmag("questions", "answer", 1, "--pick", 1)["answer"]["picked"]
+    assert picked == [{"number": 1} | ROAD]
     assert agreed(folder) == ROAD_PARAGRAPH
     wish = "More about the food. ".ljust(2000, "a")
     assert "2,000" in fails("questions", "answer", 1, "--words", wish + "a")
@@ -390,9 +401,13 @@ def test_a_newer_offer_replaces_the_stories_and_the_yes(folder):
     offer(ROAD)
     assert agreed(folder) == ""
     assert changed_meanwhile in fails("questions", "answer", 2, "--pick", 1)
-    pmag("brief", "set", "--director", "ad")
-    pmag("brief", "set", "--director", "movie")
-    assert changed_meanwhile in fails("questions", "answer", 3, "--pick", 1)
+    pmag("questions", "answer", 3, "--pick", 1)
+    failing = asked.QuestionDraft(story=True, options=[SEA])
+    with pytest.raises(OSError):
+        asked.add_question(
+            folder, failing, asked.QuestionMedia(), folder.artifacts / "gone"
+        )
+    assert agreed(folder) == ROAD_PARAGRAPH
 
 
 def test_claude_reads_their_answer_before_it_offers_or_saves(folder, monkeypatch):
@@ -404,11 +419,23 @@ def test_claude_reads_their_answer_before_it_offers_or_saves(folder, monkeypatch
         ("ask", json.dumps({"story": True, "options": [SEA]})),
         ("questions", "answer", 1, "--pick", 1),
         ("brief", "set", "--story", ROAD_PARAGRAPH),
+        ("brief", "set", "--director", "ad"),
     ):
         assert "The user has answered." in fails(*command)
+    pmag("brief", "set", "--mood", "warm")
     pmag("questions")
     pmag("questions", "answer", 1, "--pick", 1)
     assert agreed(folder) == ROAD_PARAGRAPH
+    monkeypatch.delenv("PMAG_ACTOR")
+    pmag("questions", "answer", 1, "--pick", 1)
+    assert asked.question(folder, 1).read
+    pmag("questions", "answer", 1, "--pick", 2)
+    assert not asked.question(folder, 1).read
+    shown_to_claude = asked.questions(folder)
+    pmag("questions", "answer", 1, "--pick", 1)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    asked.mark_read(folder, shown_to_claude)
+    assert not asked.question(folder, 1).read
 
 
 def test_the_stories_wait_while_another_director_is_on_the_page(folder, monkeypatch):
