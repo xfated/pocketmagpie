@@ -3,12 +3,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie import tags
+from pocketmagpie import recipes, tags
 from pocketmagpie.assemble import HISTORY, Edit, last_revision, used_parts
 from pocketmagpie.comments import Comment, comments
 from pocketmagpie.notes import waiting_fields
 from pocketmagpie.picks import SceneRow, clip_rows, pick_gaps, shows
-from pocketmagpie.render import Made
+from pocketmagpie.render import Made, recipe_fingerprints, rendered, song_fingerprint
 from pocketmagpie.scan import library
 from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
 
@@ -195,6 +195,8 @@ def scene_summary(
 ) -> dict[str, Any]:
     cut = last_revision(folder)
     gaps = read(lambda: pick_gaps(folder, used_parts(cut)), None) if cut else None
+    new_song = read(lambda: _has_new_song(folder), False)
+    told_apart = {"song"} if new_song else set()
     return {
         "waiting": sum(
             scene["changed"] is not None for card in cards for scene in card["scenes"]
@@ -204,5 +206,14 @@ def scene_summary(
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": next_draft(folder, drafts),
         "has_cut": cut is not None,
-        "idea_changed": bool(waiting_fields(folder)),
+        "new_song": new_song,
+        "idea_changed": bool(set(waiting_fields(folder)) - told_apart),
     }
+
+
+def _has_new_song(folder: Folder) -> bool:
+    for video in rendered(folder, None).values():
+        made_from = recipe_fingerprints(folder, Path(video.name))
+        if made_from is not None:
+            return made_from.get(recipes.SONG_KEY) != song_fingerprint(folder)
+    return False

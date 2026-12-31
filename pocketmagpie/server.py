@@ -44,6 +44,7 @@ from pocketmagpie import (
     talk,
     techniques,
     tools,
+    used_songs,
     workflows,
 )
 from pocketmagpie import songs as song_library
@@ -54,6 +55,7 @@ from pocketmagpie.assemble import (
     load_revision,
     reel_starts,
 )
+from pocketmagpie.black_bars import finished_video, save_with_bars, shapes_with_bars
 from pocketmagpie.cli import logged
 from pocketmagpie.comments import (
     add_comment,
@@ -180,7 +182,7 @@ from pocketmagpie.tools import (
 from pocketmagpie.variants import pick_variant, variants
 from pocketmagpie.vet import vetting_if_readable
 from pocketmagpie.watch import ClipResult, failed_clips
-from pocketmagpie.wishes import permit_first_draft, shown_wishes, song_name
+from pocketmagpie.wishes import permit_first_draft, shown_wishes, song_names
 
 PAGES = Path(__file__).parents[1] / "app"
 SONG_TYPES = ("public.audio", "public.movie")
@@ -331,6 +333,11 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/draft/restore", Restored, _restore),
             _post("/api/song/add", InFolder, _add_song),
             _post("/api/song/from-inspo", Named, _song_from_inspo),
+            Route("/api/songs/used", _used_songs),
+            _post("/api/song/used", UsedSongInFolder, _use_used_song),
+            _post("/api/songs/used/rename", RenamedSong, _rename_used_song),
+            _post("/api/songs/used/remove", OneUsedSong, _remove_used_song),
+            Route("/used-song/{id}", _used_sound),
             _post("/api/inspo/add", InFolder, _add_inspo),
             _post("/api/clips/show", InFolder, _show_clips),
             _post("/api/prepare", InFolder, _prepare),
@@ -346,6 +353,8 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/status", _status),
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
+            Route("/api/black-bars/{name}", _bars_on_offer),
+            _post("/api/black-bars", BlackBars, _save_with_bars),
             _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
@@ -455,6 +464,7 @@ def _status(request: Request) -> Response:
         "name": folder.root.name,
         "steps": found.model_dump()["project"],
         "jobs": [_page_job(job) for job in found.jobs],
+        "stoppable": folder.artifacts in _stops,
         "clips": progress(folder).model_dump(),
         "scenes": {
             "waiting": len(clips_without_scenes(folder)),
@@ -1072,6 +1082,29 @@ def _made(name: str) -> tuple[Folder, Path]:
     raise HTTPException(404)
 
 
+def _bars_on_offer(request: Request) -> Response:
+    shapes = shapes_with_bars(*_made(request.path_params["name"]))
+    return JSONResponse({"shapes": [shape.model_dump() for shape in shapes]})
+
+
+class BlackBars(InFolder):
+    name: str
+    format: str
+
+
+def _save_with_bars(asked: BlackBars) -> dict[str, Any]:
+    folder = asked.open()
+
+    def work() -> dict[str, Any]:
+        words = ["black-bars", asked.name, "--formats", asked.format]
+        with recorded(logged(words)):
+            video = finished_video(folder, asked.name)
+            files = save_with_bars(folder, video, [asked.format])
+        return {"files": [str(path) for path in files]}
+
+    return _stoppable(folder.artifacts, work)
+
+
 def _made_video(request: Request) -> Response:
     return _send(*_made(request.path_params["name"]))
 
@@ -1353,10 +1386,12 @@ def _song_facts(folder: Folder) -> dict[str, Any] | None:
     if not song_path(folder).is_file():
         return None
     source = load_source(folder)
+    placed = song_library.placed(folder)
     stat = song_path(folder).stat()
     facts: dict[str, Any] = {
         "version": f"{stat.st_mtime_ns:x}-{stat.st_size:x}",
         "kept": source and source.kept,
+        "title": placed and placed.record.title,
         "from_reference": source and source.from_reference,
         "tempo": None,
         "length": None,
@@ -1734,9 +1769,10 @@ def _use_song(
 def _change_song(
     folder: Folder, words: list[str], place: Callable[[], object], *, afresh: bool
 ) -> None:
-    before = song_name(folder)
+    before = song_names(folder)
     _use_song(folder, words, place, afresh=afresh)
-    mark_changed_on_page(folder, "song", before, song_name(folder))
+    after = song_names(folder)
+    mark_changed_on_page(folder, "song", before and before.kept, after and after.kept)
 
 
 def _add_song(asked: InFolder) -> dict[str, Any]:
@@ -1759,6 +1795,49 @@ def _song_from_inspo(asked: Named) -> dict[str, Any]:
     take = partial(song_library.take_reference, folder, source, asked.name, None)
     _change_song(folder, ["--reference", asked.name], take, afresh=False)
     return {"added": True}
+
+
+class OneUsedSong(State):
+    id: str
+
+
+class RenamedSong(OneUsedSong):
+    name: str
+
+
+class UsedSongInFolder(InFolder):
+    id: str
+
+
+def _used_songs(request: Request) -> Response:
+    return JSONResponse({"songs": used_songs.list_used()})
+
+
+def _use_used_song(asked: UsedSongInFolder) -> dict[str, Any]:
+    folder = asked.open()
+    take = partial(used_songs.take_used, folder, asked.id)
+    _change_song(folder, ["--used", asked.id], take, afresh=False)
+    return {"added": True}
+
+
+def _rename_used_song(asked: RenamedSong) -> dict[str, Any]:
+    with recorded(logged(["songs", "used", "rename", asked.id, asked.name])):
+        used_songs.rename_used(asked.id, asked.name)
+    return {}
+
+
+def _remove_used_song(asked: OneUsedSong) -> dict[str, Any]:
+    with recorded(logged(["songs", "used", "remove", asked.id])):
+        used_songs.remove_used(asked.id)
+    return {}
+
+
+def _used_sound(request: Request) -> Response:
+    try:
+        path = used_songs.used_sound(request.path_params["id"])
+    except UserError:
+        raise HTTPException(404) from None
+    return FileResponse(path, media_type="audio/flac")
 
 
 def _add_inspo(asked: InFolder) -> dict[str, Any]:

@@ -1,5 +1,7 @@
 from functools import lru_cache, partial
+from typing import NamedTuple
 
+from pocketmagpie import songs
 from pocketmagpie.cards import next_draft
 from pocketmagpie.notes import (
     BriefValue,
@@ -36,24 +38,34 @@ class Wishes(State):
     clips: int
 
 
-# The page asks every second, and finding the name hashes the whole song.
+class SongNames(NamedTuple):
+    kept: str
+    title: str | None
+
+
+# The page asks every second, and finding the names hashes the whole song.
 @lru_cache(maxsize=16)
-def _name_of_song(folder: Folder, changed: tuple[int, ...]) -> str:
+def _names_of_song(folder: Folder, changed: tuple[int, ...]) -> SongNames:
     source = load_source(folder)
-    return source.kept if source else SONG_WITHOUT_A_NAME
+    placed = songs.placed(folder)
+    return SongNames(
+        kept=source.kept if source else SONG_WITHOUT_A_NAME,
+        title=placed.record.title if placed else None,
+    )
 
 
-def song_name(folder: Folder) -> str | None:
+def song_names(folder: Folder) -> SongNames | None:
     song = song_path(folder)
     if not song.is_file():
         return None
     files = (song, song.with_suffix(".json"))
     changed = tuple(path.stat().st_mtime_ns for path in files if path.exists())
-    return _name_of_song(folder, changed)
+    return _names_of_song(folder, changed)
 
 
 def shown_wishes(folder: Folder) -> Wishes:
     saved = brief(folder)
+    song = song_names(folder)
     drafts = [video for video in rendered(folder, None).values() if not video.final]
     return Wishes(
         mood=saved.mood,
@@ -66,7 +78,7 @@ def shown_wishes(folder: Folder) -> Wishes:
         begun=work_has_begun(folder, saved),
         has_cut=has_a_cut(folder),
         next_draft=next_draft(folder, drafts),
-        song=song_name(folder),
+        song=song and (song.title or song.kept),
         inspo=followed_reference(folder),
         clips=progress(folder).ready,
     )

@@ -40,9 +40,9 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 **From the page**: in a terminal chat, the app's page wakes you. Run `pmag inbox --json` and
 take each message as an ask typed here, about its `workflow` (see **Workflows**). Empty: you
 have it already. For "Make the next draft.", read `pmag brief --json`. With `one_pass` true and
-no draft, follow one-pass; else follow `pmag picks list` and the open comments and render.
-Either way, bring `waiting` into the edit (brief skill), run `pmag brief done`, and say what
-changed. A message never approves a waiting request: only the page's Yes button does.
+no draft, follow one-pass; else follow `pmag picks list`, open comments and a changed song, and
+render. Either way, bring `waiting` into the edit (brief skill), run `pmag brief done`, and say
+what changed. A message never approves a waiting request: only the page's Yes button does.
 
 When the first ask is only to grade photos or videos, use color-grader, with its
 `folder.md`: it needs no brief, song,
@@ -142,7 +142,7 @@ several scenes may go unused.
   `pmag reference`. You can make a picture from a clip of the open folder yourself:
   `pmag pictures from-clip` (effects, "Sticker or photo card").
 - Only the user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
-  Removing a kept song is the user's to do, with `/songs remove <name>`. Say whether a song is
+  Only they remove or rename songs (`/songs remove`, `/songs used`). Say whether a song is
   cleared only when the owner asks. Never remind them to clear it, or to tag it when posting.
 - When the owner asks to save or move everything, run `pmag export`. Importing is theirs: they
   run `pmag import <zip>`.

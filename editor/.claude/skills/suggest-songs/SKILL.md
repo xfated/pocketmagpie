@@ -11,7 +11,8 @@ Read `pmag brief --json` and `pmag taste --topic sound --json`, and `pmag notes 
 studied. Work out the feeling, what the video is about, how it should build, and its length. If the
 user named a song they like, it shows the taste: look for its kind. Follow a note with `video_types` only when this video is of that kind.
 
-Run `pmag recommend "<words>" --songs --json` first. A kept song that fits goes in the list too.
+Run `pmag recommend "<words>" --songs --json` and `pmag songs used --json` first. A kept or used
+song that fits goes in the list too.
 
 ## 2. Search
 

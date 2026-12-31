@@ -95,14 +95,16 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
 - **A great moment.** What counts: laughing, dancing, a toast, a reaction, a view, a
   surprise. Ask for one or two examples the user remembers.
 - **Length, formats and song.** For a new song, `pmag song <file> --json`. For a song used
-  before, `pmag songs --json`, then `pmag song --kept <name> --json`. Show the owner
+  before, `pmag songs --json`, then `pmag song --kept <name> --json`, or `pmag songs used --json` for
+  the parts earlier videos played. Show the owner
   what `kept.proposed` suggests cutting (pmag-driver's songs-and-sounds.md); cut times are always the full song's.
   To find a song by mood, use `pmag recommend` (pmag-driver's songs-and-sounds.md); it also matches lyrics, such as a song that mentions the sea.
   For songs the user doesn't have yet, use suggest-songs.
   These shapes have a format, whether the user names one or shows it in a picture:
   `landscape_4k` and `landscape_1080` (16:9), `reels_vertical` (9:16), `feed_portrait` (4:5),
   `square` (1:1), `portrait_3x4`, `portrait_2x3`, `landscape_3x2`, `landscape_4x3` and
-  `cinema_21x9`. Never put a picture on black in another shape because a format seems to be missing.
+  `cinema_21x9`. Never put a picture on black in another shape because a format seems to be missing. A user who
+  asks for black bars gets them from the finished video, with `pmag black-bars`.
 - **Real sound.** Whether to keep the clips' own sound where it is worth hearing, such as a
   train going past or chatter at a table, or the song alone. Save the answer in
   `--good-moments`.

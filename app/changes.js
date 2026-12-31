@@ -1,7 +1,17 @@
-import { answerOf, button, change, count, draw, el, say, whileBusy } from "./common.js";
+import { answerOf, button, capitalised, change, count, draw, el, say, whileBusy } from "./common.js";
 import { askClaude, openTalk, openWithProblem, talkIsWorking } from "./talk.js";
 
-const NO_SCENES = { scenes: [], waiting: 0, added: 0, taken_out: 0, open_notes: 0, next_draft: 1, has_cut: false, idea_changed: false };
+const NO_SCENES = {
+  scenes: [],
+  waiting: 0,
+  added: 0,
+  taken_out: 0,
+  open_notes: 0,
+  next_draft: 1,
+  has_cut: false,
+  new_song: false,
+  idea_changed: false,
+};
 
 export async function readScenes() {
   const { result, error, unreachable } = await answerOf("/api/scenes");
@@ -16,15 +26,21 @@ export function makeDraft({ target }, ticksSaved) {
   });
 }
 
-function waiting({ has_cut, added, taken_out, open_notes, idea_changed }, ticked) {
+function waiting({ has_cut, added, taken_out, open_notes, new_song, idea_changed }, ticked) {
   const idea = idea_changed && "your idea changed";
   if (!has_cut) return [ticked && `${ticked} ticked`, idea];
-  return [added && `${added} added`, taken_out && `${taken_out} taken out`, open_notes && count(open_notes, "note"), idea];
+  return [
+    added && `${added} added`,
+    taken_out && `${taken_out} taken out`,
+    open_notes && count(open_notes, "note"),
+    new_song && "new song",
+    idea,
+  ];
 }
 
-const capitalised = (words) => words.slice(0, 1).toUpperCase() + words.slice(1);
-
-export const changesWaiting = (found, ticked = 0) => capitalised(waiting(found, ticked).filter(Boolean).join(", "));
+export function changesWaiting(found, ticked = 0) {
+  return capitalised(waiting(found, ticked).filter(Boolean).join(", "));
+}
 
 export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
   const words = changesWaiting(found, ticked);
