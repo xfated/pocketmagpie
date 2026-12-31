@@ -1,6 +1,7 @@
 import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
 import { changesWaiting, readScenes } from "./changes.js";
 import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
+import { storyToPick } from "./questions.js";
 import { openSheet } from "./sheet.js";
 import { stillAddress, stillOf } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
@@ -82,7 +83,7 @@ function happening(status, pitches, videos) {
       buttons: clips.total ? [toClips, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
     };
   }
-  if (talkIsWorking() || status.claude) {
+  if ((talkIsWorking() || status.claude) && !storyToPick()) {
     const words = talkIsWorking() ? lastWords() : null;
     return {
       title: "Claude is working",
@@ -118,6 +119,13 @@ function happening(status, pitches, videos) {
 }
 
 function nextStep(pitches, videos) {
+  if (storyToPick()) {
+    return {
+      title: "Claude has stories for you",
+      text: "Pick the one you like, or say what you would change.",
+      buttons: [["Pick your story", toYourIdea]],
+    };
+  }
   const newest = videos[0];
   if (newest?.final && !changesWaiting(scenes)) {
     return {

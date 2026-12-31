@@ -235,7 +235,8 @@ inspo too, says that it isn't in your draft yet, and **Make draft** brings it in
 
 With the Movie director, Claude suggests up to three stories from your clips on the same page. Pick
 one with **Use this story**, or write what you would like and Claude writes that version for your
-yes. The film is only made once you agree. **Change it** offers the choice again later.
+yes. The film is only made once you agree. **Change it** offers the choice again later. While stories
+wait for you, the other pages lead there with **Pick your story**.
 
 ### Clips: everything in your folder
 

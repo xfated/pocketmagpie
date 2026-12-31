@@ -49,7 +49,7 @@ from pocketmagpie.notes import brief, owner_notes, set_brief, set_note
 from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
-from pocketmagpie.questions import changed_questions
+from pocketmagpie.questions import changed_questions, withdraw_question
 from pocketmagpie.render import render
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song, Waveform
@@ -1626,6 +1626,32 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     expect(home).to_contain_text("Claude has 1 idea for you")
     button(home, "See the ideas").click()
     expect(page.get_by_role("button", name=re.compile("^Pitch 1"))).to_be_visible()
+
+    set_brief(trip, {"director": Director.movie})
+    road = {"label": "Road", "detail": "They lose it."}
+    add_question_of(trip, {"story": True, "options": [road]})
+    visit(page, address)
+    with chat.chat_lock():
+        expect(home).to_contain_text("Claude has stories for you")
+    line = page.locator("#asked")
+    expect(line).to_be_hidden()
+    button(home, "Pick your story").click()
+    expect(page.locator("#wishes .story")).to_contain_text("They lose it.")
+    expect(line).to_be_hidden()
+
+    for name in ("scenes", "watch"):
+        visit(page, address, name)
+        place = page.locator(f"#{name}")
+        expect(place.locator(".changes a")).to_have_text("Pick a story first")
+        expect(button(place, "Make draft 3")).to_have_count(0)
+    empty = page.locator("#watch").get_by_role("link", name="Pick a story first")
+    expect(empty).to_have_count(2)
+    expect(button(page, "Make the first draft")).to_have_count(0)
+    add_question_of(trip, {"ask": "Which colours?"})
+    expect(line).to_have_text("Claude has a question")
+    withdraw_question(trip, 2)
+    line.get_by_role("link", name="Pick your story").click()
+    expect(page).to_have_url(re.compile("#wishes$"))
 
 
 def long_words(trip):

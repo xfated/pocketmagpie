@@ -1,4 +1,5 @@
 import { answerOf, button, change, count, draw, el, say, whileBusy } from "./common.js";
+import { storyToPick } from "./questions.js";
 import { askClaude, openTalk, openWithProblem, talkIsWorking } from "./talk.js";
 
 const NO_SCENES = { scenes: [], waiting: 0, added: 0, taken_out: 0, open_notes: 0, next_draft: 1, has_cut: false, idea_changed: false };
@@ -26,19 +27,24 @@ const capitalised = (words) => words.slice(0, 1).toUpperCase() + words.slice(1);
 
 export const changesWaiting = (found, ticked = 0) => capitalised(waiting(found, ticked).filter(Boolean).join(", "));
 
+export const storyLink = () => el("a", { className: "go", href: "#wishes" }, "Pick a story first");
+
 export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
   const words = changesWaiting(found, ticked);
   const working = talkIsWorking();
-  draw(place, [words, found.next_draft, working], () => [
+  const toPick = storyToPick();
+  draw(place, [words, found.next_draft, working, toPick], () => [
     words &&
       el(
         "div",
         { className: "changes" },
         el("p", { role: "status" }, words),
-        button("go", `Make draft ${found.next_draft}`, (event) => makeDraft(event, ticksSaved), {
-          id: "make-draft",
-          disabled: working,
-        }),
+        toPick
+          ? storyLink()
+          : button("go", `Make draft ${found.next_draft}`, (event) => makeDraft(event, ticksSaved), {
+              id: "make-draft",
+              disabled: working,
+            }),
       ),
   ]);
 }

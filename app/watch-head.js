@@ -1,7 +1,8 @@
 import { ask, button, change, draw, el, post, refreshNow, say } from "./common.js";
-import { makeDraft } from "./changes.js";
+import { makeDraft, storyLink } from "./changes.js";
 import { draftTitle, openSave } from "./drafts.js";
 import { JOBS, noClips } from "./notices.js";
+import { storyToPick } from "./questions.js";
 import { talkIsWorking } from "./talk.js";
 
 let saving = false;
@@ -24,21 +25,29 @@ export function drawNoDraft(empty, found, ideas) {
   const working = found.clips?.working || found.jobs?.some(({ state }) => state === "running");
   const noneYet = found.clips?.total === 0 && !working && !found.ours;
   const toPick = ideas?.pitches?.some(({ state }) => state === "open") && !ideas.pitches.some(({ state }) => state === "chosen");
+  const storyFirst = storyToPick();
   empty.hidden = !none;
-  draw(empty, [none, working, toPick, talkIsWorking(), found.clips, found.ours, found.jobs], () => {
+  draw(empty, [none, working, toPick, storyFirst, talkIsWorking(), found.clips, found.ours, found.jobs], () => {
     if (!none) return [];
     if (noneYet) return noClips();
     return [
       el("h2", {}, "No draft yet"),
       working && el("p", {}, "Something is being made. It shows up here when it’s ready."),
       working && progress(found),
-      !working && el("p", {}, toPick ? "Pick the idea you like best first." : "Claude can put your scenes together now."),
+      !working && el("p", {}, nextWords(storyFirst, toPick)),
+      !working && storyFirst && storyLink(),
       !working &&
+        !storyFirst &&
         (toPick
           ? el("a", { className: "go", href: "#ideas" }, "See the ideas")
           : button("go", "Make the first draft", makeDraft, { id: "watch-first", disabled: talkIsWorking() })),
     ];
   });
+}
+
+function nextWords(storyFirst, toPick) {
+  if (storyFirst) return "Claude has stories for you.";
+  return toPick ? "Pick the idea you like best first." : "Claude can put your scenes together now.";
 }
 
 function progress({ jobs, clips, ours }) {

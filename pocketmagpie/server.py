@@ -878,19 +878,28 @@ def _questions(request: Request) -> Response:
     folder = active_folder()
     telling = _is_telling(folder)
     kept = asked_questions(folder)
+    asked = [each for each in kept if not each.story]
     answered = sorted(
-        (each for each in kept if each.answer),
+        (each for each in asked if each.answer),
         key=lambda each: each.answer.at if each.answer else each.at,
         reverse=True,
     )
     return JSONResponse(
         {
             "open": [
-                _question_card(folder, each) for each in kept if each.state == "open"
+                _question_card(folder, each) for each in asked if each.state == "open"
             ],
             "answered": _answered_cards(folder, answered[:ANSWERS_SHOWN], telling),
+            "story_to_pick": _is_story_to_pick(folder, kept),
         }
     )
+
+
+def _is_story_to_pick(folder: Folder, kept: list[Question]) -> bool:
+    if not any(each.story for each in kept):
+        return False
+    found = shown_story(folder)
+    return found is not None and found.step == "pick"
 
 
 def _is_telling(folder: Folder) -> bool:

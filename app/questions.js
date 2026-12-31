@@ -13,8 +13,10 @@ const sent = new Set();
 const telling = new Map();
 let page = null;
 let open = 0;
+let story = false;
 
 export const waiting = () => open;
+export const storyToPick = () => story;
 
 export async function refresh() {
   const found = await ask("/api/questions");
@@ -22,6 +24,7 @@ export async function refresh() {
   page ??= build();
   const asked = found.open.filter(({ key }) => !sent.has(key));
   open = asked.length;
+  story = found.story_to_pick;
   arrange(asked);
   page.none.hidden = drawn.size > 0;
   followUp(found.answered);

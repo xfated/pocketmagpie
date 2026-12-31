@@ -202,3 +202,21 @@ def test_another_story_is_asked_for_and_the_old_one_kept_until_claude_has_it(
     assert heard == [server.ANOTHER_STORY_MESSAGE.format("more food")]
     assert brief(folder).story == ""
     assert "changed meanwhile" in change()[1]["error"]
+
+
+def test_stories_are_left_to_your_idea(address, folder, heard):
+    set_brief(folder, {"director": Director.movie})
+    add_question_of(folder, COLOURS)
+    add_question_of(folder, {"story": True, "options": [ROAD, SEA]})
+
+    def shown():
+        found = listed(address)
+        ids = [[card["id"] for card in found[part]] for part in ("open", "answered")]
+        return *ids, found["story_to_pick"]
+
+    assert shown() == ([1], [], True)
+    set_brief(folder, {"director": Director.ad})
+    assert shown() == ([1], [], False)
+    set_brief(folder, {"director": Director.movie})
+    questions.answer_question(folder, 2, [1], None)
+    assert shown() == ([1], [], False)

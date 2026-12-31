@@ -54,11 +54,22 @@ async function refreshPage(folders) {
   $("trip").textContent = folderName(path) || "PocketMagpie";
   document.body.classList.toggle("no-folder", !path);
   if (!path && !NEEDS_NO_FOLDER.includes(current())) return (location.hash = "#home");
-  const onAnotherPage = current() !== "ask";
-  const around = path ? [talk.refresh(), notices.refresh(), ...(onAnotherPage ? [questions.refresh()] : [])] : [];
-  const found = await Promise.all([PAGES[current()].refresh(folders), ...around]);
-  $("asked").hidden = !path || current() === "ask" || !questions.waiting();
-  return found.every(Boolean);
+  const shown = PAGES[current()];
+  const around = path ? [talk.refresh(), notices.refresh()] : [];
+  const told = path && shown !== questions ? await questions.refresh() : true;
+  const found = await Promise.all([shown.refresh(folders), ...around]);
+  pointToWhatWaits(path);
+  return told && found.every(Boolean);
+}
+
+function pointToWhatWaits(path) {
+  const question = current() !== "ask" && questions.waiting() > 0;
+  const story = !question && questions.storyToPick() && !["home", "wishes"].includes(current());
+  const link = $("asked").firstElementChild;
+  const words = story ? "Pick your story" : "Claude has a question";
+  if (link.textContent !== words) link.textContent = words;
+  link.hash = story ? "#wishes" : "#ask";
+  $("asked").hidden = !path || !(question || story);
 }
 
 function open() {
