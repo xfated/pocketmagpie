@@ -546,12 +546,11 @@ def note_claude_read(folder: Folder, head: Head | None = None) -> None:
     if actor() != "claude" or read is None:
         return
     lines = len(Edit.load_lines(folder.artifacts / HISTORY))
-    place = {"alternative": read.alternative, "revision": read.revision}
     path = folder.artifacts / CLAUDE_READ_EDIT
     with locked(path.with_suffix(".lock")):
         kept = ClaudeReadEdit.load(path) if path.exists() else ClaudeReadEdit()
-        kept.by_session[_claude_session()] = EditRead.model_validate(
-            place | {"history_lines": lines}
+        kept.by_session[_claude_session()] = EditRead(
+            alternative=read.alternative, revision=read.revision, history_lines=lines
         )
         kept.save(path)
 

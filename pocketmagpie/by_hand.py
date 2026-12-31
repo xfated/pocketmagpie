@@ -35,7 +35,7 @@ from pocketmagpie.effects import magpie
 from pocketmagpie.effects.text import NUMBER_MARK, pieces_have_time, pieces_of
 from pocketmagpie.picks import follow_swaps
 from pocketmagpie.presets import presets
-from pocketmagpie.project import ProjectSettings, project_settings
+from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.proxies import clips, proxy_path, proxy_setup
 from pocketmagpie.render import (
     Made,
@@ -128,7 +128,9 @@ Changes = Annotated[list[Change], Field(min_length=1)]
 
 
 class Started(Head):
-    settings: ProjectSettings
+    song_start: Seconds
+    song_delay: Seconds
+    length: Seconds
 
 
 class _Reel(NamedTuple):
@@ -213,7 +215,7 @@ def _shots(reel: _Reel) -> list[ShotByHand]:
 def _shot(
     reel: _Reel, number: int, printed: Facts, clip: Clip, start: Seconds
 ) -> ShotByHand:
-    earliest, latest = _other_starts(reel, clip)
+    earliest, latest = _starts_within_its_clip(reel, clip)
     return ShotByHand.model_validate(
         {
             "part": f"clips/{number}",
@@ -229,11 +231,13 @@ def _shot(
     )
 
 
-def _other_starts(reel: _Reel, clip: Clip) -> Span:
+def _starts_within_its_clip(reel: _Reel, clip: Clip) -> Span:
     file = reel.files.get(clip.file)
     if file is None or clip.file not in reel.ready:
         return clip.in_, clip.in_
-    return _starts(file, reel.ready[clip.file], *_lead_and_footage(clip))
+    return _earliest_and_latest_start(
+        file, reel.ready[clip.file], *_lead_and_footage(clip)
+    )
 
 
 def _lead_and_footage(clip: Clip) -> tuple[Seconds, Seconds]:
@@ -241,7 +245,9 @@ def _lead_and_footage(clip: Clip) -> tuple[Seconds, Seconds]:
     return clip.in_ - first_heard, last_heard - clip.in_
 
 
-def _starts(file: File, length: Seconds, lead: Seconds, footage: Seconds) -> Span:
+def _earliest_and_latest_start(
+    file: File, length: Seconds, lead: Seconds, footage: Seconds
+) -> Span:
     if file.kind == "photo":
         return 0.0, 0.0
     return round(lead, 6), round(length - footage, 6)
@@ -406,10 +412,13 @@ def make_by_hand(folder: Folder, head: Head | None, changes: list[Change]) -> Re
         plan = edit.show(folder)
         asked = _as_build_changes(folder, _read(folder), plan, changes)
         whole = json.dumps(changed(plan, json.dumps(asked)))
+        settings = project_settings(folder)
         started = Started(
             alternative=before.alternative,
             revision=before.revision,
-            settings=project_settings(folder),
+            song_start=settings.song.start,
+            song_delay=settings.song.delay,
+            length=settings.length,
         )
         started.save(folder.artifacts / STARTED)
         try:
@@ -450,7 +459,8 @@ def _go_back(folder: Folder, started: Started) -> None:
         started.revision,
     )
     if was_built or is_same_edit(now, started):
-        started.settings.save(folder.artifacts / "project.json")
+        song = {"start": started.song_start, "delay": started.song_delay}
+        change_settings(folder, {"song": song, "length": started.length})
     if was_built:
         move_head(folder, load_revision(folder, started))
         for path in _drafts_of(folder, now):
@@ -545,7 +555,9 @@ def _swapped(reel: _Reel, printed: Facts, wanted: Swap) -> Facts:
         lead, footage = 0, old.length
     return kept | {
         "clip": wanted.clip,
-        "in": _start(file, reel.ready[file.id], wanted.at, lead, footage),
+        "in": _nearest_possible_start(
+            file, reel.ready[file.id], wanted.at, lead, footage
+        ),
         "why": BY_HAND_REASON,
         "by_hand": True,
     }
@@ -559,10 +571,10 @@ def _without_places(crops: Facts) -> Facts:
     return {shape: crop for shape, crop in kept.items() if crop}
 
 
-def _start(
+def _nearest_possible_start(
     file: File, length: Seconds, wanted: Seconds, lead: Seconds, footage: Seconds
 ) -> Seconds:
-    earliest, latest = _starts(file, length, lead, footage)
+    earliest, latest = _earliest_and_latest_start(file, length, lead, footage)
     if latest < earliest - ROUNDED_TIME_SECONDS:
         raise UserError(
             f"{Path(file.path).name} is too short for this shot, which needs "

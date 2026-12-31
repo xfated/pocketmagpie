@@ -19,6 +19,7 @@ from pocketmagpie.by_hand import changeable
 from pocketmagpie.cli import app
 from pocketmagpie.comments import add_comment, comments, describe, finish_comment
 from pocketmagpie.picks import pick_gaps
+from pocketmagpie.project import change_settings, project_settings
 from pocketmagpie.render import Rendered, rendered
 from pocketmagpie.state import UserError, activities, fingerprint, locked
 from pocketmagpie.tools import run_tool
@@ -517,22 +518,51 @@ def test_a_draft_by_hand_is_as_long_and_is_cut_on_the_same_frames(three_shots):
     assert changeable(three_shots).revision == made["revision"]
 
 
-def test_a_drawing_that_was_cut_off_after_the_draft_was_done_keeps_it(
-    noted, monkeypatch
-):
+def killed(*_, **__):
+    raise SystemExit(9)
+
+
+@pytest.fixture
+def cut_off(noted, monkeypatch):
+    change_settings(noted, {"length": 5, "song": {"start": 0.1, "delay": 0.2}})
     with monkeypatch.context() as patch:
         patch.setattr(by_hand, "render", killed)
         patch.setattr(by_hand, "_go_back", killed)
         CliRunner().invoke(app, ["by-hand", json.dumps([reword("effects/1", "HI")])])
+    return noted
+
+
+def words_shown(folder):
+    return [each.words for each in changeable(folder).words]
+
+
+def test_a_drawing_that_was_cut_off_after_the_draft_was_done_keeps_it(cut_off):
     pmag("render", "--draft")
 
-    assert [each.words for each in changeable(noted).words] == ["HI"]
-    shutil.rmtree(noted.output)
-    assert [each.words for each in changeable(noted).words] == ["HI"]
+    assert words_shown(cut_off) == ["HI"]
+    shutil.rmtree(cut_off.output)
+    assert words_shown(cut_off) == ["HI"]
 
 
-def killed(*_, **__):
-    raise SystemExit(9)
+def test_a_newer_edit_after_a_drawing_that_was_cut_off_stays(cut_off):
+    pmag("edit", "grade", "--warmth", 0.1)
+    before = state(cut_off)
+
+    assert words_shown(cut_off) == ["HI"]
+    assert state(cut_off) == before
+
+
+def test_going_back_after_a_drawing_that_was_cut_off_keeps_what_was_set_since(cut_off):
+    during = project_settings(cut_off)
+    assert (during.length, during.song.start, during.song.delay) == (1.5, 0, 0)
+    change_settings(cut_off, {"exclude_clips": ["c002"]})
+    pmag("song", "--downbeat-offset", 1)
+
+    assert words_shown(cut_off) == ["DAY ONE"]
+
+    after = project_settings(cut_off)
+    assert (after.length, after.song.start, after.song.delay) == (5, 0.1, 0.2)
+    assert (after.exclude_clips, after.song.downbeat_offset) == (["c002"], 1)
 
 
 @pytest.mark.parametrize(
@@ -541,7 +571,8 @@ def killed(*_, **__):
         (UserError("No room"), None),
         (SystemExit(9), ["by-hand"]),
         (SystemExit(9), ["build", "--outline"]),
-        (SystemExit(9), ["draft"]),
+        (SystemExit(9), ["by-hand", json.dumps([reword("effects/9", "HI")])]),
+        (SystemExit(9), ["draft", "--changes", "nonsense"]),
     ],
 )
 def test_a_drawing_that_does_not_finish_leaves_the_edit_the_ticks_and_the_notes(
@@ -573,8 +604,7 @@ def test_a_drawing_that_does_not_finish_leaves_the_edit_the_ticks_and_the_notes(
             other.start()
             other.join()
         assert state(noted) != before
-        monkeypatch.setenv("PMAG_ACTOR", "claude")
-        pmag(*read_after)
+        CliRunner().invoke(app, read_after)
     assert state(noted) == before
 
 

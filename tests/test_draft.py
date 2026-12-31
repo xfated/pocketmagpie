@@ -283,11 +283,24 @@ def test_claude_is_refused_until_it_has_read_what_the_user_changed(
     be("first")
     pmag("edit", "grade", "--warmth", 0.1)
 
+    grain = [{"effect": "grain", "from": 0, "to": 1}]
+    for change in (
+        ("edit", "grade", "--warmth", 0.2),
+        ("build", "--changes", json.dumps([{"set": "effects", "to": grain}])),
+    ):
+        be("")
+        pmag(*change)
+        be("first")
+        refused("edit", "undo")
+        CliRunner().invoke(app, ["build"])
+
     be("")
     CliRunner().invoke(app, ["build"])
     pmag("edit", "restore", "3")
     be("first")
     refused("edit", "move", "2", "--to", "1")
+    be("second")
+    pmag("build", "--outline")
     be("after-clear")
     refused("edit", "move", "2", "--to", "1")
     pmag("build", "--outline")
