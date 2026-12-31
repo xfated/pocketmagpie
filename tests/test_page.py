@@ -44,7 +44,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import owner_notes, set_note
-from pocketmagpie.picks import pick_rows, tick
+from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import render
@@ -305,6 +305,90 @@ def test_a_group_folds_keeps_its_count_and_stays_folded_and_ticks_as_one(
     expect(button(page, "Open sea")).to_be_visible()
     expect(group).to_contain_text("0 of 2 in the video")
     expect(checkbox(page, WAVES)).to_be_hidden()
+
+
+def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
+    page, address, trip
+):
+    visit(page, address, "scenes")
+    [second] = [file for file, row in pick_rows(trip).items() if row.clip == "c002"]
+    filtered = button(page, "Don’t use")
+    looks = page.get_by_role("button", name=re.compile("^Look at"))
+    group = page.locator("#scenes section").filter(
+        has=page.get_by_role("heading", name="sea")
+    )
+    unwanted = checkbox(page, f"{WAVES}, don’t use")
+    in_the_video = checkbox(sheet(page), "In the video")
+    expect(filtered).to_be_hidden()
+    expect(page.locator("#scenes")).to_contain_text("Don’t want one? Open it.")
+
+    button(page, "Look at Waves, a good moment").click()
+    chip = button(sheet(page), "Don’t use this scene")
+    saving = Held(page, "**/api/picks/dont-use", answered=False)
+    saving.holding = True
+    chip.click()
+    expect(chip).to_have_attribute("aria-pressed", "true")
+    expect(sheet(page)).to_contain_text("Claude won’t use it in this video.")
+    in_the_video.check()
+    expect(chip).to_have_attribute("aria-pressed", "false")
+    wait_for_in(page, lambda: saving.routes)
+    saving.holding = False
+    with page.expect_response("**/api/picks"):
+        saving.release()
+    assert ticked(trip, "c002") and not pick_rows(trip)[second].dont_use
+    chip.click()
+    wait_for_in(page, lambda: pick_rows(trip)[second].dont_use)
+    page.keyboard.press("Escape")
+
+    tile = group.get_by_role("listitem").filter(
+        has=button(page, "Look at Waves, a good moment, don’t use")
+    )
+    expect(unwanted).not_to_be_checked()
+    expect(tile.locator("label")).to_have_text("", use_inner_text=True)
+    expect(tile.get_by_title("Good moment")).to_be_hidden()
+    tile.get_by_text("Don’t use", exact=True).click()
+    expect(in_the_video).not_to_be_checked()
+    page.keyboard.press("Escape")
+    expect(group).to_contain_text("1 of 1 in the video")
+    every = checkbox(page, "All of sea in the video")
+    expect(every).to_be_checked()
+    every.click()
+    expect(group).to_contain_text("0 of 1 in the video")
+    every.click()
+    expect(group).to_contain_text("1 of 1 in the video")
+    expect(tile).to_be_visible()
+
+    for width in (320, 360, 390):
+        page.set_viewport_size({"width": width, "height": 740})
+        for name in ("All", "In video", "Good moments", "Don’t use"):
+            assert button(page, name).bounding_box()["width"] >= 44, (width, name)
+
+    button(page, "In video").click()
+    button(page, "Look at A quiet start, a good moment").click()
+    chip.click()
+    page.keyboard.press("Escape")
+    expect(button(page, "All")).to_be_focused()
+
+    filtered.click()
+    expect(looks).to_have_count(2)
+    expect(page.locator("#scenes")).to_contain_text("Claude won’t use these.")
+    expect(every).to_be_hidden()
+    expect(group).not_to_contain_text("in the video", use_inner_text=True)
+    unwanted.press("Space")
+    expect(
+        button(page, "Look at A quiet start, a good moment, don’t use")
+    ).to_be_focused()
+    wait_for_in(page, lambda: ticked(trip, "c002"))
+    mark_dont_use(trip, ["c002"], True)
+    expect(looks).to_have_count(2)
+    checkbox(page, "A quiet start is in the video, don’t use").press("Space")
+    expect(button(page, "Look at Waves, a good moment, don’t use")).to_be_focused()
+    filtered.focus()
+    tick(trip, ["c002"], True)
+    expect(filtered).to_be_hidden()
+    expect(button(page, "All")).to_be_focused()
+    expect(looks).to_have_count(3)
+    expect(checkbox(page, WAVES)).to_be_checked()
 
 
 def test_two_chosen_tags_show_only_scenes_with_both(page, address, trip):
@@ -1269,15 +1353,19 @@ def test_a_photo_stays_a_picture(page, address, trip):
         expect(scene.locator("video")).to_have_count(0)
         expect(scene.locator("[role=slider]")).to_have_count(0)
 
+    def place_below():
+        scrolled = sheet(page).evaluate("dialog => dialog.scrollTop")
+        return below.bounding_box()["y"] + scrolled
+
     expect(getting_ready).to_be_visible()
     is_no_video()
-    before = below.bounding_box()["y"]
+    before = place_below()
     clips["working"] = False
     expect(not_ready).to_be_visible()
-    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert place_below() == pytest.approx(before, abs=1)
     button(scene, "Get it ready").click()
     expect(could_not).to_be_focused()
-    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert place_below() == pytest.approx(before, abs=1)
 
     bring_back()
     expect(picture).to_have_attribute("src", re.compile("^/still/"))
@@ -1285,7 +1373,7 @@ def test_a_photo_stays_a_picture(page, address, trip):
     expect(could_not).to_be_hidden()
     expect(picture).to_have_accessible_name("A quiet start")
     expect(picture).to_be_focused()
-    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert place_below() == pytest.approx(before, abs=1)
     is_no_video()
 
     button(scene, "Close").click()

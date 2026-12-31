@@ -132,6 +132,7 @@ from pocketmagpie.notes import (
 from pocketmagpie.object_keys import Anchor, Tracking, object_keys, parse_offset
 from pocketmagpie.picks import (
     clear,
+    mark_dont_use,
     mark_good,
     pick_rows,
     see_changes,
@@ -480,6 +481,8 @@ _KNOWN_IN = {
         "not-good",
         "undo",
         "seen",
+        "dont-use",
+        "--take-back",
         "--part",
         "--also",
         "--why",
@@ -2128,9 +2131,10 @@ def build(
     not be one inside the other. Give the whole edit or --changes, not both.
 
     The answer's `picks` compares the edit with the ticks of pmag picks: `missing`
-    lists ticked clips that it doesn't use and `taken_out` unticked clips that it uses.
-    An entry can name a part, such as "c014 31-36 s": a ticked part that no shot shows,
-    or a shot outside the ticked parts.
+    lists ticked clips that it doesn't use, `dont_use` shots of what the owner doesn't
+    want in the video, `taken_out` shots that they unticked while a draft showed them,
+    and `unticked` other shots outside what a saved tick covers. An entry can name a part, such as
+    "c014 31-36 s": a ticked part that no shot shows, or such a shot.
 
     Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix.
     song_start is the song time that is heard first, and song_delay is the seconds of
@@ -4385,7 +4389,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    picks compares the draft with the ticks of pmag picks, as pmag build does: missing and taken_out can name a part of a clip.
+    picks compares the draft with the ticks of pmag picks, as pmag build does: missing, dont_use, taken_out and unticked can name a part of a clip.
 
     reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
@@ -8760,8 +8764,8 @@ def list_picks(page: Page = 1, as_json: Json = False) -> None:
     when it is good. A clip is good without a saved choice when it has a saved moment.
     `by` says who saved the tick ("you" is the owner), `changed` ("added" or
     "taken_out") marks Claude's changes that the owner hasn't looked at, `parts` are the
-    seconds of the clip to use, and `why` is Claude's reason. With --json, empty
-    fields are left out.
+    seconds of the clip to use, `dont_use` the seconds the owner never wants in the
+    video, and `why` is Claude's reason. With --json, empty fields are left out.
     """
     rows = pick_rows(announced_folder()).values()
     if as_json:
@@ -8775,6 +8779,8 @@ def list_picks(page: Page = 1, as_json: Json = False) -> None:
         parts += [row.changed.replace("_", " ")] if row.changed else []
         used = ", ".join(f"{start:g}-{end:g}" for start, end in row.parts)
         parts += [f"{used} s"] if used else []
+        unwanted = ", ".join(f"{start:g}-{end:g}" for start, end in row.dont_use)
+        parts += [f"don't use {unwanted} s"] if unwanted else []
         parts += [row.why] if row.why else []
         say("  ".join(parts))
     if not rows:
@@ -8786,8 +8792,8 @@ AskedForTick = Annotated[
     bool,
     typer.Option(
         "--asked",
-        help="Only when the owner asked for it in words: change a tick or a part "
-        "they saved.",
+        help="Only when the owner asked for it in words: change a tick, a part or a "
+        "don't use that they saved.",
     ),
 ]
 
@@ -8810,7 +8816,8 @@ def _say_picked(as_json: bool, key: str, names: list[str]) -> None:
     if as_json:
         _print_json({key: names})
     else:
-        say(f"{key.replace('_', ' ').capitalize()}: {', '.join(names) or 'none'}.")
+        words = {"dont_use": "Don't use"}.get(key, key.replace("_", " ").capitalize())
+        say(f"{words}: {', '.join(names) or 'none'}.")
 
 
 @picks_group.command("tick")
@@ -8847,7 +8854,10 @@ def untick_clips(
     asked: AskedForTick = False,
     as_json: Json = False,
 ) -> None:
-    """Take clips out of the video, or with --part only those parts of one clip."""
+    """Take clips out of the next draft, or with --part only those parts of one clip.
+
+    It says nothing against them. See pmag picks dont-use.
+    """
     parts = _read_parts(part)
     done = tick(announced_folder(), names, False, parts=parts, asked=asked)
     _say_picked(as_json, "unticked", done)
@@ -8860,6 +8870,28 @@ def clear_picks(
     """Take saved ticks back, as if nobody had said anything about the clips."""
     done = clear(announced_folder(), names, asked=asked)
     _say_picked(as_json, "cleared", done)
+
+
+@picks_group.command("dont-use")
+def dont_use_clips(
+    names: PickedClips,
+    part: PickedParts = None,
+    take_back: Annotated[
+        bool, typer.Option("--take-back", help="Let them be used again.")
+    ] = False,
+    asked: AskedForTick = False,
+    as_json: Json = False,
+) -> None:
+    """Never use these clips in this video, or with --part only those parts.
+
+    Unticking says nothing against a clip; this does. --take-back lets them be used
+    again.
+    """
+    parts = _read_parts(part)
+    done = mark_dont_use(
+        announced_folder(), names, not take_back, parts=parts, asked=asked
+    )
+    _say_picked(as_json, "taken_back" if take_back else "dont_use", done)
 
 
 @picks_group.command("good")
@@ -8987,8 +9019,9 @@ def highlights_(
     clips: Annotated[
         list[str] | None,
         typer.Argument(
-            help="Such as c003 c014. Left out: all but the unticked, the best of them "
-            "when too many."
+            help="Such as c003 c014. Left out: all but those whose every scene the "
+            "owner doesn't want or took out of the draft, the best of them when too "
+            "many."
         ),
     ] = None,
     page: Page = 1,

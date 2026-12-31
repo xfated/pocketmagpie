@@ -236,7 +236,8 @@ the folder, and **Look for new clips** then finds what you put there.
 Every scene of your trip, grouped by what is in it. A tick means that it is in the video, and a ★
 marks a good moment, used or not. Claude ticks first, then you change what you like: one scene or
 a whole group. Claude never undoes your ticks unless you ask, and when it changes some, the page
-says how many and offers **Undo**.
+says how many and offers **Undo**. Unticking a scene that the draft shows takes it out of the next
+draft. To keep a scene out of the video for good, press it and then **Don't use this scene**.
 
 Fold a group down to its title when you don't need it. The magnifier searches, and groups the
 scenes by day. Press a scene to play it, choose the part to use, change its tags, or correct what
