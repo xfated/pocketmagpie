@@ -396,7 +396,7 @@ def make_by_hand(folder: Folder, head: Head | None, changes: list[Change]) -> Re
     refuse_claude("Only the user changes things by hand. Fix: pmag build --changes")
     health.wait_for_room("rendering", folder_settings(folder).health)
     with edit_and_video_held(render_step(folder, final=False)):
-        _undo_interrupted(folder)
+        undo_interrupted(folder)
         before = load_revision(folder)
         if head and not is_same_edit(head, before):
             raise UserError(
@@ -424,21 +424,22 @@ def make_by_hand(folder: Folder, head: Head | None, changes: list[Change]) -> Re
 
 
 def undo_interrupted(folder: Folder) -> None:
-    if (folder.artifacts / STARTED).exists():
-        with suppress(Busy), locked(assemble_step(folder).lock, patience=0):
-            _undo_interrupted(folder)
-
-
-def _undo_interrupted(folder: Folder) -> None:
     path = folder.artifacts / STARTED
     if not path.exists():
         return
-    now = load_revision(folder)
-    shapes = now.settings.formats or presets(folder).defaults.formats
-    if set(shapes) <= {video.format for video in _drafts_of(folder, now).values()}:
-        path.unlink()
-    else:
-        _go_back(folder, Started.load(path))
+    with suppress(Busy), locked(assemble_step(folder).lock, patience=0):
+        if path.exists():
+            started, now = Started.load(path), load_revision(folder)
+            if not is_same_edit(now, started) and _is_drawn(folder, now):
+                path.unlink()
+            else:
+                _go_back(folder, started)
+
+
+def _is_drawn(folder: Folder, cut: Revision) -> bool:
+    shapes = cut.settings.formats or presets(folder).defaults.formats
+    drawn = {video.format for video in _drafts_of(folder, cut).values()}
+    return drawn.issuperset(shapes)
 
 
 def _go_back(folder: Folder, started: Started) -> None:
