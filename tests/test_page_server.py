@@ -19,11 +19,17 @@ from pocketmagpie import cards, reference, server
 from pocketmagpie import scenes as scenes_of_clips
 from pocketmagpie.assemble import BY_HAND_REASON, Clip, Head, Revision
 from pocketmagpie.comments import add_comment, comments, finish_comment
-from pocketmagpie.machines import Job, NeedsApproval, approvals, check_approval
+from pocketmagpie.machines import (
+    Job,
+    NeedsApproval,
+    approvals,
+    check_approval,
+    job,
+)
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import brief, set_brief, set_note
 from pocketmagpie.project import ProjectSettings
-from pocketmagpie.render import Made
+from pocketmagpie.render import Made, render_step
 from pocketmagpie.state import Follow, activities, fingerprint, open_folder
 
 __all__ = ["address", "claude"]
@@ -544,6 +550,15 @@ def a_draft(folder, revision, why):
     made.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(SYNTHETIC / "landscape.mp4", made)
     return name, cut
+
+
+def test_an_edit_counts_as_drawn_only_once_all_its_shapes_are(address, folder):
+    a_draft(folder, 1, "First")
+    with job(folder, render_step(folder, final=False)):
+        half_way = got(address, "/api/scenes")["edit"]["drawn"]
+    done = got(address, "/api/scenes")["edit"]["drawn"]
+
+    assert (half_way, done) == (False, True)
 
 
 def test_going_back_makes_the_older_draft_current(address, folder, monkeypatch):

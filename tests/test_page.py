@@ -1732,8 +1732,9 @@ def test_words_change_by_hand_first_and_claude_does_the_notes_after(
     expect(waits_by_hand(page)).to_contain_text(["No words"])
     asked.clear()
     expect(bar).to_contain_text("1 changed by you, 1 note")
-    save_a_cut_with_words(trip, 4, "DAY THREE")
-    shutil.copy(trip.output / DRAFT.format(2), trip.output / DRAFT.format(4))
+    after = load_revision(trip).revision + 1
+    save_a_cut_with_words(trip, after, "DAY THREE")
+    shutil.copy(trip.output / DRAFT.format(2), trip.output / DRAFT.format(after))
     expect(waits_by_hand(page)).to_have_count(0)
 
 
@@ -1805,7 +1806,7 @@ OPEN_THE_SWAP_WINDOW = """async (now) => {
     ];
     const shot = { part: 'clips/1', clip: 'own', in: 0.33, start: 0, seconds: 1,
         footage_seconds: 0.5, earliest: 0.1, latest: 2.4 };
-    window.used = [];
+    window.used ??= [];
     openSwap({ shot, now, clips, shots: [shot, { ...shot, clip: 'used', in: 1 }],
         frame: { ratio: 16 / 9, fillsWithThisClip: true, fillsWithOthers: true },
         onUse: (moment) => window.used.push(moment) });
@@ -4192,7 +4193,7 @@ def test_a_switch_leaves_the_old_draft_and_says_where_claude_carries_on(
     workflows_button(page, "Grand").click()
     with page.expect_navigation():
         sheet(page).get_by_role("button", name=re.compile("First workflow")).click()
-    expect(page.get_by_role("status")).to_have_text("Claude carries on in Grand.")
+    expect(page.locator("#message")).to_have_text("Claude carries on in Grand.")
     assert page.url.endswith("#watch")
 
 
