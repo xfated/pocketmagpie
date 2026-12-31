@@ -67,17 +67,20 @@ judge-draft, with these differences:
 Start a `movie-reviewer` when judge-draft would start a `reviewer`. Give it only this:
 
 - the user's own words;
-- the story they agreed to, and the goal, which is the second line of the plan;
+- the story they agreed to, and the goal: the brief's `goal` when there is one, and tell it that it comes from what they said after a
+  draft, else the second line of the plan;
 - the time and the name of each main move, as the user's comments or taste notes changed it, without what it means or why it is there;
 - the name of the example, if the brief has one, with its `follow`, and the workflow's id when you work with `--workflow`.
 
 Then:
 
-- When it says "not yet", go back to the form, the look or the material that it names, and build that again before any small repair. The second look
-  then judges the whole film again. If it still says "not yet", build once more what it names, and tell the user plainly what the film still lacks.
+- When it says "not yet", go back to the form, the look or the material that it names, and build that again before any small repair.
 - Repair what it lists, worst first, and look yourself first at what it marks "check". A main move is repaired or built another way, never removed or
   swapped for a plain cut. What is under "Protect" stays as it is.
 - Its one point about the idea is yours to decide. Follow it when the film gets stronger with the clips you have. Don't start the
   video over for it. If you leave it, tell the user in one line.
-- After the repairs, start one more `movie-reviewer`, tell it that it is the second look, and give it the first answer too. Fix what is still broken,
-  then show the draft. Two looks are enough.
+- When the brief has a `goal`, the reviewer's `Goal` line decides, not the `Verdict`, and judge-draft's `goal.md` says
+  how to go on. Without one, after the repairs, start one more `movie-reviewer`, tell it that it is the second look, and
+  give it the first answer too. After a "not yet" it judges the whole film again, and if it still says "not yet", build
+  once more what it names, and tell the user plainly what the film still lacks. Fix what is still broken, then show the
+  draft. Two looks are enough.

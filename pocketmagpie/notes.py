@@ -31,6 +31,7 @@ PAGE_ACTOR = "you-ui"
 PERMISSIONS_NOT_CHOICES = {"one_pass", "paths"}
 MATERIAL = {"song", "inspo"}
 STORY_LENGTH = 2000
+GOAL_LENGTH = 1000
 BRIEF_PEOPLE = 20
 BRIEF_NAME_LENGTH = 80
 
@@ -249,7 +250,7 @@ def _checked_brief_value(field: str, value: BriefValue) -> Any:
         if len(value) > BRIEF_PEOPLE:
             raise UserError(f"A brief has at most {BRIEF_PEOPLE} people.")
         return _names(value)
-    longest = {"story": STORY_LENGTH, "mood": MOOD_LENGTH}.get(
+    longest = {"story": STORY_LENGTH, "goal": GOAL_LENGTH, "mood": MOOD_LENGTH}.get(
         field, BRIEF_FIELD_LENGTH
     )
     noun = f"The {field.replace('_', ' ')}"

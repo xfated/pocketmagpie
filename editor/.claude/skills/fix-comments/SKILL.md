@@ -7,6 +7,8 @@ description: Turn the user's comments on a draft into changes, and say what chan
 
 A comment about which shots are in is their own ask to change ticks (pmag-driver, **Ticks**).
 
+Before you change anything, read judge-draft's `goal.md`.
+
 ## Find the cause first
 
 A note says where something felt wrong. The thing it names is the nearest thing the user could

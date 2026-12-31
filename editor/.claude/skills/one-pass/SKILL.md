@@ -33,7 +33,7 @@ The story of a `movie` comes later and is a stop of its own.
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
   Read the saved brief first (`pmag brief --json`): for a new video that they ask for in the chat,
   empty each old field that their message doesn't support, with `""` and `--asked`
-  (`--paths 0 --director story_first --story ""`).
+  (`--paths 0 --director story_first --story "" --goal ""`).
 - Send one message with the brief and each thing you assumed, and go on in the same turn. When the director is `ad`, it also has the
   line about big words, on the same condition (brief, section 4).
 - Ask first, and once, only when there is no song and no wish for one, or when two things they
