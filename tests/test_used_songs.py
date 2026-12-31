@@ -80,6 +80,10 @@ def length(path):
     return float(probed(path, "format=duration")["duration"])
 
 
+def record_of(row):
+    return json.loads(sound_of(row).with_suffix(".json").read_text())
+
+
 def stretch_of(tmp_path, source, start, end):
     made = tmp_path / f"expected-{start}-{end}.flac"
     ffmpeg("-i", source, "-af", f"atrim={start}:{end}", "-c:a", "flac", made)
@@ -169,6 +173,9 @@ def test_a_deleted_song_stays_away_from_its_idea_only(tmp_path, monkeypatch):
     pmag("song", "--kept", "clicks")
     save(second, 3)
     assert only()["id"] == deleted["id"]
+    save(first, 3)
+    assert only()["from"]["project"] == "Second"
+    assert len(record_of(only())["ideas"]) == 1
     assert [file_hash(path) for path in kept] == before
 
 
@@ -207,11 +214,38 @@ def test_a_picked_part_brings_its_facts_and_its_new_idea_joins_it(tmp_path):
     assert (copy["licence"], copy["cleared"]) == ("own", False)
     save(second, 2)
     assert sounds() == [f"{row['id']}.flac"]
+    assert len(record_of(row)["ideas"]) == 2
     pmag("songs", "set", "morning_walk", "--cleared")
     assert only()["cleared"] is True
     shutil.rmtree(first.root)
     shutil.rmtree(second.root)
     assert not only()["in_project"]
+
+
+def test_the_words_of_the_part_stay_when_the_kept_song_is_removed(tmp_path):
+    folder = trip(tmp_path)
+    record = songs.folder / "clicks.json"
+    lines = [
+        {
+            "start": at,
+            "end": at + 1,
+            "text": text,
+            "words": [{"text": text, "start": at}],
+        }
+        for at, text in ((0.5, "before"), (3.0, "inside"), (9.0, "after"))
+    ]
+    heard = {"transcriber": "t", "model": "m", "language": "en", "lines": lines}
+    record.write_text(json.dumps(json.loads(record.read_text()) | {"lyrics": heard}))
+    pmag("songs", "describe", "clicks", "--tag", "calm")
+
+    save(folder, 4, start=2)
+
+    assert only()["words"] == "inside"
+    [line] = record_of(only())["lyrics"]["lines"]
+    assert (line["start"], line["words"][0]["start"]) == (1, 1)
+    pmag("songs", "remove", "clicks")
+    save(folder, 4, start=2)
+    assert (only()["words"], only()["tags"]) == ("inside", ["calm"])
 
 
 def test_a_persons_name_wins_and_follows_the_next_cut(tmp_path):
@@ -276,7 +310,9 @@ def test_what_a_crash_left_is_not_listed_and_is_mended(tmp_path):
     orphan = own / "0123456789abcdef.flac"
     shutil.copyfile(CLICKS, orphan)
     sound_of({"id": five.stem}).unlink()
+    sound_of({"id": five.stem}).symlink_to(CLICKS)
     assert [row["id"] for row in listed()] == [three.stem]
+    sound_of({"id": five.stem}).unlink()
 
     save(second, 5)
 

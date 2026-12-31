@@ -257,14 +257,15 @@ class Saving(NamedTuple):
     flac: Path | None
 
 
+def _is_its_whole_song(part: UsedSong) -> bool:
+    return part.song_hash == part.sound_hash
+
+
 def _add_to_the_part_that_is_the_song(
     saving: Saving, records: dict[str, UsedSong], listed: dict[str, UsedSong]
 ) -> tuple[bool, str | None]:
     for used_id, record in records.items():
-        # A part that was the whole of its song gives way to a shorter cut of it.
-        if record.sound_hash != saving.song.song_hash:
-            continue
-        if record.song_hash == record.sound_hash:
+        if record.sound_hash != saving.song.song_hash or _is_its_whole_song(record):
             continue
         if used_id in listed:
             record.ideas[saving.idea] = saving.used_in

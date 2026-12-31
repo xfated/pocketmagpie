@@ -377,7 +377,6 @@ def add_question_of(folder, question, pictures=()):
 
 
 def save_a_used_song(folder):
-    """Needs find_beats replaced."""
     pmag("open", folder.root)
     pmag("song", CLICKS)
     clip = Clip(slot=1, shot="s1", file="f1", **{"in": 0}, out=3, why="")
