@@ -1514,7 +1514,7 @@ def test_another_trip_opens_from_home(page, address, trip, tmp_path):
     (tmp_path / "Other").mkdir()
     open_folder(tmp_path / "Other")
     open_folder(trip.root)
-    visit(page, address, "scenes")
+    visit(page, address)
     button(page, "Your trips").click()
     sheet(page).get_by_text("Open another trip").click()
     button(sheet(page), "Other").click()
