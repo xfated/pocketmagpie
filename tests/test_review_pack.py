@@ -245,7 +245,7 @@ def test_a_long_pack_comes_in_pages_that_have_the_whole_edit(capsys):
         unused_moments=[],
         insets=[],
         mix={},
-        picks=PickGaps(missing=[], taken_out=[]),
+        picks=PickGaps(missing=[], dont_use=[], taken_out=[], unticked=[]),
         effects=[{"effect": "text", "settings": {"words": "Hello there"}}],
         sounds=[],
         open_comments=[],
