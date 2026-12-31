@@ -166,18 +166,6 @@ def test_claude_can_not_download_when_the_kept_kit_goes_away(downloads, monkeypa
     assert len(downloads) == 1
 
 
-def test_a_pair_is_found_by_todays_name_an_earlier_one_or_other_letters():
-    asked = ["Tide", "slide OVER", "Blend"]
-    found = pmag("sounds", "pair", *asked)["sounds"]
-    assert list(found) == ["Rising liquid", "Slide over", "Blend"]
-    assert found["Rising liquid"] and found["Slide over"]
-    assert found["Blend"] == {}
-    said = CliRunner().invoke(app, ["sounds", "pair", *asked]).stdout
-    [(name, why), *_] = found["Slide over"].items()
-    assert f"    sound {name}: {why}" in said
-    assert "Blend: no natural sound" in said
-
-
 def test_an_unknown_effect_has_no_pair_and_says_so():
     said = fails("sounds", "pair", "Wobble")
     assert "There is no effect called Wobble. Fix: use a name" in said

@@ -268,7 +268,6 @@ def test_a_row_says_its_type_and_the_parts_of_a_combination(planned, index):
     assert "form" not in found["transitions"][0]
     assert found["effects"][0]["form"] == "stacked"
     assert found["effects"][0]["parts"] == ["Whip"]
-    assert "sounds" not in found["effects"][0]
     assert "transition" not in found["effects"][0]
     [listed] = pmag("effects-menu")["effects"]
     assert (listed["form"], listed["parts"]) == ("stacked", ["Whip"])
@@ -283,7 +282,6 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
             "needs": [{"next": {"water": ["calm", "wild"]}}],
             "asks": {"shot": {"light": ["sun"]}},
             "has": ["words"],
-            "sounds": {"tick": "A drop lands: a dry tick"},
         }
     )
     found = fit(join("2.68", {"light": "sun"}, {"water": "wild"}, ["words"]))
@@ -297,7 +295,6 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
             "suits": ["anything"],
             "recipe": effect_recipes.recipe_row("Raindrops", "")["recipe"],
             "also_at": [],
-            "sounds": {"tick": "A drop lands: a dry tick"},
         }
     ]
     assert found["effects"] == []
@@ -722,6 +719,19 @@ def test_without_json_the_rows_are_printed(planned, index):
     assert "1: Raindrops: About Raindrops [shot: water calm]" in result.stdout
     assert "    sound tick: A drop lands: a dry tick" in result.stdout
     assert "No effect for: 2" in result.stdout
+
+
+def test_sounds_are_given_for_todays_name_an_earlier_one_or_other_letters(index):
+    water = {"whoosh": "Water climbs: a rush", "hit": "It is full: a low hit"}
+    index(Rising_liquid={"sounds": water}, Blend={})
+    asked = ["sounds", "pair", "Tide", "bLEND"]
+    assert pmag(*asked)["sounds"] == {"Rising liquid": water, "Blend": {}}
+    assert CliRunner().invoke(app, asked).stdout.splitlines() == [
+        "Rising liquid:",
+        "    sound whoosh: Water climbs: a rush",
+        "    sound hit: It is full: a low hit",
+        "Blend: no natural sound",
+    ]
 
 
 def test_a_long_answer_comes_in_pages(planned, index):

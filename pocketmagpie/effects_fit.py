@@ -461,9 +461,10 @@ def index() -> dict[str, Entry]:
 
 def sounds_for(names: Sequence[str]) -> dict[str, dict[str, str]]:
     entries = index()
-    by_key = {effect_choices.name_key(name): name for name in entries}
-    for earlier, meant in effect_recipes.earlier_names().items():
-        by_key.setdefault(effect_choices.name_key(earlier), meant.now)
+    by_key = {
+        effect_choices.name_key(earlier): meant.now
+        for earlier, meant in effect_recipes.earlier_names().items()
+    } | {effect_choices.name_key(name): name for name in entries}
 
     def todays(name: str) -> str:
         found = by_key.get(effect_choices.name_key(name))
