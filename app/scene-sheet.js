@@ -1,4 +1,4 @@
-import { $, change, button, clock, el, facts, prefersStillness, span } from "./common.js";
+import { $, change, button, clock, el, facts, icon, prefersStillness, span } from "./common.js";
 import { prepare } from "./notices.js";
 import { player } from "./player.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
@@ -8,6 +8,7 @@ import { partPicker, usedSpan } from "./trim.js";
 
 let sceneOf = null;
 let choose = null;
+let markDontUse = null;
 let clipsComing = null;
 let clipCounts = null;
 let watchForNews = null;
@@ -41,7 +42,7 @@ const isShown = (made) => made === sheetView && openedSheet() === `scene:${made.
 const refresh = () => sheetView && isShown(sheetView) && updateSheet();
 
 function openScene(id, page) {
-  ({ sceneOf, choose, clipsComing, clipCounts, watchForNews } = page);
+  ({ sceneOf, choose, markDontUse, clipsComing, clipCounts, watchForNews } = page);
   const scene = sceneOf(id);
   sheetView = buildSheet(scene);
   openSheet(`scene:${id}`, titleOf(scene), id, () => sheetView.nodes);
@@ -134,14 +135,12 @@ function choosingNodes(made, first) {
   const file = fileOf(first);
   made.clipName = el("p", { className: "soft small" });
   made.ticked = el("input", { type: "checkbox", id: "sheet-in", onchange: () => choose([sceneOf(id)], made.ticked.checked) });
-  made.good = button("chip", "★ Good moment", () => {
+  made.good = button("chip good", "★ Good moment", () => {
     const { clip, start, end, good } = sceneOf(id);
     change("/api/picks/good", { clip, start, end, good: !good });
   });
-  made.dontUse = button("chip", isPhoto(first) ? "Don’t use this photo" : "Don’t use this scene", () => {
-    const { clip, start, end, dont_use } = sceneOf(id);
-    change("/api/picks/dont-use", { clip, start, end, dont_use: !dont_use });
-  });
+  made.dontUse = button("chip", icon("crossed"), () => markDontUse(sceneOf(id), !sceneOf(id).dont_use));
+  made.dontUse.append(isPhoto(first) ? "Don’t use this photo" : "Don’t use this scene");
   made.why = el("p", {});
   made.words = el("textarea", { id: "sheet-words", rows: 2 });
   made.words.oninput = () => {
@@ -175,7 +174,7 @@ function choosingNodes(made, first) {
     made.clipName,
     made.video ?? made.picture,
     isPhoto(first) ? made.unready : el("div", { className: "stack" }, partPicker(made, length, { sceneOf, choose }), made.unready),
-    el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good, made.dontUse),
+    el("div", { className: "row choices" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.dontUse, made.good),
     made.why,
     el(
       "div",

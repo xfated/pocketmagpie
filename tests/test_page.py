@@ -317,21 +317,38 @@ def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
     group = page.locator("#scenes section").filter(
         has=page.get_by_role("heading", name="sea")
     )
+    unwanted = checkbox(page, f"{WAVES}, don’t use")
+    in_the_video = checkbox(sheet(page), "In the video")
     expect(filtered).to_be_hidden()
+    expect(page.locator("#scenes")).to_contain_text("Don’t want one? Open it.")
 
     button(page, "Look at Waves, a good moment").click()
     chip = button(sheet(page), "Don’t use this scene")
+    saving = Held(page, "**/api/picks/dont-use", answered=False)
+    saving.holding = True
     chip.click()
     expect(chip).to_have_attribute("aria-pressed", "true")
     expect(sheet(page)).to_contain_text("Claude won’t use it in this video.")
-    assert pick_rows(trip)[second].dont_use
+    in_the_video.check()
+    expect(chip).to_have_attribute("aria-pressed", "false")
+    wait_for_in(page, lambda: saving.routes)
+    saving.holding = False
+    with page.expect_response("**/api/picks"):
+        saving.release()
+    assert ticked(trip, "c002") and not pick_rows(trip)[second].dont_use
+    chip.click()
+    wait_for_in(page, lambda: pick_rows(trip)[second].dont_use)
     page.keyboard.press("Escape")
 
     tile = group.get_by_role("listitem").filter(
         has=button(page, "Look at Waves, a good moment, don’t use")
     )
-    expect(tile).to_contain_text("Don’t use")
-    expect(checkbox(page, WAVES)).not_to_be_checked()
+    expect(unwanted).not_to_be_checked()
+    expect(tile.locator("label")).to_have_text("", use_inner_text=True)
+    expect(tile.get_by_title("Good moment")).to_be_hidden()
+    tile.get_by_text("Don’t use", exact=True).click()
+    expect(in_the_video).not_to_be_checked()
+    page.keyboard.press("Escape")
     expect(group).to_contain_text("1 of 2 in the video")
     every = checkbox(page, "All of sea in the video")
     expect(every).to_be_checked()
@@ -341,14 +358,30 @@ def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
     expect(group).to_contain_text("1 of 2 in the video")
     expect(tile).to_be_visible()
 
+    for width in (320, 360, 390):
+        page.set_viewport_size({"width": width, "height": 740})
+        for name in ("All", "In video", "★ Good moments", "Don’t use"):
+            assert button(page, name).bounding_box()["width"] >= 44, (width, name)
+
+    button(page, "In video").click()
+    button(page, "Look at A quiet start, a good moment").click()
+    chip.click()
+    page.keyboard.press("Escape")
+    expect(button(page, "All")).to_be_focused()
+
     filtered.click()
-    expect(looks).to_have_count(1)
-    expect(every).to_be_disabled()
-    checkbox(page, WAVES).click()
+    expect(looks).to_have_count(2)
+    expect(page.locator("#scenes")).to_contain_text("Claude won’t use these.")
+    expect(every).to_be_hidden()
+    expect(group).not_to_contain_text("in the video", use_inner_text=True)
+    checkbox(page, "A quiet start is in the video, don’t use").press("Space")
+    expect(button(page, "Look at Waves, a good moment, don’t use")).to_be_focused()
+    filtered.focus()
+    tick(trip, ["c002"], True)
     expect(filtered).to_be_hidden()
+    expect(button(page, "All")).to_be_focused()
     expect(looks).to_have_count(3)
     expect(checkbox(page, WAVES)).to_be_checked()
-    wait_for_in(page, lambda: not pick_rows(trip)[second].dont_use)
 
 
 def test_two_chosen_tags_show_only_scenes_with_both(page, address, trip):
