@@ -310,31 +310,8 @@ def test_a_group_folds_keeps_its_count_and_stays_folded_and_ticks_as_one(
 def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
     page, address, trip
 ):
-    unwanted = set()
-
-    def marked(found):
-        for clip in found["scenes"]:
-            for scene in clip["scenes"]:
-                scene["dont_use"] = clip["id"] in unwanted
-                if scene["dont_use"]:
-                    scene |= {"ticked": False, "parts": [], "changed": None}
-        return found
-
-    def mark(route):
-        asked = route.request.post_data_json
-        (unwanted.add if asked["dont_use"] else unwanted.discard)(asked["clip"])
-        route.fulfill(json={})
-
-    def tick_takes_it_back(route):
-        for scene in route.request.post_data_json["scenes"]:
-            if route.request.post_data_json["ticked"]:
-                unwanted.discard(scene["clip"])
-        route.continue_()
-
-    answer_with(page, "**/api/scenes", marked)
-    page.route("**/api/picks/dont-use", mark)
-    page.route("**/api/picks", tick_takes_it_back)
     visit(page, address, "scenes")
+    [second] = [file for file, row in pick_rows(trip).items() if row.clip == "c002"]
     filtered = button(page, "Don’t use")
     looks = page.get_by_role("button", name=re.compile("^Look at"))
     group = page.locator("#scenes section").filter(
@@ -347,6 +324,7 @@ def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
     chip.click()
     expect(chip).to_have_attribute("aria-pressed", "true")
     expect(sheet(page)).to_contain_text("Claude won’t use it in this video.")
+    assert pick_rows(trip)[second].dont_use
     page.keyboard.press("Escape")
 
     tile = group.get_by_role("listitem").filter(
@@ -370,6 +348,7 @@ def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
     expect(filtered).to_be_hidden()
     expect(looks).to_have_count(3)
     expect(checkbox(page, WAVES)).to_be_checked()
+    wait_for_in(page, lambda: not pick_rows(trip)[second].dont_use)
 
 
 def test_two_chosen_tags_show_only_scenes_with_both(page, address, trip):
@@ -1334,15 +1313,19 @@ def test_a_photo_stays_a_picture(page, address, trip):
         expect(scene.locator("video")).to_have_count(0)
         expect(scene.locator("[role=slider]")).to_have_count(0)
 
+    def place_below():
+        scrolled = sheet(page).evaluate("dialog => dialog.scrollTop")
+        return below.bounding_box()["y"] + scrolled
+
     expect(getting_ready).to_be_visible()
     is_no_video()
-    before = below.bounding_box()["y"]
+    before = place_below()
     clips["working"] = False
     expect(not_ready).to_be_visible()
-    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert place_below() == pytest.approx(before, abs=1)
     button(scene, "Get it ready").click()
     expect(could_not).to_be_focused()
-    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert place_below() == pytest.approx(before, abs=1)
 
     bring_back()
     expect(picture).to_have_attribute("src", re.compile("^/still/"))
@@ -1350,7 +1333,7 @@ def test_a_photo_stays_a_picture(page, address, trip):
     expect(could_not).to_be_hidden()
     expect(picture).to_have_accessible_name("A quiet start")
     expect(picture).to_be_focused()
-    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert place_below() == pytest.approx(before, abs=1)
     is_no_video()
 
     button(scene, "Close").click()
