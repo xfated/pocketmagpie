@@ -361,10 +361,10 @@ def test_the_pack_has_the_insets_and_the_mix(folder, monkeypatch):
         ),
     )
     for clip in ("c001", "c002"):
-        when = ["--start", 1.8, "--end", 2.3, "--tags", "sea"]
+        when = ["--start", 1.6, "--end", 1.9, "--tags", "sea"]
         pmag("moments", "add", clip, *when, "Wave")
     look_at_every_clip(folder)
-    pmag("picks", "dont-use", "c001", "--part", "1.7-2.4")
+    pmag("picks", "dont-use", "c001", "--part", "1.5-2")
     pack = pmag("review-pack")
     [whole] = pack["song_parts"]
     assert (whole["start"], whole["change"], whole["shots"]) == (0, None, 2)
