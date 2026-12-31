@@ -1,6 +1,8 @@
 import json
+import os
 import re
 from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from functools import partial
 from itertools import accumulate, combinations, groupby, pairwise
@@ -45,6 +47,7 @@ from pocketmagpie.songs import known_beats
 from pocketmagpie.sound import Decibels, Placed, VoicesKept
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import (
+    OWNER_ACTORS,
     Folder,
     Seconds,
     SongChangesSettings,
@@ -55,6 +58,7 @@ from pocketmagpie.state import (
     file_hash,
     folder_settings,
     frame_at,
+    locked,
 )
 from pocketmagpie.steady import Steadying
 from pocketmagpie.timing import Playback, Speed
@@ -62,6 +66,7 @@ from pocketmagpie.transitions import Then
 from pocketmagpie.zones import Zones
 
 HISTORY = "history.jsonl"
+CLAUDE_READ_EDIT = "claude-read-edit.json"
 SHORTEST_SECONDS = 0.25
 NEAR_SECONDS = 4
 TOLERANCE = 1.01  # Between frame rates that are meant to be the same.
@@ -206,6 +211,10 @@ class Edit(Head):
     at: AwareDatetime
     actor: str
     command: str
+
+
+class ClaudeReadEdit(State):
+    history_lines_by_session: dict[str, int] = Field(default_factory=dict)
 
 
 class Revision(Head):
@@ -517,7 +526,40 @@ def note_edit(folder: Folder, new: Revision, command: str) -> None:
     edit = Edit.model_validate(
         {**head, "at": now, "actor": actor(), "command": command}
     )
-    edit.append(folder.artifacts / HISTORY)
+    with claude_reads_edit(folder):
+        edit.append(folder.artifacts / HISTORY)
+
+
+def _claude_session() -> str:
+    # Claude Code gives each of its commands this id, and a new one after /clear.
+    return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+
+
+@contextmanager
+def claude_reads_edit(folder: Folder) -> Iterator[None]:
+    lines = len(Edit.load_lines(folder.artifacts / HISTORY))
+    yield
+    if actor() != "claude":
+        return
+    path = folder.artifacts / CLAUDE_READ_EDIT
+    with locked(path.with_suffix(".lock")):
+        read = ClaudeReadEdit.load(path) if path.exists() else ClaudeReadEdit()
+        read.history_lines_by_session[_claude_session()] = lines
+        read.save(path)
+
+
+def refuse_unread_change(folder: Folder) -> None:
+    path = folder.artifacts / CLAUDE_READ_EDIT
+    if actor() != "claude" or not path.exists():
+        return
+    read = ClaudeReadEdit.load(path).history_lines_by_session
+    seen = read.get(_claude_session(), min(read.values(), default=0))
+    unread = Edit.load_lines(folder.artifacts / HISTORY)[seen:]
+    if any(line.actor in OWNER_ACTORS for line in unread):
+        raise UserError(
+            "The user changed the edit since you read it. "
+            "Fix: pmag build --outline, then make your change again"
+        )
 
 
 def move_head(folder: Folder, new: Revision) -> None:
@@ -572,6 +614,8 @@ def _without_left_out(
 def assemble(
     folder: Folder, command: str = "assemble", alternatives: int = 1
 ) -> Revision:
+
+    refuse_unread_change(folder)
 
     def work() -> tuple[Revision, list[Path]]:
         place = folder.artifacts

@@ -25,6 +25,7 @@ from pocketmagpie.assemble import (
     assemble_step,
     last_revision,
     load_revision,
+    refuse_unread_change,
     same_cut,
     uses_left_out,
 )
@@ -130,6 +131,8 @@ def set_settings(
         cut = last_revision(folder)
         new = change_settings(folder, changes, save=False)
         _check_shots(folder, old, new)
+        if save and cut and cut.settings != new:
+            refuse_unread_change(folder)
         new = change_settings(folder, changes, save)
         if not save or not cut or cut.settings == new:
             return new, None

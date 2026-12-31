@@ -50,6 +50,7 @@ from pocketmagpie.assemble import (
     output_fps,
     parts_shown,
     reel_starts,
+    refuse_unread_change,
     revision_numbers,
     revision_path,
     same_cut,
@@ -858,6 +859,7 @@ def _checked(
 def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> Built:
     step = assemble_step(folder)
     with locked(step.lock):
+        refuse_unread_change(folder)
         if song_step(folder).status(needs={}).status != "ready":
             analyse_song(folder, partial(known_beats, folder))
         song = load_song(folder)
@@ -2234,6 +2236,7 @@ def revise(
 ) -> Revision:
     require_agreed_story(folder)
     with locked(assemble_step(folder).lock):
+        refuse_unread_change(folder)
         old = load_revision(folder)
         if not same_cut(old.settings, project_settings(folder)):
             raise UserError(
@@ -2731,6 +2734,7 @@ def _known_letter(letter: str) -> None:
 def fork(folder: Folder, letter: str) -> Revision:
     _known_letter(letter)
     with locked(assemble_step(folder).lock):
+        refuse_unread_change(folder)
         here = load_revision(folder)
         if letter == here.alternative:
             others = " or ".join(x for x in LETTERS if x != letter)
@@ -2761,6 +2765,7 @@ def _go(
     if alternative:
         _known_letter(alternative)
     with locked(assemble_step(folder).lock):
+        refuse_unread_change(folder)
         here = load_revision(folder)
         number = find(here)
         if number is None:

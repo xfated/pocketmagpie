@@ -71,7 +71,12 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision, asked_head, last_revision
+from pocketmagpie.assemble import (
+    Revision,
+    asked_head,
+    claude_reads_edit,
+    last_revision,
+)
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.black_bars import (
     finished_video,
@@ -2382,7 +2387,8 @@ def build(
         )
     folder = announced_folder(announce=edits)
     if outline:
-        lines = edit_parts.outline(folder)
+        with claude_reads_edit(folder):
+            lines = edit_parts.outline(folder)
         if as_json:
             say(_compact({"outline": lines}))
         else:
@@ -2393,7 +2399,8 @@ def build(
         return
     if not edits:
         # Never cut short: building from half a list would lose shots.
-        say(json.dumps(edit.show(folder)))
+        with claude_reads_edit(folder):
+            say(json.dumps(edit.show(folder)))
         return
     built = build_given(folder, edit_, changes, dry_run=dry_run)
     if as_json:
