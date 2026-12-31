@@ -546,3 +546,8 @@ def test_a_tick_is_used_or_not_part_by_part(scenes):
     gaps = pick_gaps(scenes, {"a": [(2, 4), (12, 14)], "c": [(0, 1)]})
     assert gaps.missing == ["c001 31-36 s", "c002"]
     assert gaps.taken_out == ["c001 12-14 s", "c003"]
+
+    pmag("picks", "tick", "c001", "--part", "0-40", "--asked")
+    pmag("picks", "untick", "c001", "--part", "10-20", "--asked")
+    assert "c001 20-40 s" not in pick_gaps(scenes, {"a": [(2, 4)]}).missing
+    assert "c001 20-40 s" in pick_gaps(scenes, {}).missing

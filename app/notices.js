@@ -10,6 +10,7 @@ export const JOBS = {
   final: "Saving your video",
 };
 const SHORT_OF_MEMORY = ["warn", "critical"];
+const RETRY_FINDING_MILLISECONDS = 3 * 60 * 1000;
 const BYTES_PER_GB = 1e9;
 
 let preparedFor = null;
@@ -130,7 +131,10 @@ let findingFailedFor = null;
 async function findScenes(folder) {
   findingScenes = true;
   const { result, error } = await answerOf("/api/scenes/find", inShownPlace({}));
-  if (error) findingFailedFor = folder;
+  if (error) {
+    findingFailedFor = folder;
+    setTimeout(() => (findingFailedFor = null), RETRY_FINDING_MILLISECONDS);
+  }
   else sessionStorage.setItem(scenesTriedKey(folder), result.failed);
   findingScenes = false;
   refreshNow();

@@ -417,7 +417,7 @@ def test_each_scene_of_a_clip_gets_a_tile_of_its_own_once_all_are_found(
     scan(folder)
     proxies.make_proxies(folder)
     measure = scenes._measure
-    may_go = {name: threading.Event() for name in ("a.mp4", "b.mp4", "c.mp4")}
+    may_go = {name: threading.Event() for name in ("a.mp4", "b.mp4", "c.mp4", "d.mp4")}
 
     def measure_and_wait(folder, file, path):
         if file.path == "broken.mp4":
@@ -435,12 +435,14 @@ def test_each_scene_of_a_clip_gets_a_tile_of_its_own_once_all_are_found(
         times=1,
     )
 
+    page.clock.install()
+
     visit(page, address, "scenes")
 
     wait_for_in(page, lambda: asked)
     page.wait_for_timeout(500)
     assert len(asked) == 1
-    page.reload()
+    page.clock.fast_forward("05:00")
     line = page.get_by_text("Finding the scenes in your clips.")
     expect(line).to_contain_text("0 of 3 are done. Tick a clip now to use all of it.")
     colours_in_turn(root / "c.mp4", "blue")
@@ -464,9 +466,18 @@ def test_each_scene_of_a_clip_gets_a_tile_of_its_own_once_all_are_found(
     expect(line).to_have_count(0)
     expect(end).to_have_attribute("aria-valuenow", "10.0")
     expect(scene).not_to_contain_text("0:00 to 0:05")
-    expect(scene).not_to_contain_text("About the whole clip")
+    expect(scene).not_to_contain_text("Your words count")
     assert time_of(player) == pytest.approx(7)
     page.keyboard.press("Escape")
+    expect(button(page, "Look at b.mp4, 0:00 to 0:05")).to_be_focused()
+
+    colours_in_turn(root / "d.mp4", "yellow")
+    scan(folder)
+    proxies.make_proxies(folder)
+    expect(line).to_contain_text("3 of 5 are done.")
+    expect(looks).to_have_count(8)
+    may_go["d.mp4"].set()
+    expect(line).to_have_count(0)
 
     first = checkbox(page, "a.mp4, 0:00 to 0:05 is in the video")
     second = checkbox(page, "a.mp4, 0:05 to 0:10 is in the video")
@@ -490,9 +501,9 @@ def test_each_scene_of_a_clip_gets_a_tile_of_its_own_once_all_are_found(
     assert not rows()[0]["ticked"]
 
     look.click()
-    expect(scene).to_contain_text("0:05 to 0:10")
-    expect(scene).to_contain_text("About the whole clip, all 3 scenes")
-    words = scene.get_by_label("What is this clip?")
+    expect(scene.get_by_role("heading")).to_have_text("0:05 to 0:10")
+    expect(scene).to_contain_text("a.mp4")
+    words = scene.get_by_label("What is this clip? Your words count for all 3 scenes.")
     words.fill("Half a description")
     wait_for_in(page, lambda: time_of(player) > 0)
     assert 5 <= time_of(player) < 10
@@ -529,16 +540,19 @@ def test_each_scene_of_a_clip_gets_a_tile_of_its_own_once_all_are_found(
     expect(scene).to_contain_text("Using 0:05 to 0:06 and 0:08 to 0:09.")
     expect(end).to_have_attribute("aria-valuenow", "9.0")
     page.keyboard.press("Escape")
-    good = button(page, "Look at a.mp4, 0:05 to 0:10, a good moment")
+    using = "using 0:05 to 0:06 and 0:08 to 0:09"
+    good = button(page, f"Look at a.mp4, 0:05 to 0:10, {using}, a good moment")
     expect(good.locator("span")).to_have_text("Using 0:05 to 0:06 and 0:08 to 0:09")
     button(page, "Look at a.mp4, 0:00 to 0:05").click()
     expect(scene.get_by_label("What is this clip?")).to_have_value("Half a description")
     page.keyboard.press("Escape")
     button(page, "Find or sort").click()
-    page.get_by_role("searchbox", name="Find a scene").fill("0:10")
+    search = page.get_by_role("searchbox", name="Find a scene")
+    search.fill("0:10")
+    expect(looks).to_have_count(3)
+    search.fill(using)
     expect(looks).to_have_count(1)
-    expect(looks).to_have_accessible_name("Look at a.mp4, 0:10 to 0:15")
-    assert len(asked) == 3
+    assert len(asked) == 4
 
 
 def videos(page):

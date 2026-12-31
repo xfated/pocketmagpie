@@ -343,19 +343,27 @@ def _named(file: File, part: Part) -> str:
     return f"{file.clip} {part[0]:g}-{part[1]:g} s"
 
 
+def _unused(known: _Clips, file: File, pick: Pick, shots: list[Part]) -> list[Part]:
+    unshown = [part for part in pick.part if not _is_shown(part, shots)]
+    if len(unshown) == len(pick.part):
+        return unshown
+    scenes = known.scenes(file)
+    return [part for part in unshown if len(_scenes_shown(scenes, [part])) < 2]
+
+
 def pick_gaps(folder: Folder, used: dict[str, list[Part]]) -> PickGaps:
-    saved, left_out = _saved(folder).picks, left_out_files(folder)
+    saved, known = _saved(folder).picks, _Clips(folder)
     missing: list[str] = []
     taken_out: list[str] = []
     for file in clips(folder):
         if not (pick := saved.get(file.id)):
             continue
         shots, clip = used.get(file.id, []), str(file.clip)
-        if pick.ticked and file.id not in left_out:
+        if pick.ticked and file.id not in known.left_out:
             if not pick.part and not shots:
                 missing.append(clip)
             missing += [
-                _named(file, part) for part in pick.part if not _is_shown(part, shots)
+                _named(file, part) for part in _unused(known, file, pick, shots)
             ]
         if pick.ticked is False and shots:
             taken_out.append(clip)

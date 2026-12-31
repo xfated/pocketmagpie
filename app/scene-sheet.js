@@ -44,10 +44,12 @@ function openScene(id, page) {
   ({ sceneOf, choose, clipsComing, clipCounts, watchForNews } = page);
   const scene = sceneOf(id);
   sheetView = buildSheet(scene);
-  openSheet(`scene:${id}`, scene.name, id, () => sheetView.nodes);
+  openSheet(`scene:${id}`, titleOf(scene), id, () => sheetView.nodes);
   updateSheet();
   if (!prefersStillness()) sheetView.video?.play().catch(() => {});
 }
+
+const titleOf = (scene) => (scene.several ? span(scene.start, scene.end) : scene.name);
 
 const showsPicture = (scene) => isPhoto(scene) || !scene.proxy;
 
@@ -130,7 +132,7 @@ const lookingNodes = (made, about) => [made.video ?? made.picture, made.unready,
 function choosingNodes(made, first) {
   const { id, length } = first;
   const file = fileOf(first);
-  made.times = el("p", { className: "soft times" });
+  made.clipName = el("p", { className: "soft small" });
   made.ticked = el("input", { type: "checkbox", id: "sheet-in", onchange: () => choose([sceneOf(id)], made.ticked.checked) });
   made.good = button("chip", "★ Good moment", () => {
     const { clip, start, end, good } = sceneOf(id);
@@ -165,14 +167,12 @@ function choosingNodes(made, first) {
   };
   made.saw = el("div", { className: "more" });
   made.label = el("label", { htmlFor: "sheet-words" });
-  made.wholeClipNote = el("p", { className: "soft small" });
   return [
-    made.times,
+    made.clipName,
     made.video ?? made.picture,
     isPhoto(first) ? made.unready : el("div", { className: "stack" }, partPicker(made, length, { sceneOf, choose }), made.unready),
     el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good),
     made.why,
-    made.wholeClipNote,
     el(
       "div",
       { className: "words" },
@@ -188,7 +188,7 @@ function choosingNodes(made, first) {
 function updateSheet() {
   const scene = sceneOf(sheetView.id);
   if (!scene) return closeSheet();
-  $("sheet").querySelector("h2").textContent = scene.name;
+  $("sheet").querySelector("h2").textContent = titleOf(scene);
   if (choose) updateChoices(sheetView, scene);
   updatePicture(scene);
   showUnready(scene);
@@ -199,11 +199,11 @@ function updateSheet() {
 function updateChoices(made, scene) {
   made.ticked.checked = scene.ticked;
   made.good.ariaPressed = String(scene.good);
-  made.times.hidden = !scene.several;
-  made.times.textContent = scene.several ? span(scene.start, scene.end) : "";
-  made.label.textContent = scene.several ? "What is this clip?" : "What is this?";
-  made.wholeClipNote.hidden = !scene.several;
-  made.wholeClipNote.textContent = scene.several ? `About the whole clip, all ${scene.scenes.length} scenes` : "";
+  made.clipName.hidden = !scene.several;
+  made.clipName.textContent = scene.several ? scene.name : "";
+  made.label.textContent = scene.several
+    ? `What is this clip? Your words count for all ${scene.scenes.length} scenes.`
+    : "What is this?";
   if (made.video) made.video.loop = !scene.several;
   made.why.textContent = scene.why ?? "";
   made.why.hidden = !scene.why;

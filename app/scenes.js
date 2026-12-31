@@ -1,7 +1,7 @@
-import { $, ask, button, change, clock, count, el, icon, post, refreshNow } from "./common.js";
+import { $, ask, button, change, count, el, icon, post, refreshNow } from "./common.js";
 import { drawChanges, readScenes } from "./changes.js";
 import { clipsAreComing, isLooking, lookingThroughFolder, noClips, notReady } from "./notices.js";
-import { sceneGroups } from "./scene-groups.js";
+import { sceneGroups, tileTimes } from "./scene-groups.js";
 import { sceneSheet } from "./scene-sheet.js";
 import { drawTagChips } from "./scene-tags.js";
 import { tilesOf, wholeClip } from "./scene-tiles.js";
@@ -185,8 +185,10 @@ function matches(all) {
   );
 }
 
-function searchedText({ name, clip, file, description, tags, several, start }) {
-  return [name, clip, file, description, several ? clock(start) : "", ...tags].join(" ").toLowerCase();
+function searchedText(scene) {
+  const { name, clip, file, description, tags } = scene;
+  const { times, used } = tileTimes(scene);
+  return [name, clip, file, description, times, used, ...tags].join(" ").toLowerCase();
 }
 
 function renderEmpty(all, matching) {
@@ -195,8 +197,9 @@ function renderEmpty(all, matching) {
   const done = videos.filter((clip) => clip.split).length;
   const working = status?.project.scenes.working;
   view.splitting.hidden = !working;
-  const finding = `Finding the scenes in your clips. ${done} of ${videos.length} are done. Tick a clip now to use all of it.`;
-  view.splitting.textContent = working ? finding : "";
+  view.splitting.textContent = working
+    ? `Finding the scenes in your clips. ${done} of ${videos.length} are done. Tick a clip now to use all of it.`
+    : "";
   view.preparing.hidden = !unready;
   view.preparing.textContent = clipsComing()
     ? `Still getting ${count(unready, "clip")} ready. You can tick ${unready === 1 ? "it" : "them"} now.`

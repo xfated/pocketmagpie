@@ -60,7 +60,9 @@ function forgetWhatTheSheetSaid() {
 }
 
 function returnFocus() {
-  if (document.activeElement === document.body && opener) $(opener)?.focus({ preventScroll: true });
+  if (document.activeElement !== document.body || !opener) return;
+  const firstSceneOfSplitClip = () => document.querySelector(`[id^="${CSS.escape(opener)}@"]`);
+  ($(opener) ?? firstSceneOfSplitClip())?.focus({ preventScroll: true });
 }
 
 sheet.addEventListener("close", () => {

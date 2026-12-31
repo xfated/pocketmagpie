@@ -51,6 +51,11 @@ export const arrange = (parent, wanted) =>
     while (parent.children.length > wanted.length) parent.lastChild.remove();
   });
 
+export function tileTimes({ several, start, end, parts }) {
+  if (!several) return { times: "", used: "" };
+  return { times: span(start, end), used: parts.length ? `Using ${spans(parts)}` : "" };
+}
+
 export function sceneGroups({ choose, sceneOf, open, changed }) {
   const list = el("div", { className: "groups" });
   const tiles = new Map();
@@ -136,8 +141,7 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
   function updateTile(scene) {
     if (!tiles.has(scene.id)) tiles.set(scene.id, newTile(scene.id));
     const tile = tiles.get(scene.id);
-    const times = scene.several ? span(scene.start, scene.end) : "";
-    const used = scene.several && scene.parts.length ? `Using ${spans(scene.parts)}` : "";
+    const { times, used } = tileTimes(scene);
     const title = used || times || scene.name;
     const stamp = JSON.stringify([scene.name, times, title, scene.ticked, scene.good, scene.changed, stillOf(scene)]);
     if (tile.stamp === stamp) return tile.item;
@@ -152,7 +156,7 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     tile.under.textContent = scene.name;
     tile.under.hidden = !scene.several;
     tile.see.title = scene.name;
-    const called = times ? `${scene.name}, ${times}` : scene.name;
+    const called = [scene.name, times, used.toLowerCase()].filter(Boolean).join(", ");
     tile.see.ariaLabel = `Look at ${called}${scene.good ? ", a good moment" : ""}`;
     tile.box.checked = scene.ticked;
     tile.box.ariaLabel = `${called} is in the video`;
