@@ -9,7 +9,7 @@ const DIRECTORS = [
   ["story_first", "Highlights director", "Your best moments, building up to a big one. Special transitions where they count most."],
   [
     "editing_first",
-    "Cinematic director",
+    "Flashy edit director",
     "The editing is the star. Every place turns into the next in a surprising way. Best with steady shots of places, such as buildings or harbours.",
   ],
   ["movie", "Movie director", "You choose the story first. Claude suggests some from your clips, then makes a short film or a music video."],
@@ -20,8 +20,8 @@ const DIRECTORS = [
   ],
   [
     "calm_film",
-    "Calm film director",
-    "Your most beautiful shots are the star. Matching colours and mostly simple cuts. Best when you held your phone still.",
+    "Cinematic director",
+    "Calm, like a film. Your most beautiful shots are the star, with matching colours and mostly simple cuts. Best when you held your phone still.",
   ],
 ];
 const LENGTHS = [10, 15, 20, 30, 45, 60].map((seconds) => `${seconds} seconds`);

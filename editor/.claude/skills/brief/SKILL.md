@@ -27,16 +27,16 @@ already said. `one_pass` with `paths` 1 answers the second. An inspo that is the
 with `--reference <name> --follow feel`.
 
 1. **What vibe do you expect?** Give three or four that differ, in a few words each and made from what
-   they told you, such as "dreamy and slow", "funny", "big and cinematic", and invite their own words.
+   they told you, such as "dreamy and slow", "funny", "big, like a trailer", and invite their own words.
 2. **How many paths should I explore?** Each path is a different video, made into a rough
    draft. They watch them, pick one, and you finish that one. Suggest 2, and say that each one takes
    its own time and tokens.
 3. **Is there a video you'd like this to feel like?** And if there is, how closely to follow it.
-4. **Which director?** "Highlights director" tells a story with their best shots and a few big moments. "Cinematic director"
-   runs one editing idea through the whole video, so that the edit itself impresses. "Movie director" (`movie`) makes something catchy of it:
+4. **Which director?** "Highlights director" tells a story with their best shots and a few big moments. "Flashy edit director"
+   (`editing_first`) runs one editing idea through the whole video, so that the edit itself impresses. "Movie director" (`movie`) makes something catchy of it:
    one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "TV ad director" (`ad`) makes their trip, a place, a meal or
    something they made look as strong as a great ad: one idea from their own clips, in strong, simple pictures, such as two moments side by side or
-   one bowl on a plain background. It doesn't sell or boast. "Calm film director" (`calm_film`) does little to their clips: only their most beautiful shots, the same
+   one bowl on a plain background. It doesn't sell or boast. "Cinematic director" (`calm_film`) is calm and does little to their clips: only their most beautiful shots, the same
    colours throughout, as in a film, and plain cuts that follow the light of the day. It suits quiet, beautiful clips, and you will say so
    when theirs don't carry it. Suggest the one that suits their words. Without an answer it is the Highlights director.
 
