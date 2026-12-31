@@ -86,8 +86,8 @@ first if time is short.
 Only when it is written, read what this user likes: `pmag taste list --json`, and every page of
 `pmag reference parts --json` (parts of videos they like), with the sheets of the parts whose `about` could
 suit these clips. Follow a note with `video_types` only when this video is of that kind. Read
-`pmag effect-choice list --json` too: plan no effect that they dislike for this kind of video, and one that is
-`sometimes` only as its `condition` says. Then read your plan once as a stranger with a thumb over the
+`pmag effect-choice list --json` too: plan no effect that they dislike for this kind of video, and one with a
+`condition`, liked or `sometimes`, only as it says. Then read your plan once as a stranger with a thumb over the
 screen and the sound off:
 
 - Does it reach its goal? What do they see in the first second, where would they say "how did they do

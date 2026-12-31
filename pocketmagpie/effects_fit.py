@@ -687,7 +687,7 @@ def _answered(choice: EffectChoice | None) -> dict[str, Any]:
 
 
 def _with_how_to_use(row: dict[str, Any]) -> dict[str, Any]:
-    said = [ONLY_WHERE] if row["choice"] == "sometimes" else []
+    said = [ONLY_WHERE] if "condition" in row else []
     if "guide" in row or "show" in row:
         said.append(MAKE_ANEW)
     return row | ({"use": " ".join(said)} if said else {})

@@ -8,9 +8,14 @@ TIMEOUT_SECONDS = 60
 CHUNK_BYTES = 1 << 20
 
 
-def download(url: str, target: Path, longest: int | None = None) -> None:
+def download(
+    url: str,
+    target: Path,
+    longest: int | None = None,
+    timeout: float = TIMEOUT_SECONDS,
+) -> None:
     with (
-        urllib.request.urlopen(url, timeout=TIMEOUT_SECONDS) as reply,
+        urllib.request.urlopen(url, timeout=timeout) as reply,
         target.open("wb") as out,
     ):
         written = 0
@@ -32,8 +37,9 @@ def download_pinned(
     size: int | None,
     command: str,
     mismatch: str | None = None,
+    timeout: float = TIMEOUT_SECONDS,
 ) -> None:
-    download(url, target, longest=size)
+    download(url, target, longest=size, timeout=timeout)
     if file_sha256(target) != sha256:
         raise UserError(
             f"{mismatch or f'{url} is not the pinned file'}, so it was not kept. "
@@ -49,6 +55,7 @@ def keep_pinned(
     command: str,
     size: int | None = None,
     mismatch: str | None = None,
+    timeout: float = TIMEOUT_SECONDS,
 ) -> None:
     refuse_own_link(target)
     if target.is_file() and file_sha256(target) == sha256:
@@ -57,5 +64,5 @@ def keep_pinned(
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".fetch-") as made:
         part = Path(made) / target.name
-        download_pinned(url, part, sha256, size, command, mismatch)
+        download_pinned(url, part, sha256, size, command, mismatch, timeout)
         part.replace(target)

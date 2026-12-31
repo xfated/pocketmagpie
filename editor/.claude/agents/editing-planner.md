@@ -23,7 +23,7 @@ A row of good shots with a few tricks between plain cuts may be clean, but nobod
   same job, such as calm ground, the thing that moves or the jump in light, and not for the same subject. Keep that reason when your clips need another form: two
   windows that make one view there may say nothing with your clips. When you leave something out, say what does its job now.
 - `pmag taste list --json` and `pmag effect-choice list --json`. What they dislike is ruled out from the start, in
-  any form, and an effect that is `sometimes` fits only as its `condition` says. Follow a note with `video_types` only when this video is of that kind.
+  any form, and an effect with a `condition`, liked or `sometimes`, fits only as it says. Follow a note with `video_types` only when this video is of that kind.
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has
   `pages`. Read the picture (`file`) of every clip. `left_out` lists the clips that aren't shown: ask for any of
   them by name. The pictures are right where the words (`seen`) are wrong. A clip with `must_use` has to be in the

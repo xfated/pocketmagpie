@@ -35,12 +35,15 @@ def plan_seed(folder: Folder) -> str:
     return f"{folder.workflow}\n{first_plan(folder).text}"
 
 
+def slug(name: str) -> str:
+    return re.sub("[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
 def recipe_row(name: str, about: str) -> Row:
-    file = re.sub("[^a-z0-9]+", "-", name.lower()).strip("-")
     return {
         "name": name,
         "about": about,
-        "recipe": f"{EFFECTS_SKILL}/recipes/{file}.md",
+        "recipe": f"{EFFECTS_SKILL}/recipes/{slug(name)}.md",
     }
 
 

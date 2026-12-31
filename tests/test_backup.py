@@ -63,6 +63,7 @@ def fill_home() -> None:
     put(home() / "fonts/0.ttf", b"font")
     put(home() / "engines/watch_mlx/bin/python", b"program")
     put(home() / "samples/blur-0a1b2c3d4e5f.mp4", b"sample")
+    put(home() / "effect-examples/flash.mp4", b"example")
     put(home() / "editor/.claude/settings.json", "{}")
     put(home() / "songs.lock", "")
     put(home() / "app.log", "log")

@@ -292,6 +292,26 @@ def choose(
     return made
 
 
+def holds_more_than_a_tick(each: EffectChoice) -> bool:
+    return bool(each.condition or each.video_types or each.guide)
+
+
+def tap(name: str, answer: Literal["liked", "disliked", "none"]) -> bool:
+    listed = {name_key(each): each for each in effect_recipes.recipes()}
+    if name_key(name) not in listed:
+        raise _unknown([name], listed)
+    given = listed[name_key(name)]
+    with locked(_path().with_suffix(".lock")):
+        found = next((each for each in every() if each.effect == given), None)
+        if found is not None and holds_more_than_a_tick(found):
+            return False
+        if answer != "none":
+            choose([given], answer)
+        elif found is not None:
+            forget(given)
+    return True
+
+
 def _covers(name: str, kept_name: str, earlier: dict[str, EarlierName]) -> bool:
     now, variant = _todays(name, earlier)
     kept_now, kept_variant = _todays(kept_name, earlier)

@@ -19,7 +19,7 @@ Run it once, when the plan is saved: `pmag effects-fit --moments '<JSON>' --json
 
 When they say that they like or don't want one effect or transition, keep it as the taste skill says.
 
-`loved` is what the user likes and what they saved. Use one that is `sometimes` only as its `condition` says.
+`loved` is what the user likes and what they saved. Use one with a `condition`, liked or `sometimes`, only as it says.
 One with a `guide`, or saved from a video, is made anew for this video, with its own shapes, clips and timing:
 never paste saved settings. What they dislike is never listed. `transitions` fit the joins, `effects` the other
 moments, and `also_at` names other moments that an effect fits as well. `text_styles` say how letters
