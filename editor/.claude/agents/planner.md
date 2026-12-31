@@ -40,8 +40,8 @@ You get the user's own words, and sometimes a list of clips or a video to follow
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the
   answer has `pages`. It gives the brief, the `length` of the video, the song in seconds of the video
   (its `beats`, the `hits` that are really heard, where it changes, how loud each bar is, and its `lyrics`)
-  and the clips. Read the picture (`file`) of every clip. `left_out` lists the clips that aren't shown, and what is known of each: when one
-  could make the video better, look at it with `pmag highlights <names> --json`. Never pick clips by
+  and the clips. Read the picture (`file`) of every clip and every sheet in `left_out_sheets`: one still of each clip in `left_out`, under its
+  name. One still doesn't show what happens, so before you plan such a clip, look at it with `pmag highlights <names> --json`. Never pick clips by
   their number alone. Many clips take minutes, so give the command a timeout of 10 minutes.
   What the video model wrote (`seen`) can be wrong, the pictures are right.
   `rough` names up to three dark, soft (blurred, foggy or plain) or shaky stretches of a clip,

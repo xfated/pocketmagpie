@@ -9455,11 +9455,13 @@ def highlights_(
     really heard, its changes, how loud each bar is and its `lyrics`, all in seconds of
     the video. The first time takes longer, because the words are written down.
     `highlights.*` in pmag set-folder says
-    how many stills and clips. With more clips, `left_out` lists the ones not shown;
-    name them to see them. After `pmag analyse`, `rough` names up to three dark, blurred
-    or shaky stretches of a clip, and some places go to clips that have one: the pictures
-    say whether they add something or are mistakes. `unreadable` names clips that `pmag
-    proxies` has not read.
+    how many stills and clips. With more clips, `left_out` lists the ones not shown:
+    the pictures in `left_out_sheets` have one small still of each, `sheet` says which
+    one, and naming a clip shows it in full. Some places are kept for the best-scored
+    clips without a tick or a moment. After `pmag analyse`, `rough` names up to three
+    dark, blurred or shaky stretches of a clip, and some places go to clips that have
+    one: the pictures say whether they add something or are mistakes. `unreadable` names
+    clips that `pmag proxies` has not read.
     """
     found = gather_highlights(announced_folder(), clips or [])
     if as_json:
@@ -9476,6 +9478,8 @@ def highlights_(
         say(f"{each.clip}  {each.file}")
     if found.left_out:
         say(f"Left out: {', '.join(each.clip for each in found.left_out)}")
+    for sheet in found.left_out_sheets:
+        say(f"Small stills  {sheet}")
     if found.unreadable:
         say(f"No small copy yet: {', '.join(found.unreadable)}. Fix: pmag proxies")
     if found.song:

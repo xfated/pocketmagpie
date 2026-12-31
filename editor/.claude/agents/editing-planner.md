@@ -25,8 +25,8 @@ A row of held shots with a few tricks between them may be clean, but nobody asks
 - `pmag taste list --json` and `pmag effect-choice list --json`. What they dislike is ruled out from the start, in
   any form, and an effect with a `condition`, liked or `sometimes`, fits only as it says. Follow a note with `video_types` only when this video is of that kind.
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has
-  `pages`. Read the picture (`file`) of every clip. `left_out` lists the clips that aren't shown: ask for any of
-  them by name. The pictures are right where the words (`seen`) are wrong. A clip with `must_use` has to be in the
+  `pages`. Read the picture (`file`) of every clip and every sheet in `left_out_sheets`: one still of each clip in `left_out`,
+  under its name. One still doesn't show what happens, so before you plan such a clip, ask for it by name. The pictures are right where the words (`seen`) are wrong. A clip with `must_use` has to be in the
   video. Never use the seconds in `dont_use`. Many clips take minutes, so give the command a timeout of 10 minutes.
 - The song in the same answer: `hits` are what is really heard, `beats` and `changes` give the grid, and how loud each bar
   is shows where it builds, drops and rests. Read its `lyrics` so that nothing goes against them. They go on screen only when the

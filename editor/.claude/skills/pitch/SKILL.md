@@ -20,10 +20,9 @@ list holds, so the plan is made by someone who hasn't seen it.
 - Start one `planner` subagent for each pitch, or one `editing-planner` when the brief's `director` is
   `editing_first`, or one `ad-planner` when it is `ad`, or one `calm-film-planner` when it is `calm_film`, or one `movie-planner` when it is `movie` (read the movie skill first: the user agrees to a story before the planner starts). What this kit says about the planner holds for all of them. It reads `pmag highlights --json`: a picture of
   each clip, the notes and moments, what the video model saw, the song and the brief. It leaves
-  out the clips the user doesn't want or took out of the draft (pmag-driver, **Ticks**). With many clips it keeps the ticked
-  ones, then those with a saved moment, then, after `pmag analyse`, up to `highlights.rough_clips`
-  with a dark, blurred or shaky stretch and then the best shots, so save the moments worth
-  planning from before the planner starts.
+  out the clips the user doesn't want or took out of the draft (pmag-driver, **Ticks**). With many clips it shows the ticked
+  ones, then those with a saved moment, keeping places for the best-scored clips without one and, after `pmag analyse`,
+  for dark, blurred or shaky ones. The others are on sheets of small stills. A saved moment still says what matters.
 - Its message holds the user's own words, word for word, and nothing else but:
   - the name of the reference, if the brief has one, and how closely (`follow` in the brief);
   - for a further pitch, the idea of each earlier plan, and that this one must be a

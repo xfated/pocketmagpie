@@ -6,7 +6,7 @@ This holds in one pass too, and when they want everything at once.
 
 ## 1. See what their clips can tell
 
-Once the brief is agreed and the clips are studied, read `pmag highlights --json` and look at the picture of every clip. Look for who returns, what changes from the
+Once the brief is agreed and the clips are studied, read `pmag highlights --json` and look at the picture of every clip and the sheets of those left out. Look for who returns, what changes from the
 first to the last, pairs that answer each other, and the light and the mood. The user knows what the pictures don't show: who
 these people are to each other, and what the day meant. Ask when a story depends on it.
 

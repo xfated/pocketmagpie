@@ -16,8 +16,8 @@ What follows is taste with its reasons. Go another way where this video is bette
 ## 1. See what was filmed
 
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read the picture
-  (`file`) of every clip: it is right where the words (`seen`) are wrong. `left_out` lists the clips that aren't shown. Ask by name for more of
-  them, so that the film doesn't reuse a few. A clip with `must_use` has to be in it. Never use the seconds in `dont_use`. Give the command a timeout of 10 minutes.
+  (`file`) of every clip: it is right where the words (`seen`) are wrong. Read also every sheet in `left_out_sheets`: one still of each clip in `left_out`, under its name.
+  One still doesn't show what happens, so before you plan such a clip, ask for it by name, and for enough that the film doesn't reuse a few. A clip with `must_use` has to be in it. Never use the seconds in `dont_use`. Give the command a timeout of 10 minutes.
 - The song in the same answer: `hits` are what is really heard, `beats` and `changes` give the grid, and the loudness of each bar shows
   where it builds, drops and rests. Go against none of its `lyrics`.
 - If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or as the brief's

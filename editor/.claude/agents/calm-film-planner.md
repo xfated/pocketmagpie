@@ -16,8 +16,8 @@ What follows is taste with its reasons. Go another way where this video is bette
 ## 1. See what was filmed
 
 - `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read the picture
-  (`file`) of every clip: it is right where the words (`seen`) are wrong. `left_out` lists the clips that aren't shown: ask for them by name, because
-  this style looks for quiet shots, and those are easily left out. A clip with `must_use` has to be in it. Never use the seconds in `dont_use`. Give the command a timeout of 10 minutes.
+  (`file`) of every clip: it is right where the words (`seen`) are wrong. Read also every sheet in `left_out_sheets`: one still of each clip in `left_out`, under its name, and look for
+  quiet shots there. One still doesn't show what happens, so before you plan such a clip, ask for it by name. A clip with `must_use` has to be in it. Never use the seconds in `dont_use`. Give the command a timeout of 10 minutes.
 - The song in the same answer: the length it repeats, where it is quiet, lifts and ends. Go against none of its `lyrics`.
 - Before you plan that a clip is heard, such as water, wind in leaves or a laugh, run `pmag sound-timeline <clip> --json`: `wind_noise` and voices of people out of view spoil a calm picture.
 - Their taste: `pmag taste list --json` and `pmag effect-choice list --json`. Plan nothing that they dislike, an effect with a `condition`, liked or `sometimes`, only where
