@@ -204,9 +204,8 @@ def scene_summary(
 
 
 def _has_new_song(folder: Folder) -> bool:
-    newest = next(iter(rendered(folder, None).values()), None)
-    if not newest:
-        return False
-    made_from = recipe_fingerprints(folder, Path(newest.name))
-    now = song_fingerprint(folder)
-    return made_from is not None and made_from.get(recipes.SONG_KEY) != now
+    for video in rendered(folder, None).values():
+        made_from = recipe_fingerprints(folder, Path(video.name))
+        if made_from is not None:
+            return made_from.get(recipes.SONG_KEY) != song_fingerprint(folder)
+    return False
