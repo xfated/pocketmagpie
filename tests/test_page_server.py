@@ -465,9 +465,10 @@ def test_the_page_takes_a_song_from_a_file_or_an_inspo(address, empty, monkeypat
     sent(address, empty, "song/add")
     assert got(address, "/api/project")["song"]["kept"] == "clicks"
     assert brief(empty).waiting == {}
-    set_brief(empty, {"one_pass": True})
+    set_brief(empty, {"one_pass": True, "reference": "landscape"})
     sent(address, empty, "song/add")
-    assert brief(empty).waiting == {}
+    saved = brief(empty)
+    assert (saved.waiting, saved.reference) == ({}, "landscape")
     monkeypatch.setattr(
         server, "choose_file", lambda prompt, types: SYNTHETIC / "landscape.mp4"
     )
@@ -479,7 +480,9 @@ def test_the_page_takes_a_song_from_a_file_or_an_inspo(address, empty, monkeypat
     assert brief(empty).waiting == {"inspo": None, "song": "clicks"}
     assert brief(empty).at != read_early
     read = brief(empty).at.isoformat()
-    pmag("brief", "done", "song", "inspo", "--read", read)
+    pmag("brief", "done", "inspo", "--read", read)
+    assert got(address, "/api/scenes")["idea_changed"]
+    pmag("brief", "done", "song", "--read", read)
     assert brief(empty).waiting == {}
 
 

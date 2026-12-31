@@ -116,6 +116,7 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         ("c001", "At lat41.40338.", "lat or lon"),
         ("c001", "At 41d24m12sN 2d10m26sE.", "where a clip was filmed"),
         ("c001", "Cliffs.\u200b", "a hidden character"),
+        ("c001", "One.\tTwo.\nThree.", "a hidden character"),
     ],
 )
 def test_a_note_that_breaks_a_rule_is_refused_and_nothing_is_saved(
@@ -418,19 +419,6 @@ def test_missing_says_every_clip_has_a_note_only_when_it_is_so(folder):
         pmag("notes", "set", clip, "Waves.")
     assert "Every clip has a note." in pmag("notes", "--missing").stdout
     assert listed("--missing") == []
-
-
-@pytest.mark.parametrize(
-    ("text", "said"),
-    [
-        ("a\u200bb", "Your words have a hidden character in them. Type them again"),
-        ("a\tb\nc", "Your words have a hidden character in them. Type them again"),
-        ("a\nb", "A note is one paragraph of visible text, without line breaks."),
-    ],
-)
-def test_refused_words_say_what_is_wrong_with_them(text, said):
-    with pytest.raises(UserError, match=said):
-        checked_text(text, 100, "A note")
 
 
 @pytest.mark.parametrize("family", ["👨\u200d👩\u200d👧", "👩🏽\u200d💻", "🏳️\u200d🌈"])

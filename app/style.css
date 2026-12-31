@@ -148,3 +148,4 @@ progress::-webkit-progress-value { background: var(--pop); }
   .told p { flex-basis: 150px; }
   .told .plain { padding: 0 16px; }
 }
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

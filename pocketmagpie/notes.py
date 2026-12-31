@@ -350,7 +350,7 @@ def change_brief(
     return made
 
 
-def _followed_from_now(saved: Brief, field: str, added: str | None) -> dict[str, Any]:
+def _reference_switch(saved: Brief, field: str, added: str | None) -> dict[str, Any]:
     if field != "inspo" or not saved.reference or saved.reference == added:
         return {}
     return {"reference": added, "follow": None}
@@ -361,7 +361,7 @@ def mark_changed_on_page(
 ) -> None:
     with locked(folder.state / "stamps/brief.lock"):
         saved = brief(folder)
-        changes = _followed_from_now(saved, field, after)
+        changes = _reference_switch(saved, field, after)
         if work_has_begun(folder, saved):
             waiting = _with_change(saved.waiting, field, before, after)
             if waiting != saved.waiting:

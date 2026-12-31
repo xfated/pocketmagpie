@@ -58,7 +58,7 @@ def song_names(folder: Folder) -> SongNames | None:
     song = song_path(folder)
     if not song.is_file():
         return None
-    files = (song, song.with_suffix(".json"))
+    files = (song, song.with_suffix(".json"), songs.songs.folder)
     changed = tuple(path.stat().st_mtime_ns for path in files if path.exists())
     return _names_of_song(folder, changed)
 

@@ -26,6 +26,7 @@ const DIRECTORS = [
 ];
 const LENGTHS = [10, 15, 20, 30, 45, 60].map((seconds) => `${seconds} seconds`);
 const MOOD_LENGTH = 1000;
+const LONGEST_LENGTH_THAT_FITS = 20;
 const PARTS = [
   [["mood"], "What should it feel like?", wordsPart],
   [["director"], "Choose your director", directorPart],
@@ -37,7 +38,7 @@ const PARTS = [
 
 const pending = new Map();
 const refused = new Map();
-let blocked = "";
+let blockedField = "";
 let scenes = null;
 let saved = null;
 let saving = Promise.resolve();
@@ -74,7 +75,7 @@ function save(field, value) {
   const mine = { value, kept: false };
   pending.set(field, mine);
   refused.delete(field);
-  blocked = "";
+  blockedField = "";
   mine.done = saving.then(async () => {
     const { error = "", unreachable } = await answerOf("/api/wishes", inShownPlace({ [field]: value }));
     const latest = pending.get(field) === mine;
@@ -101,13 +102,13 @@ function save(field, value) {
 async function everythingSaved() {
   view.words.save();
   const failed = await Promise.all([...pending].map(async ([field, { done }]) => (await done) && field));
-  blocked = failed.find(Boolean) ?? "";
+  blockedField = failed.find(Boolean) ?? "";
   show();
-  if (blocked) view.beside.scrollIntoView({ block: "nearest" });
-  return !blocked;
+  if (blockedField) view.beside.scrollIntoView({ block: "nearest" });
+  return !blockedField;
 }
 
-function wordsPart({ save, changed }) {
+function wordsPart({ save, changed, title }) {
   const box = el("textarea", {
     id: "wish-words",
     rows: 4,
@@ -187,7 +188,7 @@ function wordsPart({ save, changed }) {
     node: el(
       "div",
       { className: "wish-words" },
-      el("label", { htmlFor: box.id, className: "wish-title" }, "What should it feel like?"),
+      el("label", { htmlFor: box.id, className: "wish-title" }, title),
       chips,
       more,
       back,
@@ -207,7 +208,7 @@ function wordsPart({ save, changed }) {
   };
 }
 
-function directorPart({ save }) {
+function directorPart({ save, title }) {
   const cards = DIRECTORS.map(([value, name, description]) => {
     const radio = el("input", {
       type: "radio",
@@ -222,7 +223,7 @@ function directorPart({ save }) {
   const fieldset = el(
     "fieldset",
     { className: "directors" },
-    el("legend", { className: "wish-title" }, "Choose your director"),
+    el("legend", { className: "wish-title" }, title),
     intro,
     el("div", { className: "director-cards" }, ...cards),
   );
@@ -250,11 +251,12 @@ function materialPart() {
   };
 }
 
-function lengthPart({ save }) {
+function lengthPart({ save, title }) {
   const select = el("select", { id: "wish-length", onchange: () => save("length", select.value) });
+  const whole = el("p", { className: "soft small", hidden: true });
   return {
     control: select,
-    node: el("div", { className: "length" }, el("label", { htmlFor: select.id, className: "wish-title" }, "Length"), select),
+    node: el("div", { className: "length" }, el("label", { htmlFor: select.id, className: "wish-title" }, title), select, whole),
     show({ length, length_before }) {
       const others = [...new Set([length, length_before])].filter((each) => each && !LENGTHS.includes(each));
       draw(select, others, () => [
@@ -262,11 +264,13 @@ function lengthPart({ save }) {
         ...[...LENGTHS, ...others].map((each) => el("option", { value: each }, each)),
       ]);
       select.value = length;
+      whole.hidden = length.length <= LONGEST_LENGTH_THAT_FITS;
+      whole.textContent = length;
     },
   };
 }
 
-function lightPart({ save }) {
+function lightPart({ save, title }) {
   const box = el("input", { type: "checkbox", id: "wish-light", onchange: () => save("guiding_light", box.checked) });
   return {
     control: box,
@@ -274,7 +278,7 @@ function lightPart({ save }) {
     node: el(
       "div",
       {},
-      el("label", { className: "check-row wish-title" }, box, "Light that guides the eye"),
+      el("label", { className: "check-row wish-title" }, box, title),
       el(
         "p",
         { id: "wish-light-words", className: "soft" },
@@ -288,7 +292,7 @@ function lightPart({ save }) {
 }
 
 function build() {
-  const parts = PARTS.map(([fields, title, part]) => ({ fields, title, ...part({ save, changed: show }) }));
+  const parts = PARTS.map(([fields, title, part]) => ({ fields, title, ...part({ save, title, changed: show }) }));
   const sections = parts.map((part) => {
     const [name] = part.fields;
     const note = el("p", { id: `wish-note-${name}`, className: "not-yet small", hidden: true });
@@ -313,7 +317,7 @@ function build() {
   const beside = el("p", { role: "status" });
   const watch = el("a", { className: "link", href: "#watch" }, "Watch your draft");
   const ideas = el("a", { className: "link", href: "#ideas" }, "Or see a few ideas first");
-  const announce = el("p", { id: "wish-announce", className: "read-out", ariaLive: "polite" });
+  const announce = el("p", { id: "wish-announce", className: "unseen", ariaLive: "polite" });
   $("wishes").replaceChildren(
     el("div", {}, el("h1", {}, "Your idea"), el("p", { className: "soft" }, "Change what you like. Claude picks the rest.")),
     ...sections.map(({ section }) => section),
@@ -358,9 +362,9 @@ function show() {
   if (!view.making) make.disabled = working || !shown.clips;
   watch.hidden = !nothingNew;
   ideas.hidden = shown.has_cut;
-  if (!refused.has(blocked)) blocked = "";
-  const blocker = parts.find(({ fields }) => fields.includes(blocked));
-  beside.className = blocked ? "warning" : "soft";
+  if (!refused.has(blockedField)) blockedField = "";
+  const blocker = parts.find(({ fields }) => fields.includes(blockedField));
+  beside.className = blockedField ? "warning" : "soft";
   beside.textContent = blocker
     ? `No draft yet. See what it says under “${blocker.title}”.`
     : working

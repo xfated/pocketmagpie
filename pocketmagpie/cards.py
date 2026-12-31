@@ -196,7 +196,7 @@ def scene_summary(
     cut = last_revision(folder)
     gaps = read(lambda: pick_gaps(folder, used_parts(cut)), None) if cut else None
     new_song = read(lambda: _has_new_song(folder), False)
-    told_apart = {"song"} if new_song else set()
+    reported_separately = {"song"} if new_song else set()
     return {
         "waiting": sum(
             scene["changed"] is not None for card in cards for scene in card["scenes"]
@@ -207,7 +207,7 @@ def scene_summary(
         "next_draft": next_draft(folder, drafts),
         "has_cut": cut is not None,
         "new_song": new_song,
-        "idea_changed": bool(set(waiting_fields(folder)) - told_apart),
+        "idea_changed": bool(set(waiting_fields(folder)) - reported_separately),
     }
 
 
