@@ -1,3 +1,5 @@
+import threading
+import time
 from pathlib import Path
 
 import cv2
@@ -6,6 +8,11 @@ import pytest
 import test_brightness
 import test_transitions
 from helpers import fails, pmag
+
+from pocketmagpie import sheets, state
+from pocketmagpie.machines import turn_at_rendering
+from pocketmagpie.render import render_step
+from pocketmagpie.state import Busy
 
 CUT = {"transition": "cut"}
 WHOLE_REEL = test_brightness.WHOLE_REEL
@@ -96,3 +103,85 @@ def test_a_draft_of_the_current_edit_is_needed(two_shots):
     videos = set(Path(two_shots.output).glob("*.mp4"))
     assert "Fix: pmag draft" in fails("look-pairs")
     assert set(Path(two_shots.output).glob("*.mp4")) == videos
+
+
+def test_one_shot_of_an_older_draft_leaves_the_other_pictures_alone(two_shots):
+    pmag("set", "formats=reels_vertical,square")
+    [first, second] = pairs()
+    old = first["at"], Path(second["with"]).read_bytes()
+    revision = pmag("edit", "grade", "--exposure", -1)["revision"]
+    pmag("render", "--draft")
+    [newest] = pmag("look-pairs", "--shot", 2)["shots"]
+    assert picture(newest["with"]).mean() < picture(second["without"]).mean() - 10
+    pmag("set", "formats=square")
+    pmag("render", "--draft")
+    asked = ["look-pairs", "--revision", revision - 1, "--shot", 2]
+
+    [same] = pmag(*asked)["shots"]
+    [square] = pmag(*asked, "--format", "square")["shots"]
+
+    assert (same["shot"], same["start"], same["at"]) == (2, 0.5, 0.8)
+    assert (same["with"], old[0]) == (second["with"], first["at"])
+    assert Path(same["with"]).read_bytes() == old[1]
+    assert Path(square["with"]).name == f"look-a-{revision - 1}-square-shot2-with.jpg"
+    assert picture(square["with"]).shape[0] == picture(square["with"]).shape[1]
+
+
+def test_what_has_no_draft_to_compare_is_refused(two_shots):
+    pairs()
+    revision = pmag("edit", "grade", "--exposure", -1)["revision"]
+    for options, fix in (
+        (["--shot", 0], "choose 1 to 2"),
+        (["--shot", 3], "choose 1 to 2"),
+        (["--alternative", "a"], "with --revision"),
+        (["--revision", 1, "--alternative", "d"], "a, b or c"),
+        (["--revision", 99], "There is no revision 99a"),
+        (["--revision", revision], f"pmag edit restore {revision}"),
+        (["--revision", revision - 1, "--format", "square"], "choose from"),
+    ):
+        assert fix in fails("look-pairs", *options)
+
+
+def page_draws(folder):
+    return sheets.look_pairs(folder, None, shot=1, for_page=True)
+
+
+def test_a_render_and_the_page_wait_out_a_drawing_of_the_page(two_shots, monkeypatch):
+    pmag("render", "--draft")
+    monkeypatch.setattr(state, "PATIENCE", 0.1)
+    drawing = threading.Event()
+    draw = sheets.reel_frames
+
+    def slowly(*args):
+        drawing.set()
+        time.sleep(1)
+        return draw(*args)
+
+    monkeypatch.setattr(sheets, "reel_frames", slowly)
+    shown = []
+
+    def page_starts_drawing():
+        drawing.clear()
+        page = threading.Thread(target=lambda: shown.append(page_draws(two_shots)))
+        page.start()
+        assert drawing.wait(10)
+        return page
+
+    first = page_starts_drawing()
+    assert page_draws(two_shots).shots
+    first.join()
+
+    second = page_starts_drawing()
+    pmag("render", "--draft")
+    second.join()
+
+    assert len(shown) == 2
+
+
+@pytest.mark.parametrize("final", [False, True], ids=["draft", "final"])
+def test_the_page_draws_nothing_while_a_render_runs(two_shots, final):
+    pmag("render", "--draft")
+    rendering = turn_at_rendering(two_shots, render_step(two_shots, final=final))
+    with rendering, pytest.raises(Busy, match="A render is running"):
+        page_draws(two_shots)
+    assert page_draws(two_shots).shots

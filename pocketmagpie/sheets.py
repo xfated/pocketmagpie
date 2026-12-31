@@ -17,6 +17,7 @@ from pocketmagpie import effects, timing
 from pocketmagpie.analyse import clip_features, load_shots, seconds_during
 from pocketmagpie.assemble import (
     Clip,
+    Head,
     Revision,
     begin,
     footage_runs_on,
@@ -112,6 +113,7 @@ from pocketmagpie.song import load_song, song_path
 from pocketmagpie.song_changes import ReelChange, beat_length, reel_changes
 from pocketmagpie.sound.standing import sound_levels
 from pocketmagpie.state import (
+    PAGE_DRAWS,
     Busy,
     Director,
     Folder,
@@ -596,8 +598,14 @@ def reference_frames(
     return FrameSheet(file=file, length=total, times=times, seconds=[])
 
 
-def _draft_format(folder: Folder) -> tuple[PlannedSize, float]:
-    [size, *_] = planned_sizes(folder, final=False)
+def _draft_format(
+    folder: Folder, cut: Revision | None = None, name: str | None = None
+) -> tuple[PlannedSize, float]:
+    sizes = planned_sizes(folder, final=False, cut=cut)
+    size = next((each for each in sizes if name in (None, each.format)), None)
+    if size is None:
+        names = ", ".join(each.format for each in sizes)
+        raise UserError(f"The edit has no format {name!r}. Fix: choose from {names}")
     return size, presets(folder).formats[size.format].fps
 
 
@@ -766,15 +774,8 @@ def comment_view(folder: Folder, comment: Comment) -> dict[str, Any]:
 
 def _spot_still(folder: Folder, comment: Comment) -> str | None:
     assert comment.x is not None and comment.y is not None and comment.format
-    wanted = (comment.revision, comment.alternative, comment.format, False)
-    video = next(
-        (
-            path
-            for path, made in rendered(folder, None).items()
-            if (made.revision, made.alternative, made.format, made.final) == wanted
-        ),
-        None,
-    )
+    head = Head(alternative=comment.alternative, revision=comment.revision)
+    video = draft_of(folder, head, comment.format)
     if video is None:
         return None
     if comment.format not in (formats := presets(folder).formats):
@@ -2132,21 +2133,41 @@ LOOK_PAIRS_HOLD_THE_RENDER_LOCK = (
 NO_DRAFT_OF_THE_EDIT = "There is no draft of the current edit. Fix: pmag draft"
 
 
-def look_pairs(folder: Folder, side: int | None) -> LookPairs:
-    cut = load_revision(folder)
-    size, fps = _draft_format(folder)
-    draft = _current_draft(folder, cut, size.format)
+def look_pairs(
+    folder: Folder,
+    side: int | None,
+    head: Head | None = None,
+    shot: int | None = None,
+    format_: str | None = None,
+    *,
+    for_page: bool = False,
+) -> LookPairs:
+    cut = _revision_asked(folder, head)
+    if shot is not None and not 1 <= shot <= len(cut.clips):
+        raise UserError(f"There is no shot {shot}. Fix: choose 1 to {len(cut.clips)}")
+    size, fps = _draft_format(folder, cut, format_)
+    if head:
+        draft = _draft_of_revision(folder, head, size.format)
+    else:
+        draft = _current_draft(folder, cut, size.format)
     _, borders, middles = _shot_middles(cut, fps)
-    plain = _ungraded_frames(
-        folder, cut, LOOK_EFFECTS, size, middles, LOOK_PAIRS_HOLD_THE_RENDER_LOCK
-    )
+    numbers = range(1, len(cut.clips) + 1) if shot is None else [shot]
+    wanted = [middles[number - 1] for number in numbers]
+    holder = PAGE_DRAWS if for_page else LOOK_PAIRS_HOLD_THE_RENDER_LOCK
+    plain = _ungraded_frames(folder, cut, LOOK_EFFECTS, size, wanted, holder)
     box = _within_side(size, side or folder_settings(folder).checks.look_side)
-    without = _write_frames(
-        folder, cut, "without", [plain[frame] for frame in middles], fps, box
-    )
-    drawn_with = _write_frames(
-        folder, cut, "with", [Still(draft, frame) for frame in middles], fps, box
-    )
+    parts = [cut.alternative, str(cut.revision), format_]
+    stem = "-".join(["look", *filter(None, parts)])
+
+    names = [
+        f"{stem}-shot{number}-{half}.jpg"
+        for half in ("without", "with")
+        for number in numbers
+    ]
+    stills = [plain[frame] for frame in wanted]
+    stills += [Still(draft, frame) for frame in wanted]
+    written = _write_frames(folder, names, stills, fps, box)
+    without, drawn_with = written[: len(numbers)], written[len(numbers) :]
     pairs = [
         LookPair(
             shot=number,
@@ -2156,8 +2177,8 @@ def look_pairs(folder: Folder, side: int | None) -> LookPairs:
             without=plain_picture,
             drawn_with=drawn_picture,
         )
-        for number, (middle, plain_picture, drawn_picture) in enumerate(
-            zip(middles, without, drawn_with, strict=True), 1
+        for number, middle, plain_picture, drawn_picture in zip(
+            numbers, wanted, without, drawn_with, strict=True
         )
     ]
     return LookPairs(shots=pairs, warnings=[])
@@ -2171,6 +2192,40 @@ def _current_draft(folder: Folder, cut: Revision, name: str) -> Path:
     raise UserError(NO_DRAFT_OF_THE_EDIT)
 
 
+def _revision_asked(folder: Folder, head: Head | None) -> Revision:
+    try:
+        return load_revision(folder, head)
+    except (UserError, OSError) as error:
+        if not head:
+            raise
+        raise UserError(
+            f"There is no revision {head.revision}{head.alternative}. "
+            "Fix: leave out --revision for the current one"
+        ) from error
+
+
+def draft_of(folder: Folder, head: Head, format_: str) -> Path | None:
+    wanted = (head.revision, head.alternative, format_, False)
+    return next(
+        (
+            path
+            for path, made in rendered(folder, None).items()
+            if (made.revision, made.alternative, made.format, made.final) == wanted
+        ),
+        None,
+    )
+
+
+def _draft_of_revision(folder: Folder, head: Head, format_: str) -> Path:
+    if video := draft_of(folder, head, format_):
+        return video
+    raise UserError(
+        f"There is no draft of revision {head.revision}{head.alternative} in "
+        f"{format_}. Fix: pmag edit restore {head.revision} "
+        f"--alternative {head.alternative}, then pmag draft"
+    )
+
+
 def _within_side(size: PlannedSize, longest: int) -> tuple[int, int]:
     scale = min(1, longest / max(size.width, size.height))
     return round(size.width * scale), round(size.height * scale)
@@ -2178,21 +2233,19 @@ def _within_side(size: PlannedSize, longest: int) -> tuple[int, int]:
 
 def _write_frames(
     folder: Folder,
-    cut: Revision,
-    half: str,
+    names: list[str],
     stills: list[Still],
     fps: float,
     box: tuple[int, int],
 ) -> list[str]:
     scaled = ["-vf", f"scale={box[0]}:{box[1]}:flags=area"]
 
-    def written(number: int, still: Still) -> str:
+    def written(name: str, still: Still) -> str:
         picture = first_frame(still.video, _moment(still.frame, fps), scaled, box)
-        name = f"look-{cut.alternative}-{cut.revision}-shot{number}-{half}.jpg"
         return write_sheet(folder, name, picture)
 
     with ThreadPoolExecutor() as threads:
-        return [*threads.map(written, range(1, len(stills) + 1), stills)]
+        return [*threads.map(written, names, stills)]
 
 
 def _average_light(stills: list[Still], fps: float, weights: list[int]) -> float:

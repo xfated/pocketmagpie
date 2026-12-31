@@ -2048,8 +2048,10 @@ def frame_options(
     return with_long_filters_in_files(folder, options)
 
 
-def planned_sizes(folder: Folder, *, final: bool) -> list[PlannedSize]:
-    cut = load_revision(folder)
+def planned_sizes(
+    folder: Folder, *, final: bool, cut: Revision | None = None
+) -> list[PlannedSize]:
+    cut = cut or load_revision(folder)
     found = presets(folder)
     names = cut.settings.formats or found.defaults.formats
     check_formats(found, names)
