@@ -9,6 +9,7 @@ from test_cutouts import finder_finds, follower_keeps_the_first_outline
 from typer.testing import CliRunner
 
 from pocketmagpie import cli, draft, sheets
+from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.cutout_checks import set_check
 from pocketmagpie.notes import set_brief
@@ -267,12 +268,20 @@ def test_claude_is_refused_until_it_has_read_what_the_user_changed(
 
     be("second")
     pmag("build", "--outline")
-    pmag("build", *until(1.3))
+    pmag("build", *until(1.25))
     be("first")
     refused("build", *until(1.4))
     CliRunner().invoke(app, ["build"])
     pmag("build", *until(1.4))
     pmag("edit", "move", "2", "--to", "1")
+
+    be("")
+    pmag("set", "formats=square")
+    here = load_revision(two_shots).revision
+    pmag("edit", "undo")
+    pmag("edit", "restore", here)
+    be("first")
+    pmag("edit", "grade", "--warmth", 0.1)
 
     be("")
     CliRunner().invoke(app, ["build"])

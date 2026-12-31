@@ -1,5 +1,6 @@
 import json
 from collections.abc import Iterator
+from contextlib import suppress
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Any, NamedTuple
@@ -18,23 +19,36 @@ from pocketmagpie.assemble import (
     footage_span,
     heard_footage,
     load_revision,
+    move_head,
     parts_shown,
     reel_starts,
 )
 from pocketmagpie.collage import ends
-from pocketmagpie.comments import Replaced, close_replaced, replaced_by_hand
+from pocketmagpie.comments import (
+    Replaced,
+    close_replaced,
+    is_same_edit,
+    replaced_by_hand,
+)
 from pocketmagpie.edit_changes import changed
 from pocketmagpie.effects import magpie
 from pocketmagpie.effects.text import NUMBER_MARK, pieces_have_time, pieces_of
-from pocketmagpie.machines import render_holder
 from pocketmagpie.picks import follow_swaps
 from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings, project_settings
 from pocketmagpie.proxies import clips, proxy_path, proxy_setup
-from pocketmagpie.render import Rendered, render, render_step, rendered
+from pocketmagpie.render import (
+    Made,
+    Rendered,
+    edit_and_video_held,
+    render,
+    render_step,
+    rendered,
+)
 from pocketmagpie.scan import File
 from pocketmagpie.state import (
     ROUNDED_TIME_SECONDS,
+    Busy,
     Folder,
     Seconds,
     State,
@@ -57,6 +71,7 @@ SOUND_FOR_IT = "Its sound was made just for it."
 COUNTS = "They count or roll."
 PLACED_AROUND = "Something was placed around them."
 
+STARTED = "by-hand-started.json"
 TIED_TO_A_PICTURE = frozenset({"matte", "clip", "moment", "object", "around"})
 KEPT_BY_A_PHOTO = ("until", "then", "moves")
 KEPT_BY_ANOTHER_CLIP = (*KEPT_BY_A_PHOTO, "sound")
@@ -111,6 +126,10 @@ class Reword(State):
 Change = Swap | Reword
 
 
+class Started(Head):
+    settings: ProjectSettings
+
+
 class _Reel(NamedTuple):
     cut: Revision
     plan: Facts
@@ -145,6 +164,7 @@ class _Reel(NamedTuple):
 
 
 def changeable(folder: Folder) -> ByHand:
+    undo_interrupted(folder)
     reel = _read(folder)
     return ByHand(
         revision=reel.cut.revision,
@@ -379,48 +399,75 @@ def parsed_changes(text: str) -> list[Change]:
 def make_by_hand(folder: Folder, head: Head | None, changes: list[Change]) -> Rendered:
     refuse_claude("Only the user changes things by hand. Fix: pmag build --changes")
     health.wait_for_room("rendering", folder_settings(folder).health)
-    step = render_step(folder, final=False)
-    holder = render_holder(step.name)
-    # A final render takes these two locks in the same order, so neither waits for the other.
-    with (
-        locked(assemble_step(folder).lock, holder=holder),
-        locked(step.lock, holder=holder),
-    ):
+    with edit_and_video_held(render_step(folder, final=False)):
+        _undo_interrupted(folder)
         before = load_revision(folder)
-        if head and (head.alternative, head.revision) != (
-            before.alternative,
-            before.revision,
-        ):
+        if head and not is_same_edit(head, before):
             raise UserError(
                 "The video changed since you opened this draft. Fix: open the newest "
                 "draft and try again"
             )
-        settings = project_settings(folder)
         plan = edit.show(folder)
         asked = _as_build_changes(folder, _read(folder), plan, changes)
         whole = json.dumps(changed(plan, json.dumps(asked)))
-        edit.build(folder, whole, dry_run=False, command=BY_HAND_COMMAND)
-        after = load_revision(folder)
+        started = Started(
+            alternative=before.alternative,
+            revision=before.revision,
+            settings=project_settings(folder),
+        )
+        started.save(folder.artifacts / STARTED)
         try:
+            edit.build(folder, whole, dry_run=False, command=BY_HAND_COMMAND)
             made = render(folder, final=False)
         except BaseException:
-            _go_back(folder, before, after, settings)
+            _go_back(folder, started)
             raise
-        problems = _follow_up(folder, before, after)
+        (folder.artifacts / STARTED).unlink()
+        problems = _follow_up(folder, before, load_revision(folder))
         return made.model_copy(update={"warnings": made.warnings + problems})
 
 
-def _go_back(
-    folder: Folder, before: Revision, after: Revision, settings: ProjectSettings
-) -> None:
-    if after.revision == before.revision:
+def undo_interrupted(folder: Folder) -> None:
+    if (folder.artifacts / STARTED).exists():
+        with suppress(Busy), locked(assemble_step(folder).lock, patience=0):
+            _undo_interrupted(folder)
+
+
+def _undo_interrupted(folder: Folder) -> None:
+    path = folder.artifacts / STARTED
+    if not path.exists():
         return
-    edit.restore(folder, before.revision)
-    settings.save(folder.artifacts / "project.json")
-    for path, video in rendered(folder, None).items():
-        made_from = (video.alternative, video.revision)
-        if not video.final and made_from == (after.alternative, after.revision):
+    now = load_revision(folder)
+    shapes = now.settings.formats or presets(folder).defaults.formats
+    if set(shapes) <= {video.format for video in _drafts_of(folder, now).values()}:
+        path.unlink()
+    else:
+        _go_back(folder, Started.load(path))
+
+
+def _go_back(folder: Folder, started: Started) -> None:
+    now = load_revision(folder)
+    was_built = (now.command, now.alternative, now.parent) == (
+        BY_HAND_COMMAND,
+        started.alternative,
+        started.revision,
+    )
+    if was_built or is_same_edit(now, started):
+        started.settings.save(folder.artifacts / "project.json")
+    if was_built:
+        move_head(folder, load_revision(folder, started))
+        for path in _drafts_of(folder, now):
             path.unlink(missing_ok=True)
+    (folder.artifacts / STARTED).unlink()
+
+
+def _drafts_of(folder: Folder, cut: Revision) -> dict[Path, Made]:
+    return {
+        path: video
+        for path, video in rendered(folder, None).items()
+        if not video.final
+        and (video.alternative, video.revision) == (cut.alternative, cut.revision)
+    }
 
 
 def _follow_up(folder: Folder, before: Revision, after: Revision) -> list[str]:

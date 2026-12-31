@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from helpers import CLICKS, cut, ffmpeg, make_trip, pmag
+from helpers import CLICKS, cut, fails, ffmpeg, make_trip, pmag
 from test_recipes import edit_steps, edited, kept
 from typer.testing import CliRunner
 
@@ -200,6 +200,23 @@ def test_applying_a_recipe_twice_makes_no_new_revision(source, applied, options)
     again = apply(source, *options)
     assert load_revision(target).revision == revision
     assert set(again["steps"].values()) <= {"ready"}
+
+
+def test_claude_reads_what_the_user_changed_before_it_applies_a_recipe(
+    applied, monkeypatch
+):
+    [video] = applied.output.glob("*.mp4")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    pmag("build", "--outline")
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    pmag("edit", "move", 1, "--to", 2)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    add_clip(applied)
+
+    said = fails("recipe", "apply", video.name)
+
+    assert "The user changed the edit since you read it" in said
+    assert "c.mp4" not in {file.path for file in library(applied).files}
 
 
 def test_applying_again_after_new_clips_assembles_the_new_footage_again(

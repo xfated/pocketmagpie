@@ -376,7 +376,9 @@ def test_words_arrive_in_pieces_only_while_there_is_time_for_them(
     assert after == before | {"settings": kept, "by_hand": True}
 
 
-def test_words_change_or_go_everywhere_they_stand(three_shots, drawn_at_once):
+def test_words_change_or_go_everywhere_they_stand_and_a_build_that_brings_them_back_warns(
+    three_shots, drawn_at_once, monkeypatch
+):
     build(effects=[text(0, 0.5), text(0.5, 1, words="HI"), text(1, 1.5, size=0.1)])
 
     change(reword("effects/3", "DAY\nTWO"))
@@ -386,6 +388,15 @@ def test_words_change_or_go_everywhere_they_stand(three_shots, drawn_at_once):
     assert changed == ["DAY\nTWO", "HI", "DAY\nTWO"]
     assert [each["settings"]["words"] for each in printed()["effects"]] == ["HI"]
     assert printed()["clips"][0]["clip"] == "c002"
+
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    back = [text(words=words) for words in ("DAY\nTWO", "HI", "NEW")]
+    changes = ("build", "--changes", json.dumps([{"set": "effects", "to": back}]))
+    for fix, options in (("leave it out", ["--dry-run"]), ("pmag edit undo", [])):
+        [warning] = pmag(*changes, *options)["warnings"]
+        assert 'The user took away "DAY\\nTWO" by hand' in warning
+        assert warning.endswith(fix)
+    assert pmag(*changes)["warnings"] == []
 
 
 def test_what_cannot_be_changed_is_refused_before_anything_changes(
@@ -455,10 +466,40 @@ def test_a_draft_by_hand_is_as_long_and_is_cut_on_the_same_frames(three_shots):
     assert np.abs(after[30:] - before[30:]).max() < 2
     assert np.abs(after[15:30] - before[15:30]).min() > 5
 
+    for draft in rendered(three_shots, None):
+        draft.unlink()
+    assert changeable(three_shots).revision == made["revision"]
 
-@pytest.mark.parametrize("how", ["fails", "stopped"])
+
+def test_a_drawing_that_was_cut_off_after_the_draft_was_done_keeps_it(
+    noted, monkeypatch
+):
+    with monkeypatch.context() as patch:
+        patch.setattr(by_hand, "render", is_killed)
+        patch.setattr(by_hand, "_go_back", is_killed)
+        CliRunner().invoke(app, ["by-hand", json.dumps([reword("effects/1", "HI")])])
+    pmag("render", "--draft")
+
+    assert [each.words for each in changeable(noted).words] == ["HI"]
+    shutil.rmtree(noted.output)
+    assert [each.words for each in changeable(noted).words] == ["HI"]
+
+
+def is_killed(*_, **__):
+    raise SystemExit(9)
+
+
+@pytest.mark.parametrize(
+    ("ending", "read_after"),
+    [
+        (UserError("No room"), None),
+        (SystemExit(9), ["by-hand"]),
+        (SystemExit(9), ["build", "--outline"]),
+        (SystemExit(9), ["draft"]),
+    ],
+)
 def test_a_drawing_that_does_not_finish_leaves_the_edit_the_ticks_and_the_notes(
-    noted, monkeypatch, how
+    noted, monkeypatch, ending, read_after
 ):
     pmag("set", "formats=reels_vertical,square")
     pmag("render", "--draft")
@@ -466,18 +507,28 @@ def test_a_drawing_that_does_not_finish_leaves_the_edit_the_ticks_and_the_notes(
 
     def second_shape_fails(folder, cut, name, *args, **more):
         if name == "square":
-            raise UserError("No room") if how == "fails" else KeyboardInterrupt
+            raise ending
         return draw(folder, cut, name, *args, **more)
 
-    monkeypatch.setattr(render, "render_cut", second_shape_fails)
     before = state(noted)
+    changes = json.dumps([swap("clips/2", "c002", 1)])
 
-    said = CliRunner().invoke(
-        app, ["by-hand", json.dumps([swap("clips/2", "c002", 1)])]
-    )
+    with monkeypatch.context() as patch:
+        patch.setattr(render, "render_cut", second_shape_fails)
+        if read_after:
+            patch.setattr(by_hand, "_go_back", is_killed)
+        said = CliRunner().invoke(app, ["by-hand", changes])
 
-    assert said.exit_code != 0
-    assert how == "stopped" or "No room" in said.stderr
+    assert said.exit_code == (9 if read_after else 1)
+    if read_after:
+        assert state(noted) != before
+        with locked(noted.artifacts / "stamps/edit.lock"):
+            other = threading.Thread(target=changeable, args=[noted])
+            other.start()
+            other.join()
+        assert state(noted) != before
+        monkeypatch.setenv("PMAG_ACTOR", "claude")
+        pmag(*read_after)
     assert state(noted) == before
 
 

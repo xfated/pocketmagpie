@@ -76,8 +76,8 @@ from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import (
     Revision,
     asked_head,
-    claude_reads_edit,
     last_revision,
+    note_claude_read,
 )
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.black_bars import (
@@ -2413,9 +2413,10 @@ def build(
             "alone, with no edit, --changes or --dry-run"
         )
     folder = announced_folder(announce=edits)
+    by_hand.undo_interrupted(folder)
     if outline:
-        with claude_reads_edit(folder):
-            lines = edit_parts.outline(folder)
+        note_claude_read(folder)
+        lines = edit_parts.outline(folder)
         if as_json:
             say(_compact({"outline": lines}))
         else:
@@ -2426,8 +2427,8 @@ def build(
         return
     if not edits:
         # Never cut short: building from half a list would lose shots.
-        with claude_reads_edit(folder):
-            say(json.dumps(edit.show(folder)))
+        note_claude_read(folder)
+        say(json.dumps(edit.show(folder)))
         return
     built = build_given(folder, edit_, changes, dry_run=dry_run)
     if as_json:
@@ -5898,6 +5899,7 @@ def draft_(
         )
     seen = None if viewed is None else viewer_answer(viewed)
     folder = announced_folder()
+    by_hand.undo_interrupted(folder)
     events = watching.event_actions(folder)
     made = make_draft(
         folder, edit_, changes, events, page=page, rough=rough, viewed=seen
