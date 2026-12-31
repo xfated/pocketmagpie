@@ -30,12 +30,12 @@ function inASentence(layer) {
   return inside.startsWith("this ") ? inside : `the ${inside}`;
 }
 
-export function layersPanel({ compared, sentenceOf, onLoad, onPick }) {
+export function layersPanel({ byHand, compared, sentenceOf, onLoad, onPick }) {
   const layersOf = new Map();
   const comparison = beforeAfter();
   const top = el("div", {});
   const list = el("div", {});
-  const node = el("div", { className: "layers", hidden: true, tabIndex: -1 }, top, comparison.node, list);
+  const node = el("div", { className: "layers", hidden: true, tabIndex: -1 }, top, byHand.node, comparison.node, list);
   node.setAttribute("role", "group");
   node.setAttribute("aria-label", "What is in the video at this moment");
   let draft = "";
@@ -109,6 +109,7 @@ export function layersPanel({ compared, sentenceOf, onLoad, onPick }) {
 
   function drawProblem(failed) {
     comparison.hide();
+    byHand.show(null);
     draw(top, failed, () => [
       el("p", { className: "soft", role: "status" }, failed ? "We can’t show what’s in this moment." : "Looking at what’s here…"),
       failed && button("link", "Try again", retry, { id: "watch-layers-again" }),
@@ -125,6 +126,7 @@ export function layersPanel({ compared, sentenceOf, onLoad, onPick }) {
     const focused = node.contains(document.activeElement) && document.activeElement.id;
     draw(top, [layer, did, inTheLook.length], () => (layer ? [pickedRow(layer), did && el("p", {}, did)] : []));
     draw(list, [others, inTheLook, shown.notes], () => others.map((each) => row(each, inTheLook)));
+    byHand.show(layer ?? null);
     if (focused && !node.contains(document.activeElement)) document.getElementById(focused)?.focus({ preventScroll: true });
     if (layer?.part === LOOK || layer?.in_look) comparison.show(compared());
     else comparison.hide();

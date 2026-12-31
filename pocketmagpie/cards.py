@@ -7,6 +7,7 @@ from pocketmagpie.assemble import (
     AUTOMATIC_REASON,
     HISTORY,
     Edit,
+    Revision,
     last_revision,
     used_parts,
 )
@@ -126,6 +127,7 @@ def scene_cards(
                 "taken": file.taken.isoformat() if file.taken else None,
                 "length": clip["length"],
                 "proxy": clip["proxy"],
+                "left_out": clip["left_out"],
                 "day": days.index(file.taken.date()) + 1 if file.taken else None,
                 **rows[clip["id"]].pick.model_dump(mode="json", exclude={"clip"}),
                 "split": rows[clip["id"]].split,
@@ -196,7 +198,17 @@ def scene_summary(
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": len(draft_numbers(folder, drafts)) + 1,
         "has_cut": cut is not None,
+        "edit": cut and _newest_edit(cut, drafts),
         "new_song": read(lambda: _has_new_song(folder), False),
+    }
+
+
+def _newest_edit(cut: Revision, drafts: list[Made]) -> dict[str, Any]:
+    head = (cut.alternative, cut.revision)
+    return {
+        "alternative": cut.alternative,
+        "revision": cut.revision,
+        "drawn": any((each.alternative, each.revision) == head for each in drafts),
     }
 
 

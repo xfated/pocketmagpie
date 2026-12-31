@@ -398,7 +398,9 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     takeOut,
     leave,
     reveal,
+    tell,
     cancelIfEmpty,
+    focusTitle: () => title.focus({ preventScroll: true }),
     write: () => words.focus({ preventScroll: true }),
     get spot() {
       return isOnShownDraft() && subject.spot && { ...subject.spot, start: subject.at };

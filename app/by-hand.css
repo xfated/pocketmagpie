@@ -1,0 +1,53 @@
+.by-hand { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 12px 6px; }
+.by-hand p { padding: 0; }
+.by-hand .plain { justify-self: start; background: var(--bg); }
+.by-hand-change { display: flex; align-items: center; gap: 10px; line-height: 1.3; }
+.by-hand-change img { flex: none; width: 64px; height: 48px; border-radius: 10px; object-fit: cover; background: var(--line); }
+.by-hand-change b { overflow-wrap: anywhere; white-space: pre-line; }
+.by-hand-change span { color: var(--soft); }
+#watch .by-hand-waiting .note-words { flex-wrap: nowrap; }
+#watch .by-hand-waiting img { flex: none; width: 64px; height: 48px; border-radius: 10px; object-fit: cover; background: var(--line); }
+#watch .by-hand-waiting p { flex: 1; }
+.changes p small { display: block; font-weight: 500; overflow-wrap: anywhere; }
+
+#sheet:has(.swap) { width: min(860px, 100% - 20px); }
+#sheet .swap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.swap-look { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.swap-preview { position: relative; display: grid; place-items: center; width: 100%; height: clamp(150px, 30vh, 320px); }
+.swap-preview :is(video, img) { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 18px; background: var(--ink); object-fit: contain; }
+.swap-preview:disabled { opacity: 1; }
+.swap-preview .icon { position: absolute; display: none; width: 56px; height: 56px; padding: 16px 14px 16px 18px; border-radius: 50%; background: #2b2a33cc; color: var(--card); }
+.swap-preview.still .icon { display: block; }
+.swap-moment label, .swap-choices h3 { font: 650 17px/1.4 Figtree, system-ui, sans-serif; }
+.swap-moment > div { --thumb: 44px; position: relative; }
+.swap-moment input { display: block; width: 100%; height: 48px; margin: 0; appearance: none; background: none; cursor: pointer; touch-action: pan-y; }
+.swap-moment input::-webkit-slider-runnable-track { height: 14px; border-radius: 99px; background: var(--line); }
+.swap-moment input::-webkit-slider-thumb { appearance: none; width: var(--thumb); height: var(--thumb); margin-top: -15px; border: 4px solid var(--ink); border-radius: 14px; background: var(--card); }
+.swap-moment input::-moz-range-track { height: 14px; border-radius: 99px; background: var(--line); }
+.swap-moment input::-moz-range-thumb { box-sizing: border-box; width: var(--thumb); height: var(--thumb); border: 4px solid var(--ink); border-radius: 14px; background: var(--card); }
+.swap-mark { position: absolute; top: 12px; left: calc(var(--thumb) / 2 + var(--at) * (100% - var(--thumb))); width: 4px; height: 24px; margin-left: -2px; border-radius: 4px; background: var(--soft); pointer-events: none; }
+.swap-choices { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 10px; }
+.swap-choices details { padding: 0 4px 4px; background: none; }
+.swap-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; padding: 4px; }
+.swap-scene { position: relative; aspect-ratio: 4 / 3; border-radius: 14px; background: var(--line); }
+.swap-choices.upright .swap-scene { aspect-ratio: 3 / 4; }
+.swap-scene img { width: 100%; height: 100%; border-radius: 14px; object-fit: cover; }
+.swap-scene b { position: absolute; left: 6px; bottom: 6px; padding: 1px 8px; border-radius: 8px; background: var(--card); font-size: 14px; font-weight: 650; line-height: 1.4; }
+.swap-scene[aria-pressed="true"] { outline: 4px solid var(--ink); outline-offset: 1px; }
+.swap-use { position: sticky; bottom: -22px; z-index: 1; margin: 0 -22px -22px; padding: 12px 22px 22px; background: var(--bg); }
+.swap-use .go { width: 100%; }
+.swap-use .go:disabled, .new-words .go:disabled { opacity: 1; background: var(--line); color: var(--soft); }
+@media (max-width: 699px) and (min-height: 600px) {
+  .swap-look { position: sticky; top: -22px; z-index: 1; margin: -4px -22px 0; padding: 4px 22px 6px; background: var(--bg); }
+}
+@media (min-width: 700px) {
+  #sheet .swap { grid-template: "look choices" auto "use choices" 1fr / minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px 24px; }
+  .swap-look { grid-area: look; }
+  .swap-choices { grid-area: choices; }
+  .swap-use { grid-area: use; position: static; margin: 0; padding: 0; }
+}
+
+#sheet .new-words { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.new-words textarea { width: 100%; padding: 12px 16px; border: 0; border-radius: 18px; background: var(--card); font-size: 20px; resize: vertical; }
+.new-words .row { gap: 8px 20px; }
+#sheet:has(.new-words) { width: min(520px, 100% - 20px); }

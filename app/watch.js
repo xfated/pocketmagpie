@@ -1,4 +1,5 @@
 import { $, ask, button, draw, el, icon, madeVideo, refreshNow } from "./common.js";
+import { byHandPanel } from "./by-hand.js";
 import { drawChanges, readScenes } from "./changes.js";
 import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
 import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
@@ -46,6 +47,7 @@ let peeking = null;
 let frameRequest = 0;
 let asks = 0;
 let openingNewest = false;
+let madeByHand = null;
 
 const bar = el("div", { className: "bar" });
 const warnings = el("div", { className: "warnings" });
@@ -85,7 +87,19 @@ const frames = el(
 );
 const framesLink = button("link frames-link", "Frame by frame", () => toggleFrames());
 framesLink.append(" ", el("kbd", {}, "F"));
+const byHand = byHandPanel({
+  shown: whatIsShown,
+  onGo: goTo,
+  onChanged() {
+    byHand.showList();
+    follow();
+    refreshNow();
+  },
+  onTell: (line) => notes.tell(line),
+  onEmptied: () => notes.focusTitle(),
+});
 const layers = layersPanel({
+  byHand,
   compared: () => ({ draft: state.shown.name, shot: shotAt(at) + 1, ratio: ratioOf(draftVideo) }),
   sentenceOf: whatTheClipShows,
   onLoad() {
@@ -106,7 +120,7 @@ const viewer = el(
   { className: "viewer" },
   picture,
   notes.panel,
-  el("div", { className: "below" }, notes.list, keysLink),
+  el("div", { className: "below" }, byHand.list, notes.list, keysLink),
 );
 const stage = el("div", { className: "stage", hidden: true }, topRow, work, viewer);
 page.append(bar, warnings, newer, empty, stage);
@@ -121,8 +135,8 @@ const linkedDraft = () => {
   }
 };
 
-function openDraft(name) {
-  openingNewest = name === menu.found.newest;
+function openDraft(name, newest = menu.found.newest) {
+  openingNewest = name === newest;
   const hash = openingNewest ? "#watch" : `#watch/${encodeURIComponent(name)}`;
   if (location.hash !== hash) location.hash = hash;
   else refreshNow();
@@ -179,7 +193,27 @@ export async function refresh() {
   drawWork(work, found);
   layout();
   refreshDrafts(sheetState());
+  tellWhatWasMadeByHand();
   return true;
+}
+
+async function openWhatWasMadeByHand({ detail }) {
+  const isOnItsWay = ["#scenes", "#watch"].includes(location.hash.split("/")[0]) && !notes.writing;
+  const found = await review("");
+  if (!found?.drafts) return;
+  madeByHand = detail;
+  const made = found.drafts.filter(({ number }) => number === detail.number);
+  const inTheSameShape = made.find(({ format }) => format === state?.shown.format);
+  if (isOnItsWay) openDraft((inTheSameShape ?? made[0])?.name ?? found.newest, found.newest);
+}
+
+function tellWhatWasMadeByHand() {
+  if (!state || state.shown.number !== madeByHand?.number) return;
+  const { number, claudeDoes } = madeByHand;
+  madeByHand = null;
+  const next = claudeDoes ? `Claude does ${claudeDoes} next.` : `Draft ${number - 1} is still in the menu.`;
+  notes.tell({ lead: `Draft ${number}`, then: `has your changes. ${next}` });
+  if (document.activeElement === document.body) notes.focusTitle();
 }
 
 function useReference(found) {
@@ -227,6 +261,7 @@ function notesShown() {
 function showNotes() {
   const all = notesShown();
   notes.show(all, state.shown.format);
+  byHand.showList();
   strip.show(state.data, all.filter(openNote).filter((note) => !isWhole(note)));
 }
 
@@ -354,6 +389,13 @@ function now() {
     shot: state.data.clips[shotAt(at)],
     nextDraft: state.scenes.next_draft,
   };
+}
+
+function whatIsShown() {
+  const { shown, found, scenes } = state;
+  const newest = found.drafts.find(({ name }) => name === found.newest);
+  const isNewest = shown.alternative === newest.alternative && shown.revision === newest.revision;
+  return { draft: shown, isNewest, nextDraft: scenes.next_draft };
 }
 
 function whatTheClipShows({ group, name }) {
@@ -569,6 +611,7 @@ window.addEventListener("hashchange", () => {
   leaveLarge();
 });
 window.addEventListener("resize", refit);
+window.addEventListener("pmag:made-by-hand", openWhatWasMadeByHand);
 window.addEventListener("pmag:sheet", () => page.hidden || halt());
 const resized = new ResizeObserver(refit);
 for (const each of [page, $("notices"), $("message")]) resized.observe(each);
