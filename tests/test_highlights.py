@@ -259,7 +259,7 @@ def test_every_usable_clip_is_in_short_once_and_on_the_sheet_it_names(
         clip="c002", start=0, end=2, watched=False, notes=notes(words)
     )
     monkeypatch.setattr(highlights, "saved_parts", lambda *_: {"c002": [part]})
-    rate(folder, ("c002", 0.9))
+    rate(folder, ("c002", 0.9), ("c001", 0.5))
     pmag("moments", "add", "c002", "--start", 1, "--end", 2, "--tags", "sea", "A wave")
     pmag("notes", "set", "c002", "Waves.")
     pmag("picks", "tick", "c001")
@@ -282,6 +282,9 @@ def test_every_usable_clip_is_in_short_once_and_on_the_sheet_it_names(
     assert all(
         re.fullmatch(r"c\d+ \d+\.\ds", each) for sheet in captions for each in sheet
     )
+    assert [each for sheet in captions for each in sheet if "c001 " in each] == [
+        "c001 0.5s"
+    ]
     by_clip = {row["clip"]: row for row in found["in_short"]}
     assert by_clip["c001"]["must_use"]
     marked = by_clip["c002"]
@@ -290,6 +293,12 @@ def test_every_usable_clip_is_in_short_once_and_on_the_sheet_it_names(
     assert marked["what"].startswith("A very long line")
     assert len(marked["what"]) <= 120
     assert set(by_clip[photo]) == {"clip", "kind", "sheet"}
+    [video] = [each for each in library(folder).files if each.clip == "c001"]
+    assert video.video
+    assert by_clip["c001"]["kind"] == "video"
+    assert by_clip["c001"]["seconds"] == round(video.video.duration, 2)
+    pmag("picks", "dont-use", "c001", "--part", "0-1")
+    assert pmag("highlights")["in_short"][0]["dont_use"] == [[0, 1]]
 
 
 def test_every_clip_is_shown_large_while_the_pictures_fit(folder):
@@ -336,6 +345,23 @@ def test_a_smaller_budget_gives_fewer_stills_and_never_drops_a_clip(folder):
     assert laid_out(fewer_tokens) == (5, fewer_tokens)
     assert laid_out(1)[0] == 1
 
+    for seconds, count in ((4, 3), (5, 4), (8, 5), (10, 6)):
+        video_of_that_length = video.video.model_copy(update={"duration": seconds})
+        files = [video.model_copy(update={"video": video_of_that_length})]
+        [sheet] = highlights._short_layout(files, known, [], HighlightsSettings())
+        assert len(sheet.strips[0].times) == count
+    scores = Scores(steadiness=1, sharpness=1, exposure=1, motion=0)
+    best, worse = (
+        Shot(
+            id=id, file=video.id, **{"in": start}, out=start + 1, scores=scores, total=1
+        )
+        for id, start in (("best", 3), ("worse", 6))
+    )
+    [sheet] = highlights._short_layout(
+        files, known, [best, worse], HighlightsSettings()
+    )
+    assert 3.5 in sheet.strips[0].times and 6.5 not in sheet.strips[0].times
+
 
 def test_any_number_of_named_clips_is_shown_large(folder):
     in_short_only()
@@ -367,6 +393,8 @@ def test_the_small_stills_spread_over_the_clip_and_take_in_what_matters(folder):
         [1.5, 5.1, 7.5, 10.5]
     )
     assert times(dont_use=[(1, 2)]) == pytest.approx([0.9, 4.5, 7.5, 10.5])
+    assert times(dont_use=[(3.2, 4.5)]) == pytest.approx([1.5, 4.6, 7.5, 10.5])
+    assert times(dont_use=[(4.5, 5.8)]) == pytest.approx([1.5, 4.4, 7.5, 10.5])
     assert times(dont_use=[(0, 6)]) == [7.5, 10.5]
     assert times(dont_use=[(0, 4), (4.2, 12)]) == pytest.approx([4.1])
     assert times(dont_use=[(0, 12)]) == [6]
@@ -397,16 +425,17 @@ def test_a_strip_is_drawn_once_and_cached_for_its_clip_alone(folder, monkeypatch
             Path(each).read_bytes() for each in first["sheets"]
         ]
 
-    elsewhere = folder.root.parent / "elsewhere.jpg"
-    cv2.imwrite(str(elsewhere), np.zeros((4, 4, 3), np.uint8))
-    linked = elsewhere.read_bytes()
     strip = min(drawn)
+    elsewhere = folder.root.parent / "elsewhere.jpg"
+    elsewhere.write_bytes(strip.read_bytes())
+    linked = elsewhere.read_bytes()
     strip.unlink()
     strip.symlink_to(elsewhere)
     pmag("highlights")
     assert not strip.is_symlink()
     assert elsewhere.read_bytes() == linked
-    for broken in (b"broken", linked):
+    another_size = cv2.imencode(".jpg", np.zeros((4, 4, 3), np.uint8))[1].tobytes()
+    for broken in (b"broken", another_size):
         strip.write_bytes(broken)
         pmag("highlights")
         assert cv2.imread(str(strip)).shape[1] > 4
@@ -423,10 +452,10 @@ def test_a_strip_is_drawn_once_and_cached_for_its_clip_alone(folder, monkeypatch
 
 
 def test_a_clips_stills_stay_on_one_sheet_of_its_shape(folder):
-    add_clips(folder, w="192x108", t="108x192", u="108x192")
+    add_clips(folder, w="192x108", t="108x192", u="108x192", x="108x108")
     files = sorted(library(folder).files, key=lambda file: file.clip or "")
     shapes = {
-        file.clip: file.video.width > file.video.height for file in files if file.video
+        file.clip: file.video.width >= file.video.height for file in files if file.video
     }
     wide = [clip for clip, is_wide in shapes.items() if is_wide]
     upright = [clip for clip, is_wide in shapes.items() if not is_wide]
@@ -443,13 +472,17 @@ def test_a_clips_stills_stay_on_one_sheet_of_its_shape(folder):
 
     assert on_each(laid_out({}, 130)) == [wide, upright]
     one_row_of_two = laid_out({upright[1]: 3}, 400)
-    assert on_each(one_row_of_two) == [wide, *([clip] for clip in upright)]
+    assert on_each(one_row_of_two) == [
+        wide[:2],
+        wide[2:],
+        *([clip] for clip in upright),
+    ]
     drawn = sheets.strip_sheets(folder, one_row_of_two)
     assert [Path(each).name for each in drawn] == [
         f"all-clips-{number}.jpg" for number in range(1, len(drawn) + 1)
     ]
     one_row = sheets.CAPTION_PIXELS + 712
-    assert [cv2.imread(each).shape[0] for each in drawn[1:]] == [
+    assert [cv2.imread(each).shape[0] for each in drawn[2:]] == [
         one_row,
         2 * one_row,
         one_row,
