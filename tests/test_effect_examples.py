@@ -65,14 +65,17 @@ def test_a_file_is_fetched_once_and_then_read_from_the_disk(site):
     assert asked == ["flash.mp4"]
 
 
-@pytest.mark.parametrize("body", [b"a other", VIDEO + b" and more"])
+@pytest.mark.parametrize(
+    "body, said",
+    [(b"a other", "is not the pinned"), (VIDEO + b" and more", "is longer than")],
+)
 def test_a_file_that_is_not_the_pinned_one_leaves_nothing_and_stops_no_other(
-    site, body
+    site, body, said
 ):
     bodies, _ = site
     bodies["flash.mp4"] = body
 
-    with pytest.raises(UserError, match="pinned"):
+    with pytest.raises(UserError, match=said):
         effect_examples.kept("flash.mp4")
 
     assert on_disk() == []
@@ -128,6 +131,9 @@ def test_a_name_that_is_not_listed_is_refused(site, name):
 
 
 def test_the_commands_fetch_examples_and_say_where_they_are(site):
+    assert pmag("effect-examples", "fetch")["files"] == 2
+    for path in effect_examples.folder().iterdir():
+        path.unlink()
     before = pmag("effect-examples")["effects"]
     flash = next(row for row in before if row["name"] == "Flash")
     assert flash["video"] is None
@@ -137,17 +143,21 @@ def test_the_commands_fetch_examples_and_say_where_they_are(site):
     for way in effect_examples.examples()["Flash"].ways:
         for name in effect_examples.files("Flash", way.name):
             bodies[name], pins[name] = VIDEO, pinned(VIDEO)
-    assert pmag("effect-examples", "fetch", "flash")["files"] == 4
+    for name in effect_examples.files("Whip"):
+        bodies[name], pins[name] = VIDEO, pinned(VIDEO)
+    assert pmag("effect-examples", "fetch", "flash", "Whip")["files"] == 6
 
     after = next(
         row for row in pmag("effect-examples")["effects"] if row["name"] == "Flash"
     )
     assert after["still"] == str(effect_examples.folder() / "flash.jpg")
+    assert after["ways"][0]["name"] == "In two halves"
     assert after["ways"][0]["video"].endswith("flash-in-two-halves.mp4")
     assert "No example of Nope" in fails("effect-examples", "fetch", "Nope")
     bodies["flash.mp4"] = urllib.error.URLError("offline")
     (effect_examples.folder() / "flash.mp4").unlink()
-    assert "1 of 4 files weren't fetched" in fails("effect-examples", "fetch", "Flash")
+    said = fails("effect-examples", "fetch", "Flash")
+    assert "1 of 4 files weren't fetched. The example videos need the internet" in said
 
 
 def test_an_example_is_new_for_30_days():
