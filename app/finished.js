@@ -1,10 +1,17 @@
-import { $, ask, button, change, draw, el, icon, longDate, madeVideo, picture, post, posterOf, refreshNow, say, shapeName, WITH_BARS, whileBusy } from "./common.js";
+import { $, ask, button, change, draw, el, icon, longDate, madeVideo, picture, post, posterOf, refreshNow, say, shapeName, whileBusy } from "./common.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
-import { wasStopped } from "./watch-head.js";
+import { lastFinalId, wasStopped } from "./watch-head.js";
 
 const UNDER_WAY = ["queued", "running"];
+const RENDERS = ["draft", "final"];
+const WITH_BARS = /_with_bars$/;
 const ratios = new Map();
 let latest = 0;
+let films = [];
+let trouble = "";
+let finalUnderWay = false;
+let renderUnderWay = false;
+let saving = false;
 
 export async function refresh() {
   const mine = ++latest;
@@ -14,10 +21,19 @@ export async function refresh() {
   const finals = videos.filter(({ final }) => final);
   finals.forEach(measure);
   if (mine !== latest) return true;
-  const films = titledFilms(finals);
-  const job = status.project.jobs.find(({ step }) => step === "final");
-  const making = UNDER_WAY.includes(job?.state);
-  const trouble = project.videos.error ?? "";
+  films = titledFilms(finals);
+  const underWay = status.project.jobs.filter(({ state }) => UNDER_WAY.includes(state));
+  finalUnderWay = underWay.some(({ step }) => step === "final");
+  renderUnderWay = underWay.some(({ step }) => RENDERS.includes(step));
+  trouble = project.videos.error ?? "";
+  drawShelf();
+  const playing = films.find((film) => openedSheet() === `video:${film.name}`);
+  if (playing) play(playing);
+  return true;
+}
+
+function drawShelf() {
+  const making = saving || finalUnderWay;
   draw($("finished"), { films, making, trouble }, () => [
     el(
       "div",
@@ -29,9 +45,7 @@ export async function refresh() {
     trouble && el("p", { className: "warning" }, trouble),
     films.length ? el("ul", { className: "shelf" }, ...films.map(shelved)) : !making && !trouble && nothingYet(),
   ]);
-  const playing = films.find((film) => openedSheet() === `video:${film.name}`);
-  if (playing) play(playing);
-  return true;
+  holdWhileBusy();
 }
 
 function measure({ name }) {
@@ -47,8 +61,7 @@ function measure({ name }) {
 
 function titledFilms(finals) {
   const titled = finals.map(({ name, format, at }) => {
-    const shape = shapeName(format);
-    const fits = FITS[shapeName(format.replace(WITH_BARS, ""))];
+    const { shape, fits } = described(format);
     return { name, at, fits, ratio: ratios.get(name), title: `${shape}, ${longDate(at)}` };
   });
   return titled.map((film) => {
@@ -59,6 +72,14 @@ function titledFilms(finals) {
 }
 
 const FITS = { Wide: "For a TV or a laptop", Upright: "For a phone", Portrait: "For a feed", Square: "For a feed" };
+
+function described(format) {
+  const plain = format.replace(WITH_BARS, "");
+  const shape = shapeName(plain);
+  if (plain === format) return { shape, fits: FITS[shape] };
+  const purpose = SHAPE_WORDS[plain]?.split(" ").slice(1).join(" ");
+  return { shape: `${ratioWords(plain)}, black bars`, fits: purpose ?? FITS[shape] };
+}
 
 const shelved = (film) =>
   el(
@@ -85,7 +106,7 @@ function play(film) {
     });
     if (film.ratio) {
       video.style.aspectRatio = film.ratio;
-      video.style.width = `min(100%, ${film.ratio * 58}vh)`;
+      video.style.width = `min(100%, calc(${film.ratio} * var(--tall, 58vh)))`;
     }
     const reveal = async () => {
       if (await ask("/api/reveal", { name: film.name })) say("Shown in Finder.");
@@ -117,40 +138,69 @@ const SHAPE_WORDS = {
   portrait_2x3: "2:3 camera photos, Pinterest",
 };
 
+const ratioWords = (format) => SHAPE_WORDS[format]?.split(" ")[0] ?? shapeName(format);
+const wordsFor = ({ format }) => SHAPE_WORDS[format] ?? shapeName(format);
+const pixels = ({ width, height }) => `${width} × ${height}`;
+
+function onePerSize(shapes) {
+  const taken = new Set(shapes.filter(({ file }) => file).map(pixels));
+  return shapes.filter((shape) => !taken.has(pixels(shape)) && taken.add(pixels(shape)));
+}
+
 async function offerShapes(place, film) {
   const found = await ask(`/api/black-bars/${encodeURIComponent(film.name)}`);
-  const offered = found?.shapes.filter(({ file }) => !file) ?? [];
+  const offered = onePerSize(found?.shapes ?? []);
   if (!offered.length) return;
-  const option = ({ format, width, height }) =>
-    el("option", { value: format }, `${SHAPE_WORDS[format] ?? shapeName(format)}, ${width} × ${height}`);
+  const option = (shape) => {
+    const isTwice = offered.filter((each) => wordsFor(each) === wordsFor(shape)).length > 1;
+    return el("option", { value: shape.format }, isTwice ? `${wordsFor(shape)}, ${pixels(shape)}` : wordsFor(shape));
+  };
   const isUpright = ({ width, height }) => height > width;
   const upright = offered.filter(isUpright);
   const select = el(
     "select",
-    { id: "shape-with-bars" },
+    { ariaLabel: "Shape" },
     ...offered.filter((each) => !isUpright(each)).map(option),
     upright.length && el("optgroup", { label: "More shapes" }, ...upright.map(option)),
   );
-  const note = el("p", { className: "soft small" });
+  const bars = el("p");
+  const size = el("p", { className: "soft small" });
   const tell = () => {
-    const { black } = offered.find(({ format }) => format === select.value);
-    note.textContent = `Whole, with black bars. Looks like this video, with black ${black}.`;
+    const chosen = offered.find(({ format }) => format === select.value);
+    bars.textContent = `The whole picture stays, with black ${chosen.black}.`;
+    size.textContent = `${pixels(chosen)} pixels`;
   };
   select.onchange = tell;
   tell();
+  const save = button("plain", "Save this shape", () => saveWithBars(film.name, select.value), { id: "save-shape" });
   place.replaceChildren(
     el("h3", {}, "Save it in another shape"),
-    el("label", { htmlFor: select.id }, "Shape"),
-    select,
-    note,
-    button("plain", "Save this shape", () => saveWithBars(film.name, select.value)),
+    bars,
+    el("div", { className: "row" }, select, save),
+    size,
+    el("p", { id: "shape-busy", className: "soft small" }, "You can save it once the video being made is ready."),
   );
+  holdWhileBusy();
+}
+
+function holdWhileBusy() {
+  const save = $("save-shape");
+  if (!save) return;
+  const busy = saving || renderUnderWay;
+  save.disabled = busy;
+  $("shape-busy").hidden = !busy;
 }
 
 async function saveWithBars(name, format) {
   closeSheet();
-  if (await post("/api/black-bars", { name, format })) say("Saved. It’s here with your finished videos.");
-  else if (await wasStopped()) say("Stopped. Nothing was saved.");
+  say("");
+  saving = true;
+  drawShelf();
+  const earlier = await lastFinalId();
+  const saved = await post("/api/black-bars", { name, format });
+  saving = false;
+  if (saved) say(`Saved in ${ratioWords(format)}, with black bars. It’s here with your finished videos.`);
+  else if (await wasStopped(earlier)) say("Stopped. Nothing was saved.");
   refreshNow();
 }
 

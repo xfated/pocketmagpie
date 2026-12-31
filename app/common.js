@@ -147,9 +147,7 @@ const SHAPES = [
   [/^square/, "Square"],
 ];
 const RATIO_AT_END = /_(\d+)x(\d+)$/;
-export const WITH_BARS = /_with_bars$/;
 export function shapeName(format) {
-  if (WITH_BARS.test(format)) return `${shapeName(format.replace(WITH_BARS, ""))}, black bars`;
   if (RATIO_AT_END.test(format)) {
     const label = named(format.replace(RATIO_AT_END, " $1:$2"));
     return label[0].toUpperCase() + label.slice(1);

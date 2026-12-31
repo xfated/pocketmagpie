@@ -1304,17 +1304,11 @@ def saved_final(folder, name, size, at):
     return path
 
 
-def test_a_finished_video_is_called_by_the_ratio_in_its_format(new_page, address, trip):
-    saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "180x120", 5)
-    page = new_page()
-    visit(page, address, "finished")
-    expect(page.locator("#finished li")).to_contain_text("Landscape 3:2")
-
-
 def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
     saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "180x120", 5)
     visit(page, address, "finished")
     films = page.locator("#finished li")
+    expect(films).to_contain_text("Landscape 3:2")
     asked = Held(page, "**/api/black-bars/*")
     asked.holding = True
     films.get_by_role("button").click()
@@ -1335,9 +1329,9 @@ def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
     button(sheet(page), "Save this shape").click()
 
     expect(sheet(page)).to_be_hidden()
-    expect(page.locator("#message")).to_contain_text("Saved.")
-    copy = films.filter(has_text="Upright, black bars")
-    expect(copy).to_contain_text("For a phone")
+    expect(page.locator("#message")).to_contain_text("Saved in 9:16, with black bars.")
+    copy = films.filter(has_text="9:16, black bars")
+    expect(copy).to_contain_text("TikTok, Reels, Shorts")
     films.filter(has_text="Landscape 3:2").get_by_role("button").click()
     expect(shape).to_be_visible()
     expect(shape.locator("option[value=reels_vertical]")).to_have_count(0)
@@ -1388,6 +1382,38 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
         button(page.locator("#finished"), "Stop").click()
         with pytest.raises(UserError, match="was cancelled"):
             running.result(10)
+
+    saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "180x120", 5)
+    padding = threading.Event()
+
+    def pad(*_):
+        padding.set()
+        tools._run("sleep", ["/bin/sleep", "60"], 120)
+
+    monkeypatch.setattr("pocketmagpie.black_bars._pad", pad)
+    film = page.locator("#finished li").get_by_role("button")
+    save = button(sheet(page), "Save this shape")
+    film.click()
+    save.click()
+    expect(page.locator("#finished")).to_contain_text("Your video is being made")
+    assert padding.wait(10)
+    film.click()
+    expect(save).to_be_disabled()
+    expect(sheet(page)).to_contain_text("once the video being made is ready")
+    button(sheet(page), "Close").click()
+    button(page.locator("#finished"), "Stop").click()
+    expect(page.locator("#message")).to_contain_text("Stopped. Nothing was saved.")
+
+    def full(*_):
+        raise UserError("The disk is full.")
+
+    monkeypatch.setattr(server, "save_with_bars", full)
+    film.click()
+    with page.expect_response("**/api/status"):
+        save.click()
+    expect(page.locator("#message")).to_have_text("The disk is full.")
+    page.wait_for_timeout(500)
+    expect(page.locator("#message")).to_have_text("The disk is full.")
 
 
 def test_my_style_needs_no_folder_to_add_edit_and_forget_a_note(page, address):

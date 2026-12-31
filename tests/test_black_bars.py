@@ -143,6 +143,9 @@ def test_each_copy_is_made_once_and_counts_as_a_finished_video(folder):
     before = [copy.stat().st_mtime_ns for copy in copies]
     assert save_with_bars(folder, video, ["reels_vertical", "square"]) == copies
     assert [copy.stat().st_mtime_ns for copy in copies] == before
+    other = made(folder, "Trip-landscape_1080-r3b-2222aaaa.mp4")
+    [of_other] = save_with_bars(folder, other, ["square"])
+    assert of_other != copies[1]
     shape = next(s for s in shapes_with_bars(folder, video) if s.format == "square")
     assert shape.file == copies[1].name
     listed = rendered(folder, None)[copies[0]]
@@ -177,6 +180,9 @@ def test_only_a_finished_video_of_this_folder_is_taken(folder, tmp_path):
     made(folder, draft, place=folder.output)
     made(folder, "my own.mp4")
     elsewhere = made(folder, name, place=tmp_path / "elsewhere")
+    tilde = made(folder, "~trip-landscape_1080-r1-1111aaaa.mp4")
+    assert finished_video(folder, tilde.name) == tilde
+    tilde.unlink()
     assert finished_video(folder, name) == video
     assert finished_video(folder, str(video)) == video
     assert finished_video(folder, f"Exports/{name}") == video
@@ -199,12 +205,18 @@ def test_the_command_lists_saves_and_says_why_not(folder, pmag):
         "square",
         "reels_vertical",
     ]
+    saved_by = last_job(render_step(folder, final=True)).id
     for video, why in [
         (upright.name, "isn't wider than high"),
         (saved[0], "already has black bars"),
     ]:
-        refused = pmag("black-bars", video)
-        assert refused.exit_code != 0 and why in refused.stderr
+        for formats in ([], ["--formats", "square"]):
+            refused = pmag("black-bars", video, *formats)
+            assert refused.exit_code != 0 and why in refused.stderr
+    for formats in ("", ","):
+        refused = pmag("black-bars", wide.name, "--formats", formats)
+        assert refused.exit_code != 0 and "choose from" in refused.stderr
+    assert last_job(render_step(folder, final=True)).id == saved_by
 
 
 def test_a_stopped_copy_leaves_nothing_behind(folder, monkeypatch):

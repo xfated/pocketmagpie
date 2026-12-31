@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -7,20 +8,20 @@ from pocketmagpie.presets import Format, h264, presets
 from pocketmagpie.recipes import VIDEO_NAME
 from pocketmagpie.render import frame_size, render_step, rendered
 from pocketmagpie.scan import File, Video, read_video
+from pocketmagpie.scopes import WHOLE
 from pocketmagpie.state import (
     Folder,
     State,
     UserError,
-    fingerprint,
     folder_settings,
     refuse_links,
+    short_fingerprint,
 )
 from pocketmagpie.tools import run_tool
 
 WITH_BARS = "_with_bars"
 SAME_SHAPE_SLACK = 0.01
 CINEMA_RATIO = 7 / 3
-THE_WHOLE_PICTURE = (0.0, 0.0, 1.0, 1.0)
 
 
 class ShapeWithBars(State):
@@ -33,7 +34,7 @@ class ShapeWithBars(State):
 
 def finished_video(folder: Folder, name: str) -> Path:
     finals = [path for path, made in rendered(folder, None).items() if made.final]
-    given = Path(name).expanduser()
+    given = Path(os.path.expanduser(name))
     for path in finals:
         if given.name == path.name and (
             name == path.name
@@ -48,7 +49,7 @@ def finished_video(folder: Folder, name: str) -> Path:
     raise UserError(f"{name} isn't a finished video of this folder. Fix: {fix}")
 
 
-def why_no_bars(video: Path, found: Video) -> str | None:
+def _why_no_bars(video: Path, found: Video) -> str | None:
     parts = VIDEO_NAME.fullmatch(video.stem)
     if parts and parts["format"].endswith(WITH_BARS):
         return (
@@ -69,6 +70,13 @@ def _read(video: Path) -> Video:
     return found
 
 
+def _read_wide(video: Path) -> Video:
+    found = _read(video)
+    if reason := _why_no_bars(video, found):
+        raise UserError(reason)
+    return found
+
+
 def _same(ratio: float, other: float) -> bool:
     return abs(ratio / other - 1) <= SAME_SHAPE_SLACK
 
@@ -84,7 +92,7 @@ def _is_offered(style: Format, source: float) -> bool:
     return not cinema and not _same(ratio, source)
 
 
-def _order(entry: tuple[str, Format]) -> float:
+def _widest_first(entry: tuple[str, Format]) -> float:
     ratio = _ratio(entry[1])
     return -ratio if ratio >= 1 else 0
 
@@ -106,11 +114,10 @@ def _options(style: Format, found: Video, width: int, height: int) -> list[str]:
     ]
 
 
-def _copy_of(video: Path, format_: str, made_from: list[object]) -> Path | None:
+def _copy_of(video: Path, format_: str, made_from: list[object]) -> Path:
     parts = VIDEO_NAME.fullmatch(video.stem)
-    if not parts:
-        return None
-    short = fingerprint(made_from).removeprefix("b2:")[:8]
+    assert parts
+    short = short_fingerprint(made_from, 8)
     revision = f"r{parts['revision']}{parts['letter']}"
     name = f"{parts['project']}-{format_}{WITH_BARS}-{revision}-{short}.mp4"
     return video.with_name(name)
@@ -125,15 +132,14 @@ class _Planned(State):
 def _planned(folder: Folder, video: Path, found: Video) -> list[_Planned]:
     source = found.width / found.height
     shown = File(id="video", path=video.name, copies=[], kind="video", video=found)
-    formats = sorted(presets(folder).formats.items(), key=_order)
+    formats = sorted(presets(folder).formats.items(), key=_widest_first)
     planned = []
     for name, style in formats:
         if not _is_offered(style, source):
             continue
-        width, height, _ = frame_size(style, [(shown, THE_WHOLE_PICTURE)])
+        width, height, _ = frame_size(style, [(shown, WHOLE)])
         options = _options(style, found, width, height)
         output = _copy_of(video, name, [video.name, width, height, *options])
-        assert output
         wider = width / height > source
         shape = ShapeWithBars(
             format=name,
@@ -148,28 +154,24 @@ def _planned(folder: Folder, video: Path, found: Video) -> list[_Planned]:
 
 def shapes_with_bars(folder: Folder, video: Path) -> list[ShapeWithBars]:
     found = _read(video)
-    if why_no_bars(video, found):
+    if _why_no_bars(video, found):
         return []
     return [each.shape for each in _planned(folder, video, found)]
 
 
 def shapes_to_save(folder: Folder, video: Path) -> list[ShapeWithBars]:
-    if reason := why_no_bars(video, _read(video)):
-        raise UserError(reason)
-    return shapes_with_bars(folder, video)
+    return [each.shape for each in _planned(folder, video, _read_wide(video))]
 
 
 def save_with_bars(folder: Folder, video: Path, formats: list[str]) -> list[Path]:
-    found = _read(video)
-    if reason := why_no_bars(video, found):
-        raise UserError(reason)
+    found = _read_wide(video)
     offered = {each.shape.format: each for each in _planned(folder, video, found)}
+    choose = f"Fix: choose from {', '.join(offered)}"
+    if not formats:
+        raise UserError(f"No format was named. {choose}")
     for name in formats:
         if name not in offered:
-            raise UserError(
-                f"{video.name} can't have black bars in {name!r}. "
-                f"Fix: choose from {', '.join(offered)}"
-            )
+            raise UserError(f"{video.name} can't have black bars in {name!r}. {choose}")
     step = render_step(folder, final=True)
     settings = folder_settings(folder).health
     with cancellable(step.stamps):
