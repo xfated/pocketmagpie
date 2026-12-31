@@ -57,7 +57,6 @@ body:has(#watch.comments-beside:not([hidden])) :is(#message, #notices) { width: 
 .layer .back { flex: none; color: inherit; font-weight: 600; }
 .layer .out { font-size: 26px; line-height: 1; }
 .loved .icon { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; color: var(--pop); }
-.loved span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .before-after { --ratio: 0.5625; --tallest: clamp(200px, 40vh * clamp(.75, var(--ratio), 1), 400px); --line: 50%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: center; }
 .before-after.enlarged { --tallest: max(180px, 96vh - 170px); }
