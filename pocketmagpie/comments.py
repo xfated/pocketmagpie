@@ -218,7 +218,8 @@ def add_comment(
             **(placed._asdict() if placed else {}),
         )
         if liked:
-            _set_keep(made, True)
+            is_stopped = replaced and replaced.liked and not replaced.is_kept
+            _set_keep(made, not is_stopped)
         if replaced:
             _carry_over_tastes(replaced, made)
             saved.comments.remove(replaced)

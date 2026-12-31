@@ -308,6 +308,7 @@ function putVideoAt(time, from) {
 function seek(time, from) {
   if (!state) return;
   const left = at;
+  if (!draft.playing) notes.leaving();
   putVideoAt(time, from);
   if (!isSameMoment(left, at)) notes.moved();
   follow();

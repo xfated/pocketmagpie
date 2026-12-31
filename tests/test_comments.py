@@ -390,6 +390,7 @@ def test_a_note_is_replaced_in_one_step_and_keeps_what_claude_learnt_from_it(
     pmag("taste", "add", "--new", "--topic", "other", "--kind", "like", "calm")
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     pmag("comments", "--sort", "1", "--keep", "--taste", "t1")
+    pmag("comments", "--sort", "2", "--taste", "t1")
     refused = pmag("comment", "mine", "--at", "1", "--replaces", "1")
     assert "Only the user removes a comment" in refused.output
     monkeypatch.setenv("PMAG_ACTOR", "you-ui")
@@ -402,8 +403,15 @@ def test_a_note_is_replaced_in_one_step_and_keeps_what_claude_learnt_from_it(
     loved, plain = comments(folder)
     assert (loved.id, loved.text, loved.start) == (3, "So calm", start)
     assert loved.sort.tastes == ["t1"] and loved.to_learn
-    assert (plain.id, plain.text, plain.sort) == (4, "Slower here", None)
+    assert (plain.id, plain.text) == (4, "Slower here")
+    assert plain.sort.tastes == ["t1"] and not plain.is_kept
     assert activities(folder)[-1].command.endswith("--replaces 2")
+
+    keep_comment(folder, 3, False)
+    pmag("comment", "So very calm", *where, "--love", "--replaces", "3")
+    stopped = comments(folder)[-1]
+    assert (stopped.loved, stopped.is_kept, stopped.to_learn) == (True, False, False)
+    assert stopped.sort.tastes == ["t1"]
 
 
 def test_a_note_on_the_whole_video_runs_to_its_end_and_lists_no_clips(folder):

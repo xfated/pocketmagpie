@@ -1,7 +1,9 @@
+:root { --with-comments-beside: 1320px; }
+
 #watch .below { display: grid; gap: 12px; }
-#watch.comments-beside { width: min(1320px, 100% - 32px); }
-body:has(#watch.comments-beside:not([hidden])) header { padding-inline: max(16px, 50% - 660px); }
-body:has(#watch.comments-beside:not([hidden])) :is(#message, #notices) { width: min(1320px, 100% - 32px); }
+#watch.comments-beside { width: min(var(--with-comments-beside), 100% - 32px); }
+body:has(#watch.comments-beside:not([hidden])) header { padding-inline: max(16px, 50% - var(--with-comments-beside) / 2); }
+body:has(#watch.comments-beside:not([hidden])) :is(#message, #notices) { width: min(var(--with-comments-beside), 100% - 32px); }
 #watch.writing :is(.changes, .top) .go { background: var(--card); color: var(--ink); }
 #watch.writing :is(.changes, .top) .go:hover:enabled { background: #fff; }
 #watch.comments-beside .viewer { display: grid; grid-template: "picture comment" auto "below comment" 1fr / minmax(0, 1fr) 380px; gap: 12px 24px; align-items: start; }
@@ -31,7 +33,7 @@ body:has(#watch.comments-beside:not([hidden])) :is(#message, #notices) { width: 
 .comment .already-loved span { flex: 1; }
 .comment .already-loved .icon { flex: none; width: 18px; height: 18px; margin-right: 6px; color: var(--pop); }
 .comment .already-loved .x { flex: none; width: 44px; font-size: 24px; color: var(--soft); }
-.comment .guide { font-size: 16px; line-height: 1.35; color: var(--soft); overflow-wrap: anywhere; }
+.comment .guide { font-size: 16px; line-height: 1.35; color: var(--soft); overflow-wrap: anywhere; scroll-margin-block: 150px 12px; }
 .comment .guide:empty { display: none; }
 .comment .guide.answered { color: var(--ink); }
 .comment .guide.failed { padding: 8px 12px; border-radius: 14px; background: var(--deep); font-weight: 600; }
@@ -47,7 +49,7 @@ body:has(#watch.comments-beside:not([hidden])) :is(#message, #notices) { width: 
 .layer { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 6px 12px; border-bottom: 2px solid var(--bg); text-align: left; line-height: 1.25; scroll-margin-block: 90px 12px; }
 .layer:last-child { border-bottom: 0; }
 .layer:hover { background: #fff; }
-.layer b { flex: 0 0 min(6em, 100%); font-weight: 700; overflow-wrap: anywhere; }
+.layer b { flex: 0 0 min(6em, 100%); min-width: auto; max-width: 100%; font-weight: 700; overflow-wrap: break-word; }
 .layer > span { flex: 1 1 6em; color: var(--soft); overflow-wrap: anywhere; }
 .layer small { flex: none; color: var(--soft); font-size: 14px; }
 .layer[aria-pressed="true"] { border: 0; border-radius: 14px; background: var(--ink); color: var(--card); }
@@ -57,10 +59,12 @@ body:has(#watch.comments-beside:not([hidden])) :is(#message, #notices) { width: 
 .loved .icon { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; color: var(--pop); }
 .loved span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.before-after { --ratio: 0.5625; --tallest: clamp(220px, 40vh, 400px); --line: 50%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: center; }
+.before-after { --ratio: 0.5625; --tallest: clamp(200px, 40vh * clamp(.75, var(--ratio), 1), 400px); --line: 50%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: center; }
 .before-after.enlarged { --tallest: max(180px, 96vh - 170px); }
-dialog:has(.enlarged) { width: min(1320px, 100%); max-width: 100%; max-height: 96vh; }
+dialog:has(.enlarged) { width: min(var(--with-comments-beside), 100%); max-width: 100%; max-height: 96vh; }
 @media (max-width: 700px) { .before-after.enlarged .frame { width: min(100vw, var(--tallest) * var(--ratio)); } }
+.before-after .caption { padding: 0; font-size: 16px; }
+.before-after:has(.waiting:not([hidden])) .caption { visibility: hidden; }
 .before-after .frame { position: relative; justify-self: center; width: min(100%, var(--tallest) * var(--ratio)); aspect-ratio: var(--ratio); border-radius: 14px; background: var(--band); }
 .before-after .sliding, .before-after .waiting, .before-after .before-side, .before-after .after-side, .before-after img, .before-after input { position: absolute; inset: 0; width: 100%; height: 100%; }
 .before-after .sliding { border-radius: 14px; overflow: hidden; forced-color-adjust: none; }

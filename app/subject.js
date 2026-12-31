@@ -47,10 +47,9 @@ export const isTooShort = ([start, end]) => end - start <= SHORTEST_SPAN_SECONDS
 export function toSave(subject) {
   const { draft, at, part, spot, editing } = subject;
   const { alternative, revision } = draft;
-  const made = { alternative, revision, part, replaces: editing?.id };
-  if (isWhole(subject)) return { ...made, start: 0, end: null };
   const marked = spanOf(subject) ?? [at, at];
-  return { ...made, start: marked[0], end: isTooShort(marked) ? null : marked[1], spot };
+  const end = isTooShort(marked) ? null : marked[1];
+  return { alternative, revision, part, replaces: editing?.id, start: marked[0], end, spot };
 }
 
 export function isLoveOf({ draft, part, from, spot, at }) {

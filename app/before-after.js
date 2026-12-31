@@ -3,7 +3,7 @@ import { openSheet } from "./sheet.js";
 
 const SHOT_RESTS_MILLISECONDS = 200;
 const TITLE = "Before and after";
-const CAPTION = "The whole look, in this clip. Slide the line to compare.";
+const CAPTION = "The whole look, in this clip. Slide to compare.";
 
 class Refused extends Error {}
 
@@ -78,7 +78,7 @@ export function beforeAfter() {
   const bigger = button("bigger", "", seeBigger, { id: "watch-compare-bigger", ariaLabel: "See bigger" });
   bigger.append(icon("expand"));
   const frame = el("div", { className: "frame" }, sliding.node, waiting, bigger);
-  const node = el("div", { className: "before-after", hidden: true }, frame, el("p", { className: "soft" }, CAPTION));
+  const node = el("div", { className: "before-after", hidden: true }, frame, el("p", { className: "caption soft" }, CAPTION));
   node.setAttribute("role", "group");
   node.setAttribute("aria-label", TITLE);
 

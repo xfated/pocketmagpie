@@ -252,10 +252,11 @@ in the picture and the sound at that moment. Press what you mean, or just write.
 the shot before and after its colours and effects, with a line to slide between them.
 
 **Change this** asks for a change in this video. **Love this** keeps it, and Claude learns from it for
-your next videos. The × beside **You love this** takes it back. You can also write a note on the
-whole video, or press the picture to leave one on a spot. With the cursor in the note box, **From
-here to…** marks a longer part, and **Keep this bit** tells Claude to leave something as it is. The ×
-at the top drops a note that you started by accident.
+your next videos. The × beside **You love this** takes it back, unless you said why: then you change
+or remove it in the list. You can also write a note on the whole video, or press the picture to leave
+one on a spot. With the cursor in the note box, **From here to…** marks a longer part, and **Keep
+this bit** tells Claude to leave something as it is. The × at the top drops a note that you started
+by accident.
 
 The menu on the draft's name holds every earlier draft, and your ideas for other videos.
 

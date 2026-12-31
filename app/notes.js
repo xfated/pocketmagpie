@@ -54,15 +54,16 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
   const loveButton = answer("watch-love", el("b", {}, icon("heart"), loveName), "more in future videos", {
     onclick: (event) => isDoubleClick(event) || love(),
   });
+  const takeBackButton = button("x", "×", (event) => isDoubleClick(event) || takeLoveBack(), {
+    id: "watch-take-love-back",
+    ariaLabel: "Take your heart back",
+  });
   const alreadyLoved = el(
     "p",
     { className: "already-loved" },
     icon("heart"),
     el("span", {}, "You love this"),
-    button("x", "×", (event) => isDoubleClick(event) || takeLoveBack(), {
-      id: "watch-take-love-back",
-      ariaLabel: "Take your heart back",
-    }),
+    takeBackButton,
   );
   const saveButton = el("button", { type: "submit", className: "go" }, "Save");
   const answers = el("div", { className: "answers" }, changeButton, loveButton, alreadyLoved, saveButton);
@@ -92,6 +93,8 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
   let justSaved = null;
   let told = null;
   let inUse = false;
+  let comesAlong = true;
+  const takenBack = new Set();
 
   const isEmpty = () => !words.value.trim();
   const hasWordsToLose = () => !isEmpty() && words.value !== (subject.editing && saidIn(subject.editing));
@@ -153,9 +156,8 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
 
   function edit(note) {
     if (hasWordsToLose()) {
-      told = { failed: "Save or cancel the note in the box first." };
-      onMark();
-      return words.focus();
+      words.focus({ preventScroll: true });
+      return tell({ failed: "Save or cancel the note in the box first." });
     }
     emptyBox();
     onGo(note);
@@ -164,6 +166,12 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     told = null;
     words.focus({ preventScroll: true });
     onMark();
+  }
+
+  function tell(line) {
+    told = line;
+    onMark();
+    guide.scrollIntoView({ block: "nearest" });
   }
 
   function whatIsNext(saved, draft) {
@@ -182,14 +190,13 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     const note = { text, ...feeling, ...where };
     const { result, error } = await answerOf("/api/comment", inShownPlace(note));
     if (error) {
-      told = { failed: error };
-    } else {
-      justSaved = { ...note, ...note.spot, id: result.id };
-      told = whatIsNext(justSaved, about.draft);
-      refreshNow();
+      tell({ failed: error });
+      return false;
     }
-    onMark();
-    return !error;
+    justSaved = { ...note, ...note.spot, id: result.id };
+    tell(whatIsNext(justSaved, about.draft));
+    refreshNow();
+    return true;
   }
 
   async function saveBox(text, feeling) {
@@ -232,11 +239,13 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     onMark();
   }
 
-  const loveHere = () => isOnShownDraft() && [...listed, justSaved].filter(Boolean).find(isLoveOf(subject));
+  const lovesHere = () => (isOnShownDraft() ? [...listed, justSaved].filter(Boolean).filter(isLoveOf(subject)) : []);
+  const isWordless = (note) => !saidIn(note);
 
   async function takeLoveBack() {
-    const { id } = loveHere();
+    const { id } = lovesHere().find(isWordless);
     if (!(await change("/api/comment/remove", { id }))) return;
+    takenBack.add(id);
     listed = listed.filter((note) => note.id !== id);
     justSaved = told = null;
     onMark();
@@ -328,16 +337,24 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     draw(guide, told ?? layers.hint(), () => (told ? toldLine(told) : [layers.hint()]));
   }
 
+  function withoutTakenBack(notes) {
+    const isAnswered = (wanted) => notes.some(({ id }) => id === wanted);
+    for (const id of takenBack) if (!isAnswered(id)) takenBack.delete(id);
+    return notes.filter(({ id }) => !takenBack.has(id));
+  }
+
   function drawAnswers(playing) {
     const isEditing = Boolean(subject.editing);
     const it = isWhole(subject) ? "it" : "this";
-    const isLoved = Boolean(loveHere());
+    const loves = isEmpty() ? lovesHere() : [];
+    const isLoved = loves.length > 0;
     changeName.textContent = `Change ${it}`;
     loveName.textContent = `Love ${it}`;
     changeButton.classList.toggle("ready", !isEmpty());
     changeButton.hidden = isEditing;
     loveButton.hidden = isEditing || isLoved;
     alreadyLoved.hidden = isEditing || !isLoved;
+    takeBackButton.hidden = !loves.some(isWordless);
     saveButton.hidden = !isEditing;
     answers.classList.toggle("waiting", playing);
   }
@@ -364,7 +381,7 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
 
   function followThePlaying(at) {
     if (isEmpty()) setSubject({ ...momentOn(now()), from: isMarking() ? subject.from : null });
-    else if (isMarking() && isOnShownDraft()) setSubject({ ...subject, at });
+    else if (isMarking() && comesAlong) setSubject({ ...subject, at });
   }
 
   function returnToTheWords() {
@@ -408,14 +425,18 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
       }
       if (!isEmpty()) returnToTheWords();
     },
+    leaving() {
+      comesAlong = isHere();
+    },
     moved() {
       told = null;
       const isFixed = Boolean(subject.editing) || isWhole(subject);
       if (isEmpty() && (isFixed || !isOnShownDraft())) setSubject(momentOn(now()));
-      else if (isOnShownDraft() && !isFixed) setSubject(movedTo(subject, now().at, layers.isOn));
+      else if (comesAlong && !isFixed) setSubject(movedTo(subject, now().at, layers.isOn));
     },
     played() {
       told = null;
+      comesAlong = isHere();
     },
     wentTo(note) {
       told = null;
@@ -447,7 +468,8 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
       else return false;
       return true;
     },
-    show(notes, format) {
+    show(answered, format) {
+      const notes = withoutTakenBack(answered);
       const isListed = (among) => among.some(({ id }) => id === subject.editing?.id);
       if (isListed(listed) && isOnShownDraft() && !isListed(notes)) setSubject({ ...subject, editing: null });
       listed = notes;
