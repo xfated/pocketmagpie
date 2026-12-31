@@ -1,5 +1,5 @@
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from functools import partial
@@ -1538,9 +1538,37 @@ def _frame_of_the_clip(at: Seconds, duration: Seconds, fps: float) -> int:
     return min(round(at * fps), last)
 
 
-class SmallStill(NamedTuple):
+def picture_tokens(width: int, height: int) -> int:
+    # Claude counts one token for each patch of 28 by 28 pixels:
+    # platform.claude.com/docs/en/build-with-claude/vision
+    return math.ceil(width / 28) * math.ceil(height / 28)
+
+
+def large_sheet_tokens(file: File, count: int) -> int:
+    assert file.video
+    columns, (_, height) = _grid(count, file.video.width, file.video.height)
+    return picture_tokens(SHEET_PIXELS, _sheet_height(count, columns, height))
+
+
+def _sheet_height(cells: int, columns: int, cell_height: int) -> int:
+    return math.ceil(cells / columns) * (CAPTION_PIXELS + cell_height)
+
+
+class ClipStrip(NamedTuple):
     clip: str
-    at: Seconds
+    times: list[Seconds]
+
+
+class StripSheet(NamedTuple):
+    strips: list[ClipStrip]
+    columns: int
+    box: tuple[int, int]
+
+    @property
+    def tokens(self) -> int:
+        stills = sum(len(strip.times) for strip in self.strips)
+        height = _sheet_height(stills, self.columns, self.box[1])
+        return picture_tokens(SHEET_PIXELS, height)
 
 
 def _small_box(shapes: list[float], shorter_side: int) -> tuple[int, int]:
@@ -1552,62 +1580,88 @@ def _small_box(shapes: list[float], shorter_side: int) -> tuple[int, int]:
     return shorter_side, longer_side
 
 
-def _small_still(
-    folder: Folder, file: File, at: Seconds, box: tuple[int, int]
-) -> Picture:
+def _filled_clip_by_clip(
+    strips: list[ClipStrip], cells: int
+) -> Iterator[list[ClipStrip]]:
+    filled: list[ClipStrip] = []
+    used = 0
+    for strip in strips:
+        if filled and used + len(strip.times) > cells:
+            yield filled
+            filled, used = [], 0
+        filled.append(strip)
+        used += len(strip.times)
+    yield filled
+
+
+def strip_layout(
+    strips: list[ClipStrip], files: list[File], shorter_side: int
+) -> list[StripSheet]:
+    shapes = {
+        file.clip: file.video.width / file.video.height for file in files if file.video
+    }
+    wide = [strip for strip in strips if shapes[strip.clip] >= 1]
+    upright = [strip for strip in strips if shapes[strip.clip] < 1]
+    layout = []
+    for group in filter(None, (wide, upright)):
+        box = _small_box([shapes[strip.clip] for strip in group], shorter_side)
+        columns = max(1, SHEET_PIXELS // (box[0] + GAP_PIXELS))
+        rows = max(1, SHEET_PIXELS // (box[1] + CAPTION_PIXELS))
+        layout += [
+            StripSheet(shown, columns, box)
+            for shown in _filled_clip_by_clip(group, columns * rows)
+        ]
+    return layout
+
+
+def _strip(
+    folder: Folder, file: File, times: list[Seconds], box: tuple[int, int]
+) -> list[Picture]:
     assert file.video
     proxy = ready_proxy(folder, file)
     fps = proxy_fps(folder, file)
-    frame = _frame_of_the_clip(at, file.video.duration, fps)
-    drawn_from = short_fingerprint([proxy.stem, frame, box])
-    path = folder.state / "cache/sheets" / f"{file.id}-small-{drawn_from}.jpg"
+    frames = [_frame_of_the_clip(at, file.video.duration, fps) for at in times]
+    drawn_from = short_fingerprint([proxy.stem, frames, box])
+    path = folder.state / "cache/sheets" / f"{file.id}-strip-{drawn_from}.jpg"
+    width, height = box
+    saved = None
     if path.is_file() and not path.is_symlink():
         saved = cv2.imread(str(path))
-        if saved is not None:
-            return saved.astype(np.uint8)
-    picture = _thumbnail(proxy, _moment(frame, fps), box)
-    replace_file(path, _jpg(picture))
-    return picture
+    if saved is None or saved.shape[:2] != (height, width * len(frames)):
+        stills = [_thumbnail(proxy, _moment(frame, fps), box) for frame in frames]
+        content = _jpg(np.hstack(stills))
+        replace_file(path, content)
+        # As a later run reads it, so that the sheets come out the same every time.
+        saved = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR)
+        assert saved is not None
+    return np.hsplit(saved.astype(np.uint8), len(frames))
 
 
-def small_stills_sheets(
-    folder: Folder, stills: list[SmallStill], shorter_side: int
-) -> list[tuple[str, list[str]]]:
+def strip_sheets(folder: Folder, layout: list[StripSheet]) -> list[str]:
     files = {file.clip: file for file in clips(folder)}
-
-    def shape(still: SmallStill) -> float:
-        video = files[still.clip].video
-        assert video
-        return video.width / video.height
-
-    wide = [each for each in stills if shape(each) >= 1]
-    upright = [each for each in stills if shape(each) < 1]
-    sheets: list[tuple[str, list[str]]] = []
-    for group in (wide, upright):
-        if not group:
-            continue
-        box = _small_box([shape(each) for each in group], shorter_side)
-        columns = max(1, SHEET_PIXELS // (box[0] + GAP_PIXELS))
-        rows = max(1, SHEET_PIXELS // (box[1] + CAPTION_PIXELS))
-        for shown in batched(group, columns * rows):
-            with ThreadPoolExecutor() as threads:
-                drawing = [
-                    threads.submit(
-                        copy_context().run,
-                        _small_still,
-                        folder,
-                        files[each.clip],
-                        each.at,
-                        box,
-                    )
-                    for each in shown
-                ]
-                pictures = [each.result() for each in drawing]
-            names = [each.clip for each in shown]
-            sheet = _cells(list(zip(names, pictures, strict=True)), columns, box)
-            file = write_sheet(folder, f"left-out-{len(sheets) + 1}.jpg", sheet)
-            sheets.append((file, names))
-    return sheets
+    drawn = []
+    for number, sheet in enumerate(layout, 1):
+        with ThreadPoolExecutor() as threads:
+            drawing = [
+                threads.submit(
+                    copy_context().run,
+                    _strip,
+                    folder,
+                    files[strip.clip],
+                    strip.times,
+                    sheet.box,
+                )
+                for strip in sheet.strips
+            ]
+            pictures = [each.result() for each in drawing]
+        cells = [
+            (f"{strip.clip} {at:.1f}s", picture)
+            for strip, stills in zip(sheet.strips, pictures, strict=True)
+            for at, picture in zip(strip.times, stills, strict=True)
+        ]
+        picture = _cells(cells, sheet.columns, sheet.box)
+        drawn.append(write_sheet(folder, f"all-clips-{number}.jpg", picture))
+    return drawn
 
 
 def storyboard_sheet(
@@ -2442,8 +2496,7 @@ def _cells(
 ) -> Picture:
     width, height = box
     cell = sheet_width // columns
-    rows = math.ceil(len(cells) / columns)
-    tall = rows * (CAPTION_PIXELS + height)
+    tall = _sheet_height(len(cells), columns, height)
     sheet = np.full((tall, sheet_width, 3), background, np.uint8)
     for place, (caption, picture) in enumerate(cells):
         row, column = divmod(place, columns)
