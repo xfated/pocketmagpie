@@ -74,11 +74,12 @@ Start a `movie-reviewer` when judge-draft would start a `reviewer`. Give it only
 
 Then:
 
-- When it says "not yet", go back to the form, the look or the material that it names, and build that again before any small repair. The second look
-  then judges the whole film again. If it still says "not yet", build once more what it names, and tell the user plainly what the film still lacks.
+- When it says "not yet", go back to the form, the look or the material that it names, and build that again before any small repair.
 - Repair what it lists, worst first, and look yourself first at what it marks "check". A main move is repaired or built another way, never removed or
   swapped for a plain cut. What is under "Protect" stays as it is.
 - Its one point about the idea is yours to decide. Follow it when the film gets stronger with the clips you have. Don't start the
   video over for it. If you leave it, tell the user in one line.
 - When the brief has a `goal`, judge-draft's `goal.md` says how to go on. Without one, after the repairs, start one more `movie-reviewer`, tell it
-  that it is the second look, and give it the first answer too. Fix what is still broken, then show the draft. Two looks are enough.
+  that it is the second look, and give it the first answer too. After a "not yet" it judges the whole film again, and if it still says
+  "not yet", build once more what it names, and tell the user plainly what the film still lacks. Fix what is still broken, then show the
+  draft. Two looks are enough. With a `goal`, the reviewer's `Goal` line decides, not the `Verdict`.
