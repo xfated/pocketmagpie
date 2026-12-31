@@ -5,6 +5,8 @@ const SHOT_RESTS_MILLISECONDS = 200;
 const TITLE = "Before and after";
 const CAPTION = "The whole look, in this shot.";
 
+class Refused extends Error {}
+
 const arrived = new Map();
 const coming = new Map();
 
@@ -17,7 +19,7 @@ async function decoded(sheetName) {
 
 async function askForPictures(draft, shot) {
   const { result, error } = await answerOf(`/api/look?${new URLSearchParams({ video: draft, shot })}`);
-  if (error) throw new Error(error);
+  if (error) throw new Refused(error);
   return Promise.all([result.without, result.with].map(decoded));
 }
 
@@ -107,7 +109,7 @@ export function beforeAfter() {
     const stillWanted = () => wanted?.key === key;
     picturesOf(key, draft, shot).then(
       (pictures) => stillWanted() && showPictures(pictures),
-      () => stillWanted() && showWaiting("The pictures didn’t load.", true),
+      (error) => stillWanted() && showWaiting(error instanceof Refused ? error.message : "The pictures didn’t load.", true),
     );
   }
 

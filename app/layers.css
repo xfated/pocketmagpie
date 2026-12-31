@@ -1,3 +1,52 @@
+#watch .below { display: grid; gap: 12px; }
+#watch.comments-beside { width: min(1320px, 100% - 32px); }
+#watch.comments-beside .viewer { display: grid; grid-template: "picture comment" auto "below comment" 1fr / minmax(0, 1fr) 380px; gap: 12px 24px; align-items: start; }
+#watch.comments-beside .picture { grid-area: picture; }
+#watch.comments-beside .comment { grid-area: comment; }
+#watch.comments-beside .below { grid-area: below; }
+
+.comment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 8px 16px 16px; border-radius: var(--round); background: var(--card); }
+.comment .about { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.comment h3 { font: 700 18px/1.3 Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.comment form { display: grid; gap: 10px; }
+.comment .say { padding: 4px; scroll-margin-block: 150px 12px; background: var(--bg); }
+.comment .say input { text-overflow: ellipsis; }
+.comment .answers { display: flex; gap: 8px; }
+.comment .answers > * { flex: 1; }
+.comment .answer { min-height: 56px; padding: 6px 12px; border-radius: 20px; background: var(--bg); line-height: 1.25; }
+.comment .answer.ready { background: var(--pop); color: var(--on-pop); }
+.comment .answer.ready:hover { background: var(--pop-dark); }
+.comment .answer b, .comment .answer small { display: block; }
+.comment .answer b { font-weight: 700; }
+.comment .answer small { font-size: 14px; color: var(--soft); }
+.comment .answer.ready small { color: inherit; }
+.comment .answer .icon { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; color: var(--pop); }
+.comment .guide { font-size: 16px; line-height: 1.35; color: var(--soft); }
+.comment .guide:empty { display: none; }
+.comment .guide .link { min-height: 0; color: var(--ink); }
+.comment .quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.comment .quick .chip { padding: 0 13px; background: var(--bg); font-size: 15px; }
+.comment .quick .chip[aria-pressed="true"] { background: var(--ink); }
+
+.layers, .layers > div:not(.before-after) { display: grid; grid-template-columns: minmax(0, 1fr); }
+.layers { gap: 8px; }
+.layers > div:empty { display: none; }
+.layers p { padding: 4px 12px; line-height: 1.35; }
+.layer { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 6px 12px; border-bottom: 2px solid var(--bg); text-align: left; line-height: 1.25; scroll-margin-block: 90px 12px; }
+#watch .note-words p { flex-basis: 140px; }
+#watch .note-words p small { display: block; color: var(--soft); font-size: 14px; }
+.layer:last-child { border-bottom: 0; }
+.layer:hover { background: #fff; }
+.layer b { flex: 0 0 min(6em, 100%); font-weight: 700; overflow-wrap: anywhere; }
+.layer > span { flex: 1 1 6em; color: var(--soft); overflow-wrap: anywhere; }
+.layer small { flex: none; color: var(--soft); font-size: 14px; }
+.layer[aria-pressed="true"] { border: 0; border-radius: 14px; background: var(--ink); color: var(--card); }
+.layer[aria-pressed="true"] b { flex: 1; }
+.layer .back { flex: none; color: inherit; font-weight: 600; }
+.layer .out { font-size: 26px; line-height: 1; }
+.loved .icon { display: inline-block; width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; color: var(--pop); }
+.loved span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
 .before-after { --ratio: 0.5625; --tallest: clamp(220px, 45vh, 460px); --line: 50%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: center; }
 .before-after.big { --tallest: max(180px, 100vh - 240px); }
 .before-after .frame { position: relative; justify-self: center; width: min(100%, var(--tallest) * var(--ratio)); aspect-ratio: var(--ratio); border-radius: 14px; background: var(--band); }

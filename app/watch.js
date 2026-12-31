@@ -2,7 +2,8 @@ import { $, ask, button, draw, el, icon, madeVideo, refreshNow } from "./common.
 import { drawChanges, readScenes } from "./changes.js";
 import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
 import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
-import { noteBox } from "./notes.js";
+import { layersPanel } from "./layers.js";
+import { isWhole, noteBox } from "./notes.js";
 import { player } from "./player.js";
 import { openedSheet } from "./sheet.js";
 import { timeline } from "./strip.js";
@@ -16,7 +17,10 @@ const SPEEDS = [
 const NEAR_A_NOTE = 0.5;
 const SMALLEST_PICTURE_PIXELS = 220;
 const WIDE_RATIO = 16 / 9;
-const BELOW_THE_NOTE_BOX_PIXELS = 8;
+const ROOM_FOR_COMMENTS_BESIDE_PIXELS = 1000;
+const ROOM_FOR_COMMENTS_BESIDE_A_WIDE_DRAFT_PIXELS = 1280;
+const BELOW_WHAT_MUST_BE_SEEN_PIXELS = 8;
+const MOVED_SECONDS = 0.01;
 const DRIFT_WHILE_PLAYING = 0.3;
 // pocketmagpie/comments.py rounds a note's start to 3 places. Change both together.
 const HALF_OF_A_NOTES_ROUNDING = 0.0005;
@@ -80,19 +84,31 @@ const frames = el(
 );
 const framesLink = button("link frames-link", "Frame by frame", () => toggleFrames());
 framesLink.append(" ", el("kbd", {}, "F"));
-const notes = noteBox({ now, onStart: halt, onGo: goTo, onMark: follow });
+const layers = layersPanel({
+  now,
+  sentenceOf: whatTheClipShows,
+  onChange: follow,
+  onPick() {
+    notes.picked();
+    follow();
+  },
+});
+const notes = noteBox({ layers, now, onStart: halt, onGo: goTo, onReturn: returnTo, onMark: follow });
 const keysLink = button("link keys-link", "Keyboard shortcuts", showKeys);
 keysLink.append(" ", el("kbd", {}, "?"));
-const viewer = el(
+const picture = el(
   "div",
-  { className: "viewer" },
+  { className: "picture" },
   watching,
   el("div", { className: "under-road" }, line, framesLink),
   frames,
-  notes.quick,
-  notes.form,
-  notes.list,
-  keysLink,
+);
+const viewer = el(
+  "div",
+  { className: "viewer" },
+  picture,
+  notes.panel,
+  el("div", { className: "below" }, notes.list, keysLink),
 );
 const stage = el("div", { className: "stage", hidden: true }, topRow, work, viewer);
 page.append(bar, warnings, newer, empty, stage);
@@ -193,6 +209,7 @@ function load(shown, data) {
   notes.clear();
   draft.load(madeVideo(shown.name));
   draftVideo.defaultPlaybackRate = draftVideo.playbackRate = SPEEDS[speed][0];
+  layers.load(shown.name);
   seek(Math.min(at, data.length));
   if (resume) toggle();
 }
@@ -214,7 +231,7 @@ function notesShown() {
 function showNotes() {
   const all = notesShown();
   notes.show(all, state.shown.format);
-  strip.show(state.data, all.filter(openNote));
+  strip.show(state.data, all.filter(openNote).filter((note) => !isWhole(note)));
 }
 
 function layout() {
@@ -222,6 +239,7 @@ function layout() {
   const two = inspoShown && framing && beside;
   frames.hidden = !framing;
   framesLink.hidden = framing;
+  page.classList.toggle("comments-beside", !two && hasRoomBeside());
   besideButton.hidden = !inspoShown;
   besideButton.ariaPressed = String(beside);
   duo.classList.toggle("two", two);
@@ -249,21 +267,25 @@ function layout() {
   follow();
 }
 
+function hasRoomBeside() {
+  const isWide = ratioOf(draftVideo) > 1;
+  const besideClaudesPanel = innerWidth - parseFloat(getComputedStyle(document.body).paddingRight);
+  return besideClaudesPanel >= (isWide ? ROOM_FOR_COMMENTS_BESIDE_A_WIDE_DRAFT_PIXELS : ROOM_FOR_COMMENTS_BESIDE_PIXELS);
+}
+
 function fitPicture() {
   if (isLarge() || page.hidden || stage.hidden || notes.typing || peeking) return;
-  const gap = parseFloat(getComputedStyle(stage).rowGap) || 0;
-  const quickNotes = notes.quick.hidden ? 0 : notes.quick.offsetHeight + gap;
-  const noteBoxEnd = notes.form.getBoundingClientRect().bottom + scrollY - quickNotes;
+  const lowest = page.classList.contains("comments-beside") ? picture : notes.box;
+  const lowestEnd = lowest.getBoundingClientRect().bottom + scrollY;
   const framePadding = draftScreen.offsetHeight - draftVideo.offsetHeight;
-  const everythingElse = noteBoxEnd - duo.offsetHeight + framePadding;
-  const spare = Math.floor(innerHeight - everythingElse - BELOW_THE_NOTE_BOX_PIXELS);
+  const everythingElse = lowestEnd - duo.offsetHeight + framePadding;
+  const spare = Math.floor(innerHeight - everythingElse - BELOW_WHAT_MUST_BE_SEEN_PIXELS);
   page.style.setProperty("--picture", `${Math.max(SMALLEST_PICTURE_PIXELS, spare)}px`);
 }
 
 function refit() {
   requestAnimationFrame(() => {
-    fitPicture();
-    follow();
+    if (state) layout();
   });
 }
 
@@ -271,7 +293,6 @@ const ratioOf = (video) => video.videoWidth / video.videoHeight || 0;
 
 function shapeScreen(video) {
   video.parentElement.style.setProperty("--ratio", ratioOf(video) || "");
-  if (framing) layout();
   refit();
 }
 
@@ -282,9 +303,10 @@ function clamped(time) {
 
 function seek(time, from) {
   if (!state) return;
+  const left = at;
   at = clamped(time);
   if (from !== film) film.release();
-  if (notes.spot && Math.abs(notes.spot.at - at) > 0.01) notes.unpoint();
+  if (Math.abs(left - at) > MOVED_SECONDS) notes.moved();
   for (const each of both) each.seek(at);
   follow();
 }
@@ -299,7 +321,7 @@ function toggle() {
   if (!state) return;
   if (draft.playing) return halt();
   draft.stopWaking();
-  notes.unpoint();
+  notes.played();
   film.release();
   if (frameAt(at, state.data.fps) >= state.data.frames - 1) at = 0;
   draftVideo.currentTime = at;
@@ -320,7 +342,21 @@ function shotAt(time) {
 }
 
 function now() {
-  return { at, draft: state.shown, length: state.data.length, shot: state.data.clips[shotAt(at)] };
+  const shot = shotAt(at);
+  return {
+    at,
+    draft: state.shown,
+    length: state.data.length,
+    shot: state.data.clips[shot],
+    nextDraft: state.scenes.next_draft,
+    compared: { draft: state.shown.name, shot: shot + 1, ratio: ratioOf(draftVideo) },
+  };
+}
+
+function whatTheClipShows({ group, name }) {
+  if (group !== "clips") return null;
+  const { file, why } = state.data.clips[shotAt(at)];
+  return why?.startsWith(name) ? why : state.names.get(file);
 }
 
 function step(times, by) {
@@ -360,7 +396,17 @@ function toggleFrames() {
 function goTo(note) {
   halt();
   notes.clear();
+  if (isWhole(note)) return follow();
   seek(note.start + HALF_OF_A_NOTES_ROUNDING);
+  const { alternative, revision } = state.shown;
+  if (note.alternative === alternative && note.revision === revision) layers.pick(note.part);
+  follow();
+}
+
+function returnTo({ at: left, part }) {
+  seek(left);
+  layers.pick(part);
+  follow();
 }
 
 function wake() {
@@ -387,7 +433,7 @@ function follow() {
   keepInStep();
   const marked = notes.part();
   strip.follow(at, marked);
-  notes.follow(at, state.data.length);
+  notes.follow(at, state.data.length, draft.playing);
   showPlayButton();
   showLine();
   showSpots();
@@ -402,14 +448,15 @@ function showPlayButton() {
 }
 
 function showLine() {
-  const { data, names } = state;
+  line.hidden = !framing;
+  if (!framing) return;
+  const { data } = state;
   const n = shotAt(at);
-  const { file, why, start, length } = data.clips[n];
-  const name = names.get(file) ?? `Shot ${n + 1}`;
+  const { start, length } = data.clips[n];
   const first = firstFrameFrom(start, data.fps);
   const total = firstFrameFrom(start + length, data.fps) - first;
-  const words = framing ? `Shot ${n + 1}, frame ${frameAt(at, data.fps) - first + 1} of ${total}` : (why ?? "");
-  draw(line, [name, words], () => [el("b", {}, name), " ", el("span", { className: "soft" }, words)]);
+  const words = `Shot ${n + 1}, frame ${frameAt(at, data.fps) - first + 1} of ${total}`;
+  if (line.textContent !== words) line.textContent = words;
 }
 
 function pictureBox() {
@@ -543,7 +590,7 @@ const SHORTCUTS = [
   ["C", "Write a note", { c: writeNote }],
   ["X", "Take this shot out", { x: () => leaveLarge().then(notes.takeOut) }],
   ["K", "Keep this bit", { k: () => leaveLarge().then(notes.keep) }],
-  ["Esc", "Leave the note box or full screen", {}],
+  ["Esc", "Leave the note box, then what you picked", {}],
   ["?", "This list", { "?": showKeys }],
 ];
 const KEYS = Object.assign({}, ...SHORTCUTS.map(([, , keys]) => keys));
@@ -561,7 +608,7 @@ function showKeys() {
 
 function escape() {
   if (notes.typing || notes.spot || notes.part()) notes.leave();
-  else if (framing) toggleFrames();
+  else if (!layers.back() && !notes.back() && framing) toggleFrames();
   follow();
 }
 

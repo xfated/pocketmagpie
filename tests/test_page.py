@@ -683,7 +683,9 @@ def test_a_note_carries_its_moment_part_and_spot_on_a_letterboxed_video(
     page.keyboard.press("ArrowRight")
     on_frame(draft, FPS // 2)
     add("A moment", 1)
+    words.focus()
     page.get_by_title("Tap to mark from here to a later moment").click()
+    page.locator("#watch .under-road").click(position={"x": 400, "y": 10})
     page.locator("body").press("ArrowRight")
     add("A part", 2)
     assert said() == [
@@ -739,7 +741,7 @@ def test_a_note_started_by_accident_is_cancelled(page, address, trip):
 
     draft.click()
     expect(pin).to_have_count(1)
-    page.locator("#watch .shot").click()
+    page.locator("#watch .under-road").click(position={"x": 400, "y": 10})
     expect(pin).to_have_count(0)
     expect(button(page, "Cancel this note")).to_be_hidden()
     assert not comments(trip)

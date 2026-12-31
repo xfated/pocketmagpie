@@ -1,5 +1,5 @@
 #watch { display: flex; flex-direction: column; gap: 12px; }
-#watch .stage, #watch .empty { display: flex; flex-direction: column; gap: 12px; }
+#watch .stage, #watch .empty, #watch .picture { display: flex; flex-direction: column; gap: 12px; }
 #watch .empty { align-items: center; text-align: center; padding: 6vh 0; }
 #watch .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 #watch .pick { font-size: 28px; }
@@ -51,8 +51,6 @@
 #watch .under-road { display: flex; align-items: baseline; gap: 12px; }
 #watch .under-road .shot { flex: 1; }
 #watch .under-road .link { flex: none; }
-#watch .shot { line-height: 1.35; min-height: 2.7em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-#watch .shot b { font-weight: 700; margin-right: 4px; }
 
 #watch .frames { background: var(--card); border-radius: 24px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 #watch .reel { display: flex; align-items: center; gap: 8px; }
@@ -71,12 +69,6 @@
 #watch .frames .chip[aria-pressed="true"] { background: var(--ink); color: var(--card); }
 #watch .frames .done { margin-left: auto; }
 
-#watch .quick { display: flex; flex-wrap: wrap; gap: 8px; }
-#watch .keep { background: var(--band); }
-#watch .say { scroll-margin-block: 12px; }
-#watch .say .when { flex: none; min-height: 46px; padding: 0 14px; border-radius: 99px; background: var(--bg); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
-#watch .say input { text-overflow: ellipsis; }
-#watch .say .go { flex: none; }
 #watch .notes { display: grid; }
 #watch .notes:empty { display: none; }
 #watch .notes li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 44px; align-items: start; gap: 0 12px; padding: 4px; border-bottom: 2px solid var(--line); }
@@ -116,10 +108,6 @@
   #watch .frames .chip { padding: 0 11px; font-size: 14px; }
   #watch .reel { gap: 4px; }
   #watch .reel .arrow { width: 36px; height: 44px; border-radius: 18px; }
-  #watch .quick { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
-  #watch .quick .chip { flex: none; }
-  #watch .say .when { padding: 0 10px; }
-  #watch .say .go { padding: 0 16px; }
   #watch .notes li { grid-template-columns: 4.5em minmax(0, 1fr) 44px; gap: 0 10px; }
   #watch .keys-link { display: none; }
 }
