@@ -230,8 +230,8 @@ then stops in Terminal.
 Once your clips are ready, **Describe your video** opens one page for it: what it should feel like,
 your director, the song and inspo, the length, the colours and light that guides the eye. All of it
 is optional and saved as you choose it, and **Make my video** asks Claude for a first draft. After
-a draft, **Your idea** on the little planet opens the same page: what you change there says that it
-isn't in your draft yet, and **Make draft** brings it in.
+a draft, **Your idea** on the little planet opens the same page: what you change there, the song and
+inspo too, says that it isn't in your draft yet, and **Make draft** brings it in.
 
 ### Clips: everything in your folder
 
@@ -244,7 +244,8 @@ the folder, and **Look for new clips** then finds what you put there.
 Every scene of your trip, grouped by what is in it. A tick means that it is in the video, and a ★
 marks a good moment, used or not. Claude ticks first, then you change what you like: one scene or
 a whole group. Claude never undoes your ticks unless you ask, and when it changes some, the page
-says how many and offers **Undo**.
+says how many and offers **Undo**. Unticking a scene that the draft shows takes it out of the next
+draft. To keep a scene out of the video for good, press it and then **Don't use this scene**.
 
 Fold a group down to its title when you don't need it. The magnifier searches, and groups the
 scenes by day. Press a scene to play it, choose the part to use, change its tags, or correct what

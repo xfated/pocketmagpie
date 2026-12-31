@@ -21,7 +21,7 @@ from pocketmagpie.assemble import Clip, Head, Revision
 from pocketmagpie.comments import add_comment, comments, finish_comment
 from pocketmagpie.machines import Job, NeedsApproval, approvals, check_approval
 from pocketmagpie.moments import add_moment
-from pocketmagpie.notes import set_note
+from pocketmagpie.notes import brief, set_brief, set_note
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import Made
 from pocketmagpie.state import activities, fingerprint, open_folder
@@ -127,6 +127,19 @@ def test_the_page_ticks_marks_and_undoes(address, folder, monkeypatch):
     assert [line.command for line in activities(folder)][-2:] == [
         "picks untick c001 --part 0-7.504; picks tick c001 --also --part 1-2.5",
         "picks good c003 --part 0-7.504",
+    ]
+    second = {"clip": "c002", "start": 0, "end": 7.504}
+    for wanted in (True, False):
+        sent(address, folder, "picks/dont-use", **second, dont_use=wanted)
+        found = scenes(address)["c002"]
+        assert (found["ticked"], found["scenes"][0]["dont_use"]) == (
+            not wanted,
+            wanted,
+        )
+        assert found["dont_use"] == ([[0, 7.504]] if wanted else [])
+    assert [line.command for line in activities(folder)][-2:] == [
+        "picks dont-use c002 --part 0-7.504",
+        "picks dont-use c002 --part 0-7.504 --take-back",
     ]
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     pmag("picks", "untick", "c002", "--asked")
@@ -441,6 +454,10 @@ def test_the_page_takes_a_song_from_a_file_or_an_inspo(address, empty, monkeypat
     monkeypatch.setattr(server, "choose_file", lambda prompt, types: clicks)
     sent(address, empty, "song/add")
     assert got(address, "/api/project")["song"]["kept"] == "clicks"
+    assert brief(empty).waiting == {}
+    set_brief(empty, {"one_pass": True})
+    sent(address, empty, "song/add")
+    assert brief(empty).waiting == {}
     monkeypatch.setattr(
         server, "choose_file", lambda prompt, types: SYNTHETIC / "landscape.mp4"
     )
@@ -448,6 +465,10 @@ def test_the_page_takes_a_song_from_a_file_or_an_inspo(address, empty, monkeypat
     added = sent(address, empty, "song/from-inspo", name="landscape")
     assert added == {"added": True}
     assert got(address, "/api/project")["song"]["from_reference"] == "landscape"
+    assert brief(empty).waiting == {"inspo": None, "song": "clicks"}
+    read = brief(empty).at.isoformat()
+    pmag("brief", "done", "song", "inspo", "--read", read)
+    assert brief(empty).waiting == {}
 
 
 def test_show_clips_opens_the_folder(address, empty, monkeypatch):

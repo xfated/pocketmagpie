@@ -154,6 +154,8 @@ Read the brief and bring each into the edit. With no plan yet, just plan from th
 - `mood`: read the old words and the new. Plan again if it would be another video, else change
   what differs.
 - `length`: `pmag set length=<seconds>`, then rebuild.
+- `song`: plan again, since the vibe and the moments differ.
+- `inspo`: they added a video (section 2). Read it, and plan again if its feel makes another video.
 - `colours`, `guiding_light`: change the grade only (color-grader).
 
 Then run `pmag brief done <field>... --read <at>`, with the `at` of the brief that you read. If

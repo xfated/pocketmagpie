@@ -17,7 +17,7 @@ from pocketmagpie.proxies import (
     thumbnail_moment,
 )
 from pocketmagpie.scan import File
-from pocketmagpie.state import ColourChoice, Folder, State, UserError, refuse_links
+from pocketmagpie.state import ColourChoice, Folder, UserError, refuse_own_link
 
 MEASURED_SIDE = 32
 TINTED_SIDE = 216
@@ -68,16 +68,6 @@ class ChoiceRow(NamedTuple):
     choice: ColourChoice
     hue: Degrees
     files: list[File]
-
-
-class OfferedChoice(State):
-    choice: ColourChoice
-    hue: Degrees
-    clips: list[str]
-
-
-class OfferedChoices(State):
-    choices: list[OfferedChoice]
 
 
 class Pixels(NamedTuple):
@@ -283,7 +273,10 @@ def _soft_and_pale(pixels: Pixels, _: Degrees) -> Rgb:
 
 
 def _one_bright_colour(pixels: Pixels, bright_hue: Degrees) -> Rgb:
-    kept = _between_0_and_1((60 - _hue_distance(pixels.hue, bright_hue)) / 20)
+    distance = _hue_distance(pixels.hue, bright_hue)
+    kept = _between_0_and_1(
+        (GREYED_FROM - distance) / (GREYED_FROM - KEPT_WHOLE_WITHIN)
+    )
     quieted = np.where(_is_like_skin(pixels), 0.3, 0.85) * (1 - kept)
     strength = (1 - quieted) * (1 + 0.1 * kept)
     lightness = pixels.lightness[..., None]
@@ -305,16 +298,19 @@ def tint(choice: ColourChoice, picture: Picture, bright_hue: Degrees) -> Picture
 
 def _middle_still(folder: Folder, file: File) -> Picture:
     path = still(folder, file, thumbnail_moment(file))
-    refuse_links(path)
+    refuse_own_link(path)
     picture = cv2.imread(str(path))
     if picture is None:
         raise UserError(f"{path} is no picture. Fix: delete it and try again")
     return picture[..., ::-1]
 
 
-def _measured(folder: Folder, file: File) -> PictureColours:
+def _measured(folder: Folder, file: File) -> PictureColours | None:
     size = (MEASURED_SIDE, MEASURED_SIDE)
-    picture = _middle_still(folder, file)
+    try:
+        picture = _middle_still(folder, file)
+    except (UserError, OSError):
+        return None
     return measure_colours(cv2.resize(picture, size, interpolation=cv2.INTER_AREA))
 
 
@@ -325,13 +321,15 @@ def colour_choices(folder: Folder) -> list[ChoiceRow]:
     ]
     contexts = [copy_context() for _ in files]
     with ThreadPoolExecutor(processors_of_this_machine()) as threads:
-        pictures = list(
+        measured = list(
             threads.map(
                 lambda context, file: context.run(_measured, folder, file),
                 contexts,
                 files,
             )
         )
+    files = [file for file, found in zip(files, measured) if found]
+    pictures = [found for found in measured if found]
     carried = colours_carried(pictures)
     choices = choices_to_offer(carried, len(pictures), brief(folder).colours)
     shown = pictures_of_choices(choices, pictures, carried.bright_hue)
@@ -339,19 +337,6 @@ def colour_choices(folder: Folder) -> list[ChoiceRow]:
         ChoiceRow(choice, carried.bright_hue, [files[at] for at in row])
         for choice, row in zip(choices, shown)
     ]
-
-
-def offered_choices(folder: Folder) -> OfferedChoices:
-    return OfferedChoices(
-        choices=[
-            OfferedChoice(
-                choice=row.choice,
-                hue=row.hue,
-                clips=[str(file.clip) for file in row.files],
-            )
-            for row in colour_choices(folder)
-        ]
-    )
 
 
 def tinted_picture(

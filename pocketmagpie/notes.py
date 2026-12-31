@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -27,6 +28,7 @@ BRIEF_FIELD_LENGTH = 500
 MOOD_LENGTH = 1000
 PAGE_ACTOR = "you-ui"
 PERMISSIONS_NOT_CHOICES = {"one_pass", "paths"}
+MATERIAL = {"song", "inspo"}
 STORY_LENGTH = 2000
 BRIEF_PEOPLE = 20
 BRIEF_NAME_LENGTH = 80
@@ -249,29 +251,33 @@ def _refuse_over_the_page(saved: Brief, changes: dict[str, Any]) -> None:
         )
 
 
-def _as_saved(value: Any) -> Any:
-    return str(value) if isinstance(value, str) else value
+def _with_change(
+    waiting: dict[str, str | bool | None], field: str, before: Any, after: Any
+) -> dict[str, str | bool | None]:
+    made = dict(waiting)
+    if field not in made:
+        if before != after:
+            made[field] = before
+    elif made[field] == after:
+        del made[field]
+    return made
 
 
-def _noted(
+def _waiting_after(
     folder: Folder, saved: Brief, changes: dict[str, Any]
 ) -> dict[str, str | bool | None]:
-    waiting = dict(saved.waiting)
+    waiting = saved.waiting
     for field, value in changes.items():
         before = (
             shown_light(folder, saved)
             if field == "guiding_light"
-            else _as_saved(getattr(saved, field))
+            else getattr(saved, field)
         )
-        if field in waiting:
-            if waiting[field] == value:
-                del waiting[field]
-        elif before != value:
-            waiting[field] = before
+        waiting = _with_change(waiting, field, before, value)
     return waiting
 
 
-def _who_waits_for_what(
+def _page_marks(
     folder: Folder, saved: Brief, changes: dict[str, Any], who: str, asked: bool
 ) -> dict[str, Any]:
     chosen = {
@@ -293,7 +299,7 @@ def _who_waits_for_what(
     begun = work_has_begun(folder, saved)
     return {
         "from_page": list(dict.fromkeys([*saved.from_page, *chosen])),
-        "waiting": _noted(folder, saved, chosen) if begun else saved.waiting,
+        "waiting": _waiting_after(folder, saved, chosen) if begun else saved.waiting,
     }
 
 
@@ -306,8 +312,12 @@ def _after_a_story_question(
     first = not saved.story and "story" not in saved.waiting and not has_a_cut(folder)
     waiting = saved.waiting
     if work_has_begun(folder, saved) and not first:
-        waiting = _noted(folder, saved, {"story": story})
+        waiting = _waiting_after(folder, saved, {"story": story})
     return {"from_page": chosen, "waiting": waiting}
+
+
+def _stamp() -> dict[str, Any]:
+    return {"actor": actor(), "at": datetime.now().astimezone()}
 
 
 def set_brief(
@@ -321,28 +331,53 @@ def set_brief(
         raise UserError(
             "Say what to change, such as --mood. Fix: pmag brief set --help"
         )
-    checked = {
-        field: _checked_brief_value(field, value) for field, value in changes.items()
-    }
-    who = actor()
-    stamp = {"actor": who, "at": datetime.now().astimezone()}
+    return change_brief(folder, lambda _: changes, asked, offered=offered)
+
+
+def change_brief(
+    folder: Folder,
+    changes_to: Callable[[Brief], dict[str, BriefValue]],
+    asked: bool = False,
+    *,
+    offered: bool = False,
+) -> Brief:
     with locked(folder.state / "stamps/brief.lock"):
         saved = brief(folder)
+        checked = {
+            field: _checked_brief_value(field, value)
+            for field, value in changes_to(saved).items()
+        }
+        if not checked:
+            return saved
+        who = actor()
         if who == "claude" and not (asked or offered):
             _refuse_over_the_page(saved, checked)
-        notes = (
+        marks = (
             _after_a_story_question(folder, saved, str(checked["story"]), who)
             if offered
-            else _who_waits_for_what(folder, saved, checked, who, asked)
+            else _page_marks(folder, saved, checked, who, asked)
         )
         if checked.get("reference", saved.reference) != saved.reference:
             checked.setdefault("follow", None)
         another_director = checked.get("director", saved.director) != saved.director
         if another_director and who != PAGE_ACTOR:
             checked.setdefault("story", "")
-        made = saved.model_copy(update=checked | notes | stamp)
+        made = saved.model_copy(update=checked | marks | _stamp())
         made.save(folder.artifacts / "brief.json")
     return made
+
+
+def mark_changed_on_page(
+    folder: Folder, field: str, before: str | None, after: str | None
+) -> None:
+    with locked(folder.state / "stamps/brief.lock"):
+        saved = brief(folder)
+        if not work_has_begun(folder, saved):
+            return
+        waiting = _with_change(saved.waiting, field, before, after)
+        if waiting != saved.waiting:
+            made = saved.model_copy(update={"waiting": waiting} | _stamp())
+            made.save(folder.artifacts / "brief.json")
 
 
 def _time_given(text: str) -> datetime | None:
@@ -354,7 +389,7 @@ def _time_given(text: str) -> datetime | None:
 
 def finish_waiting(folder: Folder, fields: list[str], read_at: str) -> Brief:
     done = {field.replace("-", "_") for field in fields}
-    if not done <= Brief.model_fields.keys():
+    if not done <= Brief.model_fields.keys() | MATERIAL:
         raise UserError(
             "That isn't a field of the brief. Fix: name the fields in waiting, from "
             "pmag brief --json"
