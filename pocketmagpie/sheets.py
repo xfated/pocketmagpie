@@ -5,6 +5,7 @@ from contextvars import copy_context
 from functools import partial
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
+from statistics import mode
 from time import monotonic
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -1532,6 +1533,83 @@ def contact_sheet(
     return share_sheet(folder, path)
 
 
+def _frame_of_the_clip(at: Seconds, duration: Seconds, fps: float) -> int:
+    last = max(0, math.ceil(duration * fps - 1e-3) - 1)
+    return min(round(at * fps), last)
+
+
+class SmallStill(NamedTuple):
+    clip: str
+    at: Seconds
+
+
+def _small_box(shapes: list[float], shorter_side: int) -> tuple[int, int]:
+    shape = mode(shapes)
+    longer = shorter_side * max(shape, 1 / shape)
+    longer_side = min(round(longer / 2) * 2, SHEET_PIXELS - GAP_PIXELS)
+    if shape >= 1:
+        return longer_side, shorter_side
+    return shorter_side, longer_side
+
+
+def _small_still(
+    folder: Folder, file: File, at: Seconds, box: tuple[int, int]
+) -> Picture:
+    assert file.video
+    proxy = ready_proxy(folder, file)
+    fps = proxy_fps(folder, file)
+    frame = _frame_of_the_clip(at, file.video.duration, fps)
+    drawn_from = short_fingerprint([proxy.stem, frame, box])
+    path = folder.state / "cache/sheets" / f"{file.id}-small-{drawn_from}.jpg"
+    if path.is_file() and not path.is_symlink():
+        saved = cv2.imread(str(path))
+        if saved is not None:
+            return saved.astype(np.uint8)
+    picture = _thumbnail(proxy, _moment(frame, fps), box)
+    replace_file(path, _jpg(picture))
+    return picture
+
+
+def small_stills_sheets(
+    folder: Folder, stills: list[SmallStill], shorter_side: int
+) -> list[tuple[str, list[str]]]:
+    files = {file.clip: file for file in clips(folder)}
+
+    def shape(still: SmallStill) -> float:
+        video = files[still.clip].video
+        assert video
+        return video.width / video.height
+
+    wide = [each for each in stills if shape(each) >= 1]
+    upright = [each for each in stills if shape(each) < 1]
+    sheets: list[tuple[str, list[str]]] = []
+    for group in (wide, upright):
+        if not group:
+            continue
+        box = _small_box([shape(each) for each in group], shorter_side)
+        columns = max(1, SHEET_PIXELS // (box[0] + GAP_PIXELS))
+        rows = max(1, SHEET_PIXELS // (box[1] + CAPTION_PIXELS))
+        for shown in batched(group, columns * rows):
+            with ThreadPoolExecutor() as threads:
+                drawing = [
+                    threads.submit(
+                        copy_context().run,
+                        _small_still,
+                        folder,
+                        files[each.clip],
+                        each.at,
+                        box,
+                    )
+                    for each in shown
+                ]
+                pictures = [each.result() for each in drawing]
+            names = [each.clip for each in shown]
+            sheet = _cells(list(zip(names, pictures, strict=True)), columns, box)
+            file = write_sheet(folder, f"left-out-{len(sheets) + 1}.jpg", sheet)
+            sheets.append((file, names))
+    return sheets
+
+
 def storyboard_sheet(
     folder: Folder, shots: list[tuple[str, Seconds, str]], path: Path
 ) -> Path:
@@ -1541,8 +1619,8 @@ def storyboard_sheet(
         assert file.video
         proxy = ready_proxy(folder, file)
         fps = proxy_fps(folder, file)
-        last = max(0, math.ceil(file.video.duration * fps - 1e-3) - 1)
-        moments.append((proxy, _moment(min(round(still * fps), last), fps), caption))
+        frame = _frame_of_the_clip(still, file.video.duration, fps)
+        moments.append((proxy, _moment(frame, fps), caption))
     columns = max(3, math.ceil(math.sqrt(len(moments))))
     side = SHEET_PIXELS // columns - CAPTION_PIXELS
     replace_file(path, _jpg(_sheet(moments, columns, (side, side))))

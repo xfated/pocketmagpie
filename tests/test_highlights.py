@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 import pytest
-from helpers import blue_strip_photo, cut, fails, pmag
+from helpers import blue_strip_photo, cut, fails, ffmpeg, pmag
 from test_lyrics import fake, keep_song  # noqa: F401
 from test_pitches import folder, pitch, trip, unlooked_folder  # noqa: F401
 
@@ -228,7 +228,7 @@ def test_too_many_clips_are_cut_to_the_ticked_then_marked_then_best(folder):
     assert shown(pmag("highlights")) == ["c002"]
 
 
-def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
+def test_each_clip_left_out_gets_a_line_and_no_picture_of_its_own(folder, monkeypatch):
     part = watch.ClipResult(
         clip="c002", start=0, end=2, watched=False, notes=notes("Water moves.")
     )
@@ -251,6 +251,7 @@ def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
         "dont_use": [],
         "what": "Water moves.",
         "rough": [],
+        "sheet": 1,
     }
     assert drawn == ["c001"]
     pmag("moments", "add", "c002", "--start", 1, "--end", 2, "--tags", "sea", "A wave")
@@ -265,6 +266,7 @@ def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
         "dont_use": [],
         "what": None,
         "rough": [],
+        "sheet": 1,
     }
 
 
@@ -274,6 +276,133 @@ def test_left_out_clips_are_paged_with_the_clips(folder, monkeypatch):
     first, second = pmag("highlights"), pmag("highlights", "--page", 2)
     assert (len(first["clips"]), len(first["left_out"])) == (1, 0)
     assert (len(second["clips"]), len(second["left_out"])) == (0, 1)
+    assert first["left_out_sheets"] == second["left_out_sheets"]
+    assert len(first["left_out_sheets"]) == 1
+
+
+def add_clips(folder, **sizes):
+    for number, (name, size) in enumerate(sizes.items()):
+        colour = f"color=c=0x{40 + 40 * number:02x}3080:s={size}:r=30:d=1"
+        ffmpeg(
+            "-f",
+            "lavfi",
+            "-i",
+            colour,
+            "-pix_fmt",
+            "yuv420p",
+            folder.root / f"{name}.mp4",
+        )
+    scan(folder)
+    make_proxies(folder)
+
+
+def test_every_left_out_clip_is_on_a_sheet_of_its_shape(folder):
+    add_clips(folder, w="192x108", x="192x108", t="108x192", u="108x192")
+    pmag("set-folder", "highlights.most_clips=1", "highlights.small_still=400")
+    by_clip = {file.clip: file for file in library(folder).files}
+
+    found = pmag("highlights")
+
+    on_sheet = {}
+    for row in found["left_out"]:
+        video = by_clip[row["clip"]].video
+        assert video
+        on_sheet.setdefault(row["sheet"], []).append(video.height > video.width)
+    assert sorted(on_sheet) == list(range(1, len(found["left_out_sheets"]) + 1))
+    assert all(len(set(shapes)) == 1 for shapes in on_sheet.values())
+    assert all(len(shapes) <= 2 for shapes in on_sheet.values())
+    heights = {
+        shapes[0]: cv2.imread(found["left_out_sheets"][number - 1]).shape[0]
+        for number, shapes in on_sheet.items()
+        if len(shapes) == 2
+    }
+    assert heights == {
+        False: 2 * (sheets.CAPTION_PIXELS + 400),
+        True: sheets.CAPTION_PIXELS + 712,
+    }
+
+
+def small_stills(folder):
+    return set((folder.state / "cache/sheets").glob("*-small-*.jpg"))
+
+
+def test_a_small_still_is_drawn_once_and_cached_for_its_clip_alone(folder, monkeypatch):
+    pmag("set-folder", "highlights.most_clips=1")
+    first = pmag("highlights")
+    [drawn] = small_stills(folder)
+    ids = [file.id for file in library(folder).files]
+    # The hosted app deletes and restores a cached sheet by the clip id it starts with.
+    assert all(
+        path.name.split("-")[0] in ids
+        for path in (folder.state / "cache/sheets").iterdir()
+    )
+    with monkeypatch.context() as patch:
+        forbid_ffmpeg(patch)
+        assert pmag("highlights") == first
+        pmag("workflow", "new", "Second")
+        assert pmag("highlights")["left_out"] == first["left_out"]
+
+    elsewhere = folder.root.parent / "elsewhere.jpg"
+    elsewhere.write_bytes(b"not a picture")
+    drawn.unlink()
+    drawn.symlink_to(elsewhere)
+    pmag("highlights")
+    assert not drawn.is_symlink()
+    assert elsewhere.read_bytes() == b"not a picture"
+    drawn.write_bytes(b"broken")
+    pmag("highlights")
+    assert cv2.imread(str(drawn)) is not None
+
+    pmag("set-folder", "highlights.small_still=100")
+    pmag("highlights")
+    assert len(small_stills(folder)) == 2
+    smaller = FolderSettings.load(folder.state / "folder.json")
+    smaller.presets = {"proxy": {"long_edge": 160}}
+    smaller.save(folder.state / "folder.json")
+    make_proxies(folder)
+    pmag("highlights")
+    assert len(small_stills(folder)) == 3
+
+
+def test_nothing_is_drawn_small_when_no_clip_is_left_out(folder):
+    assert "left_out_sheets" not in pmag("highlights")
+    pmag("set-folder", "highlights.most_clips=1")
+    assert "left_out_sheets" not in pmag("highlights", "c001")
+    assert not small_stills(folder)
+
+
+def test_the_small_still_is_from_a_moment_the_best_shot_or_the_middle(folder):
+    [file, *_] = library(folder).files
+    assert file.video
+    middle = file.video.duration / 2
+
+    def at(best_shot=None, moments=(), dont_use=()):
+        known = highlights.Known(
+            ticked=set(),
+            dont_use={file.id: list(dont_use)},
+            notes={},
+            moments={
+                file.id: [
+                    highlights.MomentSeen(start=a, end=b, what="") for a, b in moments
+                ]
+            },
+            seen={},
+            rough={},
+        )
+        return highlights._still_time(file, known, best_shot)
+
+    assert at(best_shot=0.4, moments=[(1, 2)]) == 1.5
+    assert at(best_shot=0.4) == 0.4
+    assert at() == middle
+    assert at(best_shot=0.4, moments=[(1, 2), (0, 0.5)], dont_use=[(1, 2)]) == 0.25
+    assert at(best_shot=0.4, moments=[(1, 2)], dont_use=[(1, 2)]) == 0.4
+    assert at(best_shot=0.4, dont_use=[(0.3, 0.5)]) == middle
+    assert at(best_shot=0.4, dont_use=[(0, 9)]) == middle
+    photo = file.model_copy(update={"kind": "photo"})
+    assert (
+        highlights._still_time(photo, highlights.Known(set(), {}, {}, {}, {}, {}), None)
+        == 0
+    )
 
 
 def test_too_many_named_clips_are_refused(folder):
@@ -605,7 +734,7 @@ def test_a_photo_and_a_clip_that_is_not_measured_have_no_rough_stretch(folder):
     assert analyse.rough_stretches(shots, scores, new, settings) == []
 
 
-def test_rough_clips_get_places_after_the_ticked_and_marked_one_look_in_turn(folder):
+def test_rough_and_best_clips_share_the_places_that_ticked_and_marked_leave(folder):
     [video] = [each for each in library(folder).files if each.clip == "c001"]
     ids = ["ranked", "shaky", "dark", "soft", "longer_dark", "marked", "ticked"]
     files = [video.model_copy(update={"id": id}) for id in ids]
@@ -624,16 +753,28 @@ def test_rough_clips_get_places_after_the_ticked_and_marked_one_look_in_turn(fol
     )
 
     def chosen(most):
-        return {file.id for file in highlights._best_clips(folder, files, known, most)}
+        picked = highlights._best_clips(folder, files, known, [], most)
+        return {file.id for file in picked}
 
     first = {"ticked", "marked"}
     assert chosen(3) == first | {"longer_dark"}
-    assert chosen(4) == first | {"longer_dark", "soft"}
-    assert chosen(5) == first | {"longer_dark", "soft", "shaky"}
+    assert chosen(4) == first | {"longer_dark", "ranked"}
+    assert chosen(5) == first | {"longer_dark", "ranked", "soft"}
     pmag("set-folder", "highlights.rough_clips=1")
     assert chosen(4) == first | {"longer_dark", "ranked"}
     pmag("set-folder", "highlights.rough_clips=0")
     assert chosen(4) == first | {"ranked", "shaky"}
+    pmag("set-folder", "highlights.best_clips=0")
+    assert chosen(4) == first | {"ranked", "shaky"}
+    pmag("set-folder", "highlights.best_clips=10", "highlights.rough_clips=10")
+
+    many = [f"marked_{number}" for number in range(6)]
+    known.moments.update({id: [] for id in many})
+    files += [video.model_copy(update={"id": id}) for id in many]
+    half = {"ticked", "marked", "marked_0", "marked_1"}
+    assert chosen(7) == half | {"longer_dark", "ranked", "soft"}
+    known.ticked.update(many)
+    assert chosen(7) == {"ticked", *many}
 
 
 def test_shown_and_left_out_clips_tell_their_three_longest_rough_stretches(folder):

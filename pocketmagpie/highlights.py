@@ -1,4 +1,5 @@
 from itertools import chain, zip_longest
+from math import ceil
 from typing import NamedTuple, get_args
 
 from pydantic import Field
@@ -6,6 +7,7 @@ from pydantic import Field
 from pocketmagpie.analyse import (
     Look,
     RoughStretch,
+    Shot,
     analysed,
     load_scores_of_each_second,
     load_shots,
@@ -20,7 +22,12 @@ from pocketmagpie.picks import clip_rows, pick_rows
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import kept_clips, proxy_path
 from pocketmagpie.scan import File
-from pocketmagpie.sheets import frame_sheet, stills_needed
+from pocketmagpie.sheets import (
+    SmallStill,
+    frame_sheet,
+    small_stills_sheets,
+    stills_needed,
+)
 from pocketmagpie.song import Band, analysis_of_placed_song
 from pocketmagpie.song_changes import reel_changes
 from pocketmagpie.songs import LyricLine, Lyrics
@@ -93,6 +100,9 @@ class LeftOut(State):
     dont_use: list[Part] = Field([], description=DONT_USE_DESCRIPTION)
     what: str | None = None
     rough: list[RoughStretch] = Field([], description=ROUGH_DESCRIPTION)
+    sheet: int | None = Field(
+        None, description="Which of `left_out_sheets` shows it, from 1."
+    )
 
 
 class Change(State):
@@ -148,6 +158,12 @@ class Highlights(State):
     )
     unreadable: list[str] = Field(
         [], description="Clips left out because they have no small copy yet."
+    )
+    left_out_sheets: list[str] = Field(
+        [],
+        exclude_if=lambda sheets: not sheets,
+        description="Pictures with one small still of each clip in `left_out`, with "
+        "the clip's name above it.",
     )
 
 
@@ -249,9 +265,8 @@ def _told(stretches: list[RoughStretch]) -> list[RoughStretch]:
 
 
 def _best_clips(
-    folder: Folder, files: list[File], known: Known, most: int
+    folder: Folder, files: list[File], known: Known, shots: list[Shot], most: int
 ) -> list[File]:
-    shots = load_shots(folder).shots if analysed(folder) else []
     best_first = list(dict.fromkeys(shot.file for shot in shots))
     rank = {file: place for place, file in enumerate(best_first)}
     ranked = sorted(
@@ -262,14 +277,59 @@ def _best_clips(
             rank.get(file.id, len(rank)),
         ),
     )
-    marked = known.ticked | known.moments.keys()
-    rest = [file for file in ranked if file.id not in marked]
-    rough_clips = folder_settings(folder).highlights.rough_clips
-    order = [file.id for file in ranked if file.id in marked]
-    order += _rough_in_turn(rest, known.rough, rough_clips)
-    order += [file.id for file in rest]
-    best = list(dict.fromkeys(order))[:most]
-    return [file for file in files if file.id in best]
+    ticked = [file.id for file in ranked if file.id in known.ticked]
+    moment_only = known.moments.keys() - known.ticked
+    marked = [file.id for file in ranked if file.id in moment_only]
+    wanted = known.ticked | known.moments.keys()
+    rest = [file for file in ranked if file.id not in wanted]
+    settings = folder_settings(folder).highlights
+    rough = _rough_in_turn(rest, known.rough, settings.rough_clips)
+    best = [file.id for file in rest if file.id not in rough][: settings.best_clips]
+    kept = list(filter(None, chain.from_iterable(zip_longest(rough, best))))
+    left = max(most - len(ticked), 0)
+    for_marked = max(left - len(kept), ceil(left / 2))
+    order = ticked + marked[:for_marked] + kept
+    order += [file.id for file in rest] + marked[for_marked:]
+    chosen = set(list(dict.fromkeys(order))[:most])
+    return [file for file in files if file.id in chosen]
+
+
+def _still_time(file: File, known: Known, best_shot: Seconds | None) -> Seconds:
+    assert file.video
+    if file.kind == "photo":
+        return 0
+    middle = file.video.duration / 2
+    wanted = [(each.start + each.end) / 2 for each in known.moments.get(file.id, [])]
+    if best_shot is not None:
+        wanted.append(best_shot)
+    unwanted = known.dont_use.get(file.id, [])
+    return next(
+        (
+            at
+            for at in [*wanted, middle]
+            if not any(start <= at <= end for start, end in unwanted)
+        ),
+        middle,
+    )
+
+
+def _small_sheets(
+    folder: Folder, files: list[File], known: Known, shots: list[Shot]
+) -> tuple[list[str], dict[str, int]]:
+    best_shot: dict[str, Seconds] = {}
+    for shot in shots:
+        best_shot.setdefault(shot.file, (shot.in_ + shot.out) / 2)
+    stills = []
+    for file in files:
+        assert file.clip
+        at = _still_time(file, known, best_shot.get(file.id))
+        stills.append(SmallStill(file.clip, at))
+    shorter_side = folder_settings(folder).highlights.small_still
+    sheets = small_stills_sheets(folder, stills, shorter_side)
+    number_of = {
+        clip: number for number, (_, clips) in enumerate(sheets, 1) for clip in clips
+    }
+    return [path for path, _ in sheets], number_of
 
 
 def _left_out(file: File, known: Known) -> LeftOut:
@@ -402,12 +462,22 @@ def highlights(folder: Folder, names: list[str]) -> Highlights:
     if saved.director is not Director.movie:
         del wishes["story"]
     known = _known(folder, readable)
-    chosen = _best_clips(folder, readable, known, most)
+    shots = load_shots(folder).shots if analysed(folder) else []
+    chosen = _best_clips(folder, readable, known, shots, most)
+    not_shown = [file for file in readable if file not in chosen]
+    sheets, sheet_of = [], {}
+    if not_shown:
+        sheets, sheet_of = _small_sheets(folder, not_shown, known, shots)
     return Highlights(
         length=project_settings(folder).length,
         brief={name: value for name, value in wishes.items() if value},
         song=_song_highlights(folder),
         clips=[_clip_highlights(folder, file, known) for file in chosen],
-        left_out=[_left_out(file, known) for file in readable if file not in chosen],
+        left_out=[
+            _left_out(file, known).model_copy(update={"sheet": sheet_of[file.clip]})
+            for file in not_shown
+            if file.clip
+        ],
         unreadable=[file.clip for file in files if file.clip and file not in readable],
+        left_out_sheets=sheets,
     )
