@@ -225,6 +225,14 @@ This uses your own Claude Code, so sign in to it once first. If Claude is open i
 it answers there. To move the conversation to the page instead, press **Bring Claude here**: Claude
 then stops in Terminal.
 
+### Your idea: say what you want
+
+Once your clips are ready, **Describe your video** opens one page for it: what it should feel like,
+your director, the song and inspo, the length, the colours and light that guides the eye. All of it
+is optional and saved as you choose it, and **Make my video** asks Claude for a first draft. After
+a draft, **Your idea** on the little planet opens the same page: what you change there says that it
+isn't in your draft yet, and **Make draft** brings it in.
+
 ### Clips: everything in your folder
 
 Every video and photo in your folder, by the day it was filmed and under its own file name, with
