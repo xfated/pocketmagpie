@@ -24,6 +24,9 @@ want it in theirs.
 
 Every sentence must also be true. Check it against what the app does.
 
+For every number, limit and warning: does the persona know what it measures, and do they need it now? If they don't need it yet, it goes,
+because smaller type doesn't help. If they do, it says in their words what it is and what they can still do.
+
 Does it name one kind of video or subject where the feature takes many? Then most people think it isn't for them. Name a few that differ,
 or none.
 
