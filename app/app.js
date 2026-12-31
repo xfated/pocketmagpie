@@ -62,9 +62,13 @@ async function refreshPage(folders) {
   return told && found.every(Boolean);
 }
 
+const barAsksForStory = () =>
+  [...$(current()).querySelectorAll(".story-first")].some((link) => link.getClientRects().length);
+
 function pointToWhatWaits(path) {
   const question = current() !== "ask" && questions.waiting() > 0;
-  const story = !question && questions.storyToPick() && !["home", "wishes"].includes(current());
+  const saidOnPage = ["home", "wishes"].includes(current()) || barAsksForStory();
+  const story = !question && questions.storyToPick() && !saidOnPage;
   const link = $("asked").firstElementChild;
   const words = story ? "Pick your story" : "Claude has a question";
   if (link.textContent !== words) link.textContent = words;

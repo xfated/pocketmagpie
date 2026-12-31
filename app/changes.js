@@ -43,7 +43,7 @@ export function changesWaiting(found, ticked = 0) {
   return capitalised(waiting(found, ticked).filter(Boolean).join(", "));
 }
 
-export const storyLink = () => el("a", { className: "go", href: "#wishes" }, "Pick a story first");
+export const storyLink = () => el("a", { className: "go story-first", href: "#wishes" }, "Pick a story first");
 
 export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
   const words = changesWaiting(found, ticked);

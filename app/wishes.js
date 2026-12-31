@@ -1,8 +1,8 @@
 import { openAdd } from "./add.js";
 import { changesWaiting, makeDraft, readScenes } from "./changes.js";
 import { colourPart } from "./colour-choices.js";
-import { $, answerOf, ask, button, draw, el, inShownPlace, keepTyping, named, refreshNow } from "./common.js";
-import { storyHolds, storyPart } from "./story.js";
+import { $, answerOf, ask, button, draw, el, inShownPlace, keepTyping, named, refreshNow, sayUnder } from "./common.js";
+import { storyPart } from "./story.js";
 import { STARTING_IDEAS, hasWordsToBringBack, wishAfterBringingBack, wishAfterTapping } from "./starting-ideas.js";
 import { talkIsWorking } from "./talk.js";
 
@@ -47,6 +47,9 @@ let saving = Promise.resolve();
 let asked = 0;
 let staleUpTo = 0;
 let view = null;
+let arriving = true;
+
+window.addEventListener("hashchange", () => (arriving = true));
 
 export async function refresh() {
   const mine = ++asked;
@@ -64,7 +67,13 @@ export async function refresh() {
     show();
     view.words.save();
   }
+  if (arriving) bringWaitingStoryIntoView();
   return true;
+}
+
+function bringWaitingStoryIntoView() {
+  arriving = false;
+  if (saved.story?.step === "pick") view.parts.find(({ bringIntoView }) => bringIntoView).bringIntoView();
 }
 
 const shownWishes = () => ({
@@ -335,13 +344,6 @@ function describe(control, ...elements) {
   else control.removeAttribute("aria-describedby");
 }
 
-function sayUnder(place, words) {
-  const appears = place.hidden && Boolean(words);
-  place.hidden = !words;
-  if (place.textContent !== words) place.textContent = words;
-  return appears;
-}
-
 function announceNew(waiting) {
   const { announce, noted } = view;
   const fresh = noted ? waiting.filter(([title]) => !noted.includes(title)) : [];
@@ -359,7 +361,7 @@ function show() {
     shown.has_cut && !shown.waiting.length && !pending.size && !words.unsaved(saved.mood) && !changesWaiting(scenes);
   const label = shown.has_cut ? `Make draft ${shown.next_draft}` : "Make my video";
 
-  const held = nothingNew ? "" : storyHolds(shown);
+  const held = nothingNew ? "" : (parts.map((part) => part.whyStoryHolds?.(shown)).find(Boolean) ?? "");
   make.hidden = nothingNew;
   make.textContent = label;
   if (!view.making) make.disabled = working || !shown.clips || Boolean(held);
