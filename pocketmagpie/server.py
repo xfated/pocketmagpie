@@ -43,6 +43,7 @@ from pocketmagpie import (
     talk,
     techniques,
     tools,
+    used_songs,
     workflows,
 )
 from pocketmagpie import songs as song_library
@@ -318,6 +319,11 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/draft/restore", Restored, _restore),
             _post("/api/song/add", InFolder, _add_song),
             _post("/api/song/from-inspo", Named, _song_from_inspo),
+            Route("/api/songs/used", _used_songs),
+            _post("/api/song/used", UsedSongInFolder, _use_used_song),
+            _post("/api/songs/used/rename", RenamedSong, _rename_used_song),
+            _post("/api/songs/used/remove", OneUsedSong, _remove_used_song),
+            Route("/used-song/{id}", _used_sound),
             _post("/api/inspo/add", InFolder, _add_inspo),
             _post("/api/clips/show", InFolder, _show_clips),
             _post("/api/prepare", InFolder, _prepare),
@@ -1363,10 +1369,12 @@ def _song_facts(folder: Folder) -> dict[str, Any] | None:
     if not song_path(folder).is_file():
         return None
     source = load_source(folder)
+    placed = song_library.placed(folder)
     stat = song_path(folder).stat()
     facts: dict[str, Any] = {
         "version": f"{stat.st_mtime_ns:x}-{stat.st_size:x}",
         "kept": source and source.kept,
+        "title": placed and placed.record.title,
         "from_reference": source and source.from_reference,
         "tempo": None,
         "length": None,
@@ -1732,6 +1740,49 @@ def _song_from_inspo(asked: Named) -> dict[str, Any]:
     take = partial(song_library.take_reference, folder, source, asked.name, None)
     _use_song(folder, ["--reference", asked.name], take, afresh=False)
     return {"added": True}
+
+
+class OneUsedSong(State):
+    id: str
+
+
+class RenamedSong(OneUsedSong):
+    name: str
+
+
+class UsedSongInFolder(InFolder):
+    id: str
+
+
+def _used_songs(request: Request) -> Response:
+    return JSONResponse({"songs": used_songs.list_used()})
+
+
+def _use_used_song(asked: UsedSongInFolder) -> dict[str, Any]:
+    folder = asked.open()
+    take = partial(used_songs.take_used, folder, asked.id)
+    _use_song(folder, ["--used", asked.id], take, afresh=False)
+    return {"added": True}
+
+
+def _rename_used_song(asked: RenamedSong) -> dict[str, Any]:
+    with recorded(logged(["songs", "used", "rename", asked.id, asked.name])):
+        used_songs.rename_used(asked.id, asked.name)
+    return {}
+
+
+def _remove_used_song(asked: OneUsedSong) -> dict[str, Any]:
+    with recorded(logged(["songs", "used", "remove", asked.id])):
+        used_songs.remove_used(asked.id)
+    return {}
+
+
+def _used_sound(request: Request) -> Response:
+    try:
+        path = used_songs.used_sound(request.path_params["id"])
+    except UserError:
+        raise HTTPException(404) from None
+    return FileResponse(path, media_type="audio/flac")
 
 
 def _add_inspo(asked: InFolder) -> dict[str, Any]:

@@ -40,9 +40,9 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 **From the page**: while this chat is open in a terminal, what the user presses or writes on the
 app's page wakes you with a line that says so. Run `pmag inbox --json` and treat each message as
 an ask typed in this chat. Its `workflow` is the one it is about (see **Workflows**). An empty list means
-that you already have it: do nothing. For "Make the
-next draft.", follow `pmag picks list` and the open comments, render a draft, and say in one or
-two sentences what changed. A message is never the yes to a request that waits for approval: the
+you already have it: do nothing. For "Make the
+next draft.", follow `pmag picks list`, open comments and a changed song, render a draft, and say in
+a sentence or two what changed. A message is never the yes to a request that waits for approval: the
 user gives that with the page's own Yes button.
 
 When the first ask is only to grade photos or videos, use color-grader, with its
@@ -143,7 +143,7 @@ several scenes may go unused.
   `pmag reference`. You can make a picture from a clip of the open folder yourself:
   `pmag pictures from-clip` (effects, "Sticker or photo card").
 - Only the user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
-  Removing a kept song is the user's to do, with `/songs remove <name>`. Say whether a song is
+  Only they remove or rename songs (`/songs remove`, `/songs used`). Say whether a song is
   cleared only when the owner asks. Never remind them to clear it, or to tag it when posting.
 - When the owner asks to save or move everything, run `pmag export`. Importing is theirs: they
   run `pmag import <zip>`.

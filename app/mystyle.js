@@ -1,5 +1,6 @@
 import { $, APP_STOPPED, ask, button, clock, draw, el, icon, inShownPlace, longDate, named, prefersStillness, refreshNow, say, span, UNEXPECTED, whileBusy } from "./common.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
+import { listUsed, showUsed } from "./used-songs.js";
 
 const NOTE_LENGTH = 300;
 const GROUPS = [
@@ -14,10 +15,12 @@ const unsaved = new Map();
 
 export async function refresh(folders) {
   const mine = ++latest;
-  const found = await ask("/api/taste");
-  if (!found) return false;
+  const [found, songs] = await Promise.all([ask("/api/taste"), listUsed()]);
+  if (!found && !songs) return false;
   if (mine !== latest) return true;
   parts ??= build();
+  showUsed(parts.songs, songs, Boolean(folders.folder));
+  if (!found) return false;
   const { about, unsure, taste, kept, techniques, samples } = found;
   draw(parts.about, about, () => [
     el("p", { className: "lead" }, about || "Claude hasn’t summed up your style yet. It fills in as you say what you like."),
@@ -49,6 +52,7 @@ function build() {
     likes: slot("likes"),
     kept: slot(),
     looks: slot(),
+    songs: slot(),
     samples: slot(),
   };
   const folded = (id, title, ...children) => el("details", { id }, el("summary", {}, title), ...children);
@@ -69,6 +73,7 @@ function build() {
     adding(),
     folded("style-kept", "Kept for this trip", made.kept),
     folded("style-looks", "Looks to use again", made.looks),
+    folded("style-songs", "Songs you’ve used", made.songs),
     samples,
   );
   return made;

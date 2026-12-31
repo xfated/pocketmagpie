@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 import pytest
-from helpers import ffmpeg, pmag
+from helpers import ffmpeg, pmag, save_a_used_song
 from test_moments import make_folder
 from test_server import SYNTHETIC, address, ask, post
 from test_talk import claude, until
@@ -86,6 +86,7 @@ def test_a_scene_says_its_name_who_described_it_and_whether_it_is_ticked(
         "open_notes": 0,
         "next_draft": 1,
         "has_cut": False,
+        "new_song": False,
     }
 
 
@@ -620,3 +621,29 @@ def test_a_broken_file_does_not_empty_the_scenes(address, folder, name):
     found = got(address, "/api/scenes")
     assert [each["clip"] for each in found["scenes"]] == ["c001", "c002", "c003"]
     assert name in found["error"] and "pmag" not in found["error"]
+
+
+def test_songs_used_before_are_listed_played_used_renamed_and_removed(
+    address, empty, monkeypatch
+):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    assert got(address, "/api/songs/used") == {"songs": []}
+    song_id = save_a_used_song(empty)
+
+    [row] = got(address, "/api/songs/used")["songs"]
+    assert (row["id"], row["title"], row["in_project"]) == (song_id, "clicks", True)
+    status, headers, sound = ask(address, f"/used-song/{song_id}")
+    assert (status, headers["content-type"], sound[:4]) == (200, "audio/flac", b"fLaC")
+    assert ask(address, "/used-song/0123456789abcdef")[0] == 404
+    assert sent(address, empty, "song/used", id=song_id) == {"added": True}
+    assert activities(empty)[-1].command == f"song --used {song_id}"
+    status, answer = post(address, "songs/used/rename", id=song_id, name="Road trip")
+    assert (status, answer) == (200, {})
+
+    shutil.rmtree(empty.root)
+
+    [row] = got(address, "/api/songs/used")["songs"]
+    assert (row["title"], row["in_project"]) == ("Road trip", False)
+    assert post(address, "songs/used/remove", id=song_id) == (200, {})
+    assert got(address, "/api/songs/used") == {"songs": []}
+    assert ask(address, f"/used-song/{song_id}")[0] == 404
