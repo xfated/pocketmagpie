@@ -111,6 +111,10 @@ def test_one_shot_of_an_older_draft_leaves_the_other_pictures_alone(two_shots):
     old = first["at"], Path(second["with"]).read_bytes()
     revision = pmag("edit", "grade", "--exposure", -1)["revision"]
     pmag("render", "--draft")
+    [newest] = pmag("look-pairs", "--shot", 2)["shots"]
+    assert picture(newest["with"]).mean() < picture(second["without"]).mean() - 10
+    pmag("set", "formats=square")
+    pmag("render", "--draft")
     asked = ["look-pairs", "--revision", revision - 1, "--shot", 2]
 
     [same] = pmag(*asked)["shots"]
@@ -121,8 +125,6 @@ def test_one_shot_of_an_older_draft_leaves_the_other_pictures_alone(two_shots):
     assert Path(same["with"]).read_bytes() == old[1]
     assert Path(square["with"]).name == f"look-a-{revision - 1}-square-shot2-with.jpg"
     assert picture(square["with"]).shape[0] == picture(square["with"]).shape[1]
-    [newest] = pmag("look-pairs", "--shot", 2)["shots"]
-    assert picture(newest["with"]).mean() < picture(second["without"]).mean() - 10
 
 
 def test_what_has_no_draft_to_compare_is_refused(two_shots):
