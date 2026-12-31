@@ -61,9 +61,13 @@ and turns the rest grey.
    new place in size and light, or leave with its shot: a giant animal behind a building is a joke, so use it only as one.
    A small picture laid in a corner is a guest too, unless such windows are the video's device.
 5. **One idea, developed.** Choose one device for the video, such as a grid, and change its scale, its direction or what its
-   pieces are. A new trick at every cut is a showreel of tools. Rest after each run: a held shot, or one or two plain cuts.
+   pieces are. Several tools can make the same claim: a flat shape, a flash on a thing and a window may all say "look here, this is next". That is
+   one device. It is a showreel when the claims are unrelated. Rest after each run: a held shot, or one or two plain cuts.
 
 ## Planning an edit
+
+The wish makes a claim too: settle first how much energy it asks for, then look in the plan for the proof, in many places and quick runs for a fast
+one, in room to look for a calm one.
 
 A cool edit happens at the joins, not in effects inside shots that are joined by plain cuts. So order the shots for their
 joins: neighbours should both show what the device needs.
@@ -71,12 +75,14 @@ joins: neighbours should both show what the device needs.
 Name the video's one device first and the shots that prove it. Give the biggest use to the shot with the best proof, on the
 song's biggest change. Then fill in the rests. If only one shot can carry it, it is a highlight, not the device.
 
-Then count. A match cut is not a plain cut. If more than half of the joins are plain cuts, or three stand in a row between
-shots longer than about half a second, the plan is too careful. Reorder the shots, change what the pieces are, or declare the
-device with lines, before you accept another plain cut.
+Then look for sleepy stretches. A match cut is not a plain cut. Three plain cuts in a row between shots longer than about half a second
+are too careful, unless the wish is calm: reorder the shots, change what the pieces are, or declare the
+device with lines, before you accept another plain cut. A fast run of them is the opposite, a bold passage, when every picture is clear at once and the last one holds.
 
 Write the plan as: the device and the shots that prove it; the shots in order; for each join its transition, its proof and
-what announces it; the rests; the number of plain cuts and their longest run.
+what announces it; the fast runs and where each lands; the rests; the pace, and why the song and the wish call for it.
+
+To judge someone's plan, ask what claims a viewer would notice, whether each picture proves itself at a glance, and where the eye rests.
 
 ## Judging
 
@@ -102,8 +108,8 @@ it is part of a fast run, a rest (one or two plain cuts after a run) or a place 
 it with the video's device or, if it has none, with the one you would choose for the whole video. A match cut needs no
 announcement: its proof is the shared shape, place or view.
 
-End with the whole video: its one device or "none", how many joins are plain cuts, the longest run of them, and the one change
-that would help most.
+End with the whole video: its one device or "none", the longest row of plain cuts between held shots, whether the pace suits the song and the
+wish, and the one change that would help most.
 
 ## Where this editor differs
 

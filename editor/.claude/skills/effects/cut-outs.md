@@ -27,7 +27,7 @@ Without `--at` Vision follows the biggest thing; a crowd or a flash gives "No cl
   judged good, a new range inside it is taken from it at once, with its verdict, so moving or
   trimming the shot is free. With `--at`, the point must be on the subject on
   the new range's first frame too, else it is cut anew. `--of things` with no `--at` always is.
-- Good means all of these, in every cell: the whole subject (head, face, hands, feet, things
+- Good means all of these, in every cell: the whole subject (head, face, hands, feet, thin parts such as wings, by which people know a flat shape, things
   held unless another piece cuts them out), nothing extra (another person, its shadow, ground, sky, a wall, something else in
   front of it, specks), and no flicker between neighbouring cells (an edge or a thin part
   that comes and goes). Only part of a building or mountain, or a flat or ragged lower edge,
