@@ -107,7 +107,8 @@ export function storyPart({ changed }) {
   [box.value = ""] = typing.kept();
   const askedFor = { value: "" };
   const keptAsked = keepTyping(askedFor, "story-asked");
-  [askedFor.value = ""] = keptAsked.kept();
+  let storyBeforeAsking;
+  [askedFor.value = "", storyBeforeAsking] = keptAsked.kept();
 
   const choiceOf = (story) => {
     if (story.proposals.length === 1) return 1;
@@ -135,7 +136,8 @@ export function storyPart({ changed }) {
   function expectAnswer(story, words, number) {
     if (!story.id) {
       askedFor.value = words;
-      keptAsked.save();
+      storyBeforeAsking = story.agreed.text;
+      keptAsked.save(storyBeforeAsking);
       Object.assign(story, { step: "none", agreed: null });
     } else if (words) {
       Object.assign(story, { step: "sent", agreed: null, own_words: words, picked: number || null, read: false, problem: null });
@@ -214,6 +216,12 @@ export function storyPart({ changed }) {
     if (step !== "pick") write(news, "");
   }
 
+  function forgetAskedOnceAnswered({ id, agreed: now }) {
+    if (!askedFor.value || !(id || (now && now.text !== storyBeforeAsking))) return;
+    askedFor.value = "";
+    keptAsked.save();
+  }
+
   function prefillWords(retry, { key, own_words: theirs }) {
     if (retry && prefilledFor !== key && !box.value) {
       box.value = prefill = theirs;
@@ -230,10 +238,7 @@ export function storyPart({ changed }) {
     if (!story) return;
     const focused = node.contains(document.activeElement) && document.activeElement;
     const { key, step, proposals } = story;
-    if (step !== "none" && askedFor.value) {
-      askedFor.value = "";
-      keptAsked.save();
-    }
+    forgetAskedOnceAnswered(story);
     const choosing = choosingFrom(story);
     const waits = choosing ? "claude" : waitsFor(story);
     const retry = waits === "retry";
@@ -287,8 +292,8 @@ export function storyPart({ changed }) {
     if (retry) notGot = later || "Your words are saved, but Claude stopped before reading them.";
     else if (step === "agreed" && story.problem && !later) notGot = `Your story is saved, but Claude didn’t get it: ${story.problem}`;
     sayUnder(untold, notGot);
-    const repeated = step === "sent" && terminalListens();
-    write(answered, said?.key === key && !notGot && waits !== "chat" && !repeated ? said.text : "");
+    const repeated = (step === "sent" || asked) && terminalListens();
+    write(answered, said?.key === key && !notGot && openChat.hidden && !repeated ? said.text : "");
     change.hidden = step !== "agreed" || choosing;
     keep.hidden = step !== "agreed" || !choosing;
     instead.hidden = step !== "sent" || choosing || !proposals.length;

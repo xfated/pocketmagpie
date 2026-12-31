@@ -3008,6 +3008,7 @@ def test_words_for_claude_are_never_lost_on_your_idea(page, address, trip, monke
     expect(story.get_by_role("alert")).to_be_hidden()
     send.click()
     expect(title).to_have_text("Claude answered in the chat")
+    expect(story.locator(".story-told")).to_be_hidden()
     page.reload()
     expect(story.get_by_role("figure")).to_contain_text("the sea")
     expect(button(page, "Open the chat")).to_be_visible()
