@@ -649,10 +649,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
     try:
-        remarks = [
-            each.model_dump(mode="json") | {"to_learn": each.to_learn}
-            for each in comments(folder)
-        ]
+        remarks = [each.model_dump(mode="json") for each in comments(folder)]
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
     found = vetting_if_readable(folder) if any(v.current for v in drafts) else None
@@ -1147,6 +1144,7 @@ class NewComment(InFolder):
     liked: bool = False
     part: Annotated[str, Field(pattern=PART_NAME)] | None = None
     loved: bool = False
+    replaces: int | None = None
 
 
 def _comment(asked: NewComment) -> dict[str, Any]:
@@ -1166,6 +1164,7 @@ def _comment(asked: NewComment) -> dict[str, Any]:
         words += ["--love"]
     elif asked.liked:
         words += ["--like"]
+    words += [] if asked.replaces is None else ["--replaces", str(asked.replaces)]
     words += ["--", asked.text]
     with recorded(logged(words)):
         made = add_comment(
@@ -1179,6 +1178,7 @@ def _comment(asked: NewComment) -> dict[str, Any]:
             asked.liked,
             asked.part,
             asked.loved,
+            asked.replaces,
         )
     return {"id": made.id}
 

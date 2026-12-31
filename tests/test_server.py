@@ -463,11 +463,14 @@ def test_a_loved_part_answers_its_number_and_reaches_the_page(address, trip):
     body |= {"alternative": "a", "revision": 1, "part": "clips/1", "loved": True}
     assert post(address, "comment", **body) == (200, {"id": 1})
     [shown] = json.loads(ask(address, "/api/review")[2])["comments"]
-    assert (shown["part"], shown["loved"], shown["to_learn"]) == ("clips/1", True, True)
+    assert (shown["part"], shown["loved"]) == ("clips/1", True)
     assert shown["about"]
     assert [line.command for line in activities(trip)][-1] == (
         "comment --at 0.5 --revision 1 --alternative a --part <text> --love -- <text>"
     )
+    assert post(address, "comment", **body, replaces=1) == (200, {"id": 2})
+    assert [each.id for each in comments(trip)] == [2]
+    assert "--love --replaces 1 -- <text>" in activities(trip)[-1].command
     body["part"] = "Q" * 5000
     status_, answer = post(address, "comment", **body)
     assert status_ == 400 and "Q" * 41 not in json.dumps(answer)

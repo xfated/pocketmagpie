@@ -369,12 +369,41 @@ def test_a_note_names_its_part_and_a_loved_one_waits_until_claude_sorts_it(
     )
     keep_comment(folder, made["id"], True)
     assert describe(folder, comments(folder)[0])["to_learn"]
+    keep_comment(folder, made["id"], False)
+    assert not describe(folder, comments(folder)[0])["to_learn"]
+    keep_comment(folder, made["id"], True)
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     listed = json.loads(pmag("comments", "--sort", "1", "--keep", "--json").stdout)
     assert not listed["comments"][0]["to_learn"]
     reopen_comment(folder, made["id"])
     [saved] = comments(folder)
     assert (saved.loved, saved.liked, saved.about) == (False, False, made["about"])
+
+
+def test_a_note_is_replaced_in_one_step_and_keeps_what_claude_learnt_from_it(
+    folder, monkeypatch
+):
+    at_a_spot = ("--at", "1.234", "--x", "0.5", "--y", "0.5")
+    pmag("comment", "Love this", *at_a_spot, "--love")
+    pmag("comment", "slower", "--at", "2")
+    start = comments(folder)[0].start
+    pmag("taste", "add", "--new", "--topic", "other", "--kind", "like", "calm")
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    pmag("comments", "--sort", "1", "--keep", "--taste", "t1")
+    refused = pmag("comment", "mine", "--at", "1", "--replaces", "1")
+    assert "Only the user removes a comment" in refused.output
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+
+    assert "no comment 9" in pmag("comment", "x", "--at", "1", "--replaces", "9").output
+    where = ("--at", str(start), "--x", "0.5", "--y", "0.5")
+    pmag("comment", "So calm", *where, "--love", "--replaces", "1")
+    pmag("comment", "Slower here", "--at", "2", "--replaces", "2")
+
+    loved, plain = comments(folder)
+    assert (loved.id, loved.text, loved.start) == (3, "So calm", start)
+    assert loved.sort.tastes == ["t1"] and loved.to_learn
+    assert (plain.id, plain.text, plain.sort) == (4, "Slower here", None)
+    assert activities(folder)[-1].command.endswith("--replaces 2")
 
 
 def test_a_note_on_the_whole_video_runs_to_its_end_and_lists_no_clips(folder):
@@ -675,8 +704,6 @@ def test_a_comment_shows_the_note_that_replaced_what_it_taught(folder):
 
 
 def test_keeping_a_comment_changes_only_whether_it_is_kept(folder):
-    from pocketmagpie.comments import keep_comment
-
     add_comment(folder, "x", 1)
     pmag("taste", "add", "--new", "--topic", "pacing", "--kind", "like", "slow")
     assert keep_comment(folder, 1, True).sort.tastes == []
@@ -686,8 +713,6 @@ def test_keeping_a_comment_changes_only_whether_it_is_kept(folder):
 
 
 def test_notes_merged_into_one_show_once_and_keeping_stores_the_live_id(folder):
-    from pocketmagpie.comments import keep_comment
-
     add_comment(folder, "cuts too fast", 1)
     for text in ("cuts too fast", "fast cuts"):
         pmag("taste", "add", "--new", "--topic", "pacing", "--kind", "dislike", text)

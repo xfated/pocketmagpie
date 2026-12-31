@@ -614,7 +614,7 @@ Show what the user pressed or wrote on the page for the Claude that is open in a
 
 ### pmag comment
 
-Leave a comment at a moment, or on a part, of a draft. With --x and --y it is about that spot of the frame at --at, and --json and `pmag comments` give a still with the spot marked. A text that starts with `-` goes after `--`.
+Leave a comment at a moment, or on a part, of a draft. With --x and --y it is about that spot of the frame at --at, and --json and `pmag comments` give a still with the spot marked. A text that starts with `-` goes after `--`. --replaces removes that comment in the same step, and keeps the taste notes that it taught.
 
 - `<words>` (str, required): 1 to 1,000 characters.
 - `--at` (float, required): Seconds of the reel.
@@ -627,6 +627,7 @@ Leave a comment at a moment, or on a part, of a draft. With --x and --y it is ab
 - `--like` (bool): Something they like, to keep as it is.
 - `--part` (str): What it is about: a part of pmag layers, look or whole_video.
 - `--love` (bool): They want more of it in future videos too.
+- `--replaces` (int): The comment that this one rewrites. Only a person can.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag comments

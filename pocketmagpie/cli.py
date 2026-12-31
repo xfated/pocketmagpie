@@ -575,6 +575,7 @@ def _logged(args: list[str], commands: list[str]) -> str:
             )
             or (re.fullmatch(r"[\d.]+|[abc]", arg) and previous in _NUMBERED)
             or (args[0] == "comments" and previous == "--like" and arg.isdecimal())
+            or (args[0] == "comment" and previous == "--replaces" and arg.isdecimal())
             or (
                 re.fullmatch(r"\d+", arg)
                 and before == "pitch"
@@ -9560,13 +9561,18 @@ def comment_(
         bool,
         typer.Option("--love", help="They want more of it in future videos too."),
     ] = False,
+    replaces: Annotated[
+        int | None,
+        typer.Option(help="The comment that this one rewrites. Only a person can."),
+    ] = None,
     as_json: Json = False,
 ) -> None:
     """Leave a comment at a moment, or on a part, of a draft.
 
     With --x and --y it is about that spot of the frame at --at, and --json and
     `pmag comments` give a still with the spot marked. A text that starts with `-`
-    goes after `--`.
+    goes after `--`. --replaces removes that comment in the same step, and keeps the
+    taste notes that it taught.
     """
     if format_ and x is None and y is None:
         raise UserError("--format goes with a spot. Fix: add --x and --y")
@@ -9575,7 +9581,7 @@ def comment_(
     spot = None if x is None or y is None else (x, y, format_)
     folder = announced_folder()
     made = add_comment(
-        folder, words, at, to, revision, alternative, spot, like, part, love
+        folder, words, at, to, revision, alternative, spot, like, part, love, replaces
     )
     if as_json:
         _print_json(comment_view(folder, made))
