@@ -129,7 +129,10 @@ def test_moments_are_saved_listed_by_tag_clip_and_person_and_removed(folder):
     assert saved["moments"][0]["file"] == "b"
 
     commands = [a.command for a in activities(folder) if "moments" in a.command]
-    assert "moments add c002 --start <text> --end --tags --people --json -- <text>" in commands
+    assert (
+        "moments add c002 --start <text> --end --tags --people --json -- <text>"
+        in commands
+    )
     assert "moments remove m2 m4 --json" in commands
     assert "moments remove m3" in commands
     assert "moments --clip c002" in commands
