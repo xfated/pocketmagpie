@@ -42,7 +42,7 @@ from pocketmagpie.machines import (
     pieces_made,
     turn_at_rendering,
 )
-from pocketmagpie.notes import clip_notes, require_agreed_story
+from pocketmagpie.notes import clip_notes, require_agreed_story, waiting_fields
 from pocketmagpie.presets import check_formats, presets, with_vibe
 from pocketmagpie.project import (
     ProjectSettings,
@@ -109,6 +109,7 @@ class Status(State):
         default=None, exclude_if=lambda found: found is None
     )
     vetting: bool = Field(default=False, exclude_if=lambda vetting: not vetting)
+    brief_waiting: list[str] = Field(default=[], exclude_if=lambda found: not found)
 
 
 def complete(folder: Folder, changes: dict[str, Any]) -> dict[str, Any]:
@@ -429,6 +430,7 @@ def status(folder: Folder) -> Status:
         sounds=_sound_lines(folder),
         questions=waiting_questions(questions(folder)),
         vetting=is_vetting(_steps(folder)["draft"].stamps),
+        brief_waiting=waiting_fields(folder),
     )
 
 

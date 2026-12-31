@@ -24,13 +24,16 @@ plan or build (the movie skill's story.md). Say so in your first message, go on 
 
 The story of a `movie` comes later and is a stop of its own.
 
+- The page may have written the brief already (`from_page`, `one_pass` true). Then write only
+  what is missing and don't empty its fields.
 - Ask the starter questions (brief, section 1) that their message doesn't answer, once, together
   with anything below that you must ask. Someone who asked for one video has answered the second.
 - Write it from their message, take only the length, formats and song from the settings (no saved
   vibe, pacing, look or taste note), and save it with
   `pmag brief set ... --one-pass`. Leave out what you don't know instead of asking.
-  Read the saved brief first (`pmag brief --json`): for a new video, empty each old field that
-  their message doesn't support, with `""` (`--paths 0 --director story_first --story ""`).
+  Read the saved brief first (`pmag brief --json`): for a new video that they ask for in the chat,
+  empty each old field that their message doesn't support, with `""` and `--asked`
+  (`--paths 0 --director story_first --story ""`).
 - Send one message with the brief and each thing you assumed, and go on in the same turn. When the director is `ad`, it also has the
   line about big words, on the same condition (brief, section 4).
 - Ask first, and once, only when there is no song and no wish for one, or when two things they

@@ -85,6 +85,9 @@ The values here are made up. Only the keys are fixed.
   from 1 to 0.3 and back, it stretches one moment. Glitter on water, and thin things that cross
   fast, can smear: look at stills one frame apart. A shot or an inset played backwards stays at the
   slowest speed that the clip's own pictures allow.
+- A clip filmed at a few pictures a second fewer than the reel shows some of them twice and stutters, and `build` doesn't warn of it. On draft stills one frame
+  apart, every fifth picture twice means 24 in a reel of 30, every sixth 25. A `speed` of 1.25 or 1.2 then shows each once. Where people, a calm pace or the
+  clip's own sound would suffer from hurrying, 0.95 makes the pictures in between.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent. Only the part of
   the clip that the shot uses plays. Give it to every shot whose storyboard shot in the pitch has a
@@ -180,7 +183,8 @@ A shot's `moves` are `[{"move", "settings"}]`, drawn in order inside its own pic
 - **Punch-in on the beat:** `{"move": "frame", "settings": {"zoom": [{"at": "3b", "value": 1}, {"at": "4b", "value": 1.3, "ease": "hold"}]}}` jumps to 1.3 on the beat at 4b.
 - **Slow push:** `{"move": "frame", "settings": {"zoom": [{"at": 8.0, "value": 1}, {"at": 11.0, "value": 1.15}]}}` over the whole shot.
 - A zoom below 1, a centre near an edge or a turn shows black past the picture. `build`
-  lists those times in `warnings`: zoom in more there. A move is never added for you.
+  lists those times in `warnings`: zoom in more there. It checks shots only, so look along the edges of an inset
+  that is enlarged, turned or moved yourself. A move is never added for you.
 
 ## Footage over footage
 

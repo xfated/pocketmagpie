@@ -6,7 +6,7 @@ import { listUsed, openPick } from "./used-songs.js";
 const CHOOSE = "Choose it in the window on your Mac.";
 const DROPPED = "A dropped file isn’t added. Choose it here.";
 
-export async function openAdd(hint) {
+export async function openAdd(hint, { songAndInspo = false } = {}) {
   let [project, used] = await Promise.all([ask("/api/project"), listUsed()]);
   if (!project) return;
   const rows = el("div", { className: "more" });
@@ -50,7 +50,7 @@ export async function openAdd(hint) {
             run("/api/song/from-inspo", "Taking the song.", { name: each.name }),
           ),
         ),
-        entry("More clips", "From this Mac", showClips),
+        !songAndInspo && entry("More clips", "From this Mac", showClips),
       ),
     );
   }
@@ -65,8 +65,8 @@ export async function openAdd(hint) {
     const others = used.filter((song) => !song.in_project);
     return others.length ? entry("A song you’ve used", "From videos you’ve made", () => openPick(others, taken)) : null;
   }
-  const show = () =>
-    openSheet(hint ? "add-dropped" : "add", "Add to this trip", null, () => [hint && el("p", {}, hint), rows, look]);
+  const [name, title] = songAndInspo ? ["song-and-inspo", "Song and inspo"] : ["add", "Add to this trip"];
+  const show = () => openSheet(hint ? "add-dropped" : name, title, null, () => [hint && el("p", {}, hint), rows, look]);
   async function taken({ title, seconds }) {
     const [now, songs] = await Promise.all([ask("/api/project"), listUsed()]);
     used = songs;

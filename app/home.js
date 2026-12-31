@@ -22,6 +22,7 @@ export async function refresh({ folder, recent, workflow }) {
   view.trips.hidden = !folder;
   view.another.hidden = workflow?.count !== 1;
   if (!folder) {
+    view.idea.hidden = true;
     announce("Hello! Let’s make a video of your trip.", "Pick the folder with your clips. Nothing in it is moved or changed.", [
       ["Choose a folder", choose],
     ], { recent });
@@ -47,6 +48,7 @@ export async function refresh({ folder, recent, workflow }) {
   const drafts = videos.filter((video) => !video.final);
   const finals = videos.filter((video) => video.final);
   const now = happening(status.result, pitches.result.pitches, videos);
+  view.idea.hidden = !project.clips.ready || now.buttons.some(([, go]) => go === toYourIdea);
   announce(now.title, now.text, now.buttons, now);
   placeStops(stopsFor(drafts[0], finals[0]));
   return true;
@@ -106,7 +108,13 @@ function happening(status, pitches, videos) {
     };
   }
   if (unready) return { ...next, aside: [notReady(unready), ...getTheRest] };
-  return next ?? { title: "Your clips are ready", text: "Tick the ones you like, then Claude makes the first draft.", buttons: [toScenes] };
+  return (
+    next ?? {
+      title: "Your clips are ready",
+      text: "Say what the video should feel like, and Claude makes a first draft.",
+      buttons: [["Describe your video", toYourIdea], [...toScenes, "plain"]],
+    }
+  );
 }
 
 function nextStep(pitches, videos) {
@@ -134,16 +142,19 @@ function nextStep(pitches, videos) {
   };
 }
 
+const toYourIdea = () => (location.hash = "#wishes");
+
 const shortened = (text) => (text.length > WORDS_SHOWN ? `${text.slice(0, WORDS_SHOWN).trim()}…` : text);
 
 function build() {
   const hello = el("div", { className: "hello", tabIndex: -1 });
   const planet = el("div", { className: "planet" });
+  const idea = button("plain", "Your idea", toYourIdea, { id: "home-idea", hidden: true });
   const trips = button("plain", "Your trips", showTrips, { id: "home-trips" });
   const another = button("plain", "Make another video", openWorkflows, { id: "home-another" });
-  $("home").replaceChildren(hello, planet, el("div", { className: "row below" }, trips, another));
+  $("home").replaceChildren(hello, planet, el("div", { className: "row below" }, idea, trips, another));
   new ResizeObserver(drawPlanet).observe(planet);
-  return { hello, planet, trips, another };
+  return { hello, planet, idea, trips, another };
 }
 
 function announce(title, text, buttons, { progress, aside, recent = [] } = {}) {
@@ -298,7 +309,8 @@ async function showTrips() {
       { id: "about-trip", open: true },
       el("summary", {}, "About this trip"),
       facts(about),
-      el("p", { className: "soft" }, "To change any of this, ask Claude."),
+      el("p", {}, el("a", { className: "link", href: "#wishes" }, "Change your idea")),
+      el("p", { className: "soft" }, "For the rest, ask Claude."),
     ),
     colours.length &&
       el(

@@ -2,7 +2,17 @@ import { countByHand, drawingByHand, makeByHand, makingByHand, noteTheEdit, prob
 import { answerOf, button, capitalised, change, count, draw, el, refreshNow, say, whileBusy } from "./common.js";
 import { askClaude, openTalk, openWithProblem, talkIsWorking } from "./talk.js";
 
-const NO_SCENES = { scenes: [], waiting: 0, added: 0, taken_out: 0, open_notes: 0, next_draft: 1, has_cut: false, new_song: false };
+const NO_SCENES = {
+  scenes: [],
+  waiting: 0,
+  added: 0,
+  taken_out: 0,
+  open_notes: 0,
+  next_draft: 1,
+  has_cut: false,
+  new_song: false,
+  idea_changed: false,
+};
 
 let reads = 0;
 let newestRead = 0;
@@ -21,7 +31,7 @@ export async function readScenes() {
 
 export function makeDraft({ target }, { ticksSaved, number, redraw } = {}) {
   return whileBusy([target], async () => {
-    await ticksSaved?.();
+    if ((await ticksSaved?.()) === false) return;
     if (countByHand() && !(await makeByHandFirst(number, redraw))) return;
     await askClaude(async () => ((await change("/api/draft/make")) ? openTalk() : openWithProblem()));
   });
@@ -50,13 +60,15 @@ function backToTheBar(redraw) {
   if (isLost) document.getElementById("make-draft")?.focus();
 }
 
-function waitingForClaude({ has_cut, added, taken_out, open_notes, new_song }, ticked) {
-  if (!has_cut) return [ticked && `${ticked} ticked`];
+function waitingForClaude({ has_cut, added, taken_out, open_notes, new_song, idea_changed }, ticked) {
+  const idea = idea_changed && "your idea changed";
+  if (!has_cut) return [ticked && `${ticked} ticked`, idea];
   return [
     added && `${added} added`,
     taken_out && `${taken_out} taken out`,
     open_notes && count(open_notes, "note"),
     new_song && "new song",
+    idea,
   ];
 }
 

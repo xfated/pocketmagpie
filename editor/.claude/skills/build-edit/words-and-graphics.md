@@ -19,7 +19,8 @@ A search that finds many answers with names by kind and the moods to narrow it b
   `tilt_x`, `tilt_y`, `curve`) and stay with it while the camera moves. In the effects skill, **Words on a surface** lays words
   down, **Call-out** ties a name to a thing and **Title behind something** puts words behind one.
 - The eye catches a small miss at once: words nearly in the middle, or nearly on a line, look like a mistake, while words clearly
-  elsewhere look chosen. So measure on a still once they have landed: the space on both sides of a centred line, or the gap and angle to the line they follow. A centred line that builds slowly, word by word, sits off the middle until its last word
+  elsewhere look chosen. So measure on a still once they have landed: the space on both sides of a centred line, or the gap and angle to the line they follow.
+  Check each letter too: one without its foot can read as another. A centred line that builds slowly, word by word, sits off the middle until its last word
   is there; it can come in whole, or show each word alone in the middle (`one_at_a_time`).
 - Cursive: one to three words, large, in mixed case. Never all capitals or letter-spaced (it
   breaks the joins), no `piece: letter`, and not for spoken captions.

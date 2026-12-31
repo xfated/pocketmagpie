@@ -5,6 +5,7 @@ import tempfile
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import suppress
 from difflib import SequenceMatcher
 from functools import cache
 from importlib.util import find_spec
@@ -37,7 +38,7 @@ from pocketmagpie.lettering import (
     letters_between,
     letters_by_colour,
 )
-from pocketmagpie.notes import is_invisible, place_rule
+from pocketmagpie.notes import brief, is_invisible, place_rule
 from pocketmagpie.presets import fit, h264, presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.scan import Video, read_video
@@ -368,8 +369,28 @@ def is_reference_name(name: str) -> bool:
     return bool(re.fullmatch(NAME_RULE, name))
 
 
+def added_reference_file(folder: Folder, name: str) -> Path:
+    return references_folder(folder) / f"{name}.mp4"
+
+
+def is_added(folder: Folder, name: str) -> bool:
+    if not is_reference_name(name):
+        return False
+    path = added_reference_file(folder, name)
+    inside = folder.root.resolve() / path.relative_to(folder.root)
+    return path.is_file() and path.resolve() == inside
+
+
+def followed_reference(folder: Folder) -> str | None:
+    with suppress(UserError, OSError):
+        named = brief(folder).reference
+        if is_added(folder, named):
+            return named
+    return newest_reference(folder)
+
+
 def reference_path(folder: Folder, name: str) -> tuple[Path, Video]:
-    path = references_folder(folder) / f"{name}.mp4"
+    path = added_reference_file(folder, name)
     video = read_video(path) if is_reference_name(name) and path.is_file() else None
     if video is None:
         found = ", ".join(each["name"] for each in list_references(folder))
@@ -420,7 +441,7 @@ def free_reference_name(folder: Folder, source: Path) -> str:
     wanted = _name_from(source)
     base = wanted if may_be_added(wanted) else "inspo"
     name, number = base, 1
-    while (references_folder(folder) / f"{name}.mp4").exists():
+    while added_reference_file(folder, name).exists():
         number += 1
         end = f"_{number}"
         name = base[: 40 - len(end)] + end
@@ -452,7 +473,7 @@ def add_reference(folder: Folder, source: Path, name: str | None) -> str:
             f"{source.name} is longer than {LONGEST_SECONDS // 60} minutes. "
             "Fix: give a reel or a trailer"
         )
-    target = references_folder(folder) / f"{name}.mp4"
+    target = added_reference_file(folder, name)
     with locked(folder.state / "stamps/references.lock"):
         if target.exists():
             raise UserError(f"The name {name} is used. Fix: choose another --name")

@@ -27,6 +27,7 @@ from pocketmagpie import (
     claude_skill,
     clip_colours,
     colour,
+    colour_choices,
     draft_layers,
     edit,
     edit_parts,
@@ -130,6 +131,7 @@ from pocketmagpie.moments import (
 from pocketmagpie.notes import (
     brief,
     clip_notes,
+    finish_waiting,
     owner_notes,
     remove_note,
     require_agreed_story,
@@ -265,6 +267,7 @@ from pocketmagpie.state import (
     MOST_PATHS,
     Brief,
     CheckSettings,
+    ColourChoice,
     Config,
     Director,
     Folder,
@@ -421,7 +424,12 @@ _KNOWN = {
     "--taste",
 }
 
-_CHOICES: dict[str, set[str]] = {"--kind": set(KINDS), "--topic": set(TOPICS)}
+_CHOICES: dict[str, set[str]] = {
+    "--kind": set(KINDS),
+    "--topic": set(TOPICS),
+    "--director": set(Director),
+    "--colours": set(ColourChoice),
+}
 _PRIVATE = {
     "notes",
     "brief",
@@ -475,6 +483,22 @@ _TAKES_TEXT = {
 
 
 _KNOWN_IN = {
+    "brief": {
+        "done",
+        "--asked",
+        "--read",
+        "--director",
+        "--colours",
+        "--guiding-light",
+        "--no-guiding-light",
+        "mood",
+        "director",
+        "length",
+        "colours",
+        "guiding_light",
+        "song",
+        "inspo",
+    },
     "ask": {"ask", "--wait"},
     "by-hand": {"by-hand"},
     "questions": {
@@ -653,7 +677,8 @@ def _usage(group: str) -> str:
         )
     if group == "brief":
         return (
-            "That isn't `brief` or `brief set --<field> <text>`. Fix: quote the text, "
+            "That isn't `brief`, `brief set --<field> <text>` or "
+            "`brief done <field>... --read <at>`. Fix: quote the text, "
             "and put = between a field and text that starts with -"
         )
     if group in {"comment", "comments"}:
@@ -4949,6 +4974,12 @@ def colours_(
         list[str] | None,
         typer.Argument(help="Such as c003 c014. Left out: all that aren't left out."),
     ] = None,
+    choices: Annotated[
+        bool,
+        typer.Option(
+            "--choices", help="The colour choices that these clips can carry."
+        ),
+    ] = False,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
@@ -4962,12 +4993,47 @@ def colours_(
     each.
     With --json, a long answer has page and pages: read the rest of clips with --page.
     project is the same on every page.
+
+    --choices reads one picture of each clip that isn't left out and has a small copy,
+    and takes no clip names. Each choice is warm_and_cool, soft_and_pale or
+    one_bright_colour, with hue, that of the strongest colour in degrees, and 3 clips
+    that show it. None are given when fewer than 2 fit or there are fewer than 3 clips,
+    except the one that the brief has.
     """
+    if choices:
+        _show_choices(clips, as_json)
+        return
     answer = clip_colours.clip_colours(announced_folder(), clips or []).model_dump()
     if as_json:
         _print_page(answer, page, "clips")
     else:
         _say_colours(answer)
+
+
+def _show_choices(clips: list[str] | None, as_json: bool) -> None:
+    if clips:
+        raise UserError(
+            "--choices reads every clip that isn't left out. Fix: leave out the clip "
+            "names"
+        )
+    rows = colour_choices.colour_choices(announced_folder())
+    answer: dict[str, list[dict[str, Any]]] = {
+        "choices": [
+            {
+                "choice": row.choice,
+                "hue": row.hue,
+                "clips": [str(file.clip) for file in row.files],
+            }
+            for row in rows
+        ]
+    }
+    if as_json:
+        _print_json(answer)
+    else:
+        for each in answer["choices"]:
+            say(f"{each['choice']} (hue {each['hue']}): {' '.join(each['clips'])}")
+        if not answer["choices"]:
+            say("No colour choice fits these clips.")
 
 
 def _say_colours(answer: dict[str, Any]) -> None:
@@ -8049,8 +8115,10 @@ def _print_brief(found: Brief, as_json: bool) -> None:
         for field, value in found.model_dump(exclude={"actor", "at"}).items():
             if isinstance(value, bool):
                 shown = "yes" if value else "no"
-            elif isinstance(value, list):
+            elif isinstance(value, list | dict):
                 shown = ", ".join(value)
+            elif isinstance(value, str):
+                shown = " ".join(value.split())
             else:
                 shown = value
             say(f"{field.replace('_', ' ')}  {shown or '(empty)'}")
@@ -8145,6 +8213,27 @@ def set_brief_(
             "improves the draft by itself before it shows it.",
         ),
     ] = None,
+    colours: Annotated[
+        ColourChoice | None,
+        typer.Option(
+            help="The colours the owner wants. `claude_picks` takes the choice back.",
+        ),
+    ] = None,
+    guiding_light: Annotated[
+        bool | None,
+        typer.Option(
+            "--guiding-light/--no-guiding-light",
+            help="Light that guides the eye, which editors call mask grading.",
+        ),
+    ] = None,
+    asked: Annotated[
+        bool,
+        typer.Option(
+            "--asked",
+            help="The owner asked for this change in words, to a field they set on "
+            "the page.",
+        ),
+    ] = False,
     as_json: Json = False,
 ) -> None:
     """Change the fields given, and keep the rest. `''` empties a field.
@@ -8168,16 +8257,42 @@ def set_brief_(
         "story": story,
         "paths": paths,
         "one_pass": one_pass,
+        "colours": colours,
+        "guiding_light": guiding_light,
     }
     changes = {name: value for name, value in given.items() if value is not None}
     folder = announced_folder()
     if reference:
         reference_path(folder, reference)
-    made = set_brief(folder, changes)
+    made = set_brief(folder, changes, asked)
     if as_json:
         _print_brief(made, True)
     else:
         say("Saved the brief.")
+
+
+@briefs.command("done")
+def finish_brief_changes(
+    fields: Annotated[
+        list[str],
+        typer.Argument(
+            metavar="FIELD...", help="Fields named in waiting, such as mood."
+        ),
+    ],
+    read: Annotated[
+        str,
+        typer.Option(
+            metavar="AT", help="The `at` of the brief that you read, from pmag brief."
+        ),
+    ],
+    as_json: Json = False,
+) -> None:
+    """The edit follows these changed fields now. Refused if the brief changed since."""
+    made = finish_waiting(announced_folder(), fields, read)
+    if as_json:
+        _print_brief(made, True)
+    else:
+        say("Noted that the edit follows them.")
 
 
 AskedForNote = Annotated[
