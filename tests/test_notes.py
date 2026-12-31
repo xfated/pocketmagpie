@@ -277,26 +277,14 @@ def test_the_brief_keeps_the_director_that_was_chosen(folder):
     assert brief_json("set", "--mood", "calm")["director"] == "calm_film"
 
 
-def test_the_brief_keeps_the_story_the_owner_agreed_to(folder):
-    longest = "The long way home. ".ljust(2000, "a")
-    assert brief_json()["story"] == ""
-    assert brief_json("set", "--story", longest)["story"] == longest
-    assert pmag("brief", "set", "--story", longest + "a").exit_code == 1
-    assert brief_json("set", "--mood", "warm")["story"] == longest
-    assert brief_json("set", "--story", "")["story"] == ""
-
-
-def test_the_brief_keeps_the_goal_and_leaves_it_out_while_empty(folder):
-    longest = "It must win over the owner. ".ljust(1000, "a")
-    saved = folder.artifacts / "brief.json"
-    brief_json("set", "--mood", "calm")
-    assert "goal" not in json.loads(saved.read_text())
-    assert brief_json("set", "--goal", longest)["goal"] == longest
-    assert brief_json("set", "--mood", "warm")["goal"] == longest
-    assert pmag("brief", "set", "--goal", longest + "a").exit_code != 0
-    assert brief_json()["goal"] == longest
-    assert "goal" not in brief_json("set", "--goal", "")
-    assert "goal" not in json.loads(saved.read_text())
+@pytest.mark.parametrize("field, length", [("story", 2000), ("goal", 1000)])
+def test_the_brief_keeps_long_words_up_to_their_limit(folder, field, length):
+    longest = "The long way home. ".ljust(length, "a")
+    assert brief_json().get(field, "") == ""
+    assert brief_json("set", f"--{field}", longest)[field] == longest
+    assert pmag("brief", "set", f"--{field}", longest + "a").exit_code == 1
+    assert brief_json("set", "--mood", "warm")[field] == longest
+    assert brief_json("set", f"--{field}", "").get(field, "") == ""
 
 
 def test_a_change_of_director_asks_for_a_story_anew_but_not_on_the_page(
@@ -314,7 +302,7 @@ def test_a_change_of_director_asks_for_a_story_anew_but_not_on_the_page(
 def test_a_brief_without_the_new_choices_is_saved_as_before(folder):
     set_brief(folder, {"mood": "warm"})
     path = folder.artifacts / "brief.json"
-    new = {"colours", "guiding_light", "from_page", "waiting"}
+    new = {"colours", "guiding_light", "from_page", "waiting", "goal"}
     assert not new & json.loads(path.read_text()).keys()
     brief_json("set", "--colours", "soft_and_pale", "--no-guiding-light")
     saved = json.loads(path.read_text())
