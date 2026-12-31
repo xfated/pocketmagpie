@@ -203,8 +203,11 @@ function build() {
     more: button("plain more-tiles", "", showMore, { id: "effects-more" }),
     removed: el("div", { className: "removed", role: "status" }),
   };
-  const said = "Tap a heart, and Claude uses it where it fits. Thumb down, and it leaves it out. Tap a picture to see it bigger.";
-  made.intro = el("p", {}, said);
+  made.intro = el(
+    "p",
+    {},
+    "Tap a heart, and Claude uses it where it fits. Thumb down, and it leaves it out. Tap a picture to see it bigger.",
+  );
   $("effects").replaceChildren(
     el("h1", {}, "Effects"),
     made.intro,
@@ -316,7 +319,7 @@ function likedTile(row) {
     : [el("b", {}, name), guide && el("span", { className: "about" }, capitalised(guide.replace(/^\s*the idea:\s*/i, ""))), el("span", { className: "soft" }, "No example yet")];
   return el(
     "li",
-    { className: !found?.example ? "text-card" : found.kind === "text" ? "has-words" : "" },
+    { className: !found?.example ? "text-card" : [found.kind === "text" && "has-words", condition && "has-note"].filter(Boolean).join(" ") },
     el(
       "button",
       { type: "button", className: "liked-open", id: likedId(effect), onclick: () => open(effect) },

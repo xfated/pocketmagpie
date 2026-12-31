@@ -132,7 +132,7 @@ function draftOf(answer) {
 
 function answerForm(name, answer, videoTypes) {
   const key = keyOf(name);
-  const before = JSON.stringify(draftOf(answer));
+  let before = JSON.stringify(draftOf(answer));
   const kept = unsaved.get(key);
   const draft = kept?.before === before ? kept.draft : draftOf(answer);
   const isOwn = Boolean(answer?.is_own);
@@ -177,6 +177,7 @@ function answerForm(name, answer, videoTypes) {
     input.onchange = () => {
       draft.choice = choice;
       typed();
+      scrollToTheAnswers();
     };
     return el("label", { className: "check-row" }, input, label);
   };
@@ -196,23 +197,30 @@ function answerForm(name, answer, videoTypes) {
     );
     show();
     if (!saved) {
-      if (element.isConnected) keepTheAnswersInViewAt(save);
+      if (!element.isConnected) return;
+      scrollToTheAnswers();
+      save.focus({ preventScroll: true });
       return;
     }
     say("");
     refreshNow();
-    if (JSON.stringify(draft) !== sent) return;
+    if (JSON.stringify(draft) !== sent) {
+      before = sent;
+      typed();
+      return;
+    }
     unsaved.delete(key);
     if (element.isConnected) closeSheet();
   };
 
   const question = el("fieldset", {}, el("legend", {}, "Do you want it in your videos?"), ...ANSWERS.map(radio));
-  const keepTheAnswersInViewAt = (control) => {
+  const scrollToTheAnswers = () => {
     question.scrollIntoView({ block: "nearest" });
-    control.focus({ preventScroll: true });
+    wordsField.scrollIntoView({ block: "nearest" });
   };
-  const asking = (is) => {
-    isAskingToRemove = is;
+  words.onfocus = () => words.scrollIntoView({ block: "nearest" });
+  const setAskingToRemove = (isAsking) => {
+    isAskingToRemove = isAsking;
     show();
   };
   const saveRow = el("div", { className: "row save-row" }, save);
@@ -225,7 +233,7 @@ function answerForm(name, answer, videoTypes) {
     videos.element,
     made?.element,
     saveRow,
-    answer && removing(name, answer, asking),
+    answer && removing(name, answer, setAskingToRemove),
   );
   show();
   return {
@@ -307,7 +315,7 @@ function howItIsMade(draft, typed) {
   };
 }
 
-function removing(name, answer, asking) {
+function removing(name, answer, setAskingToRemove) {
   const element = el("div", {});
   const remove = async () => {
     if (!(await whileBusy(element.querySelectorAll("button"), () => ask("/api/effects/forget", { effect: name })))) return;
@@ -323,10 +331,10 @@ function removing(name, answer, asking) {
     if (!answer.holds_more && !answer.is_own) return remove();
     const keep = () => {
       start();
-      asking(false);
+      setAskingToRemove(false);
       $("effect-remove").focus();
     };
-    asking(true);
+    setAskingToRemove(true);
     element.replaceChildren(
       el(
         "div",

@@ -110,6 +110,30 @@ def test_my_style_lists_answers_and_the_window_saves_a_changed_one(page, address
     expect(fold(page, "Only sometimes")).to_contain_text("Only in Cinematic videos")
 
 
+def test_an_answer_changed_back_while_being_saved_can_still_be_saved(page, address):
+    effect_choices.choose(["Flash"], "liked")
+    held = []
+    page.route("**/api/effects/answer", lambda route: held.append(route))
+    visit(page, address, "style")
+    window = open_row(page, "You love", "Flash")
+    radio(window, "Only sometimes").check()
+    words_box(window).fill("Only on beaches")
+    button(window, "Save").click()
+    wait_for_in(page, lambda: held)
+    radio(window, "I love it").check()
+    words_box(window).fill("")
+
+    held.pop().continue_()
+
+    wait_for_in(page, lambda: answers()["Flash"].choice == "sometimes")
+    expect(button(window, "Save")).to_be_enabled()
+    button(window, "Save").click()
+    wait_for_in(page, lambda: held)
+    held.pop().continue_()
+    expect(sheet(page)).to_be_hidden()
+    assert answers()["Flash"].choice == "liked"
+
+
 def test_what_was_not_saved_comes_back_unless_the_answer_changed(page, address):
     effect_choices.choose(["Flash"], "liked", ["Night hikes"])
     visit(page, address, "style")

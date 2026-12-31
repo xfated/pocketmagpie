@@ -20,6 +20,8 @@
 #effects .liked-open > .soft { display: block; white-space: nowrap; text-overflow: ellipsis; }
 #effects .liked-open > .about { -webkit-line-clamp: 4; line-clamp: 4; }
 #effects .liked .picture { aspect-ratio: 1; }
+#effects .liked li.has-note { width: 140px; }
+#effects .liked .has-note .picture { aspect-ratio: auto; height: 88px; }
 .has-words img, img.has-words { object-position: top; }
 #effects .cross { position: absolute; top: 0; right: 0; isolation: isolate; width: 44px; height: 44px; font-size: 24px; line-height: 1; }
 #effects .cross::before { content: ""; position: absolute; inset: 7px; z-index: -1; border-radius: 99px; background: var(--card); box-shadow: 0 2px 8px var(--shade); }

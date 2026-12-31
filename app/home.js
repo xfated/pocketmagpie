@@ -1,6 +1,8 @@
 import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
 import { changesWaiting, readScenes } from "./changes.js";
 import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
+import { wantExample } from "./effect-examples.js";
+import { listedEffects } from "./effect-sheet.js";
 import { openSheet } from "./sheet.js";
 import { stillAddress, stillOf } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
@@ -48,6 +50,7 @@ export async function refresh({ folder, recent, workflow }) {
   const finals = videos.filter((video) => video.final);
   const now = happening(status.result, pitches.result.pitches, videos);
   announce(now.title, now.text, now.buttons, now);
+  listedEffects().then(showAnExample);
   placeStops(stopsFor(drafts[0], finals[0]));
   return true;
 }
@@ -143,7 +146,8 @@ function build() {
   const another = button("plain", "Make another video", openWorkflows, { id: "home-another" });
   $("home").replaceChildren(hello, planet, el("div", { className: "row below" }, trips, another));
   new ResizeObserver(drawPlanet).observe(planet);
-  return { hello, planet, trips, another };
+  const example = el("div", { className: "example-still" }, el("img", { alt: "" }), icon("mark"));
+  return { hello, planet, trips, another, example };
 }
 
 function announce(title, text, buttons, { progress, aside, recent = [] } = {}) {
@@ -195,6 +199,11 @@ function stopsFor(draft, final) {
     ["#effects", "Effects"],
     ["#style", "My style", second && stillAddress(second)],
   ];
+}
+
+function showAnExample(effects) {
+  const effect = effects && [...effects.values()].find((each) => each.example);
+  if (effect) wantExample(view.example, { still: effect.example.still });
 }
 
 function placeStops(wanted) {
@@ -256,7 +265,8 @@ function drawPlanet() {
   const spots = stops.map((_, which) => widest * ((2 * which) / (stops.length - 1) - 1));
   const focused = box.contains(document.activeElement) && document.activeElement.hash;
   const links = stops.map(([hash, text, picture], which) => {
-    const circle = el("i", {}, picture ? el("img", { src: picture, alt: "" }) : icon("mark"));
+    const unpictured = hash === "#effects" ? view.example : icon("mark");
+    const circle = el("i", {}, picture ? el("img", { src: picture, alt: "" }) : unpictured);
     const link = el("a", { className: "stop", href: hash }, circle, el("span", {}, text));
     if (hash === "#watch") link.ariaCurrent = "step";
     const [x, y] = at(spots[which], small ? -40 : -54);

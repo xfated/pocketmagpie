@@ -24,7 +24,7 @@ export const offlineLine = (afterTryAgain) => {
     if (!(await ask("/api/effects/retry", {}))) return;
     retries += 1;
     const probe = [...failed].find(([, status]) => status === SITE_UNREACHABLE)?.[0];
-    if (probe && (await statusOf(probe)) === SITE_UNREACHABLE) {
+    if (probe && (await isSiteUnreachable(probe))) {
       words.textContent = STILL_OFFLINE;
       return;
     }
@@ -36,13 +36,16 @@ export const offlineLine = (afterTryAgain) => {
   };
   return el(
     "div",
-    { className: "told", id: "effects-offline", role: "status", hidden: true },
+    { className: "told", id: "effects-offline", role: "status", hidden: ![...failed.values()].includes(SITE_UNREACHABLE) },
     words,
     button("plain", "Try again", retry, { id: "effects-retry" }),
   );
 };
 
-const showFailures = () => ($("effects-offline").hidden = ![...failed.values()].includes(SITE_UNREACHABLE));
+function showFailures() {
+  const line = $("effects-offline");
+  if (line) line.hidden = ![...failed.values()].includes(SITE_UNREACHABLE);
+}
 
 export function fetchAgainWhatTheAppMissed() {
   for (const [url, status] of failed) if (status === APP_SILENT) failed.delete(url);
