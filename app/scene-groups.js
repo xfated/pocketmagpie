@@ -51,6 +51,8 @@ export const arrange = (parent, wanted) =>
     while (parent.children.length > wanted.length) parent.lastChild.remove();
   });
 
+const usable = (scenes) => scenes.filter((scene) => !scene.dont_use);
+
 export function tileTimes({ several, start, end, parts }) {
   if (!several) return { times: "", used: "" };
   return { times: span(start, end), used: parts.length ? `Using ${spans(parts)}` : "" };
@@ -94,7 +96,7 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
       type: "checkbox",
       id: `all-${name}`,
       ariaLabel: `All of ${name} in the video`,
-      onchange: () => choose(group.scenes, group.box.checked),
+      onchange: () => choose(usable(group.scenes), group.box.checked),
     });
     const toggle = () => fold([name], !folds().has(name));
     group.count = el("span", { className: "soft small" });
@@ -111,8 +113,10 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     const group = groups.get(name);
     group.scenes = mine;
     const on = mine.filter((scene) => scene.ticked).length;
-    group.box.checked = on === mine.length;
-    group.box.indeterminate = on > 0 && on < mine.length;
+    const tickable = usable(mine).length;
+    group.box.disabled = !tickable;
+    group.box.checked = tickable > 0 && on === tickable;
+    group.box.indeterminate = on > 0 && on < tickable;
     group.count.textContent = `${on} of ${mine.length} in the video`;
     const closed = folds().has(name);
     group.section.classList.toggle("folded", closed);
@@ -133,7 +137,7 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     tile.see = button("see", "", () => open(id), { id: `see-${id}` });
     tile.see.replaceChildren(tile.picture, tile.changed, tile.star, tile.title, tile.under);
     tile.box = el("input", { type: "checkbox", id: `in-${id}`, onchange: () => choose([sceneOf(id)], tile.box.checked) });
-    tile.word = el("span", { ariaHidden: "true" }, "In video");
+    tile.word = el("span", { ariaHidden: "true" });
     tile.item = el("li", { className: "scene" }, tile.see, el("label", { className: "tick" }, tile.box, tile.word));
     return tile;
   }
@@ -143,11 +147,12 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     const tile = tiles.get(scene.id);
     const { times, used } = tileTimes(scene);
     const title = used || times || scene.name;
-    const stamp = JSON.stringify([scene.name, times, title, scene.ticked, scene.good, scene.changed, stillOf(scene)]);
+    const stamp = JSON.stringify([scene.name, times, title, scene.ticked, scene.dont_use, scene.good, scene.changed, stillOf(scene)]);
     if (tile.stamp === stamp) return tile.item;
     tile.stamp = stamp;
     showStill(tile.picture, scene);
     tile.item.classList.toggle("on", scene.ticked);
+    tile.item.classList.toggle("off", scene.dont_use);
     tile.changed.hidden = !scene.changed;
     tile.changed.textContent = scene.changed === "added" ? "Claude added" : "Claude took out";
     tile.changed.classList.toggle("gone", scene.changed === "taken_out");
@@ -157,10 +162,11 @@ export function sceneGroups({ choose, sceneOf, open, changed }) {
     tile.under.hidden = !scene.several;
     tile.see.title = scene.name;
     const called = [scene.name, times, used.toLowerCase()].filter(Boolean).join(", ");
-    tile.see.ariaLabel = `Look at ${called}${scene.good ? ", a good moment" : ""}`;
+    tile.see.ariaLabel = `Look at ${called}${scene.good ? ", a good moment" : ""}${scene.dont_use ? ", don’t use" : ""}`;
     tile.box.checked = scene.ticked;
     tile.box.ariaLabel = `${called} is in the video`;
-    tile.word.hidden = !scene.ticked;
+    tile.word.textContent = scene.dont_use ? "Don’t use" : "In video";
+    tile.word.hidden = !scene.ticked && !scene.dont_use;
     return tile.item;
   }
 

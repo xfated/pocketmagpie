@@ -307,6 +307,71 @@ def test_a_group_folds_keeps_its_count_and_stays_folded_and_ticks_as_one(
     expect(checkbox(page, WAVES)).to_be_hidden()
 
 
+def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
+    page, address, trip
+):
+    unwanted = set()
+
+    def marked(found):
+        for clip in found["scenes"]:
+            for scene in clip["scenes"]:
+                scene["dont_use"] = clip["id"] in unwanted
+                if scene["dont_use"]:
+                    scene |= {"ticked": False, "parts": [], "changed": None}
+        return found
+
+    def mark(route):
+        asked = route.request.post_data_json
+        (unwanted.add if asked["dont_use"] else unwanted.discard)(asked["clip"])
+        route.fulfill(json={})
+
+    def tick_takes_it_back(route):
+        for scene in route.request.post_data_json["scenes"]:
+            if route.request.post_data_json["ticked"]:
+                unwanted.discard(scene["clip"])
+        route.continue_()
+
+    answer_with(page, "**/api/scenes", marked)
+    page.route("**/api/picks/dont-use", mark)
+    page.route("**/api/picks", tick_takes_it_back)
+    visit(page, address, "scenes")
+    filtered = button(page, "Don’t use")
+    looks = page.get_by_role("button", name=re.compile("^Look at"))
+    group = page.locator("#scenes section").filter(
+        has=page.get_by_role("heading", name="sea")
+    )
+    expect(filtered).to_be_hidden()
+
+    button(page, "Look at Waves, a good moment").click()
+    chip = button(sheet(page), "Don’t use this scene")
+    chip.click()
+    expect(chip).to_have_attribute("aria-pressed", "true")
+    expect(sheet(page)).to_contain_text("Claude won’t use it in this video.")
+    page.keyboard.press("Escape")
+
+    tile = group.get_by_role("listitem").filter(
+        has=button(page, "Look at Waves, a good moment, don’t use")
+    )
+    expect(tile).to_contain_text("Don’t use")
+    expect(checkbox(page, WAVES)).not_to_be_checked()
+    expect(group).to_contain_text("1 of 2 in the video")
+    every = checkbox(page, "All of sea in the video")
+    expect(every).to_be_checked()
+    every.click()
+    expect(group).to_contain_text("0 of 2 in the video")
+    every.click()
+    expect(group).to_contain_text("1 of 2 in the video")
+    expect(tile).to_be_visible()
+
+    filtered.click()
+    expect(looks).to_have_count(1)
+    expect(every).to_be_disabled()
+    checkbox(page, WAVES).click()
+    expect(filtered).to_be_hidden()
+    expect(looks).to_have_count(3)
+    expect(checkbox(page, WAVES)).to_be_checked()
+
+
 def test_two_chosen_tags_show_only_scenes_with_both(page, address, trip):
     visit(page, address, "scenes")
     tags = page.get_by_role("group", name="Find by tag")

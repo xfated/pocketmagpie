@@ -7,7 +7,7 @@ import { drawTagChips } from "./scene-tags.js";
 import { tilesOf, wholeClip } from "./scene-tiles.js";
 import { isPhoto } from "./still.js";
 
-const FILTERS = { all: "All", in: "In video", good: "★ Good moments" };
+const FILTERS = { all: "All", ticked: "In video", good: "★ Good moments", dont_use: "Don’t use" };
 
 let data = null;
 let status = null;
@@ -72,7 +72,7 @@ const sheet = sceneSheet({ sceneOf, choose, clipsComing, clipCounts, watchForNew
 function choose(chosen, ticked, part) {
   const changing = chosen.filter((scene) => part || scene.ticked !== ticked);
   if (!changing.length) return;
-  const wanted = { shown: { ticked, parts: part ? [part] : [] }, after: null };
+  const wanted = { shown: { ticked, parts: part ? [part] : [], ...(ticked && { dont_use: false }) }, after: null };
   for (const scene of changing) pending.set(scene.id, wanted);
   render();
   const what = { scenes: changing.map(({ clip, start, end }) => ({ clip, start, end })), ticked, part };
@@ -151,6 +151,8 @@ function render() {
   if (!data) return;
   view ??= build();
   const all = scenes();
+  const unwanted = all.some((scene) => scene.dont_use);
+  if (!unwanted && shown === "dont_use") shown = "all";
   const ticked = all.filter((scene) => scene.ticked).length;
   drawChanges(view.bar, data, { ticked, ticksSaved: () => sending });
   view.problem.hidden = !data.error;
@@ -158,6 +160,7 @@ function render() {
   view.claudeChangesText.textContent = `Claude changed ${count(data.waiting, "scene")}`;
   view.claudeChanges.hidden = !data.waiting;
   Object.keys(FILTERS).forEach((name, at) => (view.filters[at].ariaPressed = String(shown === name)));
+  view.filters[Object.keys(FILTERS).indexOf("dont_use")].hidden = !unwanted;
   view.find.ariaPressed = String(finding);
   view.findRow.hidden = !finding;
   view.sort.ariaPressed = String(byDay);
@@ -179,7 +182,7 @@ function matches(all) {
   const word = finding ? view.word.value.trim().toLowerCase() : "";
   return all.filter(
     (scene) =>
-      (shown === "all" || (shown === "in" ? scene.ticked : scene.good)) &&
+      (shown === "all" || scene[shown]) &&
       [...picked].every((tag) => scene.tags.includes(tag)) &&
       (!word || searchedText(scene).includes(word)),
   );

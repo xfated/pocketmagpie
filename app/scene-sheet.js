@@ -138,6 +138,10 @@ function choosingNodes(made, first) {
     const { clip, start, end, good } = sceneOf(id);
     change("/api/picks/good", { clip, start, end, good: !good });
   });
+  made.dontUse = button("chip", isPhoto(first) ? "Don’t use this photo" : "Don’t use this scene", () => {
+    const { clip, start, end, dont_use } = sceneOf(id);
+    change("/api/picks/dont-use", { clip, start, end, dont_use: !dont_use });
+  });
   made.why = el("p", {});
   made.words = el("textarea", { id: "sheet-words", rows: 2 });
   made.words.oninput = () => {
@@ -171,7 +175,7 @@ function choosingNodes(made, first) {
     made.clipName,
     made.video ?? made.picture,
     isPhoto(first) ? made.unready : el("div", { className: "stack" }, partPicker(made, length, { sceneOf, choose }), made.unready),
-    el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good),
+    el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good, made.dontUse),
     made.why,
     el(
       "div",
@@ -205,8 +209,9 @@ function updateChoices(made, scene) {
     ? `What is this clip? Your words count for all ${scene.scenes.length} scenes.`
     : "What is this?";
   if (made.video) made.video.loop = !scene.several;
-  made.why.textContent = scene.why ?? "";
-  made.why.hidden = !scene.why;
+  made.dontUse.ariaPressed = String(scene.dont_use);
+  made.why.textContent = scene.dont_use ? "Claude won’t use it in this video." : (scene.why ?? "");
+  made.why.hidden = !made.why.textContent;
   const description = scene.description ?? "";
   if (made.filled === undefined) made.words.value = unsaved.words.get(fileOf(scene)) ?? description;
   else if (made.words.value === made.filled) made.words.value = description;
