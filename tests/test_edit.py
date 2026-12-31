@@ -1821,9 +1821,9 @@ def test_a_short_film_is_edited_only_while_its_story_is_agreed(folder):
     set_brief(folder, {"director": Director.movie})
     refused = pmag("edit swap", 2, "d1")
     assert refused.exit_code == 1
-    assert "pmag brief set --story" in refused.stderr
-    assert "pmag brief set --story" in pmag("edit hero", "d1").stderr
-    assert "pmag brief set --story" in pmag("assemble").stderr
+    assert "offer stories with pmag ask" in refused.stderr
+    assert "offer stories with pmag ask" in pmag("edit hero", "d1").stderr
+    assert "offer stories with pmag ask" in pmag("assemble").stderr
     assert now(folder) == before
     assert pmag("set", "length=8").exit_code == 0
     before = now(folder)

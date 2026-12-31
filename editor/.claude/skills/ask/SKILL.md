@@ -20,6 +20,8 @@ their own answer under **Other**. The page adds Other to every question, so neve
   (`pmag questions list --all --json`) already says.
 - One question at a time. Ask two together only when neither depends on the other.
 
+The stories of a short film or music video are offered their own way: the movie skill's story.md.
+
 ## What to show
 
 - Show the real thing on the user's own footage: an `edit` with their clip, at the size and place

@@ -150,6 +150,7 @@ Read the brief and bring each into the edit. With no plan yet, just plan from th
 
 - `director`: plan the whole video again with that director's planner, and keep what they love
   and asked for. For `movie`, agree on a story first (the movie skill's story.md).
+- `story`: they agreed on another one. The movie skill's story.md says what to do.
 - `mood`: read the old words and the new. Plan again if it would be another video, else change
   what differs.
 - `length`: `pmag set length=<seconds>`, then rebuild.

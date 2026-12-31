@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from pocketmagpie import edit, samples, techniques
 from pocketmagpie.chat import share_sheet
-from pocketmagpie.notes import checked_text, place_rule
+from pocketmagpie.notes import STORY_LENGTH, checked_text, place_rule
 from pocketmagpie.presets import check_formats, h264, presets
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import clips, ready_proxy
@@ -32,6 +32,7 @@ from pocketmagpie.questions import (
     add_question,
     media_folder,
     media_path,
+    story_paragraph,
     withdraw_question,
 )
 from pocketmagpie.reference import reference_path
@@ -134,6 +135,17 @@ def _checked_option(option: Option) -> Option:
     )
 
 
+def _checked_story(option: Option) -> Option:
+    checked = option.model_copy(
+        update={
+            "label": _plain(option.label, LONGEST_LABEL, "A title", minimum=1),
+            "detail": _plain(option.detail or "", STORY_LENGTH, "A story", minimum=1),
+        }
+    )
+    checked_text(story_paragraph(checked), STORY_LENGTH, "A story")
+    return checked
+
+
 def checked_draft(text: str) -> QuestionDraft:
     try:
         given = json.loads(text)
@@ -152,12 +164,13 @@ def checked_draft(text: str) -> QuestionDraft:
         ) from None
     _refuse_places(draft.edit)
     _refuse_a_path_or_place(draft.format, "The format")
+    check_option = _checked_story if draft.story else _checked_option
     return draft.model_copy(
         update={
             "ask": _plain(draft.ask, LONGEST_ASK, "The question", minimum=1),
             "detail": _optional(draft.detail, LONGEST_DETAIL, "The detail"),
             "show": [_checked_shown(each) for each in draft.show],
-            "options": [_checked_option(each) for each in draft.options],
+            "options": [check_option(each) for each in draft.options],
         }
     )
 

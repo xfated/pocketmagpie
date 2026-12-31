@@ -1,10 +1,12 @@
 import json
 
 import pytest
+from helpers import add_question_of
 from typer.testing import CliRunner
 
 from pocketmagpie.cli import app
 from pocketmagpie.notes import checked_text, set_brief
+from pocketmagpie.questions import answer_question
 from pocketmagpie.scan import File, Library, Video
 from pocketmagpie.state import (
     ColourChoice,
@@ -432,3 +434,28 @@ def test_a_joined_emoji_is_visible_text(family):
 def test_a_joiner_that_could_hide_something_is_refused(hidden):
     with pytest.raises(UserError):
         checked_text(hidden, 100, "A note")
+
+
+def test_a_story_changed_by_a_question_waits_for_the_edit(folder, monkeypatch):
+    brief_json("set", "--director", "movie", "--one-pass")
+    road = {"label": "Road", "detail": "They lose it."}
+    sea = {"label": "Sea", "detail": "They find it."}
+    add_question_of(folder, {"story": True, "options": [road, sea]})
+    answer_question(folder, 1, [1], None)
+    first = brief_json()
+    assert first["story"] == "Road. They lose it."
+    assert "waiting" not in first and "from_page" not in first
+    (folder.artifacts / "edits").mkdir(parents=True)
+    (folder.artifacts / "edits/head.json").write_text("{}")
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    answer_question(folder, 1, [2], None)
+    monkeypatch.setenv("PMAG_ACTOR", "claude")
+    changed = brief_json()
+    assert changed["waiting"] == {"story": "Road. They lose it."}
+    assert changed["from_page"] == ["story"]
+    pmag("questions")
+    refused = pmag("brief", "set", "--story", "Mine. All of it.")
+    assert "chose the story on the page" in refused.stderr
+    answer_question(folder, 1, [1], None)
+    back = brief_json()
+    assert "waiting" not in back and "from_page" not in back

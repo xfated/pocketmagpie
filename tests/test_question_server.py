@@ -130,7 +130,7 @@ def test_a_waiter_that_just_left_is_not_told_twice(
     save = server.answer_question
 
     def mark_read_once_printed():
-        with questions._changed(folder) as kept:
+        with questions.changed_questions(folder) as kept:
             kept[0].read = True
 
     def seen_by_the_waiter(*args):

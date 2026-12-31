@@ -297,8 +297,25 @@ def _who_waits_for_what(
     }
 
 
+def _after_a_story_question(
+    folder: Folder, saved: Brief, story: str, who: str
+) -> dict[str, Any]:
+    chosen = [field for field in saved.from_page if field != "story"]
+    if story and who == PAGE_ACTOR:
+        chosen.append("story")
+    first = not saved.story and "story" not in saved.waiting and not has_a_cut(folder)
+    waiting = saved.waiting
+    if work_has_begun(folder, saved) and not first:
+        waiting = _noted(folder, saved, {"story": story})
+    return {"from_page": chosen, "waiting": waiting}
+
+
 def set_brief(
-    folder: Folder, changes: dict[str, BriefValue], asked: bool = False
+    folder: Folder,
+    changes: dict[str, BriefValue],
+    asked: bool = False,
+    *,
+    offered: bool = False,
 ) -> Brief:
     if not changes:
         raise UserError(
@@ -311,9 +328,13 @@ def set_brief(
     stamp = {"actor": who, "at": datetime.now().astimezone()}
     with locked(folder.state / "stamps/brief.lock"):
         saved = brief(folder)
-        if who == "claude" and not asked:
+        if who == "claude" and not (asked or offered):
             _refuse_over_the_page(saved, checked)
-        notes = _who_waits_for_what(folder, saved, checked, who, asked)
+        notes = (
+            _after_a_story_question(folder, saved, str(checked["story"]), who)
+            if offered
+            else _who_waits_for_what(folder, saved, checked, who, asked)
+        )
         if checked.get("reference", saved.reference) != saved.reference:
             checked.setdefault("follow", None)
         another_director = checked.get("director", saved.director) != saved.director
@@ -359,6 +380,5 @@ def require_agreed_story(folder: Folder) -> None:
     if saved.director is Director.movie and not saved.story:
         raise UserError(
             "A short film or music video is planned and built only once its story is "
-            "agreed. Fix: propose stories (the movie skill's story.md), and after the "
-            "owner's yes, pmag brief set --story"
+            "agreed. Fix: offer stories with pmag ask (the movie skill's story.md)"
         )

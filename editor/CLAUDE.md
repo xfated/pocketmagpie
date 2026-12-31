@@ -37,7 +37,7 @@ skill says how, and the other skills cover each part of the work.
   `pmag taste unsure answer`, `pmag vet <ids> good|bad`, `pmag screens draw`, `pmag grades set`,
   `pmag workflow new`, `pmag workflow switch`, `pmag workflow rename`, `pmag workflow remove` and
   `pmag workflow restore`.
-  After each change, say in one line what changed. Save a `--story` only on the user's yes to its text. Choose a pitch only on the user's words, or in
+  After each change, say in one line what changed. Save a `--story`, or pick one of the stories in `pmag questions answer`, only on the user's yes to its text. Choose a pitch only on the user's words, or in
   one pass. Send one back, pick a variant, or answer a guess about their taste, only on the
   user's words. Revising a pitch needs none.
 - Never change a tick or part the user saved unless they asked (pmag-driver, **Ticks**).

@@ -2685,7 +2685,7 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
     monkeypatch.setattr(server, "_is_telling", lambda folder: telling[0])
     pick_on(cards.nth(0))
     expect(cards.nth(0)).to_contain_text("Saved. Telling Claude…")
-    with questions._changed(trip) as kept:
+    with questions.changed_questions(trip) as kept:
         kept[0].read = True
     expect(cards.nth(0)).to_contain_text("Claude has your answer.")
 
@@ -2699,7 +2699,7 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
     )
     telling[0] = True
     expect(cards.nth(1)).to_contain_text("Telling Claude")
-    with questions._changed(trip) as kept:
+    with questions.changed_questions(trip) as kept:
         kept[1].read = True
     expect(cards.nth(1)).to_contain_text("Claude has your answer.")
 

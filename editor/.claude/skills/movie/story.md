@@ -40,18 +40,27 @@ Go on until they say yes to the story as it is written. A yes is their clear wor
 nor is silence, an earlier "do what you like", or the request for the video. If they tell you to choose for them, choose, show the
 story you chose, and ask for that one yes.
 
-## 4. Save it, then plan
+## 4. Offer, hear and save
+
+If your app gives you its own tools to offer and save a story, use those. Else offer with `pmag ask`, one to three stories, each with its title as `label` and the story as `detail`:
 
 ```
-pmag brief set --director movie --story "The long way home. Two friends set out before sunrise, lose the road, and find the sea." --json
+pmag ask '{"story": true, "detail": "I would make the first.", "options": [{"label": "The long way home", "detail": "Two friends set out before sunrise, lose the road, and find the sea."}]}' --json
 ```
 
-The title comes first, then the story in the words they agreed to: one paragraph without line breaks, at most 2,000 characters, and no
-name of a place. Without it, `pmag plan save`, `pmag pitch add`
-and every edit are refused. The planner reads it in the brief.
+Each story is one paragraph in the words they would agree to, at most 2,000 characters with its title, and with no name of a place. The question writes itself.
 
-- When the story itself changes later, show the new text and get a new yes before the next draft, then save it the same way. While they
-  think it over, take the old one out with `--story ""`. How a scene is cut, a new look or another order isn't a new story.
+- Say in one line that the stories are in the app. In a terminal, also list them in the chat with numbers, and which you would make and why.
+- Then `pmag questions wait <id> --json`, twice at most, and end your reply. You are told when they answer.
+- A tap on a story is their yes: the engine saves it in the brief. Go on.
+- A yes in the chat to a story on offer: `pmag questions answer <id> --pick 2`.
+- Words, or a wish in the chat, agree on nothing. Work the wish into the story they started from, or write their own story as close to their words as you can, and offer that one story with a new `pmag ask`. Say in one line when no clip can show a wish.
+- Only for a yes to a text that was never offered, only in the chat: `pmag brief set --director movie --story "The long way home. Two friends set out before sunrise, lose the road, and find the sea." --json`, the title first.
+
+Without an agreed story, `pmag plan save`, `pmag pitch add` and every edit are refused. The planner reads it in the brief.
+
+- When the story itself changes later, offer the new one and get a new yes before the next draft. A new offer takes the old one out of the brief. How a scene is cut, a new look or another order isn't a new story.
+- When it changed after a draft, plan the whole video again with the `movie-planner`, keep what they love and asked for, then `pmag brief done story --read <at>`.
 - For a new video, take out the story of the last one first (`--story ""`), so that nothing is planned on a yes they gave for another.
 - When a video was made before it had a story here, write down the one it tells and ask for a yes to that.
 - With several paths, all of them tell this story in different ways. If they want a different story for some, agree on each first, and
