@@ -1553,8 +1553,22 @@ class HighlightsSettings(State):
         default=10,
         ge=0,
         description="When there are more clips than most_clips, up to this many of the "
-        "places go to clips with a dark, blurred or shaky stretch, after the ticked "
-        "clips and those with moments.",
+        "places are kept for clips with a dark, blurred or shaky stretch, also when "
+        "many clips have moments. Clips with moments get at least half of the places "
+        "that the ticked ones leave.",
+    )
+    best_clips: int = Field(
+        default=10,
+        ge=0,
+        description="When there are more clips than most_clips, up to this many of the "
+        "places are kept for the best-scored clips without a tick or a moment.",
+    )
+    small_still: int = Field(
+        default=130,
+        ge=60,
+        le=400,
+        description="The shorter side, in pixels, of the one still of each clip that is "
+        "left out.",
     )
     # The three limits below were chosen on 172 real clips, where they mark 12, 19 and
     # 48 clips.
