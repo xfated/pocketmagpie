@@ -23,6 +23,7 @@ from pocketmagpie.chat import KIT
 from pocketmagpie.cli import app
 from pocketmagpie.motion import STEP_SECONDS, MotionStep
 from pocketmagpie.scan import library, scan
+from pocketmagpie.sound import kit, make, recordings
 from pocketmagpie.state import open_folder
 from pocketmagpie.taste import add_taste
 
@@ -100,6 +101,23 @@ def dislike(name):
 
 def test_every_recipe_has_an_entry_and_no_entry_is_without_a_recipe():
     assert set(effects_fit.index()) == set(effect_recipes.recipes())
+
+
+def test_every_sound_of_an_entry_is_one_that_there_is_and_says_why():
+    known = (
+        set(make.KINDS)
+        | {sound.identifier for sound in kit.index().sounds}
+        | {each.identifier for each in recordings.RECORDINGS}
+    )
+    paired = {
+        name: entry.sounds
+        for name, entry in effects_fit.index().items()
+        if entry.sounds
+    }
+    assert paired
+    for name, pairs in paired.items():
+        assert set(pairs) <= known, name
+        assert all(1 <= len(why.split()) <= 18 for why in pairs.values()), name
 
 
 def test_every_word_for_how_an_effect_moves_covers_several_effects():
@@ -690,11 +708,35 @@ def test_moments_without_any_effect_are_named(planned, index):
 
 
 def test_without_json_the_rows_are_printed(planned, index):
-    index(Raindrops={"needs": [{"shot": {"water": ["calm"]}}]})
+    index(
+        Raindrops={
+            "needs": [{"shot": {"water": ["calm"]}}],
+            "sounds": {"tick": "A drop lands: a dry tick"},
+        }
+    )
     given = json.dumps([moment("1", water="calm"), moment("2")])
     result = CliRunner().invoke(app, ["effects-fit", "--moments", given])
     assert "1: Raindrops: About Raindrops [shot: water calm]" in result.stdout
+    assert "    sound tick: A drop lands: a dry tick" in result.stdout
     assert "No effect for: 2" in result.stdout
+
+
+def test_sounds_are_given_for_todays_name_an_earlier_one_or_other_letters(index):
+    water = {"whoosh": "Water climbs: a rush", "hit": "It is full: a low hit"}
+    index(Rising_liquid={"sounds": water}, Blend={})
+    asked = ["sounds", "pair", "Tide", "bLEND"]
+    assert pmag(*asked)["sounds"] == {"Rising liquid": water, "Blend": {}}
+    assert CliRunner().invoke(app, asked).stdout.splitlines() == [
+        "Rising liquid:",
+        "    sound whoosh: Water climbs: a rush",
+        "    sound hit: It is full: a low hit",
+        "Blend: no natural sound",
+    ]
+
+
+def test_an_unknown_effect_has_no_pair_and_says_so():
+    said = fails("sounds", "pair", "Wobble")
+    assert "There is no effect called Wobble. Fix: use a name" in said
 
 
 def test_a_long_answer_comes_in_pages(planned, index):

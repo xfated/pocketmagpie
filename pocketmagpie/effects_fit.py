@@ -206,6 +206,7 @@ BEHIND: dict[Behind, str] = {
     "busy": "many small details",
 }
 MOST_MOMENTS = 12
+MOST_SOUNDS = 3
 SHOWN_OF_A_KIND = 6
 SHOWN_FOR_A_MOMENT = 2
 LEAST_OTHERS = 3
@@ -373,6 +374,7 @@ class Entry(State):
     wrong_on: list[Suit] = Field(default_factory=list)
     not_because: str = ""
     on: Side | None = None
+    sounds: dict[str, str] = Field(default_factory=dict, max_length=MOST_SOUNDS)
 
     @model_validator(mode="after")
     def _keeps_anything_alone(self) -> Self:
@@ -455,6 +457,25 @@ def listed(meanings: dict[Any, str]) -> str:
 
 def index() -> dict[str, Entry]:
     return TypeAdapter(dict[str, Entry]).validate_json((KIT / INDEX).read_text())
+
+
+def sounds_for(names: Sequence[str]) -> dict[str, dict[str, str]]:
+    entries = index()
+    by_key = {
+        effect_choices.name_key(earlier): meant.now
+        for earlier, meant in effect_recipes.earlier_names().items()
+    } | {effect_choices.name_key(name): name for name in entries}
+
+    def todays(name: str) -> str:
+        found = by_key.get(effect_choices.name_key(name))
+        if found not in entries:
+            raise UserError(
+                f"There is no effect called {name}. Fix: use a name from the effects "
+                "skill"
+            )
+        return found
+
+    return {name: entries[name].sounds for name in map(todays, names)}
 
 
 def _checked_moments(given: str) -> list[Moment]:
@@ -620,7 +641,8 @@ def _row(name: str, entry: Entry, match: Match) -> dict[str, Any]:
         "suits": entry.suits,
         "recipe": effect_recipes.recipe_row(name, entry.plain)["recipe"],
     }
-    return row | _how_it_is_built(entry) | warning
+    sounds = {"sounds": entry.sounds} if entry.sounds else {}
+    return row | sounds | _how_it_is_built(entry) | warning
 
 
 def _picked_in_turn(

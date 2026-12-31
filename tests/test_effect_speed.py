@@ -46,7 +46,9 @@ def test_a_change_to_shared_code_measures_every_effect_once():
 
 
 def test_a_change_elsewhere_measures_nothing():
-    assert samples_for(["pocketmagpie/cli.py", "tests/effects/test_grid.py"]) == []
+    assert (
+        samples_for(["pocketmagpie/effects_fit.py", "tests/effects/test_grid.py"]) == []
+    )
 
 
 def test_every_setting_that_can_move_does_and_the_others_stay():
