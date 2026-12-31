@@ -11,11 +11,12 @@ from pocketmagpie.analyse import (
     load_shots,
     rough_stretches,
 )
+from pocketmagpie.assemble import Part
 from pocketmagpie.beat_cuts import falls_between_beats, reel_beats
 from pocketmagpie.lyrics import lyrics_of_placed_song
 from pocketmagpie.moments import saved_moments
 from pocketmagpie.notes import brief, clip_file, saved_notes
-from pocketmagpie.picks import pick_rows
+from pocketmagpie.picks import ClipRows, clip_rows
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import kept_clips, proxy_path
 from pocketmagpie.scan import File
@@ -56,6 +57,11 @@ class MomentSeen(State):
     what: str
 
 
+DONT_USE_DESCRIPTION = (
+    "Seconds that the owner doesn't want in this video. Never plan them."
+)
+
+
 class ClipHighlights(State):
     clip: str
     kind: str
@@ -63,6 +69,7 @@ class ClipHighlights(State):
     file: str
     times: list[Seconds]
     must_use: bool = Field(False, description="The owner ticked it.")
+    dont_use: list[Part] = Field([], description=DONT_USE_DESCRIPTION)
     note: str | None = None
     moments: list[MomentSeen] = Field([])
     seen: list[Seen] = Field(
@@ -74,6 +81,7 @@ class ClipHighlights(State):
 class LeftOut(State):
     clip: str
     must_use: bool = Field(False, description="The owner ticked it.")
+    dont_use: list[Part] = Field([], description=DONT_USE_DESCRIPTION)
     what: str | None = None
     rough: list[RoughStretch] = Field([], description=ROUGH_DESCRIPTION)
 
@@ -137,12 +145,18 @@ class Highlights(State):
 def _chosen_clips(folder: Folder, names: list[str]) -> list[File]:
     if names:
         return [clip_file(folder, name) for name in dict.fromkeys(names)]
-    rows = pick_rows(folder)
+    rows = clip_rows(folder)
     return [
         file
         for file in kept_clips(folder)
-        if file.video and (rows[file.id].ticked or not rows[file.id].by)
+        if file.video and _may_be_planned(rows[file.id])
     ]
+
+
+def _may_be_planned(rows: ClipRows) -> bool:
+    if all(scene.dont_use for scene in rows.scenes):
+        return False
+    return rows.pick.ticked or not rows.pick.in_cut
 
 
 def _refuse_too_many_names(files: list[File], most: int) -> None:
@@ -160,6 +174,7 @@ def _still_count(length: Seconds, settings: HighlightsSettings) -> int:
 
 class Known(NamedTuple):
     ticked: set[str]
+    dont_use: dict[str, list[Part]]
     notes: dict[str, str]
     moments: dict[str, list[MomentSeen]]
     seen: dict[str, list[Seen]]
@@ -185,11 +200,9 @@ def _known(folder: Folder, files: list[File]) -> Known:
         for clip, parts in saved_parts(folder, files).items()
     }
     notes = {file: note.text for file, note in saved_notes(folder).items()}
-    ticked = {
-        file
-        for file, row in pick_rows(folder).items()
-        if row.by == "you" and row.ticked
-    }
+    picks = {file: rows.pick for file, rows in clip_rows(folder).items()}
+    ticked = {file for file, row in picks.items() if row.by == "you" and row.ticked}
+    dont_use = {file: row.dont_use for file, row in picks.items()}
     rough = {}
     if analysed(folder):
         settings = folder_settings(folder).highlights
@@ -198,7 +211,7 @@ def _known(folder: Folder, files: list[File]) -> Known:
         rough = {
             file.id: rough_stretches(shots, scores, file, settings) for file in files
         }
-    return Known(ticked, notes, moments, seen, rough)
+    return Known(ticked, dont_use, notes, moments, seen, rough)
 
 
 def _length(stretch: RoughStretch) -> Seconds:
@@ -264,6 +277,7 @@ def _left_out(file: File, known: Known) -> LeftOut:
     return LeftOut(
         clip=file.clip,
         must_use=file.id in known.ticked,
+        dont_use=known.dont_use.get(file.id, []),
         what=next(filter(None, said), None),
         rough=_told(known.rough.get(file.id, [])),
     )
@@ -284,6 +298,7 @@ def _clip_highlights(folder: Folder, file: File, known: Known) -> ClipHighlights
         file=sheet.file,
         times=[round(time, 2) for time in sheet.times],
         must_use=file.id in known.ticked,
+        dont_use=known.dont_use.get(file.id, []),
         note=known.notes.get(file.id),
         moments=known.moments.get(file.id, []),
         seen=known.seen.get(file.clip, []),

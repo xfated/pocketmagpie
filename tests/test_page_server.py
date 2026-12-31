@@ -127,6 +127,19 @@ def test_the_page_ticks_marks_and_undoes(address, folder, monkeypatch):
         "picks untick c001 --part 0-7.504; picks tick c001 --also --part 1-2.5",
         "picks good c003 --part 0-7.504",
     ]
+    second = {"clip": "c002", "start": 0, "end": 7.504}
+    for wanted in (True, False):
+        sent(address, folder, "picks/dont-use", **second, dont_use=wanted)
+        found = scenes(address)["c002"]
+        assert (found["ticked"], found["scenes"][0]["dont_use"]) == (
+            not wanted,
+            wanted,
+        )
+        assert found["dont_use"] == ([[0, 7.504]] if wanted else [])
+    assert [line.command for line in activities(folder)][-2:] == [
+        "picks dont-use c002 --part 0-7.504",
+        "picks dont-use c002 --part 0-7.504 --take-back",
+    ]
     monkeypatch.setenv("PMAG_ACTOR", "claude")
     pmag("picks", "untick", "c002", "--asked")
     monkeypatch.setenv("PMAG_ACTOR", "you-ui")

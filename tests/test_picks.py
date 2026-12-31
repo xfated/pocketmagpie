@@ -79,10 +79,11 @@ def test_ticking_a_left_out_clip_brings_it_back_and_keeps_the_edit(folder):
 
 
 def test_claude_does_not_change_the_owners_tick_unless_asked(folder, claude):
-    pmag("picks", "untick", "c001")
+    use_clips(folder, "a", "b")
+    pmag("picks", "untick", "c001", "c002")
     claude()
-    said = fails("picks", "tick", "c002", "c001")
-    assert "c001" in said and "--asked" in said and ticked() == []
+    said = fails("picks", "tick", "c003", "c001")
+    assert "took out c001" in said and "--asked" in said and ticked() == []
     pmag("picks", "tick", "c001", "--asked")
     assert rows()["c001"]["changed"] == "added"
     pmag("picks", "untick", "c001")
@@ -123,6 +124,7 @@ def test_a_cleared_tick_is_as_if_never_said_and_keeps_the_good_mark(folder):
 def test_claude_does_not_clear_the_owners_tick_unless_asked(
     folder, claude, claude_changed_it
 ):
+    use_clips(folder, "a", "b")
     pmag("picks", "untick", "c001")
     claude()
     if claude_changed_it:
@@ -357,13 +359,13 @@ def click(folder, start, ticked=True, part=None):
         (
             ["tick", "--part", "0-11"],
             [(0, False)],
-            [],
+            None,
             [False, False, False, False],
         ),
         (
             ["tick", "--part", "22-24"],
             [(20, False)],
-            [],
+            None,
             [False, False, False, False],
         ),
         (
@@ -386,7 +388,7 @@ def click(folder, start, ticked=True, part=None):
         "a part crosses scenes",
         "a crossing part loses one side",
         "a small leftover goes",
-        "the last scene unticks the clip",
+        "the last scene leaves nothing saved",
         "trim",
         "a stretch inside another goes",
     ],
@@ -403,7 +405,8 @@ def test_the_stretches_of_a_clip_follow_each_click(
         assert row["part"] == (parts if len(parts) > 1 else parts[0])
         assert row["ticked"]
     else:
-        assert row["part"] is None and row["ticked"] is (parts is None)
+        assert row["part"] is None
+        assert row["ticked"] is (True if any(shown) else None)
     assert tiles(scenes) == shown
 
 
@@ -545,9 +548,139 @@ def test_a_tick_is_used_or_not_part_by_part(scenes):
     pmag("picks", "untick", "c003")
     gaps = pick_gaps(scenes, {"a": [(2, 4), (12, 14)], "c": [(0, 1)]})
     assert gaps.missing == ["c001 31-36 s", "c002"]
-    assert gaps.taken_out == ["c001 12-14 s", "c003"]
+    assert gaps.unticked == ["c001 12-14 s"]
+    assert gaps.taken_out == gaps.dont_use == []
 
     pmag("picks", "tick", "c001", "--part", "0-40", "--asked")
     pmag("picks", "untick", "c001", "--part", "10-20", "--asked")
     assert "c001 20-40 s" not in pick_gaps(scenes, {"a": [(2, 4)]}).missing
     assert "c001 20-40 s" in pick_gaps(scenes, {}).missing
+
+
+def shot(folder, file, start, end):
+    head = Head(alternative="a", revision=2)
+    clip = Clip(slot=1, shot="s1", file=file, **{"in": start}, out=end, why="")
+    Revision(
+        **head.model_dump(),
+        parent=1,
+        command="build",
+        settings=ProjectSettings(),
+        clips=[clip],
+    ).save(folder.artifacts / "edits/a/r0002.json")
+    head.save(folder.artifacts / "edits/head.json")
+
+
+@pytest.mark.parametrize(
+    "in_cut,unticked",
+    [(False, 10), (True, 10), (True, 20)],
+    ids=["never in a draft", "a scene of the draft", "a scene beside the draft"],
+)
+def test_an_untick_only_takes_out_what_the_draft_shows(
+    scenes, claude, in_cut, unticked
+):
+    use_clips(scenes, "a", "b")
+    if in_cut:
+        shot(scenes, "a", 10, 20)
+    else:
+        shot(scenes, "b", 0, 2)
+    click(scenes, unticked)
+    click(scenes, unticked, ticked=False)
+    taken = in_cut and unticked == 10
+    gaps = pick_gaps(scenes, {"a": [(12, 14)]} if taken else {"a": [(22, 24)]})
+    assert gaps.taken_out == (["c001"] if taken else [])
+    claude()
+    part = f"{unticked}-{unticked + 10}"
+    again = ["picks", "tick", "c001", "--also", "--part", part]
+    if not taken:
+        pmag(*again)
+        return
+    assert "took out c001" in fails(*again)
+    shot(scenes, "b", 0, 2)
+    assert pick_gaps(scenes, {"a": [(12, 14)]}).unticked == ["c001"]
+    pmag(*again)
+
+
+def test_dont_use_lies_over_the_ticks(scenes, claude):
+    pmag("picks", "tick", "c001")
+    assert pmag("picks", "dont-use", "c001", "--part", "10-20") == {
+        "dont_use": ["c001"]
+    }
+    assert tiles(scenes) == [True, False, True, True]
+    assert [row.dont_use for row in clip_rows(scenes)["a"].scenes] == [
+        False,
+        True,
+        False,
+        False,
+    ]
+    assert rows()["c001"]["dont_use"] == [[10, 20]] and saved(scenes)["part"] is None
+    gaps = pick_gaps(scenes, {"a": [(13, 17), (22, 24)]})
+    assert (gaps.dont_use, gaps.missing, gaps.unticked) == (["c001 13-17 s"], [], [])
+    assert "doesn't want: c001 13-17 s" in gaps.line()
+    taken_back = pmag("picks", "dont-use", "c001", "--part", "10-20", "--take-back")
+    assert taken_back == {"taken_back": ["c001"]}
+    assert tiles(scenes) == [True] * 4 and "dont_use" not in saved(scenes)
+
+    pmag("picks", "dont-use", "c001")
+    assert saved(scenes)["dont_use"] == [[0, 40]] and not rows()["c001"]["ticked"]
+    assert pick_gaps(scenes, {}).missing == []
+    click(scenes, 10)
+    assert tiles(scenes) == [False, True, False, False]
+    assert saved(scenes)["dont_use"] == [[0, 10], [20, 40]]
+    claude()
+    pmag("picks", "untick", "c001", "--asked")
+    claude("you-ui")
+    pmag("picks", "undo")
+    assert saved(scenes)["dont_use"] == [[0, 10], [20, 40]]
+
+
+def test_claude_keeps_off_what_the_owner_does_not_want(scenes, claude):
+    pmag("picks", "dont-use", "c001", "--part", "10-20")
+    claude()
+    said = fails("picks", "tick", "c001", "--part", "10-20")
+    assert "doesn't want c001 10-20 s" in said
+    for change in (["dont-use", "c002"], ["dont-use", "c001", "--take-back"]):
+        assert "--asked" in fails("picks", *change)
+    assert "--asked" in fails("picks", "clear", "c001")
+    pmag("picks", "tick", "c001")
+    assert tiles(scenes) == [True, False, True, True]
+    assert "changed" not in rows()["c002"]
+    pmag("picks", "tick", "c001", "--part", "10-20", "--asked")
+    assert "dont_use" not in saved(scenes)
+
+
+@pytest.mark.parametrize("seen", [False, True])
+def test_claude_adds_a_scene_beside_the_owners_without_moving_theirs(
+    scenes, claude, seen
+):
+    pmag("picks", "tick", "c001", "--part", "11-19")
+    claude()
+    for change in (["tick", "--also", "--part", "12-22"], ["tick", "--part", "0-10"]):
+        said = fails("picks", change[0], "c001", *change[1:])
+        assert "chose how much of c001" in said
+    pmag("picks", "tick", "c001", "--also", "--part", "20-30")
+    assert tiles(scenes) == [False, [(11, 19)], True, False]
+    assert "--asked" in fails("picks", "untick", "c001", "--part", "11-19")
+    if not seen:
+        pmag("picks", "untick", "c001", "--part", "20-30")
+        assert rows()["c001"]["parts"] == [[11, 19]] and "changed" not in rows()["c001"]
+        return
+    claude("you-ui")
+    pmag("picks", "seen")
+    claude()
+    assert "--asked" in fails("picks", "untick", "c001", "--part", "20-30")
+
+
+@pytest.mark.parametrize("shown", [False, True])
+def test_an_old_untick_takes_out_only_what_the_draft_shows(scenes, claude, shown):
+    use_clips(scenes, "a", "b")
+    shot(scenes, "a" if shown else "b", 0, 2)
+    path = scenes.artifacts / "picks.json"
+    path.write_text(json.dumps({"picks": {"a": {"ticked": False, "actor": "you-ui"}}}))
+    claude()
+    if not shown:
+        pmag("picks", "tick", "c001")
+        return
+    assert "took out c001" in fails("picks", "tick", "c001")
+    claude("you-ui")
+    click(scenes, 10)
+    assert pick_gaps(scenes, {"a": [(0, 2)]}).taken_out == ["c001 0-2 s"]

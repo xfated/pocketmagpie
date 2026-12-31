@@ -153,11 +153,18 @@ def test_a_photo_is_one_still_with_no_length(folder):
     assert "seconds" not in only or only["seconds"] is None
 
 
-def test_an_unticked_clip_is_left_out_unless_it_is_named(folder):
+def test_only_a_clip_nobody_wants_is_left_out_unless_it_is_named(folder):
+    def shown_clips():
+        return {each["clip"] for each in pmag("highlights")["clips"]}
+
     pmag("picks", "untick", "c001")
-    assert "c001" not in {each["clip"] for each in pmag("highlights")["clips"]}
+    assert "c001" in shown_clips()
+    pmag("picks", "dont-use", "c001")
+    assert "c001" not in shown_clips()
     [only] = pmag("highlights", "c001")["clips"]
     assert (only["clip"], only["must_use"]) == ("c001", False)
+    [[start, end]] = only["dont_use"]
+    assert start == 0 and end > 0
 
 
 def test_the_stills_follow_the_length_within_the_limits(folder):
@@ -220,6 +227,7 @@ def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
     assert left == {
         "clip": "c002",
         "must_use": False,
+        "dont_use": [],
         "what": "Water moves.",
         "rough": [],
     }
@@ -230,7 +238,13 @@ def test_each_clip_left_out_gets_a_line_and_no_picture(folder, monkeypatch):
     assert pmag("highlights")["left_out"][0]["what"] == "Waves."
     pmag("picks", "tick", "c002")
     [left] = pmag("highlights")["left_out"]
-    assert left == {"clip": "c001", "must_use": True, "what": None, "rough": []}
+    assert left == {
+        "clip": "c001",
+        "must_use": True,
+        "dont_use": [],
+        "what": None,
+        "rough": [],
+    }
 
 
 def test_left_out_clips_are_paged_with_the_clips(folder, monkeypatch):
@@ -564,6 +578,7 @@ def test_rough_clips_get_places_after_the_ticked_and_marked_one_look_in_turn(fol
     files = [video.model_copy(update={"id": id}) for id in ids]
     known = highlights.Known(
         ticked={"ticked"},
+        dont_use={},
         notes={},
         moments={"marked": []},
         seen={},
