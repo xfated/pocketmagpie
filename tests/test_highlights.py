@@ -168,13 +168,13 @@ def test_only_a_clip_nobody_wants_is_left_out_unless_it_is_named(folder, monkeyp
     assert "c001" not in shown_clips()
 
     def two_scenes(folder, file, setup):
-        halves = [(0, 2), (2, file.video.duration)]
+        halves = [(0, 1), (1, file.video.duration)]
         return [SimpleNamespace(start=start, end=end) for start, end in halves]
 
     monkeypatch.setattr(picks, "saved_scenes", two_scenes)
     pmag("picks", "untick", "c002")
     assert "c002" in shown_clips()
-    pmag("picks", "dont-use", "c002", "--part", "2-2.5")
+    pmag("picks", "dont-use", "c002", "--part", "1-2")
     assert "c002" not in shown_clips()
     [only] = pmag("highlights", "c001")["clips"]
     assert (only["clip"], only["must_use"]) == ("c001", False)
