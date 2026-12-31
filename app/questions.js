@@ -1,5 +1,5 @@
 import { $, ask, askAndWait, draw, el, inShownPlace, keepTyping, say } from "./common.js";
-import { talkIsWorking, talkReadSince, talkReads, terminalListens } from "./talk.js";
+import { talkIsWorking, terminalListens } from "./talk.js";
 
 const NEXT = {
   waiting: () => "Saved. Claude is waiting for it and carries on.",
@@ -15,39 +15,18 @@ const telling = new Map();
 let page = null;
 let open = 0;
 let storyCard = null;
-let sentAt = 0;
-const asked = { value: "" };
-const keptAsked = keepTyping(asked, "story-asked");
 
 export const waiting = () => open;
-export const storyToPick = () => (storyCard?.step === "pick" ? storyCard.proposals.length : 0);
-
-export function askedStory(story) {
-  const [words = "", before] = keptAsked.kept();
-  const answered = story && (story.id || (story.agreed && story.agreed.text !== before));
-  if (!words || !answered) return words;
-  asked.value = "";
-  keptAsked.save();
-  return "";
-}
-
-export function expectStory(words, before) {
-  asked.value = words;
-  keptAsked.save(before ?? keptAsked.kept()[1]);
-  sentAt = talkReads();
-}
+export const storiesOffered = () => storyCard?.proposals.length ?? 0;
+export const storyToPick = () => (storyCard?.step === "pick" ? storiesOffered() : 0);
+export const pickFirst = (stories) => (stories === 1 ? "Agree on your story first" : "Pick a story first");
 
 export function storyWaits(story = storyCard) {
-  if (!story) return "";
-  if (story.step === "pick") return "pick";
-  const writing = talkIsWorking() || terminalListens();
-  if (story.step === "sent") {
-    if (writing) return "claude";
-    if (story.read) return "chat";
-    return story.problem ? "retry" : "claude";
-  }
-  if (!askedStory(story) || story.step !== "none") return "";
-  return writing || !talkReadSince(sentAt) ? "claude" : "chat";
+  if (story?.step === "pick") return "pick";
+  if (story?.step !== "sent") return "";
+  if (talkIsWorking() || terminalListens()) return "claude";
+  if (story.read) return "chat";
+  return story.problem ? "retry" : "claude";
 }
 
 export async function refresh() {

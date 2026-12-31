@@ -240,7 +240,7 @@ function directorPart({ save, title }) {
     control: fieldset,
     noteAfter: intro,
     node: fieldset,
-    quiet: ({ story, has_cut }) => !has_cut && Boolean(story?.id || story?.agreed),
+    quiet: ({ story, has_cut }, storyUnderway) => !has_cut && Boolean(story?.id || story?.agreed || storyUnderway),
     show({ director }) {
       for (const card of cards) card.control.checked = card.control.value === director;
     },
@@ -365,9 +365,10 @@ function show() {
   make.textContent = label;
   if (!view.making) make.disabled = working || !shown.clips || Boolean(held);
   watch.hidden = !nothingNew;
-  ideas.hidden = shown.has_cut || Boolean(shown.story && (shown.story.id || held || working));
+  const choosingStory = parts.some((part) => part.choosing?.(shown));
+  ideas.hidden = shown.has_cut || Boolean(shown.story && (shown.story.id || held || working || choosingStory));
   const pressable = nothingNew || working || !shown.clips || held ? "" : label;
-  for (const part of parts) part.press?.(pressable);
+  for (const part of parts) part.canPress?.(pressable);
   if (!refused.has(blockedField)) blockedField = "";
   const blocker = parts.find(({ fields }) => fields.includes(blockedField));
   beside.className = blockedField ? "warning" : "soft";
@@ -385,9 +386,10 @@ function show() {
   const next = working ? "Claude picks it up at its next step." : toPress;
   let first = true;
   const waiting = [];
+  const storyUnderway = parts.some((part) => part.underway?.(shown));
   sections.forEach(({ note, refusal }, at) => {
     const { fields, title, control, describedBy, quiet } = parts[at];
-    const waits = !quiet?.(shown) && fields.some((field) => shown.waiting.includes(field));
+    const waits = !quiet?.(shown, storyUnderway) && fields.some((field) => shown.waiting.includes(field));
     sayUnder(note, waits ? (first ? `${missing} ${next}`.trim() : missing) : "");
     note.classList.toggle("first", waits && first);
     note.classList.toggle("soft", waits && !first);

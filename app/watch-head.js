@@ -1,5 +1,5 @@
 import { ask, button, change, draw, el, post, refreshNow, say } from "./common.js";
-import { makeDraft, storyLink } from "./changes.js";
+import { makeDraft, storyLink, storyNotDone } from "./changes.js";
 import { draftTitle, openSave } from "./drafts.js";
 import { JOBS, noClips } from "./notices.js";
 import { storyToPick, storyWaits } from "./questions.js";
@@ -47,7 +47,7 @@ export function drawNoDraft(empty, found, ideas) {
 
 function nextWords(held, toPick) {
   if (held === "pick") return storyToPick() === 1 ? "Claude has a story for you." : "Claude has stories for you.";
-  if (held) return "Your story isn’t ready yet.";
+  if (held) return `${storyNotDone(held)}.`;
   return toPick ? "Pick the idea you like best first." : "Claude can put your scenes together now.";
 }
 

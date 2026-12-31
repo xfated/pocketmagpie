@@ -1,7 +1,7 @@
 import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
 import { changesWaiting, readScenes } from "./changes.js";
 import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
-import { storyToPick } from "./questions.js";
+import { storiesOffered, storyToPick, storyWaits } from "./questions.js";
 import { openSheet } from "./sheet.js";
 import { stillAddress, stillOf } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
@@ -118,16 +118,25 @@ function happening(status, pitches, videos) {
   );
 }
 
+function storyStep(waits) {
+  const one = storiesOffered() === 1;
+  const instead = one ? "use Claude’s story" : "pick one of the stories";
+  const [title, text, label = "See your story"] = {
+    pick: [
+      `Claude has ${one ? "a story" : "stories"} for you`,
+      `${one ? "Use it" : "Pick the one you like"}, or say what you would change.`,
+      one ? "See your story" : "Pick your story",
+    ],
+    claude: ["Claude writes your version", "You see it before your video is made."],
+    retry: ["Claude hasn’t read your words yet", `They are saved. Tell Claude again, or ${instead}.`],
+    chat: ["Claude answered in the chat", `Read it there, or ${instead}.`],
+  }[waits];
+  return { title, text, buttons: [[label, toYourIdea]] };
+}
+
 function nextStep(pitches, videos) {
-  const stories = storyToPick();
-  if (stories) {
-    const one = stories === 1;
-    return {
-      title: `Claude has ${one ? "a story" : "stories"} for you`,
-      text: `${one ? "Use it" : "Pick the one you like"}, or say what you would change.`,
-      buttons: [[one ? "See your story" : "Pick your story", toYourIdea]],
-    };
-  }
+  const waits = storyWaits();
+  if (waits) return storyStep(waits);
   const newest = videos[0];
   if (newest?.final && !changesWaiting(scenes)) {
     return {

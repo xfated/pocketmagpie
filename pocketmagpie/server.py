@@ -72,6 +72,7 @@ from pocketmagpie.notes import (
     brief,
     checked_text,
     clip_file,
+    cut_changed_at,
     has_a_cut,
     mark_changed_on_page,
     owner_notes,
@@ -1807,11 +1808,22 @@ def _story_card(folder: Folder) -> dict[str, Any] | None:
     if found is None:
         return None
     said = talk.conversation(folder).lines
-    last = next((line.text for line in reversed(said) if line.from_ == "you"), None)
     return found.model_dump(mode="json") | {
         "problem": _story_problem(folder, found, said),
-        "wanted": last == talk.NEXT_DRAFT_MESSAGE,
+        "wanted": _stories_are_wanted(folder, said),
     }
+
+
+def _stories_are_wanted(folder: Folder, said: list[talk.Line]) -> bool:
+    met = [each.at for each in asked_questions(folder) if each.story]
+    if drafted := cut_changed_at(folder):
+        met.append(drafted)
+    return any(
+        line.from_ == "you"
+        and line.text == talk.NEXT_DRAFT_MESSAGE
+        and all(line.at > at for at in met)
+        for line in said
+    )
 
 
 def _story_problem(

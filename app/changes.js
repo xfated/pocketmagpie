@@ -1,5 +1,5 @@
 import { answerOf, button, capitalised, change, count, draw, el, say, whileBusy } from "./common.js";
-import { storyToPick, storyWaits } from "./questions.js";
+import { pickFirst, storyToPick, storyWaits } from "./questions.js";
 import { askClaude, openTalk, openWithProblem, talkIsWorking } from "./talk.js";
 
 const NO_SCENES = {
@@ -44,9 +44,11 @@ export function changesWaiting(found, ticked = 0) {
 }
 
 export function storyLink() {
-  const pick = storyToPick() === 1 ? "Agree on your story first" : "Pick a story first";
-  return el("a", { className: "go story-first", href: "#wishes" }, storyWaits() === "pick" ? pick : "See your story");
+  const label = storyWaits() === "pick" ? pickFirst(storyToPick()) : "See your story";
+  return el("a", { className: "go story-first", href: "#wishes" }, label);
 }
+
+export const storyNotDone = (held) => (held === "claude" ? "Your story isn’t ready yet" : "Your story needs you");
 
 export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
   const words = changesWaiting(found, ticked);
@@ -57,7 +59,7 @@ export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
       el(
         "div",
         { className: "changes" },
-        el("p", { role: "status" }, held && held !== "pick" ? "Your story isn’t ready yet" : words),
+        el("p", { role: "status" }, held && held !== "pick" ? storyNotDone(held) : words),
         held
           ? storyLink()
           : button("go", `Make draft ${found.next_draft}`, (event) => makeDraft(event, ticksSaved), {

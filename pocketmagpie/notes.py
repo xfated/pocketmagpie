@@ -206,6 +206,13 @@ def has_a_cut(folder: Folder) -> bool:
     return (folder.artifacts / "edits/head.json").exists()
 
 
+def cut_changed_at(folder: Folder) -> datetime | None:
+    if not has_a_cut(folder):
+        return None
+    changed = (folder.artifacts / "edits/head.json").stat().st_mtime
+    return datetime.fromtimestamp(changed).astimezone()
+
+
 def has_a_plan_or_cut(folder: Folder) -> bool:
     return has_a_cut(folder) or any((folder.artifacts / "plans").glob("plan-*.md"))
 
