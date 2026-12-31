@@ -33,6 +33,8 @@ changed, why, or what you think of it: then it would look for that and find it.
 
 - "Not yet": repair first what it says stands most in the way, then its faults, as judge-draft says. What they like, and what works, stays.
 - You direct, it judges. Leave out a finding that goes against their words, or that the frames don't show.
+- What only they can give, such as a name, needs no further round, because no new draft will bring it: ask for it with the draft
+  and judge the rest.
 - Then a new draft and a new reviewer that hasn't heard of the one before.
 - Stop when one says that the goal is reached. Repair what is still broken, look at those places yourself, and show the draft.
 - Three looks at most: each costs about as much as a small change. What the third still misses mostly needs other clips or a choice of
