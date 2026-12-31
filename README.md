@@ -220,7 +220,8 @@ goes to that chat.
 Press the name of your trip on any page to come back here. **Your trips** opens another folder.
 
 **Ask Claude** is on every page. Write what you want, such as "add more animals", and Claude does
-it while you watch. The **+** adds a song, a video you love, that video's song, or more clips.
+it while you watch. The **+** adds a song, a video you love, that video's song, or more clips. **A song you've used**
+there takes one from an earlier video.
 This uses your own Claude Code, so sign in to it once first. If Claude is open in `pmag chat`,
 it answers there. To move the conversation to the page instead, press **Bring Claude here**: Claude
 then stops in Terminal.
@@ -283,6 +284,10 @@ Every video you finished, to play or to show in Finder. A new one never replaces
 What Claude learned about your taste, and where from. It counts for every trip. Correct it, remove
 it, add to it, or answer what Claude isn't sure about. The looks you saved are here too, and a
 short sample of each built-in transition and effect.
+
+**Songs you've used** lists, for each video idea, the part of the song that its newest draft or final
+plays, without any other sound. Play, rename or delete them. The most saved is 300: change it with
+`most_used_songs` in `~/.pocketmagpie/config.json` (0 saves none).
 
 Say "tidy my preferences" in the chat, and Claude merges the ones that say the same and asks you
 about those that contradict. Say "undo" to get them back, for up to 30 days.
@@ -688,6 +693,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag status` | Show each step and the next command to run |
 | `pmag make-reel --song <file>` | Run every step, from clips and a song to a draft |
 | `pmag songs` | List the songs kept in `~/.pocketmagpie/songs`. Use one again with `pmag song --kept <name>`, and say where one may be posted with `pmag songs set` |
+| `pmag songs used` | List the parts of songs that your videos played. Use one again with `pmag song --used <id>`; rename or remove one with `pmag songs used rename` and `remove` |
 | `pmag songs match <song> [<other>]` | Find bars where one kept song, or two, can be stitched |
 | `pmag songs join <part> <part>...` | Join parts such as `name:-42.5 other:12-` on the beat into a new kept song |
 | `pmag songs over <voice> <band>` | Find where one kept song's band fits under another's voice |

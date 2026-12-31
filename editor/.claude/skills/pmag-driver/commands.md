@@ -77,6 +77,7 @@ Copy a song into the project and find its beats and bars. It is also kept in ~/.
 
 - `<file>` (path): An audio file, or a video with sound.
 - `--kept` (str): A song from pmag songs, to use again.
+- `--used` (str): The id of a song from pmag songs used, to use the part that an earlier video played.
 - `--reference` (str): A reference from pmag reference, to take its song from. Only when the owner asks for the reference's song.
 - `--name` (str): Letters, digits and _: the name it is kept under. The file's name, if left out. With --cut or --keep it names the cut copy.
 - `--downbeat-offset` (int range): Beats to move the start of every bar by.
@@ -912,11 +913,12 @@ Lay parts of kept songs on one beat grid into a new kept song. Parts may overlap
 
 ### pmag songs describe
 
-Add tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit.
+Add a title, tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit.
 
 - `<name>` (str, required): A song from pmag songs.
 - `--tag` (list[str]): A short word or phrase. Added to the tags there.
 - `--description` (str): One line, at most 300 characters.
+- `--title` (str): What to call it, at most 60 characters.
 - `--clear-tags, --no-clear-tags` (bool): Start the tags over.
 - `--json` (bool): Print a short JSON result.
 
@@ -935,6 +937,27 @@ Save the timed lyrics of a kept song, line by line and with the start of each wo
 - `<name>` (str, required): A song from pmag songs.
 - `--language` (str): A language code such as en, or auto. The captions setting, if left out.
 - `--again, --no-again` (bool): Transcribe again, even if the lyrics are saved.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs used
+
+Parts of songs that your videos played, to use again with `pmag song --used`.
+
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs used rename
+
+Give a saved song a name. Only a person can do this.
+
+- `<used-id>` (str, required): An id from pmag songs used.
+- `<name>` (str, required): What to call it, 1 to 60 characters.
+- `--json` (bool): Print a short JSON result.
+
+### pmag songs used remove
+
+Delete a saved song. Videos and projects that use it keep it, and that video idea doesn't save the same song again. Only a person can do this.
+
+- `<used-id>` (str, required): An id from pmag songs used.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag pictures

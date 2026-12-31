@@ -86,7 +86,8 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
 - **A great moment.** What counts: laughing, dancing, a toast, a reaction, a view, a
   surprise. Ask for one or two examples the user remembers.
 - **Length, formats and song.** For a new song, `pmag song <file> --json`. For a song used
-  before, `pmag songs --json`, then `pmag song --kept <name> --json`. Show the owner
+  before, `pmag songs --json`, then `pmag song --kept <name> --json`, or `pmag songs used --json` for
+  the parts earlier videos played. Show the owner
   what `kept.proposed` suggests cutting (pmag-driver's songs-and-sounds.md); cut times are always the full song's.
   To find a song by mood, use `pmag recommend` (pmag-driver's songs-and-sounds.md); it also matches lyrics, such as a song that mentions the sea.
   For songs the user doesn't have yet, use suggest-songs.
