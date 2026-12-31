@@ -19,6 +19,7 @@ from pocketmagpie import (
     server,
     techniques,
     tools,
+    wishes,
     workflows,
 )
 from pocketmagpie.assemble import (
@@ -291,6 +292,34 @@ def post(address, name, /, **details):
     body = json.dumps(details)
     status, _, answer = ask(address, f"/api/{name}", "POST", body=body, **headers)
     return status, json.loads(answer)
+
+
+def test_the_wishes_are_saved_and_logged_without_the_words(address, trip):
+    named = {"folder": str(trip.root), "workflow": "first"}
+    assert post(address, "wishes", **named, mood="Cliffs\nand sea")[0] == 200
+    choices = {"director": "ad", "colours": "soft_and_pale", "guiding_light": False}
+    assert post(address, "wishes", **named, **choices)[0] == 200
+    found = json.loads(ask(address, "/api/wishes")[2])
+    assert found == choices | {
+        "mood": "Cliffs\nand sea",
+        "length": "",
+        "waiting": [],
+        "begun": False,
+        "has_cut": False,
+        "next_draft": 1,
+        "song": None,
+        "inspo": None,
+        "clips": 0,
+    }
+    commands = [each.command for each in activities(trip)]
+    assert "brief set --mood <text>" in commands
+    logged = "brief set --director ad --colours soft_and_pale --no-guiding-light"
+    assert logged in commands
+    for name, change in (("another", {"mood": "x"}), ("first", {})):
+        status, answer = post(
+            address, "wishes", folder=str(trip.root), workflow=name, **change
+        )
+        assert (status, "pmag" in answer["error"]) == (400, False)
 
 
 def test_a_thumbnail_is_made_for_each_clip_that_a_scan_finds(address, folder):
@@ -1008,14 +1037,14 @@ def test_the_inspo_shown_is_the_one_the_brief_of_the_workflow_names(
     place = references_folder(folder)
     place.mkdir(parents=True, exist_ok=True)
     (place / "couple.mp4").touch()
-    monkeypatch.setattr(server, "newest_reference", lambda _: "scenic")
-    assert server._followed_reference(folder) == "scenic"
+    monkeypatch.setattr(wishes, "newest_reference", lambda _: "scenic")
+    assert wishes.followed_reference(folder) == "scenic"
     set_brief(folder, {"reference": "couple"})
-    assert server._followed_reference(folder) == "couple"
+    assert wishes.followed_reference(folder) == "couple"
     set_brief(folder, {"reference": "a film I like"})
-    assert server._followed_reference(folder) == "scenic"
+    assert wishes.followed_reference(folder) == "scenic"
     (folder.artifacts / "brief.json").write_text("{")
-    assert server._followed_reference(folder) == "scenic"
+    assert wishes.followed_reference(folder) == "scenic"
 
 
 def test_two_workflows_render_from_the_page_at_once(address, trip, monkeypatch):

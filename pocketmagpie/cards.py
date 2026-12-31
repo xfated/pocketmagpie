@@ -6,6 +6,7 @@ from typing import Any
 from pocketmagpie import tags
 from pocketmagpie.assemble import HISTORY, Edit, last_revision, used_parts
 from pocketmagpie.comments import Comment, comments
+from pocketmagpie.notes import waiting_fields
 from pocketmagpie.picks import SceneRow, clip_rows, pick_gaps, shows
 from pocketmagpie.render import Made
 from pocketmagpie.scan import library
@@ -199,4 +200,5 @@ def scene_summary(
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": len(draft_numbers(folder, drafts)) + 1,
         "has_cut": cut is not None,
+        "idea_changed": bool(waiting_fields(folder)),
     }

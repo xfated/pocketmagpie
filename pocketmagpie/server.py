@@ -98,12 +98,9 @@ from pocketmagpie.questions import questions as asked_questions
 from pocketmagpie.reference import (
     add_reference,
     free_reference_name,
-    is_reference_name,
-    newest_reference,
     reference_path,
     reference_row,
     reference_videos,
-    references_folder,
 )
 from pocketmagpie.render import Made, render, rendered
 from pocketmagpie.scan import (
@@ -126,6 +123,8 @@ from pocketmagpie.song import (
 from pocketmagpie.state import (
     CLEANABLE,
     Busy,
+    ColourChoice,
+    Director,
     Folder,
     Forgiving,
     Moments,
@@ -163,6 +162,14 @@ from pocketmagpie.tools import (
 from pocketmagpie.variants import pick_variant, variants
 from pocketmagpie.vet import vetting_if_readable
 from pocketmagpie.watch import ClipResult, failed_clips
+from pocketmagpie.wishes import (
+    added_reference_file,
+    followed_reference,
+    is_added,
+    permit_first_draft,
+    save_wishes,
+    shown_wishes,
+)
 
 PAGES = Path(__file__).parents[1] / "app"
 SONG_TYPES = ("public.audio", "public.movie")
@@ -306,6 +313,8 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/talk", Said, _say),
             _post("/api/talk/stop", InFolder, _stop_talk),
             _post("/api/talk/bring", InFolder, _bring_talk),
+            Route("/api/wishes", _wishes),
+            _post("/api/wishes", ChangedWishes, _change_wishes),
             _post("/api/draft/make", InFolder, _make_draft),
             _post("/api/draft/restore", Restored, _restore),
             _post("/api/song/add", InFolder, _add_song),
@@ -651,7 +660,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
-        "reference_facts": _newest_facts(folder, _followed_reference(folder)),
+        "reference_facts": _newest_facts(folder, followed_reference(folder)),
         "vetting": found and found.model_dump(),
         **({"error": " ".join(map(for_page, errors))} if errors else {}),
     }
@@ -739,26 +748,6 @@ class InFolder(State):
         if self.workflow is not None and self.workflow != folder.workflow:
             raise UserError("Another workflow was opened. Fix: reload the page.")
         return folder
-
-
-def _followed_reference(folder: Folder) -> str | None:
-    with suppress(UserError, OSError):
-        named = brief(folder).reference
-        if _is_added(folder, named):
-            return named
-    return newest_reference(folder)
-
-
-def _is_added(folder: Folder, name: str) -> bool:
-    if not is_reference_name(name):
-        return False
-    path = _reference_file(folder, name)
-    inside = folder.root.resolve() / path.relative_to(folder.root)
-    return path.is_file() and path.resolve() == inside
-
-
-def _reference_file(folder: Folder, name: str) -> Path:
-    return references_folder(folder) / f"{name}.mp4"
 
 
 def _workflow_list(request: Request) -> Response:
@@ -1440,9 +1429,9 @@ def _sheet_files(folder: Folder) -> dict[str, Path]:
 
 
 def _added_reference(folder: Folder, name: str) -> Path:
-    if not _is_added(folder, name):
+    if not is_added(folder, name):
         raise HTTPException(404)
-    return _reference_file(folder, name)
+    return added_reference_file(folder, name)
 
 
 def _reference(request: Request) -> Response:
@@ -1632,9 +1621,38 @@ def _bring_talk(asked: InFolder) -> dict[str, Any]:
     return {}
 
 
+def _wishes(request: Request) -> Response:
+    return JSONResponse(shown_wishes(active_folder()).model_dump(mode="json"))
+
+
+class ChangedWishes(InFolder):
+    mood: str | None = None
+    director: Director | None = None
+    length: str | None = None
+    colours: ColourChoice | None = None
+    guiding_light: bool | None = None
+
+
+def _wish_words(name: str, value: str | bool) -> list[str]:
+    flag = name.replace("_", "-")
+    if isinstance(value, bool):
+        return [f"--{flag}" if value else f"--no-{flag}"]
+    return [f"--{flag}", str(value)]
+
+
+def _change_wishes(asked: ChangedWishes) -> dict[str, Any]:
+    folder = asked.open()
+    changes = asked.model_dump(exclude={"folder", "workflow"}, exclude_none=True)
+    words = [word for change in changes.items() for word in _wish_words(*change)]
+    with recorded(logged(["brief", "set", *words])):
+        save_wishes(folder, changes)
+    return {}
+
+
 def _make_draft(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
     with recorded("Asked for the next draft"):
+        permit_first_draft(folder)
         _talk.send(folder, talk.NEXT_DRAFT_MESSAGE)
     return {}
 

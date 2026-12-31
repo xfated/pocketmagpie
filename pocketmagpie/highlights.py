@@ -25,6 +25,7 @@ from pocketmagpie.song_changes import reel_changes
 from pocketmagpie.songs import LyricLine, Lyrics
 from pocketmagpie.sound.onsets import reel_onsets
 from pocketmagpie.state import (
+    Director,
     Folder,
     HighlightsSettings,
     Seconds,
@@ -35,7 +36,15 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.watch import ClipNotes, saved_parts
 
-FOR_THE_TOOLS_NOT_THE_STORY = {"actor", "at", "director", "one_pass", "paths"}
+FOR_THE_TOOLS_NOT_THE_STORY = {
+    "actor",
+    "at",
+    "director",
+    "from_page",
+    "one_pass",
+    "paths",
+    "waiting",
+}
 ROUGH_STRETCHES_TOLD = 3
 ROUGH_DESCRIPTION = (
     "Dark, blurred or shaky stretches. The pictures say whether they add something or "
@@ -121,7 +130,7 @@ class SongHighlights(State):
 
 class Highlights(State):
     length: Seconds
-    brief: dict[str, str | list[str]]
+    brief: dict[str, str | bool | list[str]]
     song: SongHighlights | None
     clips: list[ClipHighlights]
     left_out: list[LeftOut] = Field(
@@ -379,7 +388,10 @@ def highlights(folder: Folder, names: list[str]) -> Highlights:
     most = folder_settings(folder).highlights.most_clips
     if names:
         _refuse_too_many_names(readable, most)
-    wishes = brief(folder).model_dump(exclude=FOR_THE_TOOLS_NOT_THE_STORY)
+    saved = brief(folder)
+    wishes = saved.model_dump(exclude=FOR_THE_TOOLS_NOT_THE_STORY)
+    if saved.director is not Director.movie:
+        del wishes["story"]
     known = _known(folder, readable)
     chosen = _best_clips(folder, readable, known, most)
     return Highlights(

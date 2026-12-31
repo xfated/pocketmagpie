@@ -66,7 +66,7 @@ from pocketmagpie.framing import Crop, Mode, fits_whole, view
 from pocketmagpie.keys import Key, Keyed, check_key_order
 from pocketmagpie.making_of import MakingOf
 from pocketmagpie.moments import moment_sources
-from pocketmagpie.notes import require_agreed_story
+from pocketmagpie.notes import require_agreed_story, waiting_fields
 from pocketmagpie.picks import PickGaps, pick_gaps
 from pocketmagpie.pipeline import set_settings
 from pocketmagpie.presets import Format, Presets, check_formats, presets
@@ -503,6 +503,7 @@ class Built(State):
     bars: list[int]
     warnings: list[str] = Field(default_factory=list)
     picks: PickGaps
+    brief_waiting: list[str] = Field(default=[], exclude_if=lambda found: not found)
 
 
 def show(folder: Folder, *, as_seconds: bool = False) -> dict[str, Any]:
@@ -884,6 +885,7 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         ]
         kept_insets = laid if laid is not None else old.insets if old else []
         built = Built(
+            brief_waiting=waiting_fields(folder),
             picks=pick_gaps(folder, parts_shown(clips, kept_insets, kept)),
             alternative=old.alternative if old else "a",
             revision=None,
