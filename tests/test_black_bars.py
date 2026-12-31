@@ -148,6 +148,10 @@ def test_each_copy_is_made_once_and_counts_as_a_finished_video(folder):
     listed = rendered(folder, None)[copies[0]]
     assert (listed.format, listed.final) == ("reels_vertical_with_bars", True)
     assert render_step(folder, final=True).stamp() is None
+    sizes = SMALL_SIZES | {"square": {"long_edge": 160}}
+    FolderSettings(presets={"formats": sizes}).save(folder.state / "folder.json")
+    [smaller] = save_with_bars(folder, video, ["square"])
+    assert smaller != copies[1] and copies[1].is_file()
 
 
 def test_another_workflow_has_its_own_copies(folder):
