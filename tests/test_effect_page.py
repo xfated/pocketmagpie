@@ -115,7 +115,7 @@ def test_the_page_taps_answers_and_forgets_and_each_change_is_logged(address, tr
     assert answers(address) == {}
     assert logged(trip) == [
         "effect-choice like -- <text>",
-        "effect-choice sometimes --condition <text> --video-type --",
+        "effect-choice sometimes --condition <text> --video-type -- <text>",
         "effect-choice forget -- <text>",
     ]
 
