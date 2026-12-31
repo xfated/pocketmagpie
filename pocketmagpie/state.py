@@ -470,6 +470,7 @@ class Config(State):
     watch_model: Path | None = None
     models: Literal["auto", "light", "strong"] = "auto"
     freesound_key: str | None = None
+    most_used_songs: int = Field(default=300, ge=0)
 
     def file_bytes(self) -> bytes:
         # Defaults stay out of the file, so that an older build still loads it.
@@ -484,6 +485,7 @@ PORTABLE_SETTINGS = (
     "sound_classifier",
     "sound_min_confidence",
     "watcher",
+    "most_used_songs",
 )
 # Paths of this Mac and programs pmag runs, and the Freesound key: never written to an export
 # or taken from one, so that a zip can't point pmag at another program.

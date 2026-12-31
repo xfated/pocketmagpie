@@ -173,6 +173,7 @@ from pocketmagpie.tools import (
     stream_values,
 )
 from pocketmagpie.transitions.dip import hold_frames
+from pocketmagpie.used_songs import save_used_song
 from pocketmagpie.windows import (
     Joined,
     behind_problems,
@@ -468,6 +469,7 @@ def _rendered_now(
                 paths.append(path)
                 warnings += [each for each in warning if each not in warnings]
                 warnings += _keep_recipe(folder, cut, name, path, final, inputs)
+        warnings += _keep_used_song(folder, cut)
         warnings += [
             each.text
             for each in soft_zooms(
@@ -514,6 +516,15 @@ def _keep_recipe(
             recipes.write(folder, cut, name, output, final, inputs)
     except Exception as error:  # noqa: BLE001
         return [f"The recipe of {output.name} couldn't be written: {error}"]
+    return []
+
+
+def _keep_used_song(folder: Folder, cut: Revision) -> list[str]:
+    try:
+        save_used_song(folder, cut)
+    except (UserError, OSError, ValidationError) as error:
+        said = "The video is ready, but its song couldn't be saved for your next ones"
+        return [f"{said}: {error}"]
     return []
 
 

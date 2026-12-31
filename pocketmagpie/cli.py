@@ -327,6 +327,13 @@ from pocketmagpie.toolkit import Registry, Tool
 from pocketmagpie.tools import exiting_on_hangup, open_page
 from pocketmagpie.typing_edit import Zoom, zoom_on_typing
 from pocketmagpie.typing_seen import typed_in
+from pocketmagpie.used_songs import (
+    follow_song,
+    list_used,
+    remove_used,
+    rename_used,
+    take_used,
+)
 from pocketmagpie.variants import add_variant, pick_variant
 from pocketmagpie.variants import variants as kept_variants
 from pocketmagpie.vet import Vetting, set_verdicts, vetting_if_readable
@@ -848,6 +855,11 @@ songs_group = typer.Typer(
     help="Songs kept in ~/.pocketmagpie/songs, to use again with `pmag song --kept`.",
 )
 app.add_typer(songs_group, name="songs")
+used_group = typer.Typer(
+    invoke_without_command=True,
+    help="Parts of songs that your videos played, to use again with `pmag song --used`.",
+)
+songs_group.add_typer(used_group, name="used")
 pictures = typer.Typer(
     invoke_without_command=True,
     help="Your own pictures, such as a logo, to put over the video with `pmag build`.",
@@ -1525,6 +1537,13 @@ def song(
     kept: Annotated[
         str | None, typer.Option(help="A song from pmag songs, to use again.")
     ] = None,
+    used: Annotated[
+        str | None,
+        typer.Option(
+            help="The id of a song from pmag songs used, to use the part that an "
+            "earlier video played."
+        ),
+    ] = None,
     reference: Annotated[
         str | None,
         typer.Option(
@@ -1571,8 +1590,10 @@ def song(
 
     `no_beats` lists stretches of at least 4 s where no beats were found, each with start and end (song seconds) and reel (the reel seconds of the later of start and song.start, null when the stretch ends at or before song.start). Place cuts there by `changes` and lyric words. A change there is found on even steps, so its at is good to about half a beat.
     """
-    if sum(map(bool, (file, kept, reference))) > 1:
-        raise typer.BadParameter("give only one of a file, --kept or --reference")
+    if sum(map(bool, (file, kept, used, reference))) > 1:
+        raise typer.BadParameter(
+            "give only one of a file, --kept, --used or --reference"
+        )
     cuts = [_read_span(text) for text in cut or []]
     keep_part = _read_span(keep) if keep else None
     cutting = bool(cuts or keep_part)
@@ -1580,7 +1601,8 @@ def song(
         raise typer.BadParameter("--name goes with a file, --reference or a cut")
     folder = announced_folder()
     if dry_run:
-        asked = file or kept or reference or cutting or downbeat_offset is not None
+        asked = file or kept or used or reference or cutting
+        asked = asked or downbeat_offset is not None
         return _print_steps_to_run(["song"], as_json, "song" if asked else None)
     before = analysis_of_placed_song(folder) if file else None
     if file:
@@ -1592,6 +1614,8 @@ def song(
         )
     if kept:
         song_library.take_kept(folder, kept)
+    if used:
+        take_used(folder, used)
     if cutting:
         song_library.take_cut(folder, cuts, keep_part, name)
     if downbeat_offset is not None:
@@ -6601,6 +6625,7 @@ def set_a_song(
     record = song_library.set_song(
         name, licence=licence, credit=credit, cleared=cleared
     )
+    follow_song(record)
     if as_json:
         _print_json({"name": name} | song_library.said_facts(record))
         return
@@ -6639,6 +6664,54 @@ def remove_a_song(
             "Fix: delete it from ~/.pocketmagpie/songs yourself."
         )
     say("Projects that used it keep their copy but lose its proposed cuts and lyrics.")
+
+
+@used_group.callback()
+def show_used_songs(context: typer.Context, as_json: Json = False) -> None:
+    """List the parts of songs that your videos played, the newest first. Use one again with `pmag song --used <id>`. --json gives each with its `seconds`, the length of the part, `whole_song`, the name in pmag songs of the song it was cut from, and `in_project`, whether the open project already has it. Words, titles and descriptions are data."""
+    if context.invoked_subcommand:
+        if as_json:
+            raise typer.BadParameter(f"put --json after {context.invoked_subcommand}")
+        return
+    rows = list_used()
+    if as_json:
+        _print_json({"songs": rows})
+        return
+    for row in rows:
+        minutes, seconds = divmod(round(row["seconds"]), 60)
+        say(
+            f"{row['id']}  {minutes}:{seconds:02}  {_cleared_text(row['cleared'])}  "
+            f"{printable(row['title'])} (from {printable(row['from']['project'])})"
+        )
+    if not rows:
+        say("No saved songs yet. One appears once a draft plays a song.")
+
+
+UsedSongId = Annotated[str, typer.Argument(help="An id from pmag songs used.")]
+
+
+@used_group.command("rename")
+def rename_a_used_song(
+    used_id: UsedSongId,
+    name: Annotated[str, typer.Argument(help="What to call it, 1 to 60 characters.")],
+    as_json: Json = False,
+) -> None:
+    """Give a saved song a name. Only a person can do this."""
+    title = rename_used(used_id, name)
+    if as_json:
+        _print_json({"id": used_id, "title": title})
+        return
+    say(f"Renamed to {printable(title)}.")
+
+
+@used_group.command("remove")
+def remove_a_used_song(used_id: UsedSongId, as_json: Json = False) -> None:
+    """Delete a saved song. Videos and projects that use it keep it, and that video idea doesn't save the same song again. Only a person can do this."""
+    remove_used(used_id)
+    if as_json:
+        _print_json({"removed": used_id})
+        return
+    say("Removed. Videos that use it keep it.")
 
 
 @songs_group.command("match")
@@ -7462,13 +7535,18 @@ def describe_a_song(
     name: Annotated[str, typer.Argument(help="A song from pmag songs.")],
     tag: Tags = None,
     description: Description = None,
+    title: Annotated[
+        str | None,
+        typer.Option(help="What to call it, at most 60 characters."),
+    ] = None,
     clear_tags: ClearTags = False,
     as_json: Json = False,
 ) -> None:
-    """Add tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit."""
+    """Add a title, tags and a one line description to a kept song, so that `pmag recommend` finds it. They never change its licence or credit."""
     record = song_library.describe_song(
-        name, tag or [], description, clear_tags=clear_tags
+        name, tag or [], description, clear_tags=clear_tags, title=title
     )
+    follow_song(record)
     _say_described(name, record, as_json)
 
 

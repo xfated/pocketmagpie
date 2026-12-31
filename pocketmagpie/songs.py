@@ -20,6 +20,7 @@ from pocketmagpie.library import (
     record_file,
     write_with_record,
 )
+from pocketmagpie.notes import checked_text
 from pocketmagpie.project import SongSettings, project_settings
 from pocketmagpie.song import (
     FLAC_RATE,
@@ -115,6 +116,7 @@ SONG_NAME = name_rule("a-z0-9_")
 SONG_SOURCES = AUDIO | VIDEO
 MOST_SOURCE_BYTES = 16 * 2**30
 MIN_CUT_SONG_SECONDS: Seconds = 1
+MOST_TITLE_LENGTH = 60
 STEREO_16_BIT_BYTES_PER_SECOND = FLAC_RATE * 2 * 2
 LONGEST_SOUND_TRACK_SECONDS = MOST_SOUND_BYTES // STEREO_16_BIT_BYTES_PER_SECOND
 ASKED = "asked"
@@ -129,6 +131,7 @@ INHERITED = {
     "tags",
     "description",
     "from_reference",
+    "title",
 }
 
 
@@ -166,6 +169,7 @@ class KeptSong(Described):
     cuts: list[Cut] = Field(default_factory=list)
     lyrics: Lyrics | None = None
     joined: list[JoinedPart] = Field(default_factory=list)
+    title: str | None = None
 
 
 def _distinct(values: Sequence[str | None], separator: str) -> list[str]:
@@ -612,7 +616,7 @@ def _timed_words(lyrics: Lyrics | None) -> TimedWords | None:
     ]
 
 
-def _original_songs(record: KeptSong) -> frozenset[str]:
+def original_songs(record: KeptSong) -> frozenset[str]:
     made_of = [part.sound_hash for part in record.joined]
     if record.cut_from_hash:
         made_of = [record.cut_from_hash]
@@ -621,7 +625,7 @@ def _original_songs(record: KeptSong) -> frozenset[str]:
     found = frozenset[str]()
     for sound_hash in set(made_of):
         kept = find_kept(sound_hash)
-        found |= _original_songs(read_kept(kept.path)) if kept else {sound_hash}
+        found |= original_songs(read_kept(kept.path)) if kept else {sound_hash}
     return found
 
 
@@ -629,7 +633,7 @@ def _songs_to_split(
     paths: dict[str, Path], records: dict[str, KeptSong]
 ) -> dict[str, SongSound]:
     return {
-        name: SongSound(paths[name], record.sound_hash, _original_songs(record))
+        name: SongSound(paths[name], record.sound_hash, original_songs(record))
         for name, record in records.items()
     }
 
@@ -981,12 +985,21 @@ def remove_song(name: str) -> Removed:
 
 
 def describe_song(
-    name: str, tags: list[str], description: str | None, *, clear_tags: bool
+    name: str,
+    tags: list[str],
+    description: str | None,
+    *,
+    clear_tags: bool,
+    title: str | None = None,
 ) -> KeptSong:
-    return edit_song(
-        name,
-        partial(described, tags=tags, description=description, clear_tags=clear_tags),
-    )
+    if title is not None:
+        title = checked_text(title, MOST_TITLE_LENGTH, "A name", minimum=1)
+
+    def change(record: KeptSong) -> KeptSong:
+        changed = described(record, tags, description, clear_tags=clear_tags)
+        return changed if title is None else changed.model_copy(update={"title": title})
+
+    return edit_song(name, change)
 
 
 def listen_to_song(name: str, *, again: bool) -> KeptSong:
@@ -998,6 +1011,7 @@ def listen_to_song(name: str, *, again: bool) -> KeptSong:
 def song_row(name: str, record: KeptSong) -> dict[str, Any]:
     return {
         "name": name,
+        "title": record.title,
         "source": record.source,
         "length": record.length,
         "tempo": record.tempo,
