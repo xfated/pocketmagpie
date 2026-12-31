@@ -63,8 +63,7 @@ A folder can hold several videos from the same clips, one workflow each. Read
 | A short film or a music video (the brief's `director` is `movie`) | movie |
 | Follow the inspiration video, and compare each draft with it (`pmag reference <name> --draft`) | follow-reference |
 | The user says "get creative", or that an idea or draft is too safe | get-creative |
-| Learn what each clip offers | study-clips |
-| Study many clips | study-clips |
+| Learn what the clips offer, also many | study-clips |
 | Several ideas as rough drafts, for the user to pick one (`paths` in the brief) | explore |
 | One idea for the video | pitch |
 | Let the user pick by looking or listening: fonts, looks, transitions, songs, or any question worth showing (`pmag ask`) | ask |
@@ -96,8 +95,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 - `pmag tags groups --json` is a cheap overview of what the clips show, and
   `pmag tags find <words> --json` shortlists clips before you read them one by one. Fix a tag
   that stills show is wrong with `pmag tags add` or `pmag tags remove` (study-clips).
-- `pmag shots --clip c014 --json` lists the shots of one clip, even a clip that is left out.
-  The answer's `excluded` says whether that clip is left out.
+- `pmag shots --clip c014 --json` lists one clip's shots, also a left-out one (`excluded`).
 - `pmag watch <clip>` gives a small video model's notes as text: look at frames only to check them.
   For every clip, follow study-clips step 2.
 - A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.
@@ -106,20 +104,22 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 
 ## Ticks
 
-The page shows each scene of a clip, ticked when it goes in the video.
-`pmag picks list --json` gives each clip's `ticked`, `good`, `parts`, `why`, `by` and `in_cut`.
-Use every part in `parts`; in a used clip, one over several scenes may go unused.
+The page shows each scene of a clip, ticked when it goes in the video. Read
+`pmag picks list --json` before every pitch and build. It gives each clip's `ticked`, `good`,
+`parts`, `dont_use`, `why`, `by` and `in_cut`. Use every part in `parts`; in a used clip, one over
+several scenes may go unused.
 
-- Tick what you mean to use: `pmag picks tick c014 --why "the best wave"`. Untick what you take
-  out. The user can undo it. `pmag picks clear c014` clears a saved tick.
+- Use what the user ticked. An unticked scene is yours to use or not. Never use the seconds in
+  `dont_use`: the user doesn't want them in this video.
+- Tick what you use before you build: `pmag picks tick c014 --why "the best wave"`. Untick what
+  you take out. `pmag picks clear c014` clears a saved tick.
 - `tick --part 0-31` sets parts, `tick --also --part` adds, `untick --part` removes.
-- "Take this shot out": untick only the scene the shot shows.
-- Read the list before every pitch and build. `by` "you" is the user's own choice: use their
-  ticked clips and leave out their unticked ones. After `pmag build`, `picks.missing` and
-  `picks.taken_out` list differences: fix them, or say why.
-- `--asked` changes a tick or a part they saved. Use it only when they asked for it in
-  words. A comment that names the clip is such an ask.
-- "More animals" means ticking more clips with that tag, then building with them.
+- `picks` in the answer of `pmag build`: use what is `missing`, tick what is `unticked`, and remove
+  what is `taken_out`, or say why. Always remove `dont_use`.
+- "Take this shot out": untick only the scene the shot shows. "Never use it":
+  `pmag picks dont-use c014 --part 10-20 --asked`.
+- `--asked` changes what they saved. Use it only when they asked in words, such as in a comment
+  that names the clip.
 - `pmag picks good` marks a good moment. It doesn't put the clip in.
 
 ## Times and numbers
