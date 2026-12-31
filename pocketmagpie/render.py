@@ -72,6 +72,7 @@ from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key, moved_in_time
 from pocketmagpie.layers import made_by_one_thread, paint
+from pocketmagpie.library import hash_of
 from pocketmagpie.machine_budget import (
     MachineBudget,
     NotStarted,
@@ -150,7 +151,6 @@ from pocketmagpie.state import (
     UserError,
     and_joined,
     empty_folder,
-    file_hash,
     fingerprint,
     folder_settings,
     frame_at,
@@ -218,9 +218,13 @@ class Rendered(State):
     credits: list[str] = Field(default_factory=list)
 
 
+def song_fingerprint(folder: Folder) -> str:
+    song = song_path(folder)
+    return hash_of(song) if song.exists() else recipes.MISSING
+
+
 def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     files = {file.id: file for file in clips(folder)}
-    song = song_path(folder)
     used: list[Clip | Inset] = [*cut.clips, *cut.insets]
     found = presets(folder)
     drawn = _drawn_effects(cut, found, found.defaults.fps)
@@ -230,7 +234,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     unrendered = unrendered_parts(found, cut.settings.formats)
     return {
         "revision": fingerprint(cut.fingerprinted()),
-        recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
+        recipes.SONG_KEY: song_fingerprint(folder),
         **used_hashes(cut.sounds),
         **effects.used_hashes(drawn),
         **effects.used_inputs(folder, drawn),

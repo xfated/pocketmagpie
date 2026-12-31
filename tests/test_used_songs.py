@@ -210,11 +210,12 @@ def test_a_song_that_may_not_be_posted_stays_so(tmp_path):
     trip(tmp_path, "Second", source=None)
     pmag("song", "--used", row["id"])
     pmag("songs", "set", "clicks", "--not-cleared")
+    pmag("songs", "used", "rename", row["id"], "Ours")
 
     pmag("song", "--used", row["id"])
 
     copies = [each for each in pmag("songs")["songs"] if each["name"] != "clicks"]
-    assert [each["cleared"] for each in copies] == [False]
+    assert [(each["cleared"], each["title"]) for each in copies] == [(False, "Ours")]
     pmag("songs", "remove", "clicks")
     pmag("open", first.root)
     pmag("song", CLICKS)
@@ -283,6 +284,9 @@ def test_a_persons_name_wins_and_follows_the_next_cut(tmp_path):
     save(folder, 4)
     pmag("songs", "describe", "clicks", "--title", "Another")
     assert only()["title"] == "tone"
+    save(folder, 9)
+    save(trip(tmp_path, "Second", source=tone), 2)
+    assert sorted(row["seconds"] for row in listed()) == [2, 6]
 
 
 def test_a_moved_folder_keeps_its_idea_and_a_copied_workflow_has_its_own(tmp_path):
@@ -307,9 +311,14 @@ def test_a_mix_and_a_song_without_a_record_are_saved_and_stay_deleted(tmp_path):
     pmag("songs", "used", "remove", only()["id"])
     save(folder, 4)
     assert listed() == []
+    pmag("song", "--kept", "clicks")
+    save(folder, 4)
+    assert listed() == []
 
     pmag("songs", "describe", "clicks", "--title", "Ticking")
     pmag("song", "--kept", "clicks", "--cut", "0-2", "--name", "short")
+    titles = {each["name"]: each["title"] for each in pmag("songs")["songs"]}
+    assert titles["short"] == "Ticking"
     pmag("songs", "remove", "short")
     save(folder, 3)
     assert only()["title"] == "short"
@@ -392,6 +401,8 @@ def test_a_draft_saves_the_part_and_an_error_leaves_the_draft(tmp_path, monkeypa
     assert not new_song()
     pmag("song", "--kept", "clicks", "--cut", "0-4", "--name", "short")
     assert new_song()
+    render.render(folder, final=True)
+    assert not new_song()
     shutil.rmtree(used_songs.used_songs.folder)
     used_songs.used_songs.folder.symlink_to(tmp_path)
     assert "is a link" in fails("songs", "used")

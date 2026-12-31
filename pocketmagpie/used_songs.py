@@ -1,5 +1,6 @@
 import re
 import secrets
+from collections.abc import Mapping
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
@@ -516,28 +517,31 @@ def remove_used(used_id: str) -> None:
         f"Fix: {ask_user_to('songs used remove <id>')}."
     )
 
-    def forgotten(record: UsedSong) -> UsedSong:
-        return UsedSong(
-            title="",
-            seconds=record.seconds,
-            added=record.added,
-            sound_hash=record.sound_hash,
-            song_hash=record.song_hash,
-            made_from=record.made_from,
-            deleted_in=sorted({*record.deleted_in, *record.ideas}),
-        )
-
     used_songs.refuse_linked()
     with locked(used_songs.lock):
-        _save(used_id, forgotten(_saved(used_id)))
+        record = _saved(used_id)
+        _save(
+            used_id,
+            UsedSong(
+                title="",
+                seconds=record.seconds,
+                added=record.added,
+                sound_hash=record.sound_hash,
+                song_hash=record.song_hash,
+                made_from=record.made_from,
+                deleted_in=sorted({*record.deleted_in, *record.ideas}),
+            ),
+        )
         _sound(used_id).unlink(missing_ok=True)
 
 
-def follow_song(song: KeptSong, given: set[str]) -> None:
+def follow_song(song: KeptSong, given: Mapping[str, object]) -> None:
     if not used_songs.folder.is_dir():
         return
     used_songs.refuse_linked()
-    said = song.model_dump(include=given)
+    said = song.model_dump(
+        include={key for key, value in given.items() if value is not None}
+    )
     with locked(used_songs.lock):
         for used_id, record in _listed().items():
             if song.sound_hash not in (record.song_hash, record.sound_hash):

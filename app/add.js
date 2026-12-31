@@ -59,6 +59,7 @@ export async function openAdd(hint) {
       return entry("A song you’ve used", "They couldn’t be loaded. Press to try again.", async () => {
         used = await listUsed();
         fill(project);
+        rows.querySelectorAll("button")[1].focus({ preventScroll: true });
       });
     }
     const others = used.filter((song) => !song.in_project);
@@ -72,7 +73,7 @@ export async function openAdd(hint) {
     if (now) fill(now);
     show();
     rows.querySelector("button").focus({ preventScroll: true });
-    say(`“${title}” is in use. It’s ${clock(seconds)} long. For a longer video, add the whole song.`);
+    say(`“${title}” is in use. It’s ${clock(seconds)} long. For a longer video, add the whole song. Make a new draft to hear it.`);
     refreshNow();
   }
   fill(project);

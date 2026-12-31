@@ -19,6 +19,14 @@
 #sheet .used .one-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #sheet .used .plain { flex: none; padding: 0 14px; }
 #sheet .quiet-actions { gap: 4px 28px; }
+#style-songs .soft + .list { margin-top: 12px; }
+#used-deleted { position: sticky; bottom: 12px; margin-top: 12px; background: var(--band); border-radius: var(--round); padding: 12px 20px; font-weight: 600; }
+#used-deleted:empty { display: none; }
+@media (max-width: 360px) {
+  #sheet .used { flex-wrap: wrap; }
+  #sheet .used > div { flex-basis: calc(100% - 70px); }
+  #sheet .used .plain { margin-left: auto; }
+}
 
 #style .lead { max-width: 36em; margin-top: 8px; font-size: clamp(20px, 2.4vw, 24px); line-height: 1.4; overflow-wrap: anywhere; }
 #style .guesses:empty { display: none; }

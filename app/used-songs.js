@@ -1,12 +1,31 @@
-import { $, answerOf, ask, button, clock, draw, el, icon, inShownPlace, refreshNow, say, whileBusy } from "./common.js";
+import { $, answerOf, ask, askAndWait, button, clock, draw, el, icon, inShownPlace, refreshNow, say, whileBusy } from "./common.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
 
 const NAME_LENGTH = 60;
 let opened = null;
 let listed = [];
 let section = null;
+let problem = "";
+const deletedSaid = el("p", { id: "used-deleted", role: "status" });
 
-export const listUsed = async () => (await ask("/api/songs/used"))?.songs;
+function sayProblem(text) {
+  problem = text;
+  say(text, true);
+}
+
+function forgetProblem() {
+  if (problem && $("message").textContent === problem) say("");
+  problem = "";
+}
+
+export async function listUsed() {
+  const { result, error } = await answerOf("/api/songs/used");
+  if (error) sayProblem(error);
+  else forgetProblem();
+  return result?.songs;
+}
+
+window.addEventListener("hashchange", () => (deletedSaid.textContent = ""));
 
 const soundOf = (song) => `/used-song/${encodeURIComponent(song.id)}`;
 
@@ -35,6 +54,7 @@ function songList(songs, hasTrip) {
         { className: "soft" },
         "A song shows up here once a draft uses it. We save only the part that the video plays.",
       ),
+      deletedSaid,
     ];
   }
   const useAgain = hasTrip ? "Use one again: press Ask Claude, then + beside Ask for a change. " : "";
@@ -56,10 +76,12 @@ function songList(songs, hasTrip) {
         ),
       ),
     ),
+    deletedSaid,
   ];
 }
 
 function openSong(song) {
+  deletedSaid.textContent = "";
   const words = el("input", {
     id: "used-name",
     value: song.title,
@@ -106,7 +128,7 @@ function renameForm(song) {
     const name = words.value.trim();
     if (!name) return words.focus();
     const saved = await whileBusy([save], () => ask("/api/songs/used/rename", { id: song.id, name }));
-    if (!saved) return;
+    if (!saved) return save.focus();
     say("");
     closeSheet();
     refreshNow();
@@ -128,7 +150,10 @@ function deleteQuestion(song) {
     el(
       "div",
       { className: "row" },
-      button("go", "Delete", ({ target }) => whileBusy([target], () => remove(song))),
+      button("go", "Delete", async ({ target }) => {
+        await whileBusy([target], () => remove(song));
+        target.focus();
+      }),
       button("plain", "Keep it", () => redrawSong(song, { asking: false }, "used-delete"), { id: "used-keep" }),
     ),
   );
@@ -136,12 +161,13 @@ function deleteQuestion(song) {
 
 async function remove(song) {
   const at = listed.findIndex(({ id }) => id === song.id);
-  const beside = [listed[at + 1], listed[at - 1]].find(Boolean);
+  const beside = listed[at + 1] ?? listed[at - 1];
   if (!(await ask("/api/songs/used/remove", { id: song.id }))) return;
   const left = await listUsed();
   closeSheet();
-  say(`“${song.title}” is deleted.`);
-  if (left) showUsed(section, left, Boolean(section.closest("body:not(.no-folder)")));
+  say("");
+  if (left) showUsed(section, left, !document.body.classList.contains("no-folder"));
+  deletedSaid.textContent = `“${song.title}” is deleted.`;
   ($(`used-${beside?.id}`) ?? section.closest("details").querySelector("summary")).focus();
   refreshNow();
 }
@@ -171,7 +197,7 @@ export function openPick(songs, taken) {
 
 function pickRow(song, rows, taken) {
   const audio = el("audio", { src: soundOf(song), preload: "none" });
-  const play = button("arrow", "", () => (audio.paused ? start() : audio.pause()));
+  const play = button("arrow", "", () => (audio.error || audio.paused ? start() : audio.pause()));
   const show = (word, name) => {
     play.ariaLabel = `${word} ${song.title}`;
     play.replaceChildren(icon(name));
@@ -180,29 +206,31 @@ function pickRow(song, rows, taken) {
   const drop = () => {
     const beside = row.nextElementSibling ?? row.previousElementSibling;
     row.remove();
+    if (!rows.children.length) rows.previousElementSibling.remove();
     say(`“${song.title}” was deleted.`);
     (beside ?? rows.closest("dialog")).querySelector("button").focus();
   };
   const start = async () => {
+    if (audio.error) audio.load();
     try {
       await audio.play();
     } catch (error) {
-      if (error.name !== "AbortError" && (await isGone(song))) drop();
+      if (error.name === "AbortError") return;
+      if (await isGone(song)) return drop();
+      sayProblem(`“${song.title}” couldn’t be played. Press play to try again.`);
     }
   };
   audio.onplay = () => {
+    forgetProblem();
     for (const each of rows.querySelectorAll("audio")) if (each !== audio) each.pause();
     show("Pause", "pause");
   };
   audio.onpause = () => show("Play", "play");
+  audio.onerror = audio.onpause;
   const use = async () => {
     say("Taking the song.");
-    document.body.inert = true;
-    const { result, error } = await answerOf("/api/song/used", inShownPlace({ id: song.id }));
-    document.body.inert = false;
-    if (result) return taken(song);
-    if (await isGone(song)) return drop();
-    say(error, true);
+    if (await askAndWait("/api/song/used", inShownPlace({ id: song.id }))) return taken(song);
+    if (await isGone(song)) drop();
   };
   const row = el(
     "li",
@@ -215,7 +243,15 @@ function pickRow(song, rows, taken) {
       el("small", { className: "soft" }, lengthAndPlace(song)),
       song.description && el("small", { className: "one-line" }, song.description),
     ),
-    button("plain", "Use this", ({ target }) => whileBusy([target], use), { ariaLabel: `Use this: ${song.title}` }),
+    button(
+      "plain",
+      "Use this",
+      async ({ target }) => {
+        await whileBusy([target], use);
+        target.focus();
+      },
+      { ariaLabel: `Use this: ${song.title}` },
+    ),
     audio,
   );
   return row;

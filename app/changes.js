@@ -26,7 +26,10 @@ function waiting({ has_cut, added, taken_out, open_notes, new_song }, ticked) {
   ];
 }
 
-export const changesWaiting = (found, ticked = 0) => waiting(found, ticked).filter(Boolean).join(", ");
+export function changesWaiting(found, ticked = 0) {
+  const words = waiting(found, ticked).filter(Boolean).join(", ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
   const words = changesWaiting(found, ticked);

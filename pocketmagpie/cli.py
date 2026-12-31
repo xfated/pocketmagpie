@@ -6631,7 +6631,7 @@ def set_a_song(
         name, licence=licence, credit=credit, cleared=cleared
     )
     given = {"licence": licence, "credit": credit, "cleared": cleared}
-    follow_song(record, {key for key, value in given.items() if value is not None})
+    follow_song(record, given)
     if as_json:
         _print_json({"name": name} | song_library.said_facts(record))
         return
@@ -7557,7 +7557,7 @@ def describe_a_song(
         "description": description,
         "tags": tag or clear_tags or None,
     }
-    follow_song(record, {key for key, value in given.items() if value is not None})
+    follow_song(record, given)
     _say_described(name, record, as_json)
 
 

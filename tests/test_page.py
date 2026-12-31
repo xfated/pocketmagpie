@@ -1428,7 +1428,7 @@ def test_a_used_song_is_picked_renamed_played_and_deleted(
     page.goto("about:blank")
     visit(page, address, "scenes")
     open_add(page)
-    expect(page.locator("body")).not_to_contain_text("new song")
+    expect(page.locator("body")).not_to_contain_text("new song", ignore_case=True)
     button(sheet(page), "A song you’ve used From videos you’ve made").click()
     expect(sheet(page)).to_contain_text("0:03 · Before")
 
@@ -1438,7 +1438,7 @@ def test_a_used_song_is_picked_renamed_played_and_deleted(
     expect(sheet(page)).to_contain_text("clicks is in use, 0:03 long")
     expect(sheet(page)).not_to_contain_text("A song you’ve used")
     button(sheet(page), "Close").click()
-    expect(page.locator("body")).to_contain_text("new song")
+    expect(page.locator("body")).to_contain_text("new song", ignore_case=True)
 
     visit(page, address, "style")
     page.get_by_text("Songs you’ve used").click()
@@ -1458,7 +1458,7 @@ def test_a_used_song_is_picked_renamed_played_and_deleted(
     button(sheet(page), "Delete").click()
     button(sheet(page), "Delete").click()
     expect(sheet(page)).to_be_hidden()
-    expect(page.locator("#message")).to_contain_text("“Road trip” is deleted.")
+    expect(page.locator("#used-deleted")).to_have_text("“Road trip” is deleted.")
     expect(page.locator("#style")).to_contain_text("once a draft uses it")
 
 
@@ -1470,9 +1470,22 @@ def test_a_used_song_deleted_while_it_is_offered_is_dropped(
     used_id = save_a_used_song(open_folder(tmp_path / "Before"))
     open_folder(trip.root)
     visit(page, address, "scenes")
+    page.route("**/api/songs/used", lambda route: route.abort())
     open_add(page)
-    button(sheet(page), "A song you’ve used From videos you’ve made").click()
+    retry = button(
+        sheet(page), "A song you’ve used They couldn’t be loaded. Press to try again."
+    )
+    expect(retry).to_be_visible()
+    page.unroute("**/api/songs/used")
+    retry.click()
+    offered = button(sheet(page), "A song you’ve used From videos you’ve made")
+    expect(offered).to_be_focused()
+    expect(page.locator("#message")).to_be_empty()
+    offered.click()
     expect(button(sheet(page), "Play clicks")).to_be_focused()
+    button(sheet(page), "Play clicks").click()
+    button(sheet(page), "Pause clicks").click()
+    expect(button(sheet(page), "Play clicks")).to_be_visible()
     used_songs.remove_used(used_id)
 
     button(sheet(page), "Use this: clicks").click()
