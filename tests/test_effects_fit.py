@@ -23,6 +23,7 @@ from pocketmagpie.chat import KIT
 from pocketmagpie.cli import app
 from pocketmagpie.motion import STEP_SECONDS, MotionStep
 from pocketmagpie.scan import library, scan
+from pocketmagpie.sound import kit, make, recordings
 from pocketmagpie.state import open_folder
 from pocketmagpie.taste import add_taste
 
@@ -100,6 +101,23 @@ def dislike(name):
 
 def test_every_recipe_has_an_entry_and_no_entry_is_without_a_recipe():
     assert set(effects_fit.index()) == set(effect_recipes.recipes())
+
+
+def test_every_sound_of_an_entry_is_one_that_there_is_and_says_why():
+    known = (
+        set(make.KINDS)
+        | {sound.identifier for sound in kit.index().sounds}
+        | {each.identifier for each in recordings.RECORDINGS}
+    )
+    paired = {
+        name: entry.sounds
+        for name, entry in effects_fit.index().items()
+        if entry.sounds
+    }
+    assert paired
+    for name, pairs in paired.items():
+        assert set(pairs) <= known, name
+        assert all(1 <= len(why.split()) <= 18 for why in pairs.values()), name
 
 
 def test_every_word_for_how_an_effect_moves_covers_several_effects():
@@ -250,6 +268,7 @@ def test_a_row_says_its_type_and_the_parts_of_a_combination(planned, index):
     assert "form" not in found["transitions"][0]
     assert found["effects"][0]["form"] == "stacked"
     assert found["effects"][0]["parts"] == ["Whip"]
+    assert "sounds" not in found["effects"][0]
     assert "transition" not in found["effects"][0]
     [listed] = pmag("effects-menu")["effects"]
     assert (listed["form"], listed["parts"]) == ("stacked", ["Whip"])
@@ -264,6 +283,7 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
             "needs": [{"next": {"water": ["calm", "wild"]}}],
             "asks": {"shot": {"light": ["sun"]}},
             "has": ["words"],
+            "sounds": {"tick": "A drop lands: a dry tick"},
         }
     )
     found = fit(join("2.68", {"light": "sun"}, {"water": "wild"}, ["words"]))
@@ -277,6 +297,7 @@ def test_a_row_says_what_the_effect_is_why_it_fits_and_where_to_read_more(
             "suits": ["anything"],
             "recipe": effect_recipes.recipe_row("Raindrops", "")["recipe"],
             "also_at": [],
+            "sounds": {"tick": "A drop lands: a dry tick"},
         }
     ]
     assert found["effects"] == []
@@ -690,10 +711,16 @@ def test_moments_without_any_effect_are_named(planned, index):
 
 
 def test_without_json_the_rows_are_printed(planned, index):
-    index(Raindrops={"needs": [{"shot": {"water": ["calm"]}}]})
+    index(
+        Raindrops={
+            "needs": [{"shot": {"water": ["calm"]}}],
+            "sounds": {"tick": "A drop lands: a dry tick"},
+        }
+    )
     given = json.dumps([moment("1", water="calm"), moment("2")])
     result = CliRunner().invoke(app, ["effects-fit", "--moments", given])
     assert "1: Raindrops: About Raindrops [shot: water calm]" in result.stdout
+    assert "    sound tick: A drop lands: a dry tick" in result.stdout
     assert "No effect for: 2" in result.stdout
 
 
