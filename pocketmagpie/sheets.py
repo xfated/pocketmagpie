@@ -1644,16 +1644,17 @@ class DrawnSheet(NamedTuple):
 
 def _strip_if_readable(
     folder: Folder, file: File, times: list[Seconds], box: tuple[int, int]
-) -> list[Picture] | None:
+) -> list[Picture] | ToolError:
     try:
         return _strip(folder, file, times, box)
-    except ToolError:
-        return None
+    except ToolError as error:
+        return error
 
 
 def strip_sheets(folder: Folder, layout: list[StripSheet]) -> list[DrawnSheet]:
     files = {file.clip: file for file in clips(folder)}
     drawn: list[DrawnSheet] = []
+    failed: list[ToolError] = []
     for sheet in layout:
         with ThreadPoolExecutor() as threads:
             drawing = [
@@ -1668,11 +1669,12 @@ def strip_sheets(folder: Folder, layout: list[StripSheet]) -> list[DrawnSheet]:
                 for strip in sheet.strips
             ]
             pictures = [each.result() for each in drawing]
-        readable = [
-            (strip, stills)
-            for strip, stills in zip(sheet.strips, pictures, strict=True)
-            if stills
-        ]
+        readable = []
+        for strip, stills in zip(sheet.strips, pictures, strict=True):
+            if isinstance(stills, ToolError):
+                failed.append(stills)
+            else:
+                readable.append((strip, stills))
         if not readable:
             continue
         cells = [
@@ -1686,6 +1688,8 @@ def strip_sheets(folder: Folder, layout: list[StripSheet]) -> list[DrawnSheet]:
         name = f"all-clips-{len(drawn) + 1}.jpg"
         shown = [strip.clip for strip, _ in readable]
         drawn.append(DrawnSheet(write_sheet(folder, name, picture), shown))
+    if failed and not drawn:
+        raise failed[0]
     return drawn
 
 

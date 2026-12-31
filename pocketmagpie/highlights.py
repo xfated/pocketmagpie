@@ -1,3 +1,4 @@
+from functools import partial
 from operator import not_
 from textwrap import shorten
 from typing import NamedTuple
@@ -5,6 +6,7 @@ from typing import NamedTuple
 from pydantic import Field
 
 from pocketmagpie.analyse import (
+    CLIPS_READ_AT_ONCE,
     RoughStretch,
     analysed,
     load_scores_of_each_second,
@@ -43,6 +45,7 @@ from pocketmagpie.state import (
     Word,
     folder_settings,
 )
+from pocketmagpie.tools import ToolError, run_at_once, stream_values
 from pocketmagpie.watch import ClipNotes, saved_parts
 
 FOR_THE_TOOLS_NOT_THE_STORY = {
@@ -171,7 +174,7 @@ class Highlights(State):
     unreadable: list[str] = Field(
         [],
         description="Clips that nobody can see yet, because their small copy is missing "
-        "or can't be opened. Not a judgement of them.",
+        "or, among the small stills, can't be opened. Not a judgement of them.",
     )
     sheets: list[str] = Field(
         [],
@@ -190,6 +193,18 @@ def _chosen_clips(folder: Folder, names: list[str]) -> list[File]:
         for file in kept_clips(folder)
         if file.video and not rows[file.id].nothing_left
     ]
+
+
+def _as_long_as_its_small_copy(folder: Folder, file: File) -> File:
+    assert file.video
+    if file.kind == "photo":
+        return file
+    try:
+        [held] = map(float, stream_values(proxy_path(folder, file), "duration"))
+    except ToolError:
+        return file
+    video = file.video.model_copy(update={"duration": min(file.video.duration, held)})
+    return file.model_copy(update={"video": video})
 
 
 def _still_count(length: Seconds, gap: Seconds, fewest: int, most: int) -> int:
@@ -472,6 +487,13 @@ def highlights(folder: Folder, names: list[str]) -> Highlights:
             for file in readable
         )
         if tokens > settings.picture_tokens:
+            readable = run_at_once(
+                [
+                    partial(_as_long_as_its_small_copy, folder, each)
+                    for each in readable
+                ],
+                CLIPS_READ_AT_ONCE,
+            )
             layout = _short_layout(readable, known, settings)
     drawn = strip_sheets(folder, layout)
     sheet_of = {

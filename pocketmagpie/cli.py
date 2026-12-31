@@ -9459,8 +9459,8 @@ def highlights_(
     as many as you like. The other `highlights.*` in pmag set-folder say how many stills.
     After `pmag analyse`, `rough` names up to three dark, blurred or shaky stretches of a
     clip: the pictures say whether they add something or are mistakes. `unreadable`
-    names clips that can't be seen, because their small copy is missing or can't be
-    opened.
+    names clips that can't be seen, because their small copy is missing or, among the
+    small stills, can't be opened.
     """
     found = gather_highlights(announced_folder(), clips or [])
     if as_json:

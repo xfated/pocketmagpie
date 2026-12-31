@@ -34,7 +34,7 @@ from pocketmagpie.state import (
     HighlightsSettings,
     UserError,
 )
-from pocketmagpie.tools import ToolError
+from pocketmagpie.tools import ToolError, stream_values
 
 
 def notes(words):
@@ -148,6 +148,8 @@ def test_a_still_that_fails_fails_the_sheet(folder, monkeypatch):
 
     monkeypatch.setattr(sheets, "run_tool", fail)
     assert "ffmpeg broke" in fails("frames", "c001")
+    in_short_only()
+    assert "ffmpeg broke" in fails("highlights")
     assert not list((folder.state / "cache/sheets").glob("*.jpg"))
 
 
@@ -371,6 +373,34 @@ def test_a_smaller_budget_gives_fewer_stills_and_never_drops_a_clip(
     assert highlights._known(folder, [video]).best_shot == {video.id: middle}
 
 
+def test_the_small_stills_of_a_cut_off_clip_end_where_it_does(folder, monkeypatch):
+    whole = folder.root.parent / "whole.mp4"
+    clip = folder.root / "z.mp4"
+    source = ("-f", "lavfi", "-i", "testsrc=s=192x108:r=30:d=12", "-pix_fmt", "yuv420p")
+    ffmpeg(*source, "-movflags", "+faststart", whole)
+    clip.write_bytes(whole.read_bytes()[: whole.stat().st_size // 3])
+    scan(folder)
+    make_proxies(folder)
+    cut_off = next(each for each in library(folder).files if each.path == "z.mp4")
+    assert cut_off.video and cut_off.video.duration == pytest.approx(12, abs=0.1)
+    held = float(stream_values(proxy_path(folder, cut_off), "duration")[0])
+    assert held < 8
+    in_short_only()
+    captions = captions_of_each_sheet(monkeypatch)
+
+    found = pmag("highlights")
+
+    [row] = [row for row in found["in_short"] if row["clip"] == cut_off.clip]
+    assert row["seconds"] == round(held, 2)
+    seconds = [
+        float(caption.split()[1].removesuffix("s"))
+        for sheet in captions
+        for caption in sheet
+        if caption.startswith(f"{cut_off.clip} ")
+    ]
+    assert seconds and max(seconds) < held
+
+
 def test_the_small_stills_spread_over_the_clip_and_take_in_what_matters(folder):
     [file, *_] = library(folder).files
     assert file.video
@@ -491,6 +521,7 @@ def test_a_clips_stills_stay_on_one_sheet_of_its_shape(folder):
     ]
     panorama = sheets._small_box([10.0], 400)
     assert panorama == (sheets.SHEET_PIXELS - sheets.GAP_PIXELS, 400)
+    assert sheets._small_box([10.0, 1.5, 1.5], 400) == (600, 400)
 
 
 def test_each_small_still_shows_its_own_clip_at_the_second_above_it(
@@ -770,20 +801,24 @@ def test_looking_at_the_highlights_checks_no_moment(folder):
 
 
 def test_a_clip_that_cannot_be_drawn_is_named_and_hides_no_other(folder):
-    add_clips(folder, thin="4x4000")
-    proxy_path(folder, library(folder).files[0]).unlink()
-    gone = library(folder).files[0].clip
+    add_clips(folder, t="4x4000", u="108x192", v="108x192")
+    files = {file.clip: file for file in library(folder).files}
+    missing, damaged, thin, whole, also_damaged = sorted(files)
+    proxy_path(folder, files[missing]).unlink()
     found = pmag("highlights")
-    assert found["unreadable"] == [gone]
-    assert gone not in {each["clip"] for each in found["clips"]}
-    damaged = library(folder).files[1]
-    proxy_path(folder, damaged).write_bytes(b"damaged")
+    assert found["unreadable"] == [missing]
+    assert missing not in {each["clip"] for each in found["clips"]}
+    for clip_name in (damaged, also_damaged):
+        proxy_path(folder, files[clip_name]).write_bytes(b"damaged")
     in_short_only()
     found = pmag("highlights")
-    assert found["unreadable"] == [gone, damaged.clip]
-    [thin] = [each.clip for each in library(folder).files if "thin" in each.path]
-    assert [each["clip"] for each in found["in_short"]] == [thin]
-    assert "pmag proxies" in fails("highlights", gone)
+    assert found["unreadable"] == [missing, damaged, also_damaged]
+    assert [(each["clip"], each["sheet"]) for each in found["in_short"]] == [
+        (thin, 1),
+        (whole, 1),
+    ]
+    assert len(found["sheets"]) == 1
+    assert "pmag proxies" in fails("highlights", missing)
 
 
 def test_a_song_that_starts_after_its_end_has_no_beats(folder, monkeypatch):
