@@ -625,6 +625,8 @@ Leave a comment at a moment, or on a part, of a draft. With --x and --y it is ab
 - `--y` (float): And parts of its height from the top.
 - `--format` (str): The format of the draft the spot is on.
 - `--like` (bool): Something they like, to keep as it is.
+- `--part` (str): What it is about: a part of pmag layers, look or whole_video.
+- `--love` (bool): They want more of it in future videos too.
 - `--json` (bool): Print a short JSON result.
 
 ### pmag comments

@@ -43,7 +43,7 @@ an ask typed in this chat. Its `workflow` is the one it is about (see **Workflow
 that you already have it: do nothing. For "Make the
 next draft.", follow `pmag picks list` and the open comments, render a draft, and say in one or
 two sentences what changed. A message is never the yes to a request that waits for approval: the
-user gives that with the page's own Yes button.
+user gives that with the page's own Yes button. Learn from `to_learn` comments (fix-comments).
 
 When the first ask is only to grade photos or videos, use color-grader, with its
 `folder.md`: it needs no brief, song,
@@ -102,12 +102,11 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   For every clip, follow study-clips step 2.
 - A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.
 - `pmag layers --json` lists what a draft holds, in plain words.
-- An error ends with `Fix: ...`. Run the fix if it is a `pmag` command inside the ask.
-  Otherwise tell the user.
+- An error ends with `Fix: ...`: run it if it is a `pmag` command inside the ask, else tell the user.
 
 ## Ticks
 
-The page shows each scene of a clip, ticked when it goes in the video.
+The page ticks each scene that goes in the video.
 `pmag picks list --json` gives each clip's `ticked`, `good`, `parts`, `why`, `by` and `in_cut`.
 Use every part in `parts`; in a used clip, one over several scenes may go unused.
 
@@ -144,7 +143,7 @@ Use every part in `parts`; in a used clip, one over several scenes may go unused
   `pmag reference`. You can make a picture from a clip of the open folder yourself:
   `pmag pictures from-clip` (effects, "Sticker or photo card").
 - Only the user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
-  Removing a kept song is the user's to do, with `/songs remove <name>`. Say whether a song is
+  Only the user removes a kept song: `/songs remove <name>`. Say whether a song is
   cleared only when the owner asks. Never remind them to clear it, or to tag it when posting.
 - When the owner asks to save or move everything, run `pmag export`. Importing is theirs: they
   run `pmag import <zip>`.
