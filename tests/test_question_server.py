@@ -162,9 +162,9 @@ def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder,
     set_brief(folder, {"director": Director.movie})
     add_question_of(folder, {"story": True, "options": [ROAD, SEA]})
 
-    def say(*picked, words=None):
-        key = questions.question(folder, 1).media.folder
-        named = {"folder": str(folder.root), "id": 1, "key": key}
+    def say(*picked, words=None, id_=1):
+        key = questions.question(folder, id_).media.folder
+        named = {"folder": str(folder.root), "id": id_, "key": key}
         answered = post(
             address, "question/answer", **named, picked=list(picked), words=words
         )
@@ -178,6 +178,8 @@ def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder,
     assert say(1) == ("saved", 2)
     assert say(words="about the sea") == ("told", 3)
     assert say(words="about the sea") == ("saved", 3)
+    add_question_of(folder, {"story": True, "options": [ROAD, SEA]})
+    assert say(1, id_=2) == ("told", 4)
 
 
 def test_another_story_is_asked_for_and_the_old_one_kept_until_claude_has_it(
@@ -200,6 +202,7 @@ def test_another_story_is_asked_for_and_the_old_one_kept_until_claude_has_it(
     assert brief(folder).story == "Road. They lose it."
     assert change() == (200, {})
     assert heard == [server.ANOTHER_STORY_MESSAGE.format("more food")]
+    assert "food" not in (folder.state / "activity.jsonl").read_text()
     assert brief(folder).story == ""
     assert "changed meanwhile" in change()[1]["error"]
 

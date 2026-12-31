@@ -2831,7 +2831,16 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     page, address, trip, monkeypatch
 ):
     heard = []
-    monkeypatch.setattr(server._talk, "send", lambda folder, text: heard.append(text))
+
+    def refuse(folder, text):
+        raise UserError("Claude is busy.")
+
+    def hear():
+        monkeypatch.setattr(
+            server._talk, "send", lambda folder, text: heard.append(text)
+        )
+
+    hear()
     shutil.rmtree(trip.output)
     shutil.rmtree(trip.artifacts / "edits")
     set_brief(trip, {"director": Director.movie})
@@ -2839,8 +2848,11 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     sea = {"label": "Sea", "detail": "They find it."}
 
     def offer(*options):
-        add_question_of(trip, {"story": True, "options": list(options)})
+        why = "I would make the first."
+        add_question_of(trip, {"story": True, "detail": why, "options": list(options)})
 
+    talk_state = {"working": False}
+    answer_with(page, "**/api/talk", lambda found: found | talk_state)
     visit(page, address, "wishes")
     story = page.locator("#wishes .story")
     title = story.get_by_role("heading")
@@ -2851,6 +2863,7 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
 
     offer(road, sea)
     expect(title).to_have_text("Pick your story")
+    expect(story.get_by_text("I would make the first.")).to_be_visible()
     expect(story).to_contain_text("Your video is only made once you agree.")
     expect(send).to_be_disabled()
     expect(send).to_have_accessible_description(
@@ -2866,24 +2879,29 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     expect(title).to_have_text("Is this your story?")
     expect(story).to_contain_text("Claude has new stories.")
     expect(box).to_have_value("about the food")
-    button(page, "Send to Claude").click()
-
-    expect(title).to_have_text("Claude writes your version")
-    expect(story).to_contain_text("You wrote")
-    expect(story).to_contain_text("about the food")
+    with monkeypatch.context() as patched:
+        patched.setattr(server, "_is_telling", lambda folder: True)
+        button(page, "Send to Claude").click()
+        expect(title).to_have_text("Claude writes your version")
+        expect(story.get_by_role("figure")).to_contain_text("about the food")
     expect(page.locator("#wishes .make")).to_contain_text("Claude writes your story")
     expect(story).to_contain_text(server.NOT_READ)
     expect(box).to_have_value("about the food")
     button(page, "Tell Claude again").click()
     wait_for_in(page, lambda: heard == [server.ANSWERED_MESSAGE.format(2)] * 2)
+    expect(box).to_have_value("")
     button(page, "Pick one of the stories instead").click()
     expect(page.get_by_role("radio", name="Road")).to_be_checked()
     expect(box).to_have_value("")
     page.reload()
     expect(box).to_have_value("about the food")
+    talk_state["working"] = True
     with changed_questions(trip) as kept:
         kept[-1].read = True
-    expect(story).to_contain_text("Claude answered in the chat.")
+    expect(story.get_by_role("figure")).to_contain_text("about the food")
+    expect(story.get_by_text("Claude answered in the chat.")).to_be_hidden()
+    talk_state["working"] = False
+    expect(story.get_by_text("Claude answered in the chat.")).to_be_visible()
     button(page, "Open the chat").click()
     expect(panel(page)).to_be_visible()
     button(page, "Close").click()
@@ -2891,13 +2909,18 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     offer(road, sea)
     expect(story).to_contain_text("Claude wrote these for your clips.")
     page.get_by_role("radio", name="Sea").check()
+    offer(sea, road)
+    expect(story.get_by_role("radio", checked=True)).to_have_count(0)
+    page.get_by_role("radio", name="Sea").check()
+    monkeypatch.setattr(server._talk, "send", refuse)
     button(page, "Use this story").click()
     expect(title).to_have_text("Your story")
-    expect(story).to_contain_text("They find it.")
-    expect(story).to_contain_text("Claude has your story and carries on.")
+    expect(story.locator(".story-agreed")).to_have_text("SeaThey find it.")
+    expect(story).to_contain_text("Your answer is saved. Claude is busy.")
     expect(make).to_be_enabled()
     assert brief(trip).story == "Sea. They find it."
 
+    hear()
     save_cut(trip, 1)
     button(page, "Change it").click()
     button(page, "Keep this story").click()
@@ -2906,17 +2929,24 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     page.get_by_role("radio", name="Road").check()
     button(page, "Use this story").click()
     expect(story).to_contain_text("Not in your draft yet.")
-    assert len(heard) == 3
+    expect(button(page, "Keep this story")).to_be_hidden()
+    expect(story.locator(".story-told")).to_be_hidden()
+    assert len(heard) == 2
 
     set_brief(trip, {"director": Director.ad})
     expect(story).to_be_hidden()
     set_brief(trip, {"director": Director.movie})
     pmag("brief", "set", "--story", "From the chat. All of it.", "--asked")
     expect(story).to_contain_text("From the chat. All of it.")
+    expect(story.locator("input[type=radio]")).to_have_count(0)
     button(page, "Change it").click()
-    expect(page.get_by_role("radio", name="Road")).to_have_count(0)
     box.fill("the sea")
+    monkeypatch.setattr(server._talk, "send", refuse)
     button(page, "Send to Claude").click()
+    expect(story.get_by_role("alert")).to_have_text("Claude is busy.")
+    expect(box).to_have_value("the sea")
+    hear()
+    box.press("Control+Enter")
     expect(title).not_to_have_text("Pick your story")
     wait_for_in(page, lambda: brief(trip).story == "")
     assert heard[-1] == server.ANOTHER_STORY_MESSAGE.format("the sea")

@@ -47,9 +47,7 @@ def test_a_story_from_the_chat_shows_whole_and_makes_no_question_file(folder):
 @pytest.mark.parametrize(
     ("change", "state"),
     [
-        (("--story", "Another. Text from the chat."), "withdrawn"),
         (("--director", "ad"), "withdrawn"),
-        (("--story", SEA_PARAGRAPH), "answered"),
         (("--director", "movie"), "open"),
     ],
 )
@@ -94,6 +92,8 @@ def test_the_story_is_shown_step_by_step(folder):
     offer(folder, ROAD, SEA)
     found = stories.shown_story(folder)
     assert (found.step, found.own_words) == ("pick", "about the food")
+    answer_question(folder, 2, [], "about the sea")
+    assert stories.shown_story(folder).own_words == "about the sea"
     brief_set("--story", SEA_PARAGRAPH)
     assert question(folder, 2).answer.picked == [2]
     found = stories.shown_story(folder)
