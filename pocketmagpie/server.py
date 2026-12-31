@@ -169,7 +169,7 @@ from pocketmagpie.state import (
     storage,
     strictly,
 )
-from pocketmagpie.stories import save_brief, shown_story
+from pocketmagpie.stories import ShownStory, save_brief, shown_story
 from pocketmagpie.taste import (
     about_style,
     add_taste,
@@ -939,12 +939,10 @@ def _answered_cards(
 
 
 def _telling_problem(said: list[talk.Line], found: Question) -> str:
-    assert found.answer
-    message = ANSWERED_MESSAGE.format(found.id)
     telling = False
     for line in said:
         if line.from_ == "you":
-            telling = line.text == message and line.at >= found.answer.at
+            telling = _tells_of(line, found)
         elif telling and line.from_ == "pmag":
             return line.text
     return NOT_READ
@@ -1024,8 +1022,7 @@ def _answer_question(asked: AnswerQuestion) -> dict[str, Any]:
     was_waiting = _claude_waits(folder, asked.id)
     with recorded(logged(words)):
         before = question(folder, asked.id)
-        answer_question(folder, asked.id, asked.picked, asked.words, asked.key)
-    after = question(folder, asked.id)
+        after = answer_question(folder, asked.id, asked.picked, asked.words, asked.key)
     if not _is_news_for_claude(folder, before, after, asked.again):
         return {"claude": "saved"}
     return _tell_claude(folder, asked.id, was_waiting)
@@ -1816,15 +1813,28 @@ def _story_card(folder: Folder) -> dict[str, Any] | None:
     found = shown_story(folder)
     if found is None:
         return None
-    untold = found.step == "sent" and not found.read and not _is_telling(folder)
-    problem = (
-        _telling_problem(
-            talk.conversation(folder).lines, question(folder, found.id or 0)
-        )
-        if untold
-        else None
+    return found.model_dump(mode="json") | {"problem": _story_problem(folder, found)}
+
+
+def _story_problem(folder: Folder, found: ShownStory) -> str | None:
+    if found.id is None or found.step not in ("sent", "agreed"):
+        return None
+    asked = question(folder, found.id)
+    if not asked.unread or _is_telling(folder):
+        return None
+    said = talk.conversation(folder).lines
+    saved_for_next_draft = (
+        found.step == "agreed"
+        and has_a_cut(folder)
+        and not any(_tells_of(line, asked) for line in said)
     )
-    return found.model_dump(mode="json") | {"problem": problem}
+    return None if saved_for_next_draft else _telling_problem(said, asked)
+
+
+def _tells_of(line: talk.Line, found: Question) -> bool:
+    assert found.answer
+    message = ANSWERED_MESSAGE.format(found.id)
+    return line.from_ == "you" and line.text == message and line.at >= found.answer.at
 
 
 class ChangedWishes(InFolder):

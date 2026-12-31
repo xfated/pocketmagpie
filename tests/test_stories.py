@@ -65,6 +65,8 @@ def test_stories_of_an_earlier_video_never_come_back(folder):
     brief_set("--story", "")
     assert stories.shown_story(folder).step == "none"
     assert [each.state for each in questions(folder)] == ["answered", "withdrawn"]
+    offer(folder, ROAD)
+    assert stories.shown_story(folder).own_words is None
 
 
 def test_the_story_is_shown_step_by_step(folder):
@@ -79,8 +81,9 @@ def test_the_story_is_shown_step_by_step(folder):
         {"number": 1, "title": ROAD["label"], "text": ROAD["detail"]},
         {"number": 2, "title": SEA["label"], "text": SEA["detail"]},
     ]
-    answer_question(folder, 1, [], "about the food")
+    answer_question(folder, 1, [2], "about the food")
     found = stories.shown_story(folder)
+    assert found.picked == 2
     assert (found.step, found.own_words, found.read) == (
         "sent",
         "about the food",

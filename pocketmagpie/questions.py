@@ -216,6 +216,10 @@ class Question(QuestionDraft):
     read: bool = False
     media: QuestionMedia
 
+    def already_says(self, picked: list[int], words: str | None) -> bool:
+        said = self.answer
+        return said is not None and (said.picked, said.words) == (picked, words)
+
     @property
     def unread(self) -> bool:
         return self.state == "answered" and not self.read
@@ -359,22 +363,19 @@ def _record_answer(found: Question, picked: list[int], words: str | None) -> Non
 
 
 def count_as_picked(offer: Question, number: int) -> None:
-    said = offer.answer
-    if not said or (said.picked, said.words) != ([number], None):
+    if not offer.already_says([number], None):
         _record_answer(offer, [number], None)
 
 
-def _saves_what_the_answer_agrees_on(
+def _write_story_the_answer_agrees_on(
     folder: Folder, found: Question, chosen: list[int], words: str | None
 ) -> bool:
     story = (
         story_paragraph(found.options[chosen[0] - 1]) if chosen and not words else ""
     )
-    before = brief(folder).story
-    said = found.answer
-    if said and (said.picked, said.words) == (chosen, words) and before == story:
+    if found.already_says(chosen, words):
         return False
-    if story or before:
+    if story or brief(folder).story:
         set_brief(folder, {"story": story}, by_story_question=True)
     return True
 
@@ -410,7 +411,7 @@ def answer_question(
             )
         if len(chosen) > 1 and not found.several:
             raise UserError(f"Question {id_} takes one pick. Fix: pick one")
-        if found.story and not _saves_what_the_answer_agrees_on(
+        if found.story and not _write_story_the_answer_agrees_on(
             folder, found, chosen, checked
         ):
             return found

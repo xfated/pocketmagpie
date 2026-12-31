@@ -33,6 +33,7 @@ class ShownStory(State):
     proposals: list[Proposal] = Field(default=[])
     detail: str | None = None
     own_words: str | None = None
+    picked: int | None = None
     read: bool = False
     agreed: AgreedStory | None = None
 
@@ -57,14 +58,14 @@ def save_brief(
         newest = newest_stories(kept)
         director = brief(folder).director
         another_director = changes.get("director", director) != director
-        if newest and ("story" in changes or another_director):
-            refuse_while_unread(newest)
+        if not newest or not ("story" in changes or another_director):
+            return set_brief(folder, changes, asked)
+        refuse_while_unread(newest)
         made = set_brief(folder, changes, asked)
-        if newest and ("story" in changes or another_director):
-            if number := _option_of(newest, made.story):
-                count_as_picked(newest, number)
-            else:
-                newest.state = "withdrawn"
+        if number := _option_of(newest, made.story):
+            count_as_picked(newest, number)
+        else:
+            newest.state = "withdrawn"
     return made
 
 
@@ -75,9 +76,13 @@ def _agreed(offer: Question | None, story: str) -> AgreedStory:
     return AgreedStory(title=None, text=story)
 
 
-def _newest_words(kept: list[Question]) -> str | None:
-    answers = [each.answer for each in kept if each.story and each.answer]
-    return answers[-1].words if answers else None
+def _words_behind(kept: list[Question]) -> str | None:
+    last_two = [each for each in kept if each.story][-2:]
+    newest = last_two[-1]
+    if newest.answer:
+        return newest.answer.words
+    before = last_two[0]
+    return before.answer.words if before.answer else None
 
 
 def shown_story(folder: Folder) -> ShownStory | None:
@@ -99,7 +104,8 @@ def shown_story(folder: Folder) -> ShownStory | None:
             for number, option in enumerate(offer.options, 1)
         ],
         detail=offer.detail,
-        own_words=_newest_words(kept),
+        own_words=_words_behind(kept),
+        picked=next(iter(offer.answer.picked), None) if offer.answer else None,
         read=offer.read,
         agreed=agreed,
     )

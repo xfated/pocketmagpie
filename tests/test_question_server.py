@@ -4,6 +4,7 @@ import threading
 
 import pytest
 from helpers import add_question_of
+from test_page_server import got
 from test_server import address, ask, post
 from test_talk import claude
 
@@ -135,9 +136,10 @@ def test_a_waiter_that_just_left_is_not_told_twice(
             kept[0].read = True
 
     def seen_by_the_waiter(*args):
-        save(*args)
+        answered = save(*args)
         waiter.__exit__(None, None, None)
         threading.Timer(0.2, mark_read_once_printed).start()
+        return answered
 
     monkeypatch.setattr(server, "answer_question", seen_by_the_waiter)
     assert answer(address, folder) == {"claude": "waiting"}
@@ -170,12 +172,19 @@ def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder,
         )
         return answered[1]["claude"], len(heard)
 
+    def not_got():
+        return got(address, "/api/wishes")["story"]["problem"]
+
     assert say(1) == ("told", 1)
+    assert not_got() == server.NOT_READ
     assert say(1) == ("saved", 1)
     assert say(2) == ("told", 2)
     (folder.artifacts / "edits").mkdir(parents=True)
     (folder.artifacts / "edits/head.json").write_text("{}")
     assert say(1) == ("saved", 2)
+    assert not_got() is None
+    talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(1)))
+    assert not_got() == server.NOT_READ
     assert say(words="about the sea") == ("told", 3)
     assert say(words="about the sea") == ("saved", 3)
     add_question_of(folder, {"story": True, "options": [ROAD, SEA]})
