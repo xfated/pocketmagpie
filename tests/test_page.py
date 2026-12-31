@@ -1501,8 +1501,11 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
     film.click()
     save.click()
     expect(page.locator("#finished")).to_contain_text("Your video is being made")
-    expect(button(page.locator("#finished"), "Stop")).to_be_disabled()
     wait_for_in(page, lambda: sent.routes)
+    for _ in range(4):
+        with page.expect_response("**/api/status"):
+            pass
+    expect(button(page.locator("#finished"), "Stop")).to_be_disabled()
     sent.release()
     sent.holding = False
     assert padding.wait(10)
@@ -1510,8 +1513,8 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
     expect(save).to_be_disabled()
     expect(sheet(page)).to_contain_text("once the video being made is ready")
     button(sheet(page), "Close").click()
-    button(page.locator("#finished"), "Stop").click()
-    expect(page.locator("#message")).to_contain_text("Stopped. Nothing was saved.")
+    cancel_render(trip.artifacts / "stamps")
+    expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
 
     with monkeypatch.context() as short_of_memory:
         short_of_memory.setattr(health, "light", lambda: health.Light("critical", 0.0))

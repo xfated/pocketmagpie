@@ -13,7 +13,7 @@ let finalUnderWay = false;
 let renderUnderWay = false;
 let saving = false;
 let saveTaken = false;
-let stopAsked = false;
+let stopAsked = null;
 
 export async function refresh() {
   const mine = ++latest;
@@ -203,14 +203,14 @@ async function saveWithBars(name, format) {
   closeSheet();
   say("");
   saving = true;
-  stopAsked = false;
+  stopAsked = null;
   drawShelf();
   const earlier = await lastFinalId();
   const { result, error } = await answerOf("/api/black-bars", inShownPlace({ name, format }));
   saving = saveTaken = finalUnderWay = renderUnderWay = false;
   drawShelf();
   if (result) say(`Saved in ${ratioWords(format)}, with black bars. It’s here with your finished videos.`);
-  else if (stopAsked || (await wasStopped(earlier))) say("Stopped. Nothing was saved.");
+  else if ((await stopAsked) || (await wasStopped(earlier))) say("Stopped. Nothing was saved.");
   else say(error, true);
   refreshNow();
 }
@@ -218,8 +218,8 @@ async function saveWithBars(name, format) {
 function beingMade(canStop) {
   const stop = ({ target }) =>
     whileBusy([target], async () => {
-      stopAsked = true;
-      stopAsked = Boolean(await change("/api/stop"));
+      stopAsked = change("/api/stop");
+      await stopAsked;
     });
   return el(
     "section",
