@@ -4,6 +4,7 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -27,6 +28,7 @@ from pocketmagpie.presets import FORMATS_NEWER_THAN_SAVED_DRAFTS, presets
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.scan import File, Video, library, scan
+from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import (
     Config,
     Folder,
@@ -36,6 +38,7 @@ from pocketmagpie.state import (
     open_folder,
 )
 from pocketmagpie.tools import find_tool, run_tool
+from pocketmagpie.used_songs import save_used_song
 
 CLICKS = Path(__file__).parent / "synthetic/clicks.flac"
 
@@ -371,3 +374,14 @@ def add_question_of(folder, question, pictures=()):
     questions.media_folder(folder).mkdir(parents=True, exist_ok=True)
     draft = questions.QuestionDraft.model_validate(question)
     return questions.add_question(folder, draft, media, made)
+
+
+def save_a_used_song(folder):
+    """Needs find_beats replaced."""
+    pmag("open", folder.root)
+    pmag("song", CLICKS)
+    clip = Clip(slot=1, shot="s1", file="f1", **{"in": 0}, out=3, why="")
+    drawn = SimpleNamespace(clips=[clip], settings=ProjectSettings(), mix=Mix())
+    save_used_song(folder, drawn)
+    [row] = pmag("songs", "used")["songs"]
+    return row["id"]

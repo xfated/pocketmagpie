@@ -8,7 +8,7 @@ from datetime import datetime
 from itertools import pairwise
 
 import pytest
-from helpers import add_question_of, ffmpeg
+from helpers import add_question_of, ffmpeg, save_a_used_song
 from playwright.sync_api import expect, sync_playwright
 from test_page_server import got
 from test_server import (
@@ -1409,6 +1409,50 @@ def test_a_look_is_deleted_only_after_a_question(page, address):
     assert techniques.names() == []
 
 
+def test_a_used_song_is_picked_renamed_played_and_deleted(
+    page, address, trip, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    visit(page, address, "style")
+    page.get_by_text("Songs you’ve used").click()
+    expect(page.locator("#style")).to_contain_text("once a draft uses it")
+    (tmp_path / "Before").mkdir()
+    save_a_used_song(open_folder(tmp_path / "Before"))
+    open_folder(trip.root)
+    page.goto("about:blank")
+    visit(page, address, "scenes")
+    open_add(page)
+    button(sheet(page), "A song you’ve used From your earlier videos").click()
+    expect(sheet(page)).to_contain_text("0:03 · Before")
+
+    button(sheet(page), "Use this").click()
+
+    expect(sheet(page)).to_be_hidden()
+    expect(page.locator("#message")).to_contain_text("“clicks” is in use. It’s 0:03")
+    button(panel(page), "Add a song, a video or more clips").click()
+    expect(sheet(page)).to_contain_text("is in use")
+    expect(sheet(page)).not_to_contain_text("A song you’ve used")
+    button(sheet(page), "Close").click()
+
+    visit(page, address, "style")
+    page.get_by_text("Songs you’ve used").click()
+    row = page.get_by_role("button", name=re.compile("^clicks"))
+    row.click()
+    playing = "() => { const a = document.querySelector('#sheet audio'); return a && a.currentTime > 0 }"
+    page.wait_for_function(playing)
+    sheet(page).get_by_label("Name").fill("Road trip")
+    button(sheet(page), "Save").click()
+    expect(sheet(page)).to_be_hidden()
+    page.get_by_role("button", name=re.compile("^Road trip")).click()
+    button(sheet(page), "Delete this song").click()
+    expect(sheet(page)).to_contain_text("Videos that use it keep it")
+    button(sheet(page), "Keep it").click()
+    button(sheet(page), "Delete this song").click()
+    button(sheet(page), "Delete").click()
+    expect(sheet(page)).to_be_hidden()
+    expect(page.locator("#style")).to_contain_text("once a draft uses it")
+
+
 def test_a_kept_bit_of_this_trip_can_be_let_go(page, address, trip):
     draft = watch(page, address)
     note_box(page).click()
@@ -1470,7 +1514,7 @@ def test_another_trip_opens_from_home(page, address, trip, tmp_path):
     (tmp_path / "Other").mkdir()
     open_folder(tmp_path / "Other")
     open_folder(trip.root)
-    visit(page, address)
+    visit(page, address, "scenes")
     button(page, "Your trips").click()
     sheet(page).get_by_text("Open another trip").click()
     button(sheet(page), "Other").click()

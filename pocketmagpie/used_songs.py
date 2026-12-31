@@ -12,7 +12,13 @@ from pydantic import AwareDatetime, Field
 from pocketmagpie.assemble import Revision
 from pocketmagpie.describe import Described
 from pocketmagpie.keys import Key
-from pocketmagpie.library import Library, name_rule, plain_record, record_file
+from pocketmagpie.library import (
+    Library,
+    name_rule,
+    plain_record,
+    read_once_until_changed,
+    record_file,
+)
 from pocketmagpie.notes import checked_text
 from pocketmagpie.song import load_source, song_path
 from pocketmagpie.song_cuts import Cut
@@ -428,13 +434,16 @@ def take_used(folder: Folder, used_id: str) -> None:
     place_kept(folder, made.path, made.name)
 
 
+_sound_of_the_song = read_once_until_changed(hash_sound)
+
+
 def _song_of_open_project() -> tuple[str | None, list[str] | None]:
     try:
         folder = active_folder()
         if found := placed(folder):
             return found.record.sound_hash, sorted(original_songs(found.record))
         if song_path(folder).is_file():
-            sound = hash_sound(song_path(folder))
+            sound = _sound_of_the_song(song_path(folder))
             return sound, [sound]
     except (UserError, OSError):
         pass

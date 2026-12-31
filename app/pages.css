@@ -13,6 +13,8 @@
 
 #sheet .finished-video, #sheet .example { justify-self: center; max-width: 100%; max-height: 58vh; border-radius: 20px; background: var(--ink); }
 #sheet .example { width: 100%; }
+#sheet audio { width: 100%; }
+#sheet .used { display: grid; gap: 8px; justify-items: start; }
 
 #style .lead { max-width: 36em; margin-top: 8px; font-size: clamp(20px, 2.4vw, 24px); line-height: 1.4; overflow-wrap: anywhere; }
 #style .guesses:empty { display: none; }

@@ -1,13 +1,15 @@
 import { ask, askAndWait, button, el, inShownPlace, named, post, refreshNow, say, shownFolder } from "./common.js";
 import { lookAndSay } from "./notices.js";
 import { openSheet } from "./sheet.js";
+import { listUsed, openPick } from "./used-songs.js";
 
 const CHOOSE = "Choose it in the window on your Mac.";
 const DROPPED = "A dropped file isn’t added. Choose it here.";
 
 export async function openAdd(hint) {
-  const project = await ask("/api/project");
+  const [project, used = []] = await Promise.all([ask("/api/project"), listUsed()]);
   if (!project) return;
+  const others = used.filter((song) => !song.in_project);
   const rows = el("div", { className: "more" });
   const run = async (path, busy, what = {}) => {
     say(busy);
@@ -40,6 +42,7 @@ export async function openAdd(hint) {
         entry("A song", song?.kept ? `${named(song.kept)} is in use` : "Any music file", () =>
           run("/api/song/add", CHOOSE),
         ),
+        ...(others.length ? [entry("A song you’ve used", "From your earlier videos", () => openPick(others))] : []),
         entry("An inspo video", names.length ? `In use: ${names.join(", ")}` : "Claude follows its pace, text and cuts", () =>
           run("/api/inspo/add", CHOOSE),
         ),
