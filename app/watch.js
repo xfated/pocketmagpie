@@ -3,10 +3,11 @@ import { drawChanges, readScenes } from "./changes.js";
 import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
 import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
 import { layersPanel } from "./layers.js";
-import { isWhole, noteBox } from "./notes.js";
+import { noteBox } from "./notes.js";
 import { player } from "./player.js";
 import { openedSheet } from "./sheet.js";
 import { timeline } from "./strip.js";
+import { isSameMoment, isWhole } from "./subject.js";
 import { drawNewer, drawNoDraft, drawTop, drawWarnings, drawWork } from "./watch-head.js";
 
 const SPEEDS = [
@@ -20,7 +21,6 @@ const WIDE_RATIO = 16 / 9;
 const ROOM_FOR_COMMENTS_BESIDE_PIXELS = 1000;
 const ROOM_FOR_COMMENTS_BESIDE_A_WIDE_DRAFT_PIXELS = 1280;
 const BELOW_WHAT_MUST_BE_SEEN_PIXELS = 8;
-const MOVED_SECONDS = 0.01;
 const DRIFT_WHILE_PLAYING = 0.3;
 // pocketmagpie/comments.py rounds a note's start to 3 places. Change both together.
 const HALF_OF_A_NOTES_ROUNDING = 0.0005;
@@ -85,24 +85,21 @@ const frames = el(
 const framesLink = button("link frames-link", "Frame by frame", () => toggleFrames());
 framesLink.append(" ", el("kbd", {}, "F"));
 const layers = layersPanel({
-  now,
+  compared: () => ({ draft: state.shown.name, shot: shotAt(at) + 1, ratio: ratioOf(draftVideo) }),
   sentenceOf: whatTheClipShows,
-  onChange: follow,
-  onPick() {
-    notes.picked();
+  onLoad() {
+    showNotes();
+    follow();
+  },
+  onPick(part) {
+    notes.pick(part);
     follow();
   },
 });
-const notes = noteBox({ layers, now, onStart: halt, onGo: goTo, onReturn: returnTo, onMark: follow });
+const notes = noteBox({ layers, now, onStart: halt, onGo: goTo, onReturn: putVideoAt, onMark: follow });
 const keysLink = button("link keys-link", "Keyboard shortcuts", showKeys);
 keysLink.append(" ", el("kbd", {}, "?"));
-const picture = el(
-  "div",
-  { className: "picture" },
-  watching,
-  el("div", { className: "under-road" }, line, framesLink),
-  frames,
-);
+const picture = el("div", { className: "picture" }, watching, line, framesLink, frames);
 const viewer = el(
   "div",
   { className: "viewer" },
@@ -162,7 +159,6 @@ export async function refresh() {
   const newest = !linkedDraft() && found.newest !== found.shown && found.drafts?.find(({ name }) => name === found.newest);
   drawNewer(newer, newest, openDraft);
   drawNoDraft(empty, found, ideas);
-  if (state && (!data || shown?.name !== state.shown.name)) notes.leaveDraft();
   stage.hidden = !shown;
   viewer.hidden = !data;
   menu = shown ? { found, shown, scenes, ofNewestCut } : null;
@@ -171,7 +167,6 @@ export async function refresh() {
   if (state) {
     showNotes();
     load(shown, data);
-    notes.restore();
   } else {
     leaveLarge();
     unload();
@@ -206,11 +201,11 @@ function load(shown, data) {
   if (loaded === shown.name) return;
   const resume = loaded && draft.playing;
   loaded = shown.name;
-  notes.clear();
   draft.load(madeVideo(shown.name));
   draftVideo.defaultPlaybackRate = draftVideo.playbackRate = SPEEDS[speed][0];
   layers.load(shown.name);
-  seek(Math.min(at, data.length));
+  putVideoAt(Math.min(at, data.length));
+  notes.draftOpened();
   if (resume) toggle();
 }
 
@@ -239,7 +234,7 @@ function layout() {
   const two = inspoShown && framing && beside;
   frames.hidden = !framing;
   framesLink.hidden = framing;
-  page.classList.toggle("comments-beside", !two && hasRoomBeside());
+  page.classList.toggle("comments-beside", hasRoomBeside(two));
   besideButton.hidden = !inspoShown;
   besideButton.ariaPressed = String(beside);
   duo.classList.toggle("two", two);
@@ -267,15 +262,15 @@ function layout() {
   follow();
 }
 
-function hasRoomBeside() {
-  const isWide = ratioOf(draftVideo) > 1;
+function hasRoomBeside(withInspo) {
+  const isWide = ratioOf(draftVideo) > 1 || (withInspo && ratioOf(inspoVideo) > 1);
   const besideClaudesPanel = innerWidth - parseFloat(getComputedStyle(document.body).paddingRight);
   return besideClaudesPanel >= (isWide ? ROOM_FOR_COMMENTS_BESIDE_A_WIDE_DRAFT_PIXELS : ROOM_FOR_COMMENTS_BESIDE_PIXELS);
 }
 
 function fitPicture() {
   if (isLarge() || page.hidden || stage.hidden || notes.typing || peeking) return;
-  const lowest = page.classList.contains("comments-beside") ? picture : notes.box;
+  const lowest = page.classList.contains("comments-beside") ? picture : notes.form;
   const lowestEnd = lowest.getBoundingClientRect().bottom + scrollY;
   const framePadding = draftScreen.offsetHeight - draftVideo.offsetHeight;
   const everythingElse = lowestEnd - duo.offsetHeight + framePadding;
@@ -301,20 +296,26 @@ function clamped(time) {
   return middleOfFrame(Math.max(0, Math.min(frameAt(time, fps), total - 1)), fps);
 }
 
+function putVideoAt(time, from) {
+  at = clamped(time);
+  if (from !== film) film.release();
+  for (const each of both) each.seek(at);
+}
+
 function seek(time, from) {
   if (!state) return;
   const left = at;
-  at = clamped(time);
-  if (from !== film) film.release();
-  if (Math.abs(left - at) > MOVED_SECONDS) notes.moved();
-  for (const each of both) each.seek(at);
+  putVideoAt(time, from);
+  if (!isSameMoment(left, at)) notes.moved();
   follow();
 }
 
 function halt() {
   if (!draft.playing) return;
   draftVideo.pause();
-  seek(draftVideo.currentTime);
+  putVideoAt(draftVideo.currentTime);
+  notes.moved();
+  follow();
 }
 
 function toggle() {
@@ -342,14 +343,12 @@ function shotAt(time) {
 }
 
 function now() {
-  const shot = shotAt(at);
   return {
     at,
     draft: state.shown,
     length: state.data.length,
-    shot: state.data.clips[shot],
+    shot: state.data.clips[shotAt(at)],
     nextDraft: state.scenes.next_draft,
-    compared: { draft: state.shown.name, shot: shot + 1, ratio: ratioOf(draftVideo) },
   };
 }
 
@@ -394,18 +393,9 @@ function toggleFrames() {
 }
 
 function goTo(note) {
-  halt();
-  notes.clear();
-  if (isWhole(note)) return follow();
-  seek(note.start + HALF_OF_A_NOTES_ROUNDING);
-  const { alternative, revision } = state.shown;
-  if (note.alternative === alternative && note.revision === revision) layers.pick(note.part);
-  follow();
-}
-
-function returnTo({ at: left, part }) {
-  seek(left);
-  layers.pick(part);
+  if (draft.playing) draftVideo.pause();
+  if (!isWhole(note)) putVideoAt(note.start + HALF_OF_A_NOTES_ROUNDING);
+  notes.wentTo(note);
   follow();
 }
 
@@ -431,9 +421,9 @@ function keepInStep() {
 function follow() {
   if (!state) return;
   keepInStep();
-  const marked = notes.part();
-  strip.follow(at, marked);
+  strip.follow(at, notes.span);
   notes.follow(at, state.data.length, draft.playing);
+  page.classList.toggle("writing", notes.writing);
   showPlayButton();
   showLine();
   showSpots();
@@ -470,7 +460,7 @@ function pictureBox() {
 function showSpots() {
   const { format } = state.shown;
   const here = (note) => note.x !== null && note.format === format && Math.abs(note.start - at) < NEAR_A_NOTE;
-  const found = [...notesShown().filter(openNote).filter(here), ...(notes.spot ? [notes.spot] : [])];
+  const found = [...notesShown().filter(openNote), ...(notes.spot ? [notes.spot] : [])].filter(here);
   const box = found.length && draftVideo.videoWidth ? pictureBox() : null;
   draw(spots, [box && found, box], () =>
     (box ? found : []).map(({ x, y }) => {
@@ -525,7 +515,7 @@ function point({ clientX, clientY }) {
   const y = (clientY - outer.top - draftScreen.clientTop - box.top) / box.height;
   if (x < 0 || x > 1 || y < 0 || y > 1) return document.activeElement.blur();
   halt();
-  notes.point({ x, y, at });
+  notes.point({ x, y });
   follow();
   notes.write();
 }
@@ -595,7 +585,9 @@ const SHORTCUTS = [
 ];
 const KEYS = Object.assign({}, ...SHORTCUTS.map(([, , keys]) => keys));
 const HELD_DOWN_MAY_REPEAT = SHORTCUTS.filter(([, , , repeats]) => repeats).flatMap(([, , keys]) => Object.keys(keys));
-const PRESSED_BY_SPACE = "button, a[href], summary, input";
+const PRESSED_BY_SPACE = "button, a[href], summary, input:not([type='range'])";
+const TYPED_IN = "input:not([type='range']), select, textarea, dialog, #talk";
+const MOVES_A_RANGE = /^(Arrow|Home|End|Page)/;
 
 let tabbedTo = null;
 // Chrome starts to match :focus-visible on a clicked button at the first key press, so it is read on focus.
@@ -607,8 +599,8 @@ function showKeys() {
 }
 
 function escape() {
-  if (notes.typing || notes.spot || notes.part()) notes.leave();
-  else if (!layers.back() && !notes.back() && framing) toggleFrames();
+  if (notes.typing) notes.leave();
+  else if (!notes.back() && framing) toggleFrames();
   follow();
 }
 
@@ -619,7 +611,7 @@ document.addEventListener("keydown", (event) => {
     if (!event.defaultPrevented && !target.closest("#talk, dialog")) escape();
     return;
   }
-  if (target.closest("input, select, textarea, dialog, #talk")) return;
+  if (target.closest(TYPED_IN) || (target.type === "range" && MOVES_A_RANGE.test(key))) return;
   if (key === " " && target === tabbedTo && target.matches(PRESSED_BY_SPACE)) {
     if (target.matches("a")) {
       event.preventDefault();

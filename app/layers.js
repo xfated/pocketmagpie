@@ -29,23 +29,23 @@ function inASentence({ short: { name } }) {
   return inside.startsWith("this ") ? inside : `the ${inside}`;
 }
 
-export function layersPanel({ now, sentenceOf, onChange, onPick }) {
+export function layersPanel({ compared, sentenceOf, onLoad, onPick }) {
   const layersOf = new Map();
   const comparison = beforeAfter();
   const top = el("div", {});
   const list = el("div", {});
-  const node = el("div", { className: "layers", hidden: true }, top, comparison.node, list);
+  const node = el("div", { className: "layers", hidden: true, tabIndex: -1 }, top, comparison.node, list);
   node.setAttribute("role", "group");
   node.setAttribute("aria-label", "What is in the video at this moment");
   let draft = "";
-  let picked = null;
   let shown = null;
 
   const layers = () => {
     const found = layersOf.get(draft);
     return Array.isArray(found) ? found : [];
   };
-  const pickedLayer = () => layers().find(({ part }) => part === picked);
+  const layerOf = (wanted) => layers().find(({ part }) => part === wanted);
+  const pickedLayer = () => layerOf(shown?.picked);
 
   async function load(name) {
     draft = name;
@@ -53,17 +53,17 @@ export function layersPanel({ now, sentenceOf, onChange, onPick }) {
     layersOf.set(name, LOADING);
     const { result } = await answerOf(`/api/layers?${new URLSearchParams({ video: name })}`);
     layersOf.set(name, result?.layers ?? FAILED);
-    if (name === draft) onChange();
+    if (name === draft) onLoad();
   }
 
   function retry() {
+    node.focus({ preventScroll: true });
     load(draft);
-    onChange();
+    onLoad();
   }
 
-  function pick(part) {
-    picked = part;
-    onPick();
+  function choose(part) {
+    onPick(part);
     document.getElementById(idOf(part))?.scrollIntoView({ block: "nearest" });
   }
 
@@ -75,9 +75,9 @@ export function layersPanel({ now, sentenceOf, onChange, onPick }) {
   }
 
   function goBack() {
-    const left = picked;
+    const left = shown.picked;
     const to = partToGoBackTo();
-    pick(to);
+    choose(to);
     document.getElementById(idOf(to ?? left))?.focus({ preventScroll: true });
   }
 
@@ -92,7 +92,7 @@ export function layersPanel({ now, sentenceOf, onChange, onPick }) {
 
   function row(layer, inTheLook) {
     const words = layer.part === LOOK ? wordsOfTheLook(inTheLook) : layer.short.words;
-    const made = button("layer", "", () => pick(layer.part), { id: idOf(layer.part), ariaPressed: "false" });
+    const made = button("layer", "", () => choose(layer.part), { id: idOf(layer.part), ariaPressed: "false" });
     made.append(el("b", {}, layer.short.name), el("span", {}, words ?? ""), ...marks(layer, inTheLook).filter(Boolean));
     return made;
   }
@@ -104,10 +104,6 @@ export function layersPanel({ now, sentenceOf, onChange, onPick }) {
     const made = button("layer", "", goBack, { id: idOf(layer.part), ariaPressed: "true" });
     made.append(el("b", {}, layer.short.name), back);
     return made;
-  }
-
-  function dropWhatEnded(rows, inTheLook) {
-    if (picked && ![...rows, ...inTheLook].some(({ part }) => part === picked)) picked = null;
   }
 
   function drawProblem(failed) {
@@ -122,7 +118,6 @@ export function layersPanel({ now, sentenceOf, onChange, onPick }) {
   function drawLayers() {
     const inTheLook = partsOfTheLook(layers(), shown.at);
     const rows = rowsAt(layers(), shown.at);
-    dropWhatEnded(rows, inTheLook);
     const layer = pickedLayer();
     const others = !layer ? rows : layer.part === LOOK ? inTheLook : [];
     const did = layer && layer.part !== LOOK && (layer.did ?? sentenceOf(layer) ?? layer.short.words);
@@ -130,15 +125,15 @@ export function layersPanel({ now, sentenceOf, onChange, onPick }) {
     draw(top, [layer, did, inTheLook.length], () => (layer ? [pickedRow(layer), did && el("p", {}, did)] : []));
     draw(list, [others, inTheLook, shown.notes], () => others.map((each) => row(each, inTheLook)));
     if (focused && !node.contains(document.activeElement)) document.getElementById(focused)?.focus({ preventScroll: true });
-    if (layer?.part === LOOK || layer?.in_look) comparison.show(now().compared);
+    if (layer?.part === LOOK || layer?.in_look) comparison.show(compared());
     else comparison.hide();
   }
 
   return {
     node,
     load,
-    show(at, notes) {
-      shown = { at, notes };
+    show(at, notes, picked) {
+      shown = { at, notes, picked };
       node.hidden = false;
       const found = layersOf.get(draft);
       if (Array.isArray(found)) drawLayers();
@@ -148,24 +143,18 @@ export function layersPanel({ now, sentenceOf, onChange, onPick }) {
       node.hidden = true;
       comparison.hide();
     },
-    get picked() {
-      return picked;
-    },
-    pick(part) {
-      picked = part;
-    },
-    back() {
-      if (!picked) return false;
-      goBack();
-      return true;
-    },
-    question() {
-      const layer = pickedLayer();
-      return layer ? `What do you think of ${inASentence(layer)}?` : "What would you change or love?";
+    goBack,
+    isOn: (part, at) => [...rowsAt(layers(), at), ...partsOfTheLook(layers(), at)].some((layer) => layer.part === part),
+    nameOf: (part) => layerOf(part)?.short.name,
+    called(part) {
+      const layer = layerOf(part);
+      return layer ? inASentence(layer) : null;
     },
     hint() {
-      if (node.hidden || !list.childElementCount) return "";
-      return picked === LOOK ? "Tap one part, or write about all of it." : "Tap what you mean, or just write.";
+      const layer = pickedLayer();
+      if (node.hidden || !layers().length) return "";
+      if (!layer) return "Tap what you mean, or just write.";
+      return layer.part === LOOK ? "Tap one part, or write about all of it." : `Your note is about ${inASentence(layer)}.`;
     },
   };
 }

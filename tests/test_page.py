@@ -769,7 +769,7 @@ def test_a_note_carries_its_moment_part_and_spot_on_a_letterboxed_video(
     add("A moment", 1)
     words.focus()
     page.get_by_title("Tap to mark from here to a later moment").click()
-    page.locator("#watch .under-road").click(position={"x": 400, "y": 10})
+    page.get_by_role("region", name="Your comment").get_by_role("heading").click()
     page.locator("body").press("ArrowRight")
     add("A part", 2)
     assert said() == [
@@ -839,7 +839,7 @@ def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
     page, address, trip
 ):
     save_a_cut_with_a_look(trip, 2)
-    page.set_viewport_size({"width": 1320, "height": 900})
+    page.set_viewport_size({"width": 1000, "height": 900})
     page.route("**/api/layers?*", lambda route: route.abort(), times=1)
     draft = watch(page, address)
     words, section = note_box(page), comment_section(page)
@@ -860,10 +860,15 @@ def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
     expect(rows.first).to_be_visible()
     rests_at(page, 0.2)
 
+    words.fill("Too slow")
     row(page, "Clip").click()
     expect(rows).to_have_count(1)
     expect(words).to_have_attribute("placeholder", "What do you think of the clip?")
-    words.fill("Too slow")
+    rests_at(page, 0.7)
+    expect(row(page, "Clip")).to_have_attribute("aria-pressed", "false")
+    expect(words).to_have_value("Too slow")
+    rests_at(page, 0.2)
+    row(page, "Clip").click()
     page.reload()
     expect(words).to_have_value("Too slow")
     expect(row(page, "Clip")).to_have_attribute("aria-pressed", "true")
@@ -881,6 +886,10 @@ def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
 
     button(section, "Write a note on the whole video").click()
     expect(section.get_by_role("heading")).to_have_text("The whole video")
+    words.press("Escape")
+    page.keyboard.press("Escape")
+    expect(section.get_by_role("heading")).to_contain_text("Paused at")
+    button(section, "Write a note on the whole video").click()
     words.fill("More sea")
     words.press("Enter")
     expect(button(page, "Whole video")).to_be_visible()
@@ -892,6 +901,9 @@ def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
         ("More sea", "whole_video", False, False),
     ]
 
+    noted = page.locator("#watch .notes li").filter(has_text="Too slow")
+    button(noted, "0:00").click()
+    expect(row(page, "Clip")).to_have_attribute("aria-pressed", "true")
     page.locator("#watch .notes li").filter(has_text="Too slow").get_by_role(
         "button", name=re.compile("^Edit")
     ).click()
@@ -899,7 +911,7 @@ def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
     words.fill("Much too slow")
     page.route("**/api/comment", lambda route: route.abort(), times=1)
     words.press("Enter")
-    expect(page.locator("#message")).to_have_class(re.compile("failed"))
+    expect(section).to_contain_text("PocketMagpie isn’t running.")
     expect(words).to_have_value("Much too slow")
     assert "Too slow" in [c.text for c in comments(trip)]
     button(section, "Save").click()
@@ -913,7 +925,7 @@ def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
         "clips/1",
     )
 
-    for width in (800, 390):
+    for width in (999, 390):
         page.set_viewport_size({"width": width, "height": 844})
         expect(rows.first).to_be_visible()
         wait_for_in(
@@ -924,6 +936,144 @@ def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
             ),
         )
         assert page.evaluate(OFF_THE_SIDE) == []
+
+
+def pressed_row(page):
+    return moment_rows(page).locator("[aria-pressed=true]")
+
+
+def open_draft(page, number):
+    page.get_by_role("button", name=re.compile("^Draft [12]")).click()
+    sheet(page).get_by_role("button", name=re.compile(f"Draft {number}")).click()
+    draft, _ = videos(page)
+    expect(draft).to_have_attribute("src", re.compile(f"-r{number}-draft-"))
+
+
+def test_typed_words_stay_about_what_they_were_until_the_person_moves_them(
+    page, address, trip
+):
+    for number in (1, 2):
+        save_a_cut_with_a_look(trip, number)
+    add_comment(trip, "Look here", 3, revision=2, alternative="a")
+    draft = watch(page, address)
+    words, section = note_box(page), comment_section(page)
+    title = section.get_by_role("heading")
+    whole = button(section, "Write a note on the whole video")
+
+    def send(total):
+        words.press("Enter")
+        expect(words).to_have_value("")
+        wait_for_in(page, lambda: len(comments(trip)) == total)
+        said = comments(trip)[-1]
+        return said.revision, said.part, said.start
+
+    rests_at(page, 0.2)
+    row(page, "Clip").click()
+    words.fill("Too slow")
+    button(page.locator("#watch .notes"), "0:03").click()
+    wait_for_in(page, lambda: time_of(draft) > 2.9)
+    expect(title).to_have_text("Your note on the clip, 0:00")
+    expect(pressed_row(page)).to_have_count(0)
+    open_draft(page, 1)
+    expect(title).to_have_text("Your note on the clip, 0:00, on draft 2")
+    open_draft(page, 2)
+    expect(pressed_row(page)).to_have_text(re.compile("^Clip"))
+    assert send(2) == (2, "clips/1", pytest.approx(0.8, abs=0.03))
+
+    whole.click()
+    words.fill("More sea")
+    open_draft(page, 1)
+    open_draft(page, 2)
+    expect(title).to_have_text("The whole video")
+    open_draft(page, 1)
+    row(page, "Look").click()
+    assert send(3) == (1, "look", pytest.approx(0.8, abs=0.03))
+
+    words.fill("Here")
+    open_draft(page, 2)
+    whole.click()
+    draft.click()
+    assert send(4) == (2, None, pytest.approx(0.8, abs=0.03))
+    assert comments(trip)[-1].x == pytest.approx(0.5, abs=0.02)
+
+    row(page, "Clip").click()
+    words.fill("While it plays")
+    words.press("Escape")
+    page.keyboard.press("Space")
+    wait_for_in(page, lambda: time_of(draft) > 2.1)
+    page.keyboard.press("Space")
+    expect(title).to_contain_text("Paused at 0:02")
+    expect(pressed_row(page)).to_have_count(0)
+    stopped_at = time_of(draft)
+    page.reload()
+    expect(title).to_contain_text("Paused at 0:02")
+    assert send(5) == (2, None, pytest.approx(stopped_at, abs=0.03))
+
+
+def test_an_open_note_changes_only_by_what_is_done_to_it(page, address, trip):
+    save_a_cut_with_a_look(trip, 2)
+    about = {"revision": 2, "alternative": "a"}
+    add_comment(trip, "Too warm", 0.5, part="settings/grade", **about)
+    add_comment(trip, "Later", 3, **about)
+    draft = watch(page, address)
+    words, section = note_box(page), comment_section(page)
+    title = section.get_by_role("heading")
+    page.get_by_role("button", name="Edit the note: Colours, 0:00: Too warm").click()
+    expect(title).to_have_text("Your note on the colours, 0:00")
+    expect(words).to_have_value("Too warm")
+    words.press("Escape")
+    page.keyboard.press("Escape")
+    expect(words).to_have_value("")
+
+    page.get_by_role("button", name=re.compile("^Edit.*Too warm")).click()
+    words.fill("Far too warm")
+    for _ in range(3):
+        page.keyboard.press("Escape")
+    button(page.locator("#watch .notes"), "0:03").click()
+    wait_for_in(page, lambda: time_of(draft) > 2.9)
+    page.keyboard.press("x")
+    wait_for_in(page, lambda: len(comments(trip)) == 3)
+    page.keyboard.press("k")
+    wait_for_in(page, lambda: len(comments(trip)) == 4)
+    open_draft(page, 1)
+    open_draft(page, 2)
+    page.reload()
+    expect(title).to_have_text("Your note on the colours, 0:00")
+    expect(words).to_have_value("Far too warm")
+    draft.click()
+    button(section, "Save").click()
+    expect(words).to_have_value("")
+
+    first, shot, kept, edited = comments(trip)
+    assert first.text == "Later"
+    assert (shot.text, shot.start, shot.end, shot.part) == ("Take this out", 2, 4, None)
+    assert (kept.text, kept.start > 2.9, kept.liked) == ("Keep this bit", True, True)
+    assert (edited.text, edited.part) == ("Far too warm", "settings/grade")
+    assert edited.x == pytest.approx(0.5, abs=0.02)
+
+
+def test_love_is_said_once_and_can_be_taken_back(page, address, trip):
+    save_a_cut_with_a_look(trip, 2)
+    watch(page, address)
+    section = comment_section(page)
+    love = section.get_by_role("button", name=re.compile("^Love this"))
+    saving = Held(page, "**/api/comment", answered=False)
+    saving.holding = True
+    row(page, "Clip").click()
+    love.dblclick()
+    wait_for_in(page, lambda: saving.routes)
+    expect(note_box(page)).to_have_js_property("readOnly", True)
+    love.press("Enter")
+    saving.release()
+    saving.holding = False
+    expect(section).to_contain_text("Saved. Claude learns from it")
+    row(page, "Clip").click()
+    expect(section).to_contain_text("You love this")
+    expect(love).to_be_hidden()
+    assert [(each.part, each.loved) for each in comments(trip)] == [("clips/1", True)]
+    button(section, "Take your heart back").click()
+    expect(love).to_be_focused()
+    assert comments(trip) == []
 
 
 class LookPictures:
@@ -952,7 +1102,21 @@ def test_the_look_is_compared_at_once_for_the_shot_that_is_paused(
 ):
     save_a_cut_with_a_look(trip, 2, lengths=(1, 1, 1, 1))
     pictures = LookPictures(page, tmp_path)
+    (trip.output / DRAFT.format(2)).unlink()
+    video(trip.output / DRAFT.format(2), "160x90", DRAFT_SECONDS)
     draft = watch(page, address)
+    for width, is_beside in ((1279, False), (1280, True)):
+        page.set_viewport_size({"width": width, "height": 720})
+        wait_for_in(
+            page,
+            lambda beside=is_beside: (
+                (
+                    comment_section(page).bounding_box()["x"]
+                    > draft.bounding_box()["x"] + draft.bounding_box()["width"]
+                )
+                is beside
+            ),
+        )
     comparison = page.get_by_role("group", name="Before and after")
     line = comparison.get_by_role("slider", name="Slide between before and after")
     rows = moment_rows(page).get_by_role("button")
@@ -967,7 +1131,9 @@ def test_the_look_is_compared_at_once_for_the_shot_that_is_paused(
         "() => [...document.querySelectorAll('.sliding img')].every((i) => i.complete && i.naturalWidth)"
     )
 
-    line.focus()
+    line.click()
+    page.keyboard.press(".")
+    on_frame(draft, 1)
     was_at = time_of(draft)
     for _ in range(3):
         page.keyboard.press("ArrowLeft")
@@ -1000,12 +1166,14 @@ def test_the_look_is_compared_at_once_for_the_shot_that_is_paused(
     row(page, "Look").click()
     rests_at(page, 0.375)
     wait_for_in(page, lambda: pictures.asked == [1, 2])
-    page.keyboard.press("]")
-    page.keyboard.press("]")
+    page.evaluate(
+        """for (const _ of [1, 2]) document.body.dispatchEvent(
+            new KeyboardEvent('keydown', { key: ']', bubbles: true }))"""
+    )
     wait_for_in(page, lambda: pictures.asked == [1, 2, 4])
     pictures.arrive(2)
     page.wait_for_timeout(200)
-    expect(comparison).to_contain_text("Loading before and after…")
+    expect(comparison.get_by_text("Loading before and after…")).to_be_visible()
     pictures.arrive(4)
     expect(comparison.locator("img").first).to_have_attribute(
         "src", re.compile("shot4-with")
@@ -1039,7 +1207,7 @@ def test_a_note_started_by_accident_is_cancelled(page, address, trip):
 
     draft.click()
     expect(pin).to_have_count(1)
-    page.locator("#watch .under-road").click(position={"x": 400, "y": 10})
+    page.get_by_role("region", name="Your comment").get_by_role("heading").click()
     expect(pin).to_have_count(0)
     expect(button(page, "Cancel this note")).to_be_hidden()
     assert not comments(trip)
@@ -2206,7 +2374,7 @@ def test_a_press_on_the_part_bar_that_chooses_nothing_is_harmless(page, address,
 
 @pytest.mark.parametrize("shot", [1, 2])
 def test_taking_a_shot_out_names_only_that_shot(page, address, trip, shot):
-    save_cut(trip, 2, lengths=(37 / 30, 1))
+    save_a_cut_with_a_look(trip, 2, lengths=(37 / 30, 1))
     watch(page, address)
     if shot == 2:
         page.keyboard.press("]")
@@ -2215,6 +2383,20 @@ def test_taking_a_shot_out_names_only_that_shot(page, address, trip, shot):
     wait_for_in(page, lambda: comments(trip))
     [said] = comments(trip)
     assert [each["slot"] for each in describe(trip, said)["clips"]] == [shot]
+
+    expect(comment_section(page)).to_contain_text("Noted.")
+    note_box(page).press("Escape")
+    row(page, "Look").click()
+    note_box(page).click()
+    expect(button(page, "Take this out")).to_be_hidden()
+    note_box(page).fill("Darker")
+    note_box(page).press("Escape")
+    page.keyboard.press("x")
+    wait_for_in(page, lambda: len(comments(trip)) == 2)
+    again = comments(trip)[1]
+    assert (again.start, again.end, again.part) == (said.start, said.end, None)
+    expect(row(page, "Look")).to_have_attribute("aria-pressed", "true")
+    expect(note_box(page)).to_have_value("Darker")
 
 
 def render_a_third_draft(trip):
@@ -2230,13 +2412,14 @@ def test_a_newer_draft_waits_while_a_note_is_written(page, address, trip):
     offer = page.get_by_text("Draft 3 is ready")
     expect(offer).to_be_visible()
     assert "-r2-" in draft.get_attribute("src")
+    row(page, "Clip").click()
     button(page, "Open it").click()
     expect(draft).to_have_attribute("src", re.compile("-r3-draft-"))
     expect(offer).to_be_hidden()
     note_box(page).press("Enter")
     expect(note_box(page)).to_have_value("")
-    assert [(each.text, each.revision) for each in comments(trip)] == [
-        ("Too long here", 2)
+    assert [(each.text, each.revision, each.part) for each in comments(trip)] == [
+        ("Too long here", 2, "clips/1")
     ]
 
 
@@ -2251,7 +2434,11 @@ def test_a_newer_draft_waits_while_the_video_plays(page, address, trip):
 
 def test_a_newer_draft_is_shown_at_once_when_nothing_is_going_on(page, address, trip):
     draft = watch(page, address)
+    row(page, "Clip").click()
     render_a_third_draft(trip)
+    expect(page.get_by_text("Draft 3 is ready")).to_be_visible()
+    assert "-r2-" in draft.get_attribute("src")
+    page.keyboard.press("Escape")
     expect(draft).to_have_attribute("src", re.compile("-r3-draft-"))
 
 
@@ -2720,7 +2907,7 @@ def test_a_note_sent_on_another_draft_keeps_the_last_moment_of_its_own(
 def test_a_note_is_gone_to_on_its_own_frame(page, address, trip):
     add_comment(trip, "Here", 37 / 30, revision=2, alternative="a")
     draft = watch(page, address)
-    page.locator("#watch li").get_by_role("button", name="0:01").click()
+    button(page.locator("#watch li"), "0:01").click()
     on_frame(draft, 37)
 
 

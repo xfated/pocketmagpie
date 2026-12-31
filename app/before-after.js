@@ -3,7 +3,7 @@ import { openSheet } from "./sheet.js";
 
 const SHOT_RESTS_MILLISECONDS = 200;
 const TITLE = "Before and after";
-const CAPTION = "The whole look, in this shot.";
+const CAPTION = "The whole look, in this clip. Slide the line to compare.";
 
 class Refused extends Error {}
 
@@ -125,10 +125,11 @@ export function beforeAfter() {
 
   function seeBigger() {
     openSheet("before-after", TITLE, wanted.key, () => {
-      const big = slidingPictures();
-      big.fill(shown);
-      const caption = el("p", { className: "soft" }, `${CAPTION} Slide the line to compare.`);
-      const comparison = el("div", { className: "before-after big" }, el("div", { className: "frame" }, big.node), caption);
+      const enlarged = slidingPictures();
+      enlarged.fill(shown);
+      const frame = el("div", { className: "frame" }, enlarged.node);
+      const caption = el("p", { className: "soft" }, CAPTION);
+      const comparison = el("div", { className: "before-after enlarged" }, frame, caption);
       comparison.style.setProperty("--ratio", node.style.getPropertyValue("--ratio"));
       return [comparison];
     });

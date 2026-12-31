@@ -48,10 +48,7 @@
 #watch .bird .icon { position: absolute; width: 30px; height: 29px; left: calc(var(--at, 0) * -26px); top: -23px; }
 #watch .glance { position: absolute; z-index: 4; bottom: calc(100% + 30px); width: 118px; height: 69px; margin-left: -59px; border: 3px solid var(--card); border-radius: 12px; background-color: #222; background-clip: padding-box; box-shadow: 0 8px 20px #0005; pointer-events: none; }
 
-#watch .under-road { display: flex; align-items: baseline; gap: 12px; }
-#watch .under-road .shot { flex: 1; }
-#watch .under-road .link { flex: none; }
-
+#watch .frames-link { align-self: flex-start; }
 #watch .frames { background: var(--card); border-radius: 24px; padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 #watch .reel { display: flex; align-items: center; gap: 8px; }
 #watch .reel .arrow { background: var(--bg); }
@@ -73,8 +70,10 @@
 #watch .notes:empty { display: none; }
 #watch .notes li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 44px; align-items: center; gap: 0 12px; padding: 4px; border-bottom: 2px solid var(--line); }
 #watch .note-words { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
-#watch .note-words p { flex: 1 1 200px; overflow-wrap: anywhere; line-height: 1.35; padding: 10px 0; }
-#watch .notes .moment { text-align: left; line-height: 1.3; color: var(--pop); font-weight: 650; font-variant-numeric: tabular-nums; }
+#watch .note-words p { flex: 1 1 140px; overflow-wrap: anywhere; line-height: 1.35; padding: 10px 0; }
+#watch .note-words p small { display: block; color: var(--soft); font-size: 14px; }
+#watch .note-words .link { min-width: 44px; }
+#watch .notes .moment { text-align: left; line-height: 1.3; color: var(--pop-dark); font-weight: 650; font-variant-numeric: tabular-nums; }
 #watch .notes .keeping { color: var(--good); font-size: 15px; }
 #watch .notes .x { width: 44px; font-size: 24px; color: var(--soft); }
 
