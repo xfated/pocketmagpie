@@ -476,6 +476,8 @@ _KNOWN_IN = {
         "length",
         "colours",
         "guiding_light",
+        "song",
+        "inspo",
     },
     "ask": {"ask", "--wait"},
     "questions": {
@@ -4893,7 +4895,17 @@ def _show_choices(clips: list[str] | None, as_json: bool) -> None:
             "--choices reads every clip that isn't left out. Fix: leave out the clip "
             "names"
         )
-    answer = colour_choices.offered_choices(announced_folder()).model_dump()
+    rows = colour_choices.colour_choices(announced_folder())
+    answer: dict[str, list[dict[str, Any]]] = {
+        "choices": [
+            {
+                "choice": row.choice,
+                "hue": row.hue,
+                "clips": [str(file.clip) for file in row.files],
+            }
+            for row in rows
+        ]
+    }
     if as_json:
         _print_json(answer)
     else:
