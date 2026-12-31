@@ -442,6 +442,7 @@ def _status(request: Request) -> Response:
         "name": folder.root.name,
         "steps": found.model_dump()["project"],
         "jobs": [_page_job(job) for job in found.jobs],
+        "stoppable": folder.artifacts in _stops,
         "clips": progress(folder).model_dump(),
         "scenes": {
             "waiting": len(clips_without_scenes(folder)),

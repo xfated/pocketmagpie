@@ -24,6 +24,7 @@ from test_talk import claude
 from pocketmagpie import (
     chat,
     colour,
+    health,
     inbox,
     proxies,
     questions,
@@ -1511,6 +1512,13 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
     button(sheet(page), "Close").click()
     button(page.locator("#finished"), "Stop").click()
     expect(page.locator("#message")).to_contain_text("Stopped. Nothing was saved.")
+
+    with monkeypatch.context() as short_of_memory:
+        short_of_memory.setattr(health, "light", lambda: health.Light("critical", 0.0))
+        film.click()
+        save.click()
+        button(page.locator("#finished"), "Stop").click()
+        expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
 
     def full(*_):
         raise UserError("The disk is full.")

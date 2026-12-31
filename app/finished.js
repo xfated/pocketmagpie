@@ -12,6 +12,8 @@ let trouble = "";
 let finalUnderWay = false;
 let renderUnderWay = false;
 let saving = false;
+let saveTaken = false;
+let stopAsked = false;
 
 export async function refresh() {
   const mine = ++latest;
@@ -25,6 +27,7 @@ export async function refresh() {
   const underWay = status.project.jobs.filter(({ state }) => UNDER_WAY.includes(state));
   finalUnderWay = underWay.some(({ step }) => step === "final");
   renderUnderWay = underWay.some(({ step }) => RENDERS.includes(step));
+  saveTaken = saving && status.project.stoppable;
   trouble = project.videos.error ?? "";
   drawShelf();
   const playing = films.find((film) => openedSheet() === `video:${film.name}`);
@@ -34,7 +37,7 @@ export async function refresh() {
 
 function drawShelf() {
   const making = saving || finalUnderWay;
-  const canStop = finalUnderWay;
+  const canStop = finalUnderWay || saveTaken;
   draw($("finished"), { films, making, canStop, trouble }, () => [
     el(
       "div",
@@ -135,7 +138,7 @@ const SHAPE_WORDS = {
   reels_vertical: ["9:16", "TikTok, Reels, Shorts", "For TikTok, Reels and Shorts"],
   feed_portrait: ["4:5", "Instagram posts", "For Instagram posts"],
   portrait_3x4: ["3:4", "iPhone photos", "For posting with upright iPhone photos"],
-  portrait_2x3: ["2:3", "camera photos, Pinterest", "For Pinterest or with camera photos"],
+  portrait_2x3: ["2:3", "camera photos, Pinterest", "For Pinterest, or posting with camera photos"],
 };
 
 const ratioWords = (format) => SHAPE_WORDS[format]?.[0] ?? shapeName(format);
@@ -200,19 +203,24 @@ async function saveWithBars(name, format) {
   closeSheet();
   say("");
   saving = true;
+  stopAsked = false;
   drawShelf();
   const earlier = await lastFinalId();
   const { result, error } = await answerOf("/api/black-bars", inShownPlace({ name, format }));
-  saving = finalUnderWay = renderUnderWay = false;
+  saving = saveTaken = finalUnderWay = renderUnderWay = false;
   drawShelf();
   if (result) say(`Saved in ${ratioWords(format)}, with black bars. It’s here with your finished videos.`);
-  else if (await wasStopped(earlier)) say("Stopped. Nothing was saved.");
+  else if (stopAsked || (await wasStopped(earlier))) say("Stopped. Nothing was saved.");
   else say(error, true);
   refreshNow();
 }
 
 function beingMade(canStop) {
-  const stop = ({ target }) => whileBusy([target], () => change("/api/stop"));
+  const stop = ({ target }) =>
+    whileBusy([target], async () => {
+      stopAsked = true;
+      stopAsked = Boolean(await change("/api/stop"));
+    });
   return el(
     "section",
     { className: "making" },
