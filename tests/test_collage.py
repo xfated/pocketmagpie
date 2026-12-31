@@ -81,11 +81,12 @@ def refused(text):
 
 
 def test_build_reports_each_cell_its_place_landing_and_box(folder):
+    pmag("picks", "tick", GREEN)
     built = pmag(
         "build",
         edit(grid([cell(RED), cell(BLUE), cell(GREEN)], spacing=0.2, gap=0)),
     )
-    assert built["collages"] == 1
+    assert built["collages"] == 1 and built["picks"]["missing"] == []
     places = [(each["column"], each["row"], each["lands"]) for each in built["cells"]]
     assert places == [(1, 1, 0), (2, 1, 0.2), (1, 2, 0.4)]
     [box] = built["cells"][3 - 1]["boxes"].values()

@@ -82,8 +82,8 @@ those moments, not for everything.
 5. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
 6. A long clip can hold several scenes. `pmag scenes <clip> --json` lists them, each with its
-   start and end, on one sheet with a still for each. Read that sheet first. The cuts are
-   suggestions, because the settings behind them are not measured yet: confirm each one from
+   start and end, on one sheet with a still for each. Read that sheet first. The settings behind
+   the cuts were measured, but the cuts are still suggestions: confirm each one from
    the stills, and look again where a pan may hide a change or a flash may make a false one.
    Then look only at the scenes the brief needs, with
    `pmag frames <clip> --start <start> --end <end> --count 12`, and say in the note where each

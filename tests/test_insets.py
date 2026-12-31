@@ -312,10 +312,12 @@ def test_the_printed_edit_builds_again_to_the_same_revision(faded_in):
 
 
 def test_insets_stay_until_an_empty_list_removes_them(folder, faded_in):
+    pmag("picks", "tick", GREEN)
     kept = pmag("build", json.dumps({"effects": []}))
+    assert kept["picks"]["missing"] == []
     assert load_revision(folder).insets and kept["insets"] == 1
     removed = pmag("build", json.dumps({"insets": []}))
-    assert removed["insets"] == 0
+    assert removed["insets"] == 0 and removed["picks"]["missing"] == [GREEN]
     assert load_revision(folder).insets == []
 
 

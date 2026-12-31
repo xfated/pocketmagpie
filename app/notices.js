@@ -10,6 +10,7 @@ export const JOBS = {
   final: "Saving your video",
 };
 const SHORT_OF_MEMORY = ["warn", "critical"];
+const RETRY_FINDING_MILLISECONDS = 3 * 60 * 1000;
 const BYTES_PER_GB = 1e9;
 
 let preparedFor = null;
@@ -123,6 +124,30 @@ function prepareWhenNeeded(status) {
   prepareOnce(status.folder);
 }
 
+const scenesTriedKey = (folder) => `scenes:${folder}`;
+let findingScenes = false;
+let findingFailedFor = null;
+
+async function findScenes(folder) {
+  findingScenes = true;
+  const { result, error } = await answerOf("/api/scenes/find", inShownPlace({}));
+  if (error) {
+    findingFailedFor = folder;
+    setTimeout(() => (findingFailedFor = null), RETRY_FINDING_MILLISECONDS);
+  }
+  else sessionStorage.setItem(scenesTriedKey(folder), result.failed);
+  findingScenes = false;
+  refreshNow();
+}
+
+function findScenesWhenNeeded(status) {
+  const { waiting, working } = status.project.scenes;
+  const sameAsLeftOver = sessionStorage.getItem(scenesTriedKey(status.folder)) === String(waiting);
+  const tried = sameAsLeftOver || findingFailedFor === status.folder;
+  if (!waiting || working || tried || findingScenes || clipsAreComing(status)) return;
+  findScenes(status.folder);
+}
+
 const closedKey = (job) => `closed:${JSON.stringify(job)}`;
 const hasFailed = (job) => job.state === "failed" && !job.stopped && !sessionStorage.getItem(closedKey(job));
 
@@ -130,6 +155,7 @@ export async function refresh() {
   const found = await ask("/api/status");
   if (!found) return false;
   prepareWhenNeeded(found);
+  findScenesWhenNeeded(found);
   const failed = found.project.jobs.filter(hasFailed);
   const short = SHORT_OF_MEMORY.includes(found.health.pressure);
   const full = found.low_storage;

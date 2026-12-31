@@ -2,37 +2,42 @@ import { clock, el, span } from "./common.js";
 
 const SHORTEST_PART_SECONDS = 0.3;
 const PART_STEP_SECONDS = 0.5;
-// The engine refuses a part past the clip's end, and `length` is rounded to 2 places.
-const ROUNDING_SECONDS = 0.01;
 
-const partOf = (scene, end) => scene.part ?? [0, end];
+export const usedSpan = ({ start, end, parts }) => (parts.length ? [parts[0][0], parts.at(-1)[1]] : [start, end]);
+
+export const spans = (parts) => parts.map((part) => span(...part)).join(" and ");
 
 const ARROWS = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
 
 export function partPicker(made, length, { sceneOf, choose }) {
-  const end = Math.max(0, length - ROUNDING_SECONDS);
+  const scene = () => sceneOf(made.id);
   const fill = el("i", {});
   const handles = ["Where the part starts", "Where the part ends"].map((name) =>
-    el("button", { type: "button", role: "slider", ariaLabel: name, ariaValueMin: "0", ariaValueMax: String(length) }),
+    el("button", { type: "button", role: "slider", ariaLabel: name }),
   );
   const bar = el("div", { className: "trim" }, fill, ...handles);
   const hint = el("p", { className: "soft small" });
   const at = (event) => {
     const { left, width } = bar.getBoundingClientRect();
-    return Math.min(end, Math.max(0, ((event.clientX - left) / width) * length));
+    const { start, end } = scene();
+    return Math.min(end, Math.max(start, start + ((event.clientX - left) / width) * (end - start)));
   };
-  const show = ([start, stop]) => {
-    fill.style.left = `${(start / length) * 100}%`;
-    fill.style.width = `${((stop - start) / length) * 100}%`;
-    [start, stop].forEach((value, which) => {
-      handles[which].style.left = `${(value / length) * 100}%`;
+  const show = ([from, to]) => {
+    const { start, end } = scene();
+    const across = (value) => `${((value - start) / (end - start)) * 100}%`;
+    fill.style.left = across(from);
+    fill.style.width = `${((to - from) / (end - start)) * 100}%`;
+    [from, to].forEach((value, which) => {
+      handles[which].style.left = across(value);
+      handles[which].ariaValueMin = String(start);
+      handles[which].ariaValueMax = String(end);
       handles[which].ariaValueNow = value.toFixed(1);
       handles[which].ariaValueText = clock(value);
     });
   };
   const keep = (part) => {
     made.dragging = null;
-    choose([sceneOf(made.id)], true, part.map((value) => Number(value.toFixed(3))));
+    choose([scene()], true, part.map((value) => Number(value.toFixed(3))));
     made.player?.seek(part[0]);
     made.video?.play().catch(() => {});
   };
@@ -45,14 +50,14 @@ export function partPicker(made, length, { sceneOf, choose }) {
   const move = (from, to) => preview([Math.min(from, to), Math.max(from, to)], to);
   const forget = () => {
     made.dragging = null;
-    made.showPart(sceneOf(made.id));
+    made.showPart(scene());
   };
   let from = null;
   bar.onpointerdown = (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
     bar.setPointerCapture(event.pointerId);
-    const [start, stop] = partOf(sceneOf(made.id), end);
+    const [start, stop] = usedSpan(scene());
     const grabbed = handles.indexOf(event.target);
     from = grabbed < 0 ? at(event) : grabbed ? start : stop;
     made.video?.pause();
@@ -71,9 +76,9 @@ export function partPicker(made, length, { sceneOf, choose }) {
     forget();
   };
   const nudge = (which, way) => {
-    const part = [...(made.dragging ?? partOf(sceneOf(made.id), end))];
-    const low = which ? part[0] + SHORTEST_PART_SECONDS : 0;
-    const high = which ? end : part[1] - SHORTEST_PART_SECONDS;
+    const part = [...(made.dragging ?? usedSpan(scene()))];
+    const low = which ? part[0] + SHORTEST_PART_SECONDS : scene().start;
+    const high = which ? scene().end : part[1] - SHORTEST_PART_SECONDS;
     part[which] = Math.min(high, Math.max(low, part[which] + way * PART_STEP_SECONDS));
     made.video?.pause();
     preview(part, part[which]);
@@ -88,13 +93,14 @@ export function partPicker(made, length, { sceneOf, choose }) {
     handle.onkeyup = settle;
     handle.onblur = settle;
   });
-  made.showPart = (scene) => {
+  made.showPart = (shown) => {
     if (made.dragging) return;
-    const part = partOf(scene, end);
-    show(part);
-    bar.classList.toggle("off", !scene.ticked);
-    hint.textContent = scene.part
-      ? `Using ${span(...part)} of ${clock(length)}. Slide along the bar to pick another part.`
+    show(usedSpan(shown));
+    bar.classList.toggle("off", !shown.ticked);
+    const using = spans(shown.parts);
+    const of = shown.several ? "" : ` of ${clock(length)}`;
+    hint.textContent = using
+      ? `Using ${using}${of}. Slide along the bar to pick another part.`
       : "Slide along the bar to pick the part to use.";
   };
   return el("div", { className: "part" }, bar, hint);

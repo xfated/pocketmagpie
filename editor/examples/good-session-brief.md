@@ -73,8 +73,8 @@ friend that the video model on their Mac watches the best part of every clip fir
 brief's questions, then waits with `pmag watch --progress --wait 100 --json`, reads
 `pmag watch --results --json` as text, and saves a note and timed moments for `c001` to
 `c012` from it. Clip `c021` is four minutes long, so it checks that one itself.
-It runs `pmag scenes c021 --json`, which suggests three scenes, confirms them from the
-stills, reads the cake scene with `pmag frames c021 --start 71 --end 152 --count 12`, and
+It runs `pmag scenes c021 --json`, which suggests eleven scenes, confirms them from the
+stills, reads those round the cake with `pmag frames c021 --start 71 --end 152 --count 12`, and
 keeps one note and two moments:
 
 ```

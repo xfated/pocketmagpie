@@ -476,6 +476,7 @@ _KNOWN_IN = {
         "undo",
         "seen",
         "--part",
+        "--also",
         "--why",
         "--asked",
     },
@@ -2123,6 +2124,8 @@ def build(
 
     The answer's `picks` compares the edit with the ticks of pmag picks: `missing`
     lists ticked clips that it doesn't use and `taken_out` unticked clips that it uses.
+    An entry can name a part, such as "c014 31-36 s": a ticked part that no shot shows,
+    or a shot outside the ticked parts.
 
     Its keys are song_start, song_delay, clips, effects, insets, collages, sounds and mix.
     song_start is the song time that is heard first, and song_delay is the seconds of
@@ -4348,7 +4351,7 @@ def review_pack_(page: Page = 1, as_json: Json = False) -> None:
 
     cut_short lists each shot that ends before a saved moment or a timed event of its clip has played out, by more than `checks.cut_short` seconds of the reel. A shot that the next shot continues is judged where its run ends; a freeze inside the run doesn't end it. Reversed and frozen shots are not judged. Each entry gives the shot, where it ends in the clip, the action (what, source, start and end in the clip) and missing: the seconds of the reel it would still take, at the speed the shot ends on. people is true when the moment names people or a person was seen in the clip during the action, false when neither, and null when that can't be told: off a Mac, or the clip has no saved subjects. Fix the cut, or have a reason to leave it.
 
-    picks compares the draft with the ticks of pmag picks, as pmag build does.
+    picks compares the draft with the ticks of pmag picks, as pmag build does: missing and taken_out can name a part of a clip.
 
     reference compares the draft with the reference video that the brief names, null when it names none or the file is gone. It is what pmag reference <name> --draft gives (see its help for the fields): the words of both videos read from their pictures and how far the draft's start and end off the reference's, their place, the cuts and runs, the look, the transitions and side-by-side sheets. Look at the sheets before you say the words or cuts are in time.
 
@@ -4474,10 +4477,11 @@ def scenes(
     """List the scenes of a clip, with one picture that holds a numbered still of each.
 
     Each scene has its start, end and still time. A scene starts where the picture
-    changes at least scenes.threshold, and lasts at least scenes.min_seconds
-    (pmag set-folder). The defaults are placeholders and are not measured yet. A scene
-    list is a suggestion: confirm it from the stills. The picture shows at most 48
-    stills; every scene is listed. Look closer at a scene with
+    changes at least scenes.threshold, and lasts at least scenes.min_seconds. One
+    longer than scenes.max_seconds is cut again where it changes the most
+    (pmag set-folder). The defaults were chosen on 53 long camera walks. A scene list is
+    a suggestion: confirm it from the stills. The picture shows at most 48 stills; every
+    scene is listed. Look closer at a scene with
     pmag frames <clip> --start <start> --end <end>.
     """
     made = scene_sheet(announced_folder(), clip)
@@ -8721,7 +8725,7 @@ def list_picks(page: Page = 1, as_json: Json = False) -> None:
     Without a saved tick a clip is ticked when the current cut uses it, or with no cut
     when it is good. A clip is good without a saved choice when it has a saved moment.
     `by` says who saved the tick ("you" is the owner), `changed` ("added" or
-    "taken_out") marks Claude's changes that the owner hasn't looked at, `part` is the
+    "taken_out") marks Claude's changes that the owner hasn't looked at, `parts` are the
     seconds of the clip to use, and `why` is Claude's reason. With --json, empty
     fields are left out.
     """
@@ -8735,7 +8739,8 @@ def list_picks(page: Page = 1, as_json: Json = False) -> None:
         parts += ["good"] * row.good + (["in cut"] * row.in_cut)
         parts += [f"by {row.by}"] if row.by else []
         parts += [row.changed.replace("_", " ")] if row.changed else []
-        parts += [f"{row.part[0]:g}-{row.part[1]:g} s"] if row.part else []
+        used = ", ".join(f"{start:g}-{end:g}" for start, end in row.parts)
+        parts += [f"{used} s"] if used else []
         parts += [row.why] if row.why else []
         say("  ".join(parts))
     if not rows:
@@ -8753,6 +8758,20 @@ AskedForTick = Annotated[
 ]
 
 
+PickedParts = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--part",
+        help="START-END in seconds of the one clip, such as 1.2-4.5. Give it once "
+        "for each part.",
+    ),
+]
+
+
+def _read_parts(texts: list[str] | None) -> list[Span]:
+    return [_read_span(text) for text in texts or []]
+
+
 def _say_picked(as_json: bool, key: str, names: list[str]) -> None:
     if as_json:
         _print_json({key: names})
@@ -8763,29 +8782,40 @@ def _say_picked(as_json: bool, key: str, names: list[str]) -> None:
 @picks_group.command("tick")
 def tick_clips(
     names: PickedClips,
-    part: Annotated[
-        str | None,
-        typer.Option(help="START-END in seconds of the one clip, such as 1.2-4.5."),
-    ] = None,
+    part: PickedParts = None,
+    also: Annotated[
+        bool, typer.Option("--also", help="Add --part and keep the other parts.")
+    ] = False,
     why: Annotated[
         str | None, typer.Option(help="A short reason, about one clip.")
     ] = None,
     asked: AskedForTick = False,
     as_json: Json = False,
 ) -> None:
-    """Tick clips to go in the video. Ticking a left-out clip brings it back and
-    makes no new version."""
-    span = _read_span(part) if part else None
-    done = tick(announced_folder(), names, True, part=span, why=why, asked=asked)
+    """Tick clips to go in the video. With --part, use exactly those parts of one
+    clip. Ticking a left-out clip brings it back and makes no new version."""
+    done = tick(
+        announced_folder(),
+        names,
+        True,
+        parts=_read_parts(part),
+        also=also,
+        why=why,
+        asked=asked,
+    )
     _say_picked(as_json, "ticked", done)
 
 
 @picks_group.command("untick")
 def untick_clips(
-    names: PickedClips, asked: AskedForTick = False, as_json: Json = False
+    names: PickedClips,
+    part: PickedParts = None,
+    asked: AskedForTick = False,
+    as_json: Json = False,
 ) -> None:
-    """Take clips out of the video."""
-    done = tick(announced_folder(), names, False, asked=asked)
+    """Take clips out of the video, or with --part only those parts of one clip."""
+    parts = _read_parts(part)
+    done = tick(announced_folder(), names, False, parts=parts, asked=asked)
     _say_picked(as_json, "unticked", done)
 
 
@@ -8799,15 +8829,22 @@ def clear_picks(
 
 
 @picks_group.command("good")
-def mark_clips_good(names: PickedClips, as_json: Json = False) -> None:
-    """Mark clips as good moments. It doesn't put them in the video."""
-    _say_picked(as_json, "good", mark_good(announced_folder(), names, True))
+def mark_clips_good(
+    names: PickedClips, part: PickedParts = None, as_json: Json = False
+) -> None:
+    """Mark clips as good moments, or with --part only those parts of one clip. It
+    doesn't put them in the video."""
+    done = mark_good(announced_folder(), names, True, parts=_read_parts(part))
+    _say_picked(as_json, "good", done)
 
 
 @picks_group.command("not-good")
-def mark_clips_not_good(names: PickedClips, as_json: Json = False) -> None:
-    """Take the good moment mark off clips."""
-    _say_picked(as_json, "not_good", mark_good(announced_folder(), names, False))
+def mark_clips_not_good(
+    names: PickedClips, part: PickedParts = None, as_json: Json = False
+) -> None:
+    """Take the good moment mark off clips, or with --part off those parts."""
+    done = mark_good(announced_folder(), names, False, parts=_read_parts(part))
+    _say_picked(as_json, "not_good", done)
 
 
 @picks_group.command("undo")
