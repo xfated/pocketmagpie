@@ -64,7 +64,15 @@ from pocketmagpie.comments import (
     reopen_comment,
 )
 from pocketmagpie.machines import Approval, Job, answer, cancel_render
-from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
+from pocketmagpie.notes import (
+    brief,
+    clip_file,
+    mark_changed_on_page,
+    owner_notes,
+    remove_note,
+    set_brief,
+    set_note,
+)
 from pocketmagpie.picks import mark_good, see_changes, tick_scenes, undo_changes
 from pocketmagpie.pitches import (
     behind,
@@ -98,7 +106,10 @@ from pocketmagpie.questions import (
 from pocketmagpie.questions import questions as asked_questions
 from pocketmagpie.reference import (
     add_reference,
+    added_reference_file,
+    followed_reference,
     free_reference_name,
+    is_added,
     reference_path,
     reference_row,
     reference_videos,
@@ -163,14 +174,7 @@ from pocketmagpie.tools import (
 from pocketmagpie.variants import pick_variant, variants
 from pocketmagpie.vet import vetting_if_readable
 from pocketmagpie.watch import ClipResult, failed_clips
-from pocketmagpie.wishes import (
-    added_reference_file,
-    followed_reference,
-    is_added,
-    permit_first_draft,
-    save_wishes,
-    shown_wishes,
-)
+from pocketmagpie.wishes import permit_first_draft, shown_wishes, song_name
 
 PAGES = Path(__file__).parents[1] / "app"
 SONG_TYPES = ("public.audio", "public.movie")
@@ -1669,7 +1673,7 @@ def _change_wishes(asked: ChangedWishes) -> dict[str, Any]:
     changes = asked.model_dump(exclude={"folder", "workflow"}, exclude_none=True)
     words = [word for change in changes.items() for word in _wish_words(*change)]
     with recorded(logged(["brief", "set", *words])):
-        save_wishes(folder, changes)
+        set_brief(folder, changes)
     return {}
 
 
@@ -1703,13 +1707,21 @@ def _use_song(
         analyse_song(folder, known, afresh=afresh)
 
 
+def _change_song(
+    folder: Folder, words: list[str], place: Callable[[], object], *, afresh: bool
+) -> None:
+    before = song_name(folder)
+    _use_song(folder, words, place, afresh=afresh)
+    mark_changed_on_page(folder, "song", before, song_name(folder))
+
+
 def _add_song(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
     chosen = choose_file("Choose a song, or a video with its sound", SONG_TYPES)
     if chosen:
         asked.open()
         take = partial(song_library.take, folder, chosen, None)
-        _use_song(folder, [str(chosen)], take, afresh=True)
+        _change_song(folder, [str(chosen)], take, afresh=True)
     return {"added": bool(chosen)}
 
 
@@ -1721,7 +1733,7 @@ def _song_from_inspo(asked: Named) -> dict[str, Any]:
     folder = asked.open()
     source, _ = reference_path(folder, asked.name)
     take = partial(song_library.take_reference, folder, source, asked.name, None)
-    _use_song(folder, ["--reference", asked.name], take, afresh=False)
+    _change_song(folder, ["--reference", asked.name], take, afresh=False)
     return {"added": True}
 
 
@@ -1732,8 +1744,10 @@ def _add_inspo(asked: InFolder) -> dict[str, Any]:
         asked.open()
         name = free_reference_name(folder, chosen)
         words = ["reference", "add", str(chosen), "--name", name]
+        before = followed_reference(folder)
         with recorded(logged(words)):
             add_reference(folder, chosen, name)
+        mark_changed_on_page(folder, "inspo", before, name)
     return {"added": bool(chosen)}
 
 

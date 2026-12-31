@@ -15,11 +15,11 @@ from typer.testing import CliRunner
 from pocketmagpie import (
     chat,
     health,
+    reference,
     samples,
     server,
     techniques,
     tools,
-    wishes,
     workflows,
 )
 from pocketmagpie.assemble import (
@@ -304,6 +304,7 @@ def test_the_wishes_are_saved_and_logged_without_the_words(address, trip):
     assert found == choices | {
         "mood": "Cliffs\nand sea",
         "length": "",
+        "length_before": "",
         "waiting": [],
         "begun": False,
         "has_cut": False,
@@ -1061,14 +1062,14 @@ def test_the_inspo_shown_is_the_one_the_brief_of_the_workflow_names(
     place = references_folder(folder)
     place.mkdir(parents=True, exist_ok=True)
     (place / "couple.mp4").touch()
-    monkeypatch.setattr(wishes, "newest_reference", lambda _: "scenic")
-    assert wishes.followed_reference(folder) == "scenic"
+    monkeypatch.setattr(reference, "newest_reference", lambda _: "scenic")
+    assert reference.followed_reference(folder) == "scenic"
     set_brief(folder, {"reference": "couple"})
-    assert wishes.followed_reference(folder) == "couple"
+    assert reference.followed_reference(folder) == "couple"
     set_brief(folder, {"reference": "a film I like"})
-    assert wishes.followed_reference(folder) == "scenic"
+    assert reference.followed_reference(folder) == "scenic"
     (folder.artifacts / "brief.json").write_text("{")
-    assert wishes.followed_reference(folder) == "scenic"
+    assert reference.followed_reference(folder) == "scenic"
 
 
 def test_two_workflows_render_from_the_page_at_once(address, trip, monkeypatch):

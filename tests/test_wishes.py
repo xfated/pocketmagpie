@@ -1,6 +1,9 @@
+import threading
+
 import pytest
 from test_server import add_cut, keep_pitches
 
+from pocketmagpie import wishes
 from pocketmagpie.notes import brief, set_brief
 from pocketmagpie.plans import save_plan
 from pocketmagpie.state import Director, open_folder
@@ -35,6 +38,10 @@ def test_make_my_video_permits_one_draft_once(folder):
     assert not saved.waiting
     permit_first_draft(folder)
     assert brief(folder).at == saved.at
+    set_brief(folder, {"director": Director.movie, "guiding_light": False})
+    permit_first_draft(folder)
+    saved = brief(folder)
+    assert (saved.director, saved.guiding_light) == (Director.movie, False)
 
 
 @pytest.mark.parametrize(
@@ -52,3 +59,21 @@ def test_make_my_video_changes_nothing_once_more_was_agreed(folder, already):
     before = brief(folder)
     permit_first_draft(folder)
     assert brief(folder) == before
+
+
+def test_a_director_saved_while_the_first_draft_is_permitted_is_kept(
+    folder, monkeypatch
+):
+    other = threading.Thread(
+        target=set_brief, args=[folder, {"director": Director.movie}]
+    )
+
+    def meanwhile(_):
+        other.start()
+        other.join(0.2)
+        return []
+
+    monkeypatch.setattr(wishes, "pitches", meanwhile)
+    permit_first_draft(folder)
+    other.join()
+    assert brief(folder).director is Director.movie

@@ -161,6 +161,10 @@ def draft_numbers(folder: Folder, drafts: list[Made]) -> dict[CutKey, int]:
     return {head: number for number, head in enumerate(ordered, 1)}
 
 
+def next_draft(folder: Folder, drafts: list[Made]) -> int:
+    return len(draft_numbers(folder, drafts)) + 1
+
+
 def draft_changes(
     numbers: dict[CutKey, int], head: CutKey, found: list[Comment]
 ) -> str | None:
@@ -198,7 +202,7 @@ def scene_summary(
         "added": len(gaps.missing) if gaps else 0,
         "taken_out": len(gaps.taken_out) if gaps else 0,
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
-        "next_draft": len(draft_numbers(folder, drafts)) + 1,
+        "next_draft": next_draft(folder, drafts),
         "has_cut": cut is not None,
         "idea_changed": bool(waiting_fields(folder)),
     }
