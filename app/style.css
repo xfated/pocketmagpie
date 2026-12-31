@@ -71,6 +71,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; pa
 #tabs a { display: grid; place-items: center; min-height: 44px; padding: 0 19px; border-radius: 99px; text-decoration: none; white-space: nowrap; }
 #tabs [aria-current] { background: var(--ink); color: var(--card); }
 [data-page="home"] #tabs, .no-folder #tabs, .no-folder #open-talk { display: none; }
+.no-folder .learn-style .with-trip, body:not(.no-folder) .learn-style .without-trip { display: none; }
 [data-page="home"] #open-talk { margin-left: auto; }
 
 #message:empty, #notices:empty { display: none; }

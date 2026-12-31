@@ -107,10 +107,14 @@ def listing() -> list[dict[str, Any]]:
     ]
 
 
+def listed_names() -> dict[str, str]:
+    return {name_key(effect): effect for effect in examples()}
+
+
 def _files_of(names: Sequence[str]) -> list[str]:
     if not names:
         return list(pins())
-    by_key = {name_key(effect): effect for effect in examples()}
+    by_key = listed_names()
     if unknown := [name for name in names if name_key(name) not in by_key]:
         raise UserError(
             f"No example of {', '.join(unknown)}. Fix: pmag effect-examples list"

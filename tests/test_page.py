@@ -27,6 +27,7 @@ from pocketmagpie import (
     chat,
     colour,
     colour_choices,
+    effect_choices,
     health,
     inbox,
     proxies,
@@ -2594,6 +2595,154 @@ def test_my_style_needs_no_folder_to_add_edit_and_forget_a_note(page, address):
     assert page.url.endswith("#style")
 
 
+def test_learn_my_style_fills_the_box_and_asks_for_a_trip_first(
+    page, address, trip, tmp_path
+):
+    config = tmp_path / "home/.pocketmagpie/config.json"
+    kept = config.read_bytes()
+    config.unlink()
+    learn = button(page, "Learn my style")
+    for name in ("effects", "style"):
+        visit(page, address, name)
+        main = page.locator(f"#{name}")
+        expect(main).to_contain_text("Open a trip first, then Claude can learn")
+        expect(main.get_by_role("link", name="Open a trip")).to_be_visible()
+        expect(learn).to_be_hidden()
+
+    config.write_bytes(kept)
+    effect_choices.tap("Flash", "liked")
+    visit(page, address, "style")
+    above, below = box_of(page.locator("#style .lead")), box_of(learn)
+    assert below["y"] - above["y"] - above["height"] >= 16
+    empty = page.locator(".talk-lines")
+    box, suggestions = message_box(page), page.locator(".talk-ideas button").first
+    for name in ("effects", "style"):
+        visit(page, address, name)
+        if name == "style":
+            expect(page.locator("#style")).to_contain_text("You love (1)")
+        learn.click()
+        expect(box).to_have_value("Learn my style.")
+        expect(empty).to_have_text("Press Send, and Claude asks you a question or two.")
+    expect(suggestions).to_be_hidden()
+    box.fill("")
+    expect(suggestions).to_be_visible()
+    expect(empty).to_contain_text("Say what you’d like different")
+
+    box.fill("More of the sea.\n" * 30)
+    box.evaluate("box => (box.scrollTop = 0)")
+    learn.click()
+    assert box.evaluate(
+        "box => box.scrollHeight - box.scrollTop - box.clientHeight < 2"
+    )
+    full = "x" * 3990
+    box.fill(full)
+    learn.click()
+    expect(box).to_have_value(full)
+    expect(page.locator(".talk-problem")).to_contain_text("Your message is full")
+    for width, height in ((320, 568), (640, 400), (667, 375)):
+        page.set_viewport_size({"width": width, "height": height})
+        send = box_of(button(page, "Send"))
+        assert send["y"] >= 0 and send["y"] + send["height"] <= height, (width, height)
+    box.press("Backspace")
+    expect(page.locator(".talk-problem")).to_be_hidden()
+
+
+def put_effect_question(folder, made):
+    made.mkdir()
+    video(made / "1.mp4", "90x136", 2)
+    labels = ["Real laughs", "A quiet ending", "Torn like paper"]
+    draft = questions.QuestionDraft(
+        ask="Which do you want?",
+        several=True,
+        options=[questions.Option(label=label) for label in labels],
+    )
+    shown = questions.Media(kind="video", file="1.mp4", is_effect_example=True)
+    media = questions.QuestionMedia(options=[[], [], [shown]])
+    questions.media_folder(folder).mkdir(parents=True, exist_ok=True)
+    questions.add_question(folder, draft, media, made)
+
+
+def box_of(locator):
+    locator.wait_for()
+    return locator.bounding_box()
+
+
+def test_a_card_of_effect_examples_is_easy_to_find_see_tick_and_send(
+    page, address, trip, tmp_path, monkeypatch
+):
+    put_effect_question(trip, tmp_path / "made")
+    visit(page, address)
+    button(page, "Ask Claude").click()
+    answer_it = button(page, "Answer Claude’s question")
+    answer_it.press("Enter")
+    expect(page).to_have_url(re.compile("#ask$"))
+    expect(page.locator(".ask-title")).to_be_focused()
+    chat_panel = page.get_by_role("complementary", name="Claude")
+    cards = page.locator(".ask-card")
+    example = page.locator(".ask-card video")
+    first, other = box_of(cards.first), box_of(cards.last)
+    assert first["x"] > 0
+    assert other["x"] + other["width"] < box_of(chat_panel)["x"]
+
+    page.wait_for_function("() => window.played.size")
+    assert example.get_attribute("controls") is None
+    assert example.get_attribute("tabindex") == "-1"
+    ticked = page.get_by_role("checkbox", name="Torn like paper", exact=True)
+    expect(ticked).to_have_count(1)
+    assert example.evaluate("video => video.muted && video.loop")
+
+    laughs, ending = box_of(cards.nth(1)), box_of(cards.nth(2))
+    assert laughs["y"] == ending["y"] > first["y"] + first["height"]
+    assert laughs["height"] < first["height"] / 2
+    assert other["y"] > laughs["y"]
+    assert other["width"] == box_of(page.locator(".ask-options"))["width"]
+
+    none = button(page, "None of these")
+    expect(none).to_be_enabled()
+    example.click()
+    page.get_by_text("Real laughs").click()
+    expect(none).to_be_hidden()
+
+    def no_room(*args, **kwargs):
+        raise UserError("No room. Fix: make some")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(server, "answer_question", no_room)
+        button(page, "Send answer").press("Enter")
+        expect(page.locator(".ask-bar")).to_contain_text("No room")
+        expect(button(page, "Send answer")).to_be_focused()
+        expect(page.locator("#message")).to_be_empty()
+
+    page.set_viewport_size(PHONE)
+    page.emulate_media(reduced_motion="reduce")
+    page.reload()
+    button(page, "Ask Claude").click()
+    answer_it.click()
+    expect(chat_panel).to_be_hidden()
+    expect(page.locator(".ask-title")).to_be_focused()
+    expect(example).to_be_visible()
+    assert example.evaluate("video => video.paused && !video.autoplay")
+    assert example.get_attribute("controls") is not None
+    assert example.get_attribute("tabindex") is None
+
+    name_size = "name => parseFloat(getComputedStyle(name).fontSize)"
+    usual = page.locator(".ask-name").first.evaluate(name_size)
+    page.evaluate("document.documentElement.style.fontSize = '200%'")
+    assert page.locator(".ask-name").first.evaluate(name_size) == 2 * usual
+    options = box_of(page.locator(".ask-options"))["width"]
+    for each in range(3):
+        assert box_of(cards.nth(each))["width"] == options
+    assert page.evaluate(OFF_THE_SIDE) == []
+
+    expect(ticked).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Real laughs")).to_be_checked()
+    button(page, "Send answer").press("Enter")
+    expect(page.locator(".ask-next")).to_be_focused()
+    assert questions.question(trip, 1).answer.picked == [1, 3]
+    button(page, "Ask Claude").click()
+    expect(answer_it).to_be_hidden()
+
+
 def test_a_look_is_deleted_only_after_a_question(page, address):
     techniques.folder().mkdir(parents=True, exist_ok=True)
     techniques.Technique(
@@ -4128,6 +4277,16 @@ def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed(
     expect(box).to_have_value("green")
     box.fill("")
     page.get_by_text("Cool").click()
+    page.route("**/api/**", lambda route: route.abort())
+    page.get_by_role("button", name="Send answer").click()
+    expect(page.locator(".ask-problem")).to_contain_text("isn’t running")
+    button(page, "Ask Claude").click()
+    message_box(page).fill("hello")
+    message_box(page).press("Enter")
+    expect(page.locator(".talk-problem")).to_contain_text("isn’t running")
+    page.wait_for_timeout(1500)
+    expect(page.locator("#message")).to_be_empty()
+    page.unroute("**/api/**")
     page.get_by_role("button", name="Send answer").click()
     page.locator(".ask-next").wait_for()
     assert questions.question(trip, 1).answer.picked == [2]
@@ -4135,8 +4294,61 @@ def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed(
     add_question_of(trip, TWO_COLOURS)
     page.get_by_placeholder("Type your own answer").fill("Something greener")
     page.get_by_role("button", name="Send answer").click()
-    page.locator(".ask-next").nth(1).wait_for()
+    page.locator(".ask-next").wait_for()
     assert questions.question(trip, 2).answer.words == "Something greener"
+
+
+def test_a_waiting_question_comes_first_and_a_newer_one_takes_its_place(
+    new_page, address, trip, monkeypatch
+):
+    monkeypatch.setattr(server.talk.Talk, "send", lambda *args: None)
+    page = new_page(viewport=PHONE)
+    add_question_of(trip, TWO_COLOURS | {"several": True})
+    visit(page, address)
+    button(page, "Ask Claude").click()
+    send, suggestions = button(page, "Send"), page.locator(".talk-ideas")
+    answer_it = button(page, "Answer Claude’s question")
+    expect(answer_it).to_have_class(re.compile(r"\bgo\b"))
+    expect(suggestions.locator("button")).not_to_have_count(0)
+    expect(suggestions).to_be_hidden()
+    background_of = "button => getComputedStyle(button).backgroundColor"
+    quiet = send.evaluate(background_of)
+    assert quiet != answer_it.evaluate(background_of)
+    message_box(page).fill("More sea")
+    assert send.evaluate(background_of) != quiet
+    message_box(page).fill("")
+    answer_it.click()
+    expect(page.locator(".ask-title")).to_be_focused()
+
+    title, hint = box_of(page.locator(".ask-title")), box_of(page.locator(".ask-hint"))
+    assert hint["y"] - title["y"] - title["height"] >= 15
+    warm = page.get_by_role("checkbox", name="Warm")
+    warm.press("Enter")
+    page.wait_for_timeout(200)
+    assert questions.question(trip, 1).state == "open"
+    warm.check()
+    page.reload()
+    expect(warm).to_be_checked()
+    expect(button(page, "Send answer")).to_be_enabled()
+    warm.uncheck()
+
+    button(page, "None of these").click()
+    page.locator(".ask-next").wait_for()
+    assert questions.question(trip, 1).answer.words == "None of these"
+    see = button(page, "See what Claude says")
+    expect(see).to_be_hidden()
+    with questions._changed(trip) as kept:
+        kept[0].read = True
+    see.click()
+    expect(panel(page)).to_be_visible()
+    expect(see).to_be_hidden()
+    button(panel(page), "Close").click()
+    add_question_of(trip, TWO_COLOURS | {"ask": "Which sounds?"})
+    expect(page.locator(".ask-question")).to_have_count(1)
+    expect(page.locator(".ask-question")).to_contain_text("Which sounds?")
+    expect(button(page, "None of these")).to_be_hidden()
+    page.get_by_text("Your last answers").click()
+    expect(page.locator(".ask-past")).to_contain_text("None of these")
 
 
 def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
@@ -4149,8 +4361,8 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
             raise refusal
 
     monkeypatch.setattr(server.talk.Talk, "send", send)
-    for _ in range(4):
-        add_question_of(trip, TWO_COLOURS)
+    for several in (False, False, False, True):
+        add_question_of(trip, TWO_COLOURS | {"several": several})
     visit(page, address)
     page.get_by_role("link", name="Claude has a question").click()
     cards = page.locator(".ask-question")
@@ -4186,15 +4398,18 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
 
     words = cards.nth(3).get_by_placeholder("Type your own answer")
     words.fill("greener")
+    cards.nth(3).get_by_role("checkbox", name="Cool").check()
     workflows.new_workflow(trip.root, "Reel", copy=False, chat_running=False)
     expect(cards).to_have_count(0)
     workflows.switch_workflow(trip.root, "First workflow", chat_running=False)
     words = cards.get_by_placeholder("Type your own answer")
     expect(words).to_have_value("greener")
+    expect(cards.get_by_role("checkbox", name="Cool")).to_be_checked()
     expect(button(cards, "Send answer")).to_be_enabled()
     questions.withdraw_question(trip, 4)
     expect(cards).to_contain_text("Claude closed this question.")
     expect(button(cards, "Send answer")).to_be_disabled()
+    expect(cards.locator(".ask-none-of-these")).to_be_disabled()
     words.press("End")
     expect(words).to_have_value("greener")
 

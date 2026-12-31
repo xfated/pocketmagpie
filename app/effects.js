@@ -3,6 +3,7 @@ import { fetchAgainWhatTheAppMissed, offlineLine } from "./effect-examples.js";
 import { filtered, KINDS, SUBJECTS, TAG_WORDS, tagsOf, TRANSITION_WORDS } from "./effect-search.js";
 import { alsoForgotten, capitalised, keyOf, listedEffects, openEffect, videoTypesLine } from "./effect-sheet.js";
 import { idOf, markTile, pictureOf, playInTurn, tileOf } from "./effect-tiles.js";
+import { learnStyle } from "./learn-style.js";
 import { closeSheet, openSheet } from "./sheet.js";
 
 const TILES_AT_A_TIME = 36;
@@ -211,6 +212,7 @@ function build() {
   $("effects").replaceChildren(
     el("h1", {}, "Effects"),
     made.intro,
+    learnStyle(),
     offlineLine(() => search.focus({ preventScroll: true })),
     made.liked,
     made.filterRow,

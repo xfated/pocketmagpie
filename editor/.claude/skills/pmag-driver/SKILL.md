@@ -45,7 +45,7 @@ what changed. A message never approves a waiting request: only the page's Yes bu
 from `to_learn` comments (fix-comments).
 
 When the first ask is only to grade photos or videos, use color-grader, with its `folder.md`.
-It needs no brief, song, model or notes: ask none of the questions above.
+It needs no brief, song, model or notes: ask none of the questions above. Nor does learn-style.
 
 ## Workflows
 
@@ -59,8 +59,8 @@ A folder can hold several videos from the same clips, one workflow each. Read
 | Understand what the user needs | brief |
 | A finished video from one request, with one stop at most | one-pass |
 | A short film or a music video (the brief's `director` is `movie`) | movie |
-| Follow the inspiration video, and compare each draft with it (`pmag reference <name> --draft`) | follow-reference |
-| The user says "get creative", or that an idea or draft is too safe | get-creative |
+| Follow the inspiration video and compare each draft (`pmag reference <name> --draft`) | follow-reference |
+| "Get creative", or an idea or draft is too safe | get-creative |
 | Learn what the clips offer, also many | study-clips |
 | Several ideas as rough drafts, for the user to pick one (`paths` in the brief) | explore |
 | One idea for the video | pitch |
@@ -69,10 +69,11 @@ A folder can hold several videos from the same clips, one workflow each. Read
 | Several songs in one video: a mashup, a medley or a blend | music-mixer |
 | Make the chosen idea | build-edit |
 | Colour and light: the shots of an edit, one photo or clip, or every photo and video of a folder | color-grader |
-| Check a draft before the user sees it (`pmag draft`) | judge-draft |
+| Check a draft before they see it (`pmag draft`) | judge-draft |
 | Act on the user's comments (`pmag comments`) | fix-comments |
-| What this user likes | taste |
-| The user asks to tidy their preferences: duplicates and contradictions | tidy-preferences |
+| What the user likes | taste |
+| Learn the user's style | learn-style |
+| Tidy the user's preferences: duplicates and contradictions | tidy-preferences |
 | Flashes, zooms, whips, tile changes and the sounds that sell them | effects |
 | How titles, labels, lines and pictures move: one of five styles for the whole video | motion-styles |
 | A tutorial, an app demo or a how-it's-made, or a screen recording | tutorial |

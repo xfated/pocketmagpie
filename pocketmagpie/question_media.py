@@ -11,8 +11,9 @@ import cv2
 import numpy as np
 from pydantic import ValidationError
 
-from pocketmagpie import edit, samples, techniques
+from pocketmagpie import edit, effect_examples, samples, techniques
 from pocketmagpie.chat import share_sheet
+from pocketmagpie.effect_choices import name_key
 from pocketmagpie.notes import checked_text, place_rule
 from pocketmagpie.presets import check_formats, h264, presets
 from pocketmagpie.project import project_settings
@@ -102,7 +103,7 @@ def _refuse_places(given: dict[str, Any] | None) -> None:
             )
 
 
-NAMES_SHOWN = ("clip", "draft", "reference", "technique", "sample", "sound")
+NAMES_SHOWN = ("clip", "draft", "reference", "technique", "sample", "effect", "sound")
 # A name has none of these. Refused before a lookup can repeat it into activity.jsonl.
 PATH_SIGNS = re.compile(r"[/\\~]|^\.")
 
@@ -114,12 +115,22 @@ def _refuse_a_path_or_place(value: str | None, noun: str) -> None:
         )
 
 
+SAY_IT_INSTEAD = "leave out show for it and say what one sees in detail"
+
+
+def _listed_effect(name: str) -> str:
+    if listed := effect_examples.listed_names().get(name_key(name)):
+        return listed
+    raise UserError(f"{name} has no example video. Fix: {SAY_IT_INSTEAD}")
+
+
 def _checked_shown(shown: Shown) -> Shown:
     for name in NAMES_SHOWN:
         _refuse_a_path_or_place(getattr(shown, name), f"A picture's {name}")
     _refuse_places(shown.edit)
     caption = _optional(shown.caption, LONGEST_CAPTION, "A caption")
-    return shown.model_copy(update={"caption": caption})
+    effect = None if shown.effect is None else _listed_effect(shown.effect)
+    return shown.model_copy(update={"caption": caption, "effect": effect})
 
 
 def _checked_option(option: Option) -> Option:
@@ -245,6 +256,8 @@ class _Maker:
                 return _Source(path, video.duration, f"Reference {shown.reference}")
             case "technique":
                 return self._technique(shown.technique or "")
+            case "effect":
+                return self._effect(shown.effect or "")
             case "sample":
                 path = samples.sample(shown.sample or "")
                 name = f"Sample {shown.sample}"
@@ -311,6 +324,14 @@ class _Maker:
         noun = f"Technique {name}"
         return _Source(path, _video_length(path, noun), noun)
 
+    def _effect(self, name: str) -> _Source:
+        try:
+            path = effect_examples.kept(effect_examples.files(name).video)
+        except UserError as error:
+            raise UserError(f"{error}, or {SAY_IT_INSTEAD}") from None
+        noun = f"Effect {name}"
+        return _Source(path, _video_length(path, noun), noun)
+
     def _song(self) -> _Source:
         path = song_path(self.folder)
         if not path.is_file():
@@ -348,7 +369,12 @@ class _Maker:
             folder=self.folder.state,
         )
         kind: Literal["sound", "video"] = "sound" if sound_only else "video"
-        return Media(kind=kind, file=path.name, caption=shown.caption)
+        return Media(
+            kind=kind,
+            file=path.name,
+            caption=shown.caption,
+            is_effect_example=shown.effect is not None,
+        )
 
 
 def draw_still(folder: Folder, source: Path, at: Seconds, path: Path) -> None:

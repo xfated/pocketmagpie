@@ -1,4 +1,6 @@
-import { $, ask, askAndWait, draw, el, inShownPlace, keepTyping, say } from "./common.js";
+import { $, ask, askAndWait, button, draw, el, inShownPlace, keepTyping, prefersStillness, say, whyItFailed } from "./common.js";
+import { playWhenSeen } from "./effect-tiles.js";
+import { openTalk } from "./talk.js";
 
 const NEXT = {
   waiting: () => "Saved. Claude is waiting for it and carries on.",
@@ -6,6 +8,7 @@ const NEXT = {
   later: ({ why }) => why,
 };
 const CLOSED = "Claude closed this question.";
+const NONE_OF_THESE = "None of these";
 const LAID_OUT = new Set(["picture", "video"]);
 
 const drawn = new Map();
@@ -48,6 +51,7 @@ function arrange(asked) {
       drawn.delete(key);
     }
   }
+  if (asked.some(({ key }) => !drawn.has(key))) dropAnswered();
   for (const question of asked) {
     if (drawn.has(question.key)) continue;
     const node = questionNode(question);
@@ -56,12 +60,25 @@ function arrange(asked) {
   }
 }
 
+function dropAnswered() {
+  for (const [key, node] of drawn) {
+    if (!node.dataset.answered) continue;
+    node.remove();
+    drawn.delete(key);
+    telling.delete(key);
+  }
+}
+
+export function focusQuestion() {
+  $("ask").querySelector(".ask-question:not([data-answered]) .ask-title")?.focus();
+}
+
 const holdsAnAnswer = (node) =>
   node.querySelector(".ask-mark:checked") !== null || node.querySelector(".ask-words").value.trim() !== "";
 
 function close(node) {
   node.dataset.closed = "yes";
-  node.querySelector(".ask-send").disabled = true;
+  for (const each of node.querySelectorAll(".ask-bar button")) each.disabled = true;
   node.querySelector(".ask-words").readOnly = true;
   node.querySelector(".ask-bar").before(el("p", { className: "ask-next", role: "status" }, CLOSED));
 }
@@ -69,16 +86,17 @@ function close(node) {
 function reopen(node) {
   delete node.dataset.closed;
   node.querySelector(".ask-next").remove();
-  node.querySelector(".ask-send").disabled = false;
   node.querySelector(".ask-words").readOnly = false;
+  node.querySelector("form").oninput();
 }
 
 function followUp(answered) {
   for (const answer of answered) {
-    const line = telling.get(answer.key);
-    if (!line) continue;
+    const shown = telling.get(answer.key);
+    if (!shown) continue;
     const text = whatBecameOf(answer);
-    if (line.textContent !== text) line.textContent = text;
+    if (shown.line.textContent !== text) shown.line.textContent = text;
+    shown.see.hidden = !answer.read;
     if (answer.read) telling.delete(answer.key);
   }
 }
@@ -99,7 +117,11 @@ function questionNode(question) {
     rows: 3,
   });
   const send = el("button", { className: "ask-send", disabled: true }, "Send answer");
-  const cards = question.options.map((option) => card(question, option, node));
+  const problem = el("p", { className: "ask-problem warning", role: "alert" });
+  const none =
+    several && question.options.length > 0 && el("button", { type: "button", className: "ask-none-of-these" }, NONE_OF_THESE);
+  const picturedFirst = [...question.options].sort((one, two) => Boolean(two.show.length) - Boolean(one.show.length));
+  const cards = picturedFirst.map((option) => card(question, option, node));
   const other = el(
     "div",
     { className: "ask-card ask-other" },
@@ -118,40 +140,70 @@ function questionNode(question) {
     {},
     several && el("p", { className: "ask-hint" }, "Pick as many as you like."),
     options,
-    el("div", { className: "ask-bar" }, send),
+    el("div", { className: "ask-bar" }, ...[problem, none, send].filter(Boolean)),
   );
   const picked = () => [...form.querySelectorAll(".ask-mark:checked")].map((mark) => Number(mark.value));
-  const check = () => (send.disabled = Boolean(node.dataset.closed) || (!picked().length && !words.value.trim()));
-  if (!several) letUnpick(form, check);
+  const check = () => {
+    const closed = Boolean(node.dataset.closed);
+    const empty = !picked().length && !words.value.trim();
+    send.disabled = closed || empty;
+    if (!none) return;
+    none.disabled = closed;
+    none.hidden = !empty;
+  };
   const typing = keepTyping(words, `answer-${key}`);
+  const ticks = { value: "" };
+  const keptTicks = keepTyping(ticks, `ticks-${key}`);
   [words.value = ""] = typing.kept();
+  const [ticked = ""] = keptTicks.kept();
+  for (const mark of form.querySelectorAll(".ask-mark")) mark.checked = ticked.split(" ").includes(mark.value);
+  const keep = () => {
+    typing.save();
+    ticks.value = picked().join(" ");
+    keptTicks.save();
+    check();
+  };
+  if (!several) letUnpick(form, keep);
   check();
   form.oninput = () => {
-    typing.save();
-    check();
+    problem.textContent = "";
+    keep();
   };
   words.onkeydown = (event) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) form.requestSubmit(send);
   };
-  form.onsubmit = async (event) => {
-    event.preventDefault();
-    if (send.disabled) return;
+  const sendAnswer = async (pressed, said) => {
     send.disabled = true;
-    const body = inShownPlace({ id, key, picked: picked(), words: words.value.trim() || null });
+    problem.textContent = "";
+    const body = inShownPlace({ id, key, picked: picked(), words: said });
     sent.add(key);
     const result = await askAndWait("/api/question/answer", body);
     if (!result) {
       sent.delete(key);
-      return check();
+      problem.textContent = whyItFailed();
+      say("");
+      check();
+      return pressed.focus();
     }
     words.value = "";
     typing.save();
+    ticks.value = "";
+    keptTicks.save();
     say("");
-    const next = el("p", { className: "ask-next", role: "status" }, NEXT[result.claude](result));
-    if (result.claude === "told") telling.set(key, next);
+    const line = el("p", {}, NEXT[result.claude](result));
+    const see = button("go ask-see", "See what Claude says", () => openTalk(), { hidden: result.claude !== "waiting" });
+    const next = el("div", { className: "ask-next", role: "status", tabIndex: -1 }, line, see);
+    if (result.claude === "told") telling.set(key, { line, see });
+    node.dataset.answered = "yes";
     node.replaceChildren(title(question), next);
+    next.focus({ preventScroll: true });
     node.scrollIntoView({ block: "nearest" });
   };
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (!send.disabled) sendAnswer(send, words.value.trim() || null);
+  };
+  if (none) none.onclick = () => sendAnswer(none, NONE_OF_THESE);
   node.append(
     ...[
       title(question),
@@ -163,10 +215,10 @@ function questionNode(question) {
   return node;
 }
 
-const title = ({ key, ask: text }) => el("h2", { className: "ask-title", id: `ask-${key}-title` }, text);
+const title = ({ key, ask: text }) => el("h2", { className: "ask-title", id: `ask-${key}-title`, tabIndex: -1 }, text);
 
 function letUnpick(form, changed) {
-  let last = null;
+  let last = form.querySelector(".ask-mark:checked");
   form.addEventListener("click", ({ target }) => {
     if (!target.matches?.(".ask-mark")) return;
     if (target === last) target.checked = false;
@@ -177,7 +229,7 @@ function letUnpick(form, changed) {
 
 function shared(show) {
   if (!show.length) return null;
-  return el("div", { className: "ask-shared" }, ...show.map((item) => captioned(item, preview(item))));
+  return el("div", { className: "ask-shared" }, ...show.map((item) => captioned(item, preview(item, item.caption))));
 }
 
 function card({ key, several }, { number, label, detail, show }, node) {
@@ -189,16 +241,17 @@ function card({ key, several }, { number, label, detail, show }, node) {
     value: number,
   });
   const media = show.map((item) => {
-    const made = preview(item);
+    const playsByItself = item.is_effect_example && !prefersStillness();
+    const pickable = item.kind === "picture" || item.kind === "colours" || playsByItself;
+    const made = preview(item, label, { isNamedAround: pickable });
     if (LAID_OUT.has(item.kind) && item.src) shapeFrom(made, node);
-    const pickable = item.kind === "picture" || item.kind === "colours";
     const box = pickable ? el("label", { htmlFor: mark.id, className: "ask-shown" }, made) : el("div", { className: "ask-shown" }, made);
     box.classList.add(`ask-${item.kind}`);
     return captioned(item, box);
   });
   return el(
     "div",
-    { className: "ask-card" },
+    { className: show.length ? "ask-card" : "ask-card ask-bare" },
     ...media,
     el(
       "label",
@@ -212,16 +265,30 @@ function card({ key, several }, { number, label, detail, show }, node) {
 const captioned = ({ caption }, box) =>
   caption ? el("figure", { className: "ask-figure" }, box, el("figcaption", {}, caption)) : box;
 
-function preview({ kind, src, caption, colours }) {
-  if (kind === "colours") return swatches(colours);
+function preview({ kind, src, caption, colours, is_effect_example: isExample }, name, { isNamedAround = false } = {}) {
+  if (kind === "colours") return swatches(colours, isNamedAround ? null : (caption ?? "Colours"));
   if (!src) return el("span", { className: "ask-gone" }, "This preview was cleaned away.");
-  if (kind === "picture") return el("img", { src, alt: caption ?? "", draggable: false });
+  if (kind === "picture") return el("img", { src, alt: isNamedAround ? "" : (caption ?? ""), draggable: false });
+  if (isExample) return exampleVideo(src, isNamedAround ? null : (name ?? "Example"));
   if (kind === "video") return el("video", { src, controls: true, playsInline: true, preload: "metadata" });
   return el("audio", { src, controls: true, preload: "metadata" });
 }
 
-function swatches(colours) {
-  const strip = el("span", { className: "ask-swatches", role: "img", ariaLabel: `Colours ${colours.join(", ")}` });
+function exampleVideo(src, name) {
+  const video = el("video", { src, muted: true, loop: true, playsInline: true, preload: "metadata" });
+  if (name) video.ariaLabel = name;
+  if (prefersStillness()) video.controls = true;
+  else {
+    video.tabIndex = -1;
+    playWhenSeen(video);
+  }
+  return video;
+}
+
+function swatches(colours, name) {
+  const strip = el("span", { className: "ask-swatches" });
+  if (name) Object.assign(strip, { role: "img", ariaLabel: name });
+  else strip.ariaHidden = "true";
   for (const colour of colours) {
     const swatch = el("span", { title: colour });
     swatch.style.background = colour;

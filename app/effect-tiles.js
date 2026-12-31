@@ -43,13 +43,17 @@ window.addEventListener("pmag:sheet", () => {
 });
 $("sheet").addEventListener("close", playInTurn);
 
+export function playWhenSeen(video) {
+  videos.add(video);
+  turns.observe(video);
+}
+
 export function pictureOf(example, { isStill = false } = {}) {
   const spot = el("span", { className: "picture" });
   if (isStill || prefersStillness()) spot.append(el("img", { alt: "", draggable: false }));
   else {
     const video = el("video", { muted: true, loop: true, playsInline: true, preload: "none", tabIndex: -1, ariaHidden: "true" });
-    videos.add(video);
-    turns.observe(video);
+    playWhenSeen(video);
     spot.append(video);
   }
   wantExample(spot, isStill ? { still: example.still } : example);

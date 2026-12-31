@@ -608,6 +608,17 @@ def test_the_example_questions_are_ones_that_ask_reads(drawn):
     assert open_question.options == []
 
 
+def test_the_example_card_of_learn_style_is_one_that_ask_reads():
+    text = (SKILLS / "learn-style/SKILL.md").read_text()
+    [block] = re.findall(r"```json\n(.+?)\n```", text, re.DOTALL)
+    card = checked_draft(block)
+    assert card.several
+    assert 4 <= len(card.options) <= 6
+    assert all(option.detail for option in card.options)
+    shown = [each.effect for option in card.options for each in option.show]
+    assert 2 <= len(shown) <= 3 and all(shown)
+
+
 def test_the_changes_that_build_edit_shows_are_ones_that_build_takes():
     text = (SKILLS / "build-edit/SKILL.md").read_text()
     [changes] = re.findall(r"--changes '(\[.+?\])'", text, re.DOTALL)
