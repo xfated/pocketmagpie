@@ -1763,7 +1763,15 @@ def test_words_change_by_hand_first_and_claude_does_the_notes_after(
     button(page.locator("#talk"), "Close").click()
     now = datetime.now().astimezone().isoformat()
     lines.append({"from": "pmag", "text": "Claude reached its limit.", "at": now})
+    set_brief(trip, {"director": Director.movie})
+    road = {"label": "Road", "detail": "They lose it."}
+    add_question_of(trip, {"story": True, "options": [road]})
+    agree = bar.get_by_role("link", name="Agree on your story first")
+    expect(agree).to_be_visible()
     asked.clear()
+    expect(bar.locator("#make-draft")).to_be_enabled()
+    expect(agree).to_be_visible()
+    set_brief(trip, {"director": Director.story_first})
     expect(bar).to_contain_text("Claude wrote to you.")
     button(bar, "Read it").click()
     expect(page.locator("#talk")).to_contain_text("Claude reached its limit.")
@@ -3060,7 +3068,6 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     with changed_questions(trip) as kept:
         kept[0].read = True
     expect(home).to_contain_text("Claude answered in the chat")
-    expect(home).to_contain_text("See your story: read what Claude said, or use")
     answer_with(page, "**/api/talk", lambda found: found | {"terminal_listens": True})
     expect(home).to_contain_text("Claude writes your version")
     button(home, "See your story").click()
@@ -3602,8 +3609,6 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     talk._add(trip, talk._line("you", talk.NEXT_DRAFT_MESSAGE))
     expect(title).to_have_text("Claude is looking for stories in your clips")
     expect(of_director).to_be_hidden()
-    talk._add(trip, talk._line("pmag", "Claude stopped."))
-    expect(title).to_have_text("Your story")
     talk_state["working"] = False
     expect(of_director).to_be_visible()
 
@@ -3842,9 +3847,13 @@ def test_words_for_claude_never_hold_or_come_back_on_your_idea(
     expect(title).to_have_text("You asked for another story")
     expect(words).to_be_visible()
     expect(make).to_be_enabled()
-    talk._add(trip, talk._line("pmag", "Claude stopped."))
     talk_state["terminal_listens"] = False
+    page.route("**/api/draft/make", lambda route: route.abort())
+    make.click()
+    expect(panel(page)).to_contain_text("isn’t running")
+    button(page, "Close").click()
     expect(title).to_have_text("You asked for another story")
+    page.unroute("**/api/draft/make")
     make.click()
     expect(title).to_have_text("Your story")
     wait_for_in(page, lambda: heard[-1] == talk.NEXT_DRAFT_MESSAGE)

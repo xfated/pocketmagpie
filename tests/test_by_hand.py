@@ -506,7 +506,6 @@ def noted(three_shots):
 def test_a_draft_by_hand_is_as_long_and_is_cut_on_the_same_frames(three_shots):
     build()
     before = middles(three_shots)
-    pmag("brief", "set", "--director", "movie")
 
     made = change(swap("clips/2", "c002", 1))
 
