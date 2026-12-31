@@ -10,6 +10,7 @@ from itertools import pairwise
 import pytest
 from helpers import add_question_of, ffmpeg
 from playwright.sync_api import expect, sync_playwright
+from test_page_server import got
 from test_server import (
     SYNTHETIC,
     add_reference_file,
@@ -43,7 +44,7 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import owner_notes, set_note
-from pocketmagpie.picks import pick_rows, scene_rows
+from pocketmagpie.picks import pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import render
@@ -368,7 +369,8 @@ def test_what_claude_ticked_is_said_and_can_be_undone_or_accepted(
     expect(told).to_be_visible()
     button(page, "OK").click()
     expect(told).to_be_hidden()
-    changed = [row.changed for rows in scene_rows(trip).values() for row in rows]
+    cards = got(address, "/api/scenes")["scenes"]
+    changed = [row["changed"] for card in cards for row in card["scenes"]]
     assert (ticked(trip, "c002"), set(changed)) == (False, {None})
 
 
@@ -396,70 +398,147 @@ def test_a_part_chosen_on_the_bar_is_saved(page, address, trip):
     assert part() == pytest.approx((1.25, 2.25), abs=0.05)
 
 
-def two_colours(path, colours):
+def colours_in_turn(path, *colours):
     path.parent.mkdir(parents=True, exist_ok=True)
-    sources = [f"color={colour}:s=160x90:r={FPS}:d=6" for colour in colours]
+    sources = [f"color={colour}:s=160x90:r={FPS}:d=5" for colour in colours]
     inputs = [word for source in sources for word in ("-f", "lavfi", "-i", source)]
-    ffmpeg(*inputs, "-filter_complex", "concat=n=2", "-pix_fmt", "yuv420p", path)
+    joined = f"concat=n={len(colours)}"
+    ffmpeg(*inputs, "-filter_complex", joined, "-pix_fmt", "yuv420p", path)
 
 
 def test_each_scene_of_a_clip_gets_a_tile_of_its_own_once_all_are_found(
     page, address, tmp_path, monkeypatch
 ):
-    for name, colours in (("a", ("red", "blue")), ("b", ("green", "yellow"))):
-        two_colours(tmp_path / "Two" / f"{name}.mp4", colours)
-    folder = open_folder(tmp_path / "Two")
+    root = tmp_path / "Two"
+    colours_in_turn(root / "a.mp4", "red", "blue", "green")
+    colours_in_turn(root / "b.mp4", "green", "red")
+    colours_in_turn(root / "broken.mp4", "red")
+    folder = open_folder(root)
     scan(folder)
     proxies.make_proxies(folder)
     measure = scenes._measure
-    may_go = {name: threading.Event() for name in ("a.mp4", "b.mp4")}
+    may_go = {name: threading.Event() for name in ("a.mp4", "b.mp4", "c.mp4")}
 
     def measure_and_wait(folder, file, path):
+        if file.path == "broken.mp4":
+            raise UserError("It is broken.")
         may_go[file.path].wait(20)
         measure(folder, file, path)
 
     monkeypatch.setattr(scenes, "_measure", measure_and_wait)
     looks = page.get_by_role("button", name=re.compile("^Look at"))
+    asked = []
+    page.on("request", lambda each: "/api/scenes/find" in each.url and asked.append(1))
+    page.route(
+        "**/api/scenes/find",
+        lambda route: route.fulfill(status=500, json={"error": "No room."}),
+        times=1,
+    )
 
     visit(page, address, "scenes")
 
+    wait_for_in(page, lambda: asked)
+    page.wait_for_timeout(500)
+    assert len(asked) == 1
+    page.reload()
     line = page.get_by_text("Finding the scenes in your clips.")
-    expect(line).to_contain_text("0 of 2 are done.")
+    expect(line).to_contain_text("0 of 3 are done. Tick a clip now to use all of it.")
+    colours_in_turn(root / "c.mp4", "blue")
+    scan(folder)
+    proxies.make_proxies(folder)
     may_go["a.mp4"].set()
-    expect(line).to_contain_text("1 of 2 are done.")
-    expect(looks).to_have_count(2)
-    may_go["b.mp4"].set()
+    expect(line).to_contain_text("1 of 4 are done.")
+    page.reload()
+    expect(line).to_contain_text("1 of 4 are done.")
     expect(looks).to_have_count(4)
-    expect(line).to_have_count(0)
 
-    first = checkbox(page, "a.mp4, 0:00 to 0:06 is in the video")
-    second = checkbox(page, "a.mp4, 0:06 to 0:12 is in the video")
-
-    def rows():
-        [a, _] = scene_rows(folder).values()
-        return a
-
-    second.click()
-    wait_for_in(page, lambda: rows()[1].ticked)
-    expect(second).to_be_checked()
-    expect(first).not_to_be_checked()
-    assert not rows()[0].ticked
-
-    button(page, "Look at a.mp4, 0:06 to 0:12").click()
+    button(page, "Look at b.mp4").click()
     scene = sheet(page)
     player = scene.locator("video")
-    expect(scene).to_contain_text("0:06 to 0:12")
-    expect(scene.get_by_label("What is this clip?")).to_be_visible()
-    wait_for_in(page, lambda: time_of(player) >= 6)
-    player.evaluate("video => (video.currentTime = 11.7)")
-    wait_for_in(page, lambda: 6 <= time_of(player) < 8)
+    end = scene.get_by_role("slider", name="Where the part ends")
+    wait_for_in(page, lambda: time_of(player) > 0)
+    player.evaluate("video => (video.pause(), (video.currentTime = 7))")
+    may_go["b.mp4"].set()
+    may_go["c.mp4"].set()
+    expect(looks).to_have_count(7)
+    expect(line).to_have_count(0)
+    expect(end).to_have_attribute("aria-valuenow", "10.0")
+    expect(scene).not_to_contain_text("0:00 to 0:05")
+    expect(scene).not_to_contain_text("About the whole clip")
+    assert time_of(player) == pytest.approx(7)
+    page.keyboard.press("Escape")
+
+    first = checkbox(page, "a.mp4, 0:00 to 0:05 is in the video")
+    second = checkbox(page, "a.mp4, 0:05 to 0:10 is in the video")
+    look = button(page, "Look at a.mp4, 0:05 to 0:10")
+    expect(look.locator("span")).to_have_text("0:05 to 0:10")
+    expect(look.locator("small")).to_have_text("a.mp4")
+    [a] = [file for file in library(folder).files if file.path == "a.mp4"]
+    expect(look.locator("img")).to_have_attribute(
+        "src", re.compile(rf"/still/{a.id}\b(?!@).*7\.5")
+    )
+
+    def rows():
+        cards = got(address, "/api/scenes")["scenes"]
+        [card] = [card for card in cards if card["id"] == a.id]
+        return card["scenes"]
+
+    second.click()
+    wait_for_in(page, lambda: rows()[1]["ticked"])
+    expect(second).to_be_checked()
+    expect(first).not_to_be_checked()
+    assert not rows()[0]["ticked"]
+
+    look.click()
+    expect(scene).to_contain_text("0:05 to 0:10")
+    expect(scene).to_contain_text("About the whole clip, all 3 scenes")
+    words = scene.get_by_label("What is this clip?")
+    words.fill("Half a description")
+    wait_for_in(page, lambda: time_of(player) > 0)
+    assert 5 <= time_of(player) < 10
+    player.evaluate("""video => {
+        video.latest = 0;
+        video.addEventListener("timeupdate", () =>
+            (video.latest = Math.max(video.latest, video.currentTime)));
+        video.currentTime = 9.7;
+    }""")
+    wait_for_in(page, lambda: 5 <= time_of(player) < 7)
+    assert player.evaluate("video => video.latest") < 11
+    player.evaluate("video => video.play().then(() => (video.currentTime = 11))")
+    wait_for_in(page, lambda: time_of(player) > 11.3)
     button(scene, "★ Good moment").click()
-    wait_for_in(page, lambda: rows()[1].good)
-    assert not rows()[0].good
-    scene.get_by_role("slider", name="Where the part starts").press("ArrowRight")
-    wait_for_in(page, lambda: rows()[1].parts)
-    assert rows()[1].parts == [pytest.approx((6.5, 12), abs=0.05)]
-    expect(scene).to_contain_text("Using 0:06 to 0:12. Slide")
+    wait_for_in(page, lambda: rows()[1]["good"])
+    assert not rows()[0]["good"]
+
+    start = scene.get_by_role("slider", name="Where the part starts")
+    bar = start.locator("xpath=..").bounding_box()
+    middle = bar["y"] + bar["height"] / 2
+    page.mouse.move(bar["x"] + bar["width"] * 0.2, middle)
+    page.mouse.down()
+    page.mouse.move(bar["x"] + bar["width"] * 0.8, middle, steps=4)
+    with page.expect_response("**/api/picks"):
+        page.mouse.up()
+    assert rows()[1]["parts"] == [pytest.approx((6, 9), abs=0.05)]
+    for handle, key in ((start, "ArrowLeft"), (end, "ArrowRight")):
+        for _ in range(3):
+            with page.expect_response("**/api/picks"):
+                handle.press(key)
+    assert pick_rows(folder)[a.id].parts == [pytest.approx((5, 10))]
+    assert [row["ticked"] for row in rows()] == [False, True, False]
+    tick(folder, ["c001"], True, parts=[(5.5, 6.5), (8, 9)])
+    expect(scene).to_contain_text("Using 0:05 to 0:06 and 0:08 to 0:09.")
+    expect(end).to_have_attribute("aria-valuenow", "9.0")
+    page.keyboard.press("Escape")
+    good = button(page, "Look at a.mp4, 0:05 to 0:10, a good moment")
+    expect(good.locator("span")).to_have_text("Using 0:05 to 0:06 and 0:08 to 0:09")
+    button(page, "Look at a.mp4, 0:00 to 0:05").click()
+    expect(scene.get_by_label("What is this clip?")).to_have_value("Half a description")
+    page.keyboard.press("Escape")
+    button(page, "Find or sort").click()
+    page.get_by_role("searchbox", name="Find a scene").fill("0:10")
+    expect(looks).to_have_count(1)
+    expect(looks).to_have_accessible_name("Look at a.mp4, 0:10 to 0:15")
+    assert len(asked) == 3
 
 
 def videos(page):
@@ -598,6 +677,7 @@ def test_a_note_carries_its_moment_part_and_spot_on_a_letterboxed_video(
         ("A part", pytest.approx(0.5, abs=0.03), pytest.approx(1, abs=0.03), 2),
     ]
 
+    expect(page.get_by_role("button", name="Make draft 3")).to_be_visible()
     draft.evaluate(
         """video => {
             video.parentElement.style.maxWidth = 'none';

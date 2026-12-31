@@ -80,7 +80,8 @@ function repeatItsSeconds(video, id) {
     const scene = sceneOf(id);
     return scene?.several ? usedSpan(scene) : null;
   };
-  video.onseeked = () => (last = video.currentTime);
+  // A browser says timeupdate after a seek and before seeked, so the new place is noted as soon as the seek starts.
+  video.onseeking = () => (last = video.currentTime);
   video.ontimeupdate = () => {
     const [start, end] = seconds() ?? [];
     if (!video.paused && !video.seeking && last < end && video.currentTime >= end) video.currentTime = start;
@@ -164,12 +165,14 @@ function choosingNodes(made, first) {
   };
   made.saw = el("div", { className: "more" });
   made.label = el("label", { htmlFor: "sheet-words" });
+  made.wholeClipNote = el("p", { className: "soft small" });
   return [
     made.times,
     made.video ?? made.picture,
     isPhoto(first) ? made.unready : el("div", { className: "stack" }, partPicker(made, length, { sceneOf, choose }), made.unready),
     el("div", { className: "row" }, el("label", { className: "check-row yes" }, made.ticked, "In the video"), made.good),
     made.why,
+    made.wholeClipNote,
     el(
       "div",
       { className: "words" },
@@ -199,6 +202,8 @@ function updateChoices(made, scene) {
   made.times.hidden = !scene.several;
   made.times.textContent = scene.several ? span(scene.start, scene.end) : "";
   made.label.textContent = scene.several ? "What is this clip?" : "What is this?";
+  made.wholeClipNote.hidden = !scene.several;
+  made.wholeClipNote.textContent = scene.several ? `About the whole clip, all ${scene.scenes.length} scenes` : "";
   if (made.video) made.video.loop = !scene.several;
   made.why.textContent = scene.why ?? "";
   made.why.hidden = !scene.why;
