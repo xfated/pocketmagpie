@@ -26,6 +26,7 @@ from pocketmagpie import (
     claude_skill,
     clip_colours,
     colour,
+    draft_layers,
     edit,
     edit_parts,
     effect_choices,
@@ -70,7 +71,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision, last_revision
+from pocketmagpie.assemble import LETTERS, Head, Revision, last_revision, load_revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
@@ -5745,22 +5746,95 @@ def look_pairs_(
             "checks.look_side.",
         ),
     ] = None,
+    revision: Annotated[
+        int | None,
+        typer.Option(help="Of an earlier draft. Otherwise the current edit."),
+    ] = None,
+    alternative: Annotated[
+        str | None, typer.Option(help="With --revision: a, b or c.")
+    ] = None,
+    shot: Annotated[
+        int | None, typer.Option(help="Only this shot, counted from 1.")
+    ] = None,
+    format_: Annotated[
+        str | None,
+        typer.Option(
+            "--format",
+            help="Such as reels_vertical. Otherwise the first format of the edit.",
+        ),
+    ] = None,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Show the middle frame of each shot without and with its look, as two pictures.
 
-    with is the frame of the draft of the current edit, in the first format. without is
+    with is the frame of the draft of the current edit, in the first format. With
+    --revision it is the newest draft of that revision. without is
     the same frame drawn with no grades, zones, look, inset grades, nor effects that
     only change how the picture looks. Words, zooms, cut-outs and insets are in both.
     start and end are the seconds of the shot in the reel, at those of the frame.
     """
-    found = look_pairs(announced_folder(), side)
+    if alternative and (revision is None or alternative not in LETTERS):
+        raise UserError("--alternative is a, b or c, with --revision. Fix: give both")
+    folder = announced_folder()
+    head = None
+    if revision is not None:
+        letter = alternative or load_revision(folder).alternative
+        head = Head.model_validate({"alternative": letter, "revision": revision})
+    found = look_pairs(folder, side, head, shot, format_)
     if as_json:
         _print_page(found.model_dump(), page, "shots")
         return
     for each in found.shots:
         say(f"Shot {each.shot} at {each.at:g} s: {each.without}  {each.drawn_with}")
+
+
+@app.command()
+def layers(
+    revision: Annotated[
+        int | None,
+        typer.Option(help="Of an earlier draft. Left out: the current edit."),
+    ] = None,
+    alternative: Annotated[str | None, typer.Option(help="Of that revision.")] = None,
+    at: Annotated[
+        float | None,
+        typer.Option(help="Only what is on at this second of the reel."),
+    ] = None,
+    part: Annotated[
+        str | None,
+        typer.Option(help="One part, such as clips/3, with its settings."),
+    ] = None,
+    page: Page = 1,
+    as_json: Json = False,
+) -> None:
+    """List what is in a draft, in plain words: its words, clips, effects, look,
+    changes of clip and sounds, with their times.
+
+    part is the path that pmag build --changes takes, such as clips/3 or effects/2,
+    or a part of one, such as clips/3/zoom or clips/3/then. look is everything that
+    changes how the picture looks, and settings/grade the colours of the whole video.
+    in_look marks each row that the look holds. start and end are seconds of the reel,
+    and best a second at which an effect shows most.
+    """
+    folder = announced_folder()
+    head = draft_layers.asked_head(folder, revision, alternative)
+    found = (
+        draft_layers.draft_layers(folder, head)
+        if part is None
+        else draft_layers.one_part(folder, head, part)
+    )
+    if at is not None:
+        found = draft_layers.layers_at(found, at)
+    if as_json:
+        _print_page(found.model_dump(), page, "layers")
+        return
+    for each in found.layers:
+        words = each.did or each.short.words or ""
+        say(
+            f"{each.part}  {each.start:g}-{each.end:g} s  {each.name}  {words}".rstrip()
+        )
+        if each.settings is not None:
+            say(_compact(each.settings))
 
 
 @app.command()

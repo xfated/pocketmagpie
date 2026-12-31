@@ -1,4 +1,5 @@
 import json
+import re
 from collections.abc import Iterator, Sequence
 from datetime import datetime
 from functools import partial
@@ -65,6 +66,14 @@ SHORTEST_SECONDS = 0.25
 NEAR_SECONDS = 4
 TOLERANCE = 1.01  # Between frame rates that are meant to be the same.
 REACH_SLOTS = 30
+AUTOMATIC_REASON = re.compile(
+    r"(?:(?P<first>hero shot|must be in the reel), )?"
+    r"(?:(?P<stars>[1-5]) of 5 stars, )?"
+    r"quality (?P<quality>\d+\.\d\d), "
+    r"(?P<fit>\d+)% fit for a (?P<band>low|mid|high)-energy part"
+    r"(?:, 1 of (?P<shots>\d+) shots from this clip)?"
+    r"(?P<slow>, slow motion)?"
+)
 SOUND_EDGES = ("sound_before", "sound_after", "sound_fade_in", "sound_fade_out")
 
 type Letter = Literal["a", "b", "c"]
