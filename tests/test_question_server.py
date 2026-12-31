@@ -203,9 +203,12 @@ def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder,
     assert not_got() is None
     assert say(words="about the sea") == ("told", 3)
     assert say(words="about the sea") == ("saved", 3)
+    talk._add(folder, talk._line("you", talk.NEXT_DRAFT_MESSAGE))
+    add_question_of(folder, COLOURS)
+    assert wanted()
     add_question_of(folder, {"story": True, "options": [ROAD, SEA]})
     assert not wanted()
-    assert say(1, id_=2) == ("told", 4)
+    assert say(1, id_=3) == ("told", 4)
 
 
 def test_another_story_is_asked_for_and_the_old_one_kept_until_claude_has_it(
