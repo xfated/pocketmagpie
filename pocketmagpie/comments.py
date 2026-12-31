@@ -16,6 +16,7 @@ from pocketmagpie.assemble import (
     load_revision,
     reel_starts,
 )
+from pocketmagpie.draft_layers import WHOLE_VIDEO, layer_at_part
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
 from pocketmagpie.scan import library
@@ -62,6 +63,9 @@ class Comment(Head):
     done: Done | None = None
     sort: Sort | None = None
     liked: bool = Field(False, exclude_if=lambda liked: not liked)
+    part: str | None = None
+    about: str | None = None
+    loved: bool = Field(False, exclude_if=lambda loved: not loved)
 
     @property
     def is_open(self) -> bool:
@@ -70,6 +74,10 @@ class Comment(Head):
     @property
     def is_kept(self) -> bool:
         return self.sort is not None and self.sort.keep
+
+    @property
+    def to_learn(self) -> bool:
+        return self.loved and (self.sort is None or self.sort.actor != "claude")
 
 
 class Comments(State):
@@ -168,13 +176,21 @@ def add_comment(
     alternative: str | None = None,
     spot: tuple[float, float, str | None] | None = None,
     liked: bool = False,
+    part: str | None = None,
+    loved: bool = False,
 ) -> Comment:
-    if spot and end is not None:
-        raise UserError("A spot is at one moment. Fix: leave out --to")
+    if spot and (end is not None or part == WHOLE_VIDEO):
+        raise UserError(
+            "A spot is at one moment. Fix: leave out --to or --part whole_video"
+        )
     if alternative not in (None, "a", "b", "c") or (alternative and revision is None):
         raise UserError("Say which revision, and as alternative a, b or c.")
     cut = _watched(folder, revision, alternative)
     length = sum(clip.length for clip in cut.clips)
+    if part == WHOLE_VIDEO:
+        start, end = 0, length
+    about = None if part is None else layer_at_part(folder, cut, part).name
+    liked = liked or loved
     last = start if end is None else end
     if not 0 <= start <= last <= length:
         raise UserError(
@@ -197,6 +213,9 @@ def add_comment(
             end=None if end is None else round(end, 3),
             text=checked_text(text, COMMENT_LENGTH, "A comment", minimum=1),
             liked=liked,
+            part=part,
+            about=about,
+            loved=loved,
             **(placed._asdict() if placed else {}),
         )
         if liked:
@@ -256,7 +275,7 @@ def reopen_comment(folder: Folder, number: int) -> Comment:
         comment = _find(found, number)
         if comment.liked:
             _set_keep(comment, False)
-        comment.done, comment.liked = None, False
+        comment.done, comment.liked, comment.loved = None, False, False
         return comment
 
 
@@ -356,6 +375,9 @@ def describe(folder: Folder, comment: Comment) -> dict[str, Any]:
         clips = []
     ids = _clip_ids(folder)
     end = comment.start if comment.end is None else comment.end
+    under = (
+        [] if comment.part == WHOLE_VIDEO else _clips_under(clips, comment.start, end)
+    )
     found = [
         {
             "slot": clip.slot,
@@ -365,9 +387,12 @@ def describe(folder: Folder, comment: Comment) -> dict[str, Any]:
                 clip.in_ + clip_time(clip.speed, max(comment.start, first) - first), 3
             ),
         }
-        for clip, first in _clips_under(clips, comment.start, end)
+        for clip, first in under
     ]
-    shown = comment.model_dump(mode="json") | {"clips": found}
+    shown = comment.model_dump(mode="json") | {
+        "clips": found,
+        "to_learn": comment.to_learn,
+    }
     if comment.sort:
         shown["sort"]["tastes"] = live_tastes(comment.sort.tastes)
     return shown
