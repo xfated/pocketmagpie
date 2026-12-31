@@ -3,6 +3,7 @@ import { isSameFootage, openSwap, openWords } from "./swap-sheet.js";
 import { talkIsWorking } from "./talk.js";
 
 const SAME_START_SECONDS = 0.05;
+const NOT_IN_A_DRAFT = "The newest changes aren’t in a draft yet. To change this draft yourself, press “Use this draft again” first.";
 
 let edit = null;
 let clips = [];
@@ -159,9 +160,11 @@ export function byHandPanel({ shown, onChanged, onGo, onTell, onEmptied }) {
 
   function whatCanBeDone(layer) {
     if (!layer || !["clips", "words"].includes(layer.group)) return null;
-    const { draft, isNewest } = shown();
+    const { draft, isNewest, isBeingMade } = shown();
     if (!isNewest) return { line: "To change this draft yourself, press “Use this draft again” first." };
-    if (!isSameEdit(draft, edit) || !edit.drawn) return { line: "Your next draft is on its way. You can change things there." };
+    if (!isSameEdit(draft, edit) || !edit.drawn) {
+      return { line: isBeingMade ? "Your next draft is on its way. You can change things there." : NOT_IN_A_DRAFT };
+    }
     if (isUnreadable) return { isFailed: true };
     if (!isSameEdit(edit, found)) return null;
     const part = [...found.shots, ...found.words].find(({ part, parts = [part] }) => parts.includes(layer.part));

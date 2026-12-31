@@ -80,6 +80,10 @@ function momentSlider({ onSlide, onRest }) {
   );
   let before = null;
   let valueBefore = null;
+  const roundedByTheSlider = (seconds) => {
+    range.value = seconds;
+    return range.value;
+  };
   range.addEventListener("input", () => onSlide(range.value === valueBefore ? before : Number(range.value)));
   range.addEventListener("change", onRest);
   return {
@@ -89,8 +93,7 @@ function momentSlider({ onSlide, onRest }) {
       range.min = earliest;
       range.max = latest;
       before = startBefore;
-      range.value = before ?? at;
-      valueBefore = before === null ? null : range.value;
+      valueBefore = before === null ? null : roundedByTheSlider(before);
       range.value = at;
       range.setAttribute("aria-valuetext", `From second ${at.toFixed(1)}`);
       mark.hidden = before === null;
@@ -101,15 +104,15 @@ function momentSlider({ onSlide, onRest }) {
 
 const secondsShown = (shot, { clip }) => (clip === shot.clip ? shot.footage_seconds : shot.seconds);
 
-function startsIn(scene, shot) {
+function firstAndLastStart(scene, shot) {
   if (isPhoto(scene)) return [0, 0];
   const isOwn = scene.clip === shot.clip;
   const latest = scene.end - secondsShown(shot, scene);
   return isOwn ? [Math.max(scene.start, shot.earliest), Math.min(latest, shot.latest)] : [scene.start, latest];
 }
 
-function startIn(scene, shot) {
-  const [first, last] = startsIn(scene, shot);
+function startOfTheChosenPart(scene, shot) {
+  const [first, last] = firstAndLastStart(scene, shot);
   return roundedDown(Math.max(first, Math.min(scene.parts[0]?.[0] ?? first, last)));
 }
 
@@ -125,7 +128,7 @@ function scenesToSwapIn({ shot, clips, shots }) {
     shots.some((each) => each.clip === scene.clip && isOver(scene.start, scene.end)({ start: each.in, end: each.in + each.footage_seconds }));
   const holdsTheShot = ({ clip, start, end }) => clip === shot.clip && start <= shot.in && shot.in < end;
   const fits = (scene) => {
-    const [first, last] = startsIn(scene, shot);
+    const [first, last] = firstAndLastStart(scene, shot);
     return first <= last;
   };
   return tilesOf(clips.filter(({ proxy, left_out }) => proxy && !left_out), new Set())
@@ -155,7 +158,7 @@ function sceneChoices({ shot, own, scenes, onPick }) {
       still,
       label: scene.isUsed ? `${scene.name}, already in the video` : scene.name,
       badge: scene.isUsed && "Used",
-      onPick: () => onPick({ clip: scene.clip, at: startIn(scene, shot) }),
+      onPick: () => onPick({ clip: scene.clip, at: startOfTheChosenPart(scene, shot) }),
     });
     return { scene, node };
   });

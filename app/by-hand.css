@@ -7,8 +7,8 @@
 .by-hand-change span { flex: 1; color: var(--soft); }
 #watch .by-hand-waiting .note-words { flex-wrap: nowrap; }
 #watch .by-hand-waiting p { flex: 1; }
-.changes { min-height: 66px; }
-.changes p { text-wrap: balance; }
+.changes { flex-wrap: wrap; min-height: 66px; }
+.changes p { flex: 1 1 min(100%, 9em); text-wrap: balance; }
 .changes p small { display: block; font-weight: 500; overflow-wrap: anywhere; }
 
 #sheet:has(.swap) { --preview: clamp(150px, 30vh, 320px); width: min(860px, 100% - 20px); scroll-padding-bottom: 94px; }

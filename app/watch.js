@@ -1,4 +1,4 @@
-import { $, ask, button, draw, el, icon, madeVideo, refreshNow } from "./common.js";
+import { $, ask, button, draw, el, icon, madeVideo, refreshNow, say } from "./common.js";
 import { byHandPanel, makingByHand } from "./by-hand.js";
 import { drawChanges, readScenes } from "./changes.js";
 import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
@@ -9,6 +9,7 @@ import { player } from "./player.js";
 import { openedSheet } from "./sheet.js";
 import { timeline } from "./strip.js";
 import { isSameMoment, isWhole } from "./subject.js";
+import { talkIsWorking } from "./talk.js";
 import { drawNewer, drawNoDraft, drawTop, drawWarnings, drawWork } from "./watch-head.js";
 
 const SPEEDS = [
@@ -199,13 +200,15 @@ export async function refresh() {
 }
 
 async function openWhatWasMadeByHand({ detail }) {
-  const isOnItsWay = ["#scenes", "#watch", "#wishes"].includes(location.hash.split("/")[0]) && !notes.writing;
   const found = await review("");
   if (!found?.drafts) return;
   madeByHand = detail;
   const made = found.drafts.filter(({ number }) => number === detail.number);
   const inTheSameShape = made.find(({ format }) => format === state?.shown.format);
-  if (isOnItsWay) openDraft((inTheSameShape ?? made[0])?.name ?? found.newest, found.newest);
+  const waitsHere = ["#scenes", "#watch", "#wishes"].includes(location.hash.split("/")[0]) && !notes.writing;
+  if (waitsHere && page.hidden && document.activeElement?.closest(TYPED_IN)) {
+    say(`Draft ${detail.number} is ready. You’ll find it on Watch.`);
+  } else if (waitsHere) openDraft((inTheSameShape ?? made[0])?.name ?? found.newest, found.newest);
 }
 
 function tellWhatWasMadeByHand() {
@@ -256,7 +259,9 @@ const openNote = ({ done, liked, sort }) => !done && (!liked || sort?.keep);
 function notesShown() {
   const { alternative, revision } = state.shown;
   const made = (one) => one?.alternative === alternative && one?.revision === revision;
-  return state.found.comments.filter((note) => made(note) || made(note.done)).sort((a, b) => a.start - b.start);
+  const stillFits = (note) =>
+    !note.done && !note.liked && note.alternative === alternative && state.found.same_places.includes(note.revision);
+  return state.found.comments.filter((note) => made(note) || made(note.done) || stillFits(note)).sort((a, b) => a.start - b.start);
 }
 
 function showNotes() {
@@ -393,10 +398,11 @@ function now() {
 }
 
 function whatIsShown() {
-  const { shown, found, scenes } = state;
+  const { shown, found } = state;
   const newest = found.drafts.find(({ name }) => name === found.newest);
   const isNewest = shown.alternative === newest.alternative && shown.revision === newest.revision;
-  return { draft: shown, isNewest, nextDraft: scenes.next_draft, frame: frameOfTheDraft() };
+  const isBeingMade = talkIsWorking() || makingByHand() || found.jobs.some((job) => job.step === "draft" && job.state === "running");
+  return { draft: shown, isNewest, isBeingMade, frame: frameOfTheDraft() };
 }
 
 function frameOfTheDraft() {

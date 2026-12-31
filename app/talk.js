@@ -19,6 +19,8 @@ export const lastWords = () => {
   return last?.from === "claude" ? last.text : null;
 };
 
+export const newestAnswerAt = () => state.lines.findLast((line) => line.from !== "you")?.at;
+
 export async function refresh() {
   const found = await ask("/api/talk");
   if (!found) return false;
@@ -26,7 +28,7 @@ export async function refresh() {
   if (!mustBring() && !bringing) runOrDropWhatWaited();
   $("open-talk").textContent = found.working ? "Working…" : "Ask Claude";
   $("open-talk").ariaLabel = found.working ? "Claude is working…" : null;
-  if (isOpen()) render();
+  if (talkIsOpen()) render();
   return true;
 }
 
@@ -68,7 +70,7 @@ async function bringClaude({ target }) {
   });
 }
 
-const isOpen = () => !$("talk").hidden;
+export const talkIsOpen = () => !$("talk").hidden;
 
 export const openTalkIfThePageStaysInView = () => WIDE.matches && openTalk("", { takesFocus: false });
 
@@ -235,15 +237,15 @@ async function suggest() {
   view.ideas.replaceChildren(...words.map((text) => button("chip", text, () => send(text, false))));
 }
 
-$("open-talk").onclick = () => (isOpen() ? closeTalk() : openTalk());
+$("open-talk").onclick = () => (talkIsOpen() ? closeTalk() : openTalk());
 $("open-talk").ariaExpanded = "false";
 
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || !isOpen() || $("sheet").open || event.defaultPrevented || event.isComposing) return;
+  if (event.key !== "Escape" || !talkIsOpen() || $("sheet").open || event.defaultPrevented || event.isComposing) return;
   const elsewhere = !$("talk").contains(event.target) && event.target.closest?.("input, textarea, select");
   if (elsewhere) return;
   event.preventDefault();
   closeTalk();
 });
 
-WIDE.addEventListener("change", () => isOpen() && view.lines.scrollTo(0, view.lines.scrollHeight));
+WIDE.addEventListener("change", () => talkIsOpen() && view.lines.scrollTo(0, view.lines.scrollHeight));

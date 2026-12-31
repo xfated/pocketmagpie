@@ -9,8 +9,10 @@ from pocketmagpie.assemble import (
     BY_HAND_REASON,
     HISTORY,
     Edit,
+    Head,
     Revision,
     last_revision,
+    load_revision,
     used_parts,
 )
 from pocketmagpie.comments import Comment, comments
@@ -177,6 +179,16 @@ def made_by_hand(folder: Folder) -> set[CutKey]:
         for line in Edit.load_lines(folder.artifacts / HISTORY)
         if line.command == BY_HAND_COMMAND
     }
+
+
+def revisions_with_the_same_places(folder: Folder, head: Head) -> list[int]:
+    cut = load_revision(folder, head)
+    found = [cut.revision]
+    while cut.command == BY_HAND_COMMAND and cut.parent is not None:
+        before = Head(alternative=cut.alternative, revision=cut.parent)
+        cut = load_revision(folder, before)
+        found.append(cut.revision)
+    return found
 
 
 def next_draft(folder: Folder, drafts: list[Made]) -> int:

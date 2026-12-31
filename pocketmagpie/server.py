@@ -675,9 +675,14 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     newest = next((v for v in drafts if v.current), drafts[0] if drafts else None)
     shown = next((v for v in drafts if v.name == wanted), newest)
     jobs = pipeline.status(folder).jobs
-    errors, timeline, remarks = [], None, []
+    errors, timeline, remarks, same_places = [], None, [], []
     try:
         timeline = shown and _timeline(folder, shown)
+        if shown:
+            head = Head.model_validate(
+                shown.model_dump(include={"alternative", "revision"})
+            )
+            same_places = cards.revisions_with_the_same_places(folder, head)
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
     try:
@@ -694,6 +699,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
+        "same_places": same_places,
         "reference_facts": _newest_facts(folder, followed_reference(folder)),
         "vetting": found and found.model_dump(),
         **({"error": " ".join(map(for_page, errors))} if errors else {}),

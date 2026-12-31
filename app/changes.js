@@ -2,10 +2,12 @@ import { countByHand, drawingByHand, makeByHand, makingByHand, noteTheEdit, prob
 import { answerOf, button, capitalised, change, count, draw, el, refreshNow, say, whileBusy } from "./common.js";
 import {
   askClaude,
+  newestAnswerAt,
   openTalk,
   openTalkIfThePageStaysInView,
   openWithProblem,
   refresh as readTalk,
+  talkIsOpen,
   talkIsWorking,
 } from "./talk.js";
 
@@ -34,8 +36,15 @@ export async function readScenes() {
     newestRead = mine;
     noteTheEdit(result);
   }
-  if (handedOver?.isAsked && !talkIsWorking()) handedOver = null;
+  if (result && handedOver?.isAsked && !talkIsWorking()) {
+    handedOver = hasUnreadAnswer(result) ? { ...handedOver, isUnread: true } : null;
+  }
   return { ...NO_SCENES, ...result, ...(error && { error }) };
+}
+
+function hasUnreadAnswer({ next_draft }) {
+  const { number, answeredBefore } = handedOver;
+  return next_draft === number + 1 && newestAnswerAt() !== answeredBefore && !talkIsOpen();
 }
 
 export function makeDraft({ target }, { ticksSaved, redraw } = {}) {
@@ -60,7 +69,7 @@ async function handOver() {
 }
 
 async function makeByHandFirst(redraw) {
-  const before = { ...NO_SCENES, ...(await readScenes()) };
+  const before = (await readScenes()) ?? NO_SCENES;
   if (!countByHand()) return waitingForClaude(before).some(Boolean);
   let claudeIsNext = false;
   window.dispatchEvent(new Event("pmag:making-by-hand"));
@@ -69,21 +78,23 @@ async function makeByHandFirst(redraw) {
     if (!left || left.error) return;
     claudeIsNext = before.new_song || waitingForClaude(left).some(Boolean);
     const number = left.next_draft - 1;
-    if (claudeIsNext) handedOver = { number, next: `Claude does ${left.open_notes ? "your notes" : "the rest"} next.` };
+    const answeredBefore = newestAnswerAt();
+    if (claudeIsNext) handedOver = { number, answeredBefore, next: `Claude does ${left.open_notes ? "your notes" : "the rest"} next.` };
     window.dispatchEvent(new CustomEvent("pmag:made-by-hand", { detail: { number, isSaidInTheBar: claudeIsNext } }));
   });
-  redraw();
+  redrawKeepingTheFocus(redraw);
   refreshNow();
   await coming;
-  if (problemByHand()) backToTheBar(redraw);
+  if (problemByHand()) redrawKeepingTheFocus(redraw);
   refreshNow();
   return claudeIsNext;
 }
 
-function backToTheBar(redraw) {
+function redrawKeepingTheFocus(redraw) {
   const isLost = document.activeElement === document.body || document.activeElement?.id === "watch-stop";
   redraw();
-  if (isLost) document.getElementById("make-draft")?.focus();
+  const bars = [...document.querySelectorAll("#make-draft")];
+  if (isLost) bars.find((each) => each.checkVisibility())?.focus({ preventScroll: true });
 }
 
 function waitingForClaude({ has_cut, added, taken_out, open_notes, new_song, idea_changed }, ticked) {
@@ -114,6 +125,14 @@ export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
   const beside = problemByHand() || whoIsFirst(found, ticked);
   draw(place, [words, found.next_draft, working, making, beside, handedOver], () => {
     if (making) return [el("div", { className: "changes" }, el("p", { id: "make-draft", role: "status", tabIndex: -1 }, making))];
+    if (handedOver?.isUnread) {
+      const read = () => {
+        openTalk();
+        refreshNow();
+      };
+      const said = el("p", { role: "status" }, "Claude wrote to you.");
+      return [el("div", { className: "changes" }, said, button("go", "Read it", read, { id: "read-claude" }))];
+    }
     if (handedOver) {
       const said = [`Draft ${handedOver.number} has your changes. `, el("small", {}, handedOver.next)];
       return [el("div", { className: "changes" }, el("p", { role: "status" }, ...said))];

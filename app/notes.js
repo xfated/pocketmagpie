@@ -162,7 +162,7 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     emptyBox();
     onGo(note);
     words.value = saidIn(note);
-    setSubject(noteOn(now(), note, layers.called(note.part) ?? note.about ?? null));
+    setSubject(noteOn(now(), note, (isMadeOnShownDraft(note) && layers.called(note.part)) || note.about || null));
     told = null;
     words.focus({ preventScroll: true });
     onMark();
