@@ -17,6 +17,7 @@ const SPEEDS = [
 ];
 const NEAR_A_NOTE = 0.5;
 const SMALLEST_PICTURE_PIXELS = 220;
+const SMALLEST_WIDE_PICTURE_PIXELS = 190;
 const WIDE_RATIO = 16 / 9;
 const ROOM_FOR_COMMENTS_BESIDE_PIXELS = 1000;
 const ROOM_FOR_COMMENTS_BESIDE_A_WIDE_DRAFT_PIXELS = 1280;
@@ -270,12 +271,14 @@ function hasRoomBeside(withInspo) {
 
 function fitPicture() {
   if (isLarge() || page.hidden || stage.hidden || notes.typing || peeking) return;
-  const lowest = page.classList.contains("comments-beside") ? picture : notes.form;
+  const isWide = ratioOf(draftVideo) > 1;
+  const lowestOfTheNote = isWide ? notes.form : notes.box;
+  const lowest = page.classList.contains("comments-beside") ? picture : lowestOfTheNote;
   const lowestEnd = lowest.getBoundingClientRect().bottom + scrollY;
   const framePadding = draftScreen.offsetHeight - draftVideo.offsetHeight;
   const everythingElse = lowestEnd - duo.offsetHeight + framePadding;
   const spare = Math.floor(innerHeight - everythingElse - BELOW_WHAT_MUST_BE_SEEN_PIXELS);
-  page.style.setProperty("--picture", `${Math.max(SMALLEST_PICTURE_PIXELS, spare)}px`);
+  page.style.setProperty("--picture", `${Math.max(isWide ? SMALLEST_WIDE_PICTURE_PIXELS : SMALLEST_PICTURE_PIXELS, spare)}px`);
 }
 
 function refit() {

@@ -66,7 +66,8 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
   );
   const saveButton = el("button", { type: "submit", className: "go" }, "Save");
   const answers = el("div", { className: "answers" }, changeButton, loveButton, alreadyLoved, saveButton);
-  const form = el("form", {}, el("div", { className: "say" }, words), answers);
+  const box = el("div", { className: "say" }, words);
+  const form = el("form", {}, box, answers);
   const guide = el("p", { className: "guide", role: "status" });
   const markButton = button("chip", "From here to…", mark, { title: "Tap to mark from here to a later moment" });
   const quickNotes = QUICK.map((text) => button("chip", text, () => sendQuick(text)));
@@ -121,6 +122,7 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
   function cancel() {
     emptyBox();
     leave();
+    title.focus({ preventScroll: true });
     told = null;
     onMark();
   }
@@ -321,7 +323,7 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
   }
 
   function drawGuide() {
-    guide.classList.toggle("told", Boolean(told));
+    guide.classList.toggle("answered", Boolean(told));
     guide.classList.toggle("failed", Boolean(told?.failed));
     draw(guide, told ?? layers.hint(), () => (told ? toldLine(told) : [layers.hint()]));
   }
@@ -350,8 +352,7 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     markButton.ariaPressed = String(isMarking());
   }
 
-  function keepTheFocusInThePanel() {
-    const focused = document.activeElement;
+  function keepTheFocusInThePanel(focused) {
     const isGone = panel.contains(focused) && !focused.checkVisibility({ visibilityProperty: true });
     if (isGone) title.focus({ preventScroll: true });
   }
@@ -373,6 +374,7 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
 
   return {
     panel,
+    box,
     form,
     list,
     keep,
@@ -454,6 +456,7 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
       draw(list, [notes, format, names], () => notes.map((note) => row(note, format)));
     },
     follow(at, length, playing) {
+      const focused = document.activeElement;
       if (playing) followThePlaying(at);
       if (playing || subject.editing || isWholeHere()) layers.hide();
       else layers.show(at, listed.filter(isMadeOnShownDraft), isHere() ? subject.part : null);
@@ -464,7 +467,7 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
       drawAnswers(playing);
       drawWaysToStart(playing);
       drawGuide();
-      keepTheFocusInThePanel();
+      keepTheFocusInThePanel(focused);
     },
   };
 }

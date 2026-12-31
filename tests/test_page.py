@@ -1144,8 +1144,13 @@ def test_the_look_is_compared_at_once_for_the_shot_that_is_paused(
     expect(line).to_be_focused()
     expect(line).to_have_value("47")
 
+    small = line.bounding_box()
     button(comparison, "See bigger").click()
-    expect(sheet(page).get_by_role("slider")).to_have_value("50")
+    enlarged = sheet(page).get_by_role("slider")
+    expect(enlarged).to_have_value("50")
+    expect(enlarged).to_be_in_viewport(ratio=1)
+    assert enlarged.bounding_box()["height"] > 1.3 * small["height"]
+    expect(sheet(page).get_by_text("Slide the line to compare.")).to_be_in_viewport()
     page.keyboard.press("Escape")
     expect(sheet(page)).to_be_hidden()
     expect(button(comparison, "See bigger")).to_be_focused()

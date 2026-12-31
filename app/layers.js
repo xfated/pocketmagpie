@@ -23,8 +23,11 @@ function rowsAt(layers, at) {
 const shortLookName = ({ short: { name } }) => (/colour/i.test(name) ? "colours" : name.toLowerCase());
 const wordsOfTheLook = (parts) => [...new Set(parts.map(shortLookName))].join(", ");
 
-function inASentence({ short: { name } }) {
-  if (name.startsWith("“")) return name;
+const isQuote = ({ short: { name } }) => name.startsWith("“");
+
+function inASentence(layer) {
+  const { name } = layer.short;
+  if (isQuote(layer)) return name;
   const inside = name[0].toLowerCase() + name.slice(1);
   return inside.startsWith("this ") ? inside : `the ${inside}`;
 }
@@ -154,7 +157,8 @@ export function layersPanel({ compared, sentenceOf, onLoad, onPick }) {
       const layer = pickedLayer();
       if (node.hidden || !layers().length) return "";
       if (!layer) return "Tap what you mean, or just write.";
-      return layer.part === LOOK ? "Tap one part, or write about all of it." : `Your note is about ${inASentence(layer)}.`;
+      if (layer.part === LOOK) return "Tap one part, or write about all of it.";
+      return `Your note is about ${isQuote(layer) ? `“${layer.name}”` : inASentence(layer)}.`;
     },
   };
 }
