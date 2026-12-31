@@ -192,6 +192,7 @@ Save it with `pmag plan save '<the plan>' --json`. Write apostrophes as ’, so 
 
 - Run only `pmag effects-menu`, `pmag highlights`, `pmag frames`, `pmag sound-timeline <clip>`, `pmag reference <name>`, `pmag reference parts`, `pmag taste list`,
   `pmag effect-choice list` and `pmag plan save`. Read only the pictures and recipes they name.
+- When the brief has `guiding_light`, say for each shot that stays long enough to look around in what the eye should go to first. Light can't save a shot that is burnt out or has a reflection on the glass, so take another where you can. When it has `colours`, prefer shots that carry them.
 - Keep to the brief: its length, its people, what they said about sound, and what to avoid.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Report the plan's id, its goal, its editing idea in one sentence, and the two or three moments you care most

@@ -14,10 +14,17 @@ after it.
 Run `pmag brief --json` first. If it has a brief, play it back and ask whether it still
 holds, rather than asking everything again.
 
+The app's page writes the brief too. A field in `from_page` is their answer: never ask it
+again, and don't play it back for a yes. `pmag brief set` refuses to give such a field another
+value without `--asked`, which is only for a change that they asked for in words. A `length`
+from there also goes in the settings before you plan: `pmag set length=<seconds>`.
+
 ## 1. The starter questions
 
 Open every new project with these four, together in one short message, and leave out what the user
-already said:
+already said. `one_pass` with `paths` 1 answers the second. An inspo that is there
+(`pmag reference --json`) answers the third: follow its feel unless they said more, and save it
+with `--reference <name> --follow feel`.
 
 1. **What vibe do you expect?** Give three or four that differ, in a few words each and made from what
    they told you, such as "dreamy and slow", "funny", "big and cinematic", and invite their own words.
@@ -25,19 +32,21 @@ already said:
    draft. They watch them, pick one, and you finish that one. Suggest 2, and say that each one takes
    its own time and tokens.
 3. **Is there a video you'd like this to feel like?** And if there is, how closely to follow it.
-4. **Which director?** "Story first" tells a story with their best shots and a few big moments. "Editing first"
-   runs one editing idea through the whole video, so that the edit itself impresses. "Short film or music video" (`movie`) makes something catchy of it:
-   one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "Like a great ad" (`ad`) makes their trip, a place, a meal or
+4. **Which director?** "Highlights director" tells a story with their best shots and a few big moments. "Cinematic director"
+   runs one editing idea through the whole video, so that the edit itself impresses. "Movie director" (`movie`) makes something catchy of it:
+   one visual idea that keeps coming back, quick rushes against long looks, and a look of its own. "TV ad director" (`ad`) makes their trip, a place, a meal or
    something they made look as strong as a great ad: one idea from their own clips, in strong, simple pictures, such as two moments side by side or
-   one bowl on a plain background. It doesn't sell or boast. "Calm film" (`calm_film`) does little to their clips: only their most beautiful shots, the same
+   one bowl on a plain background. It doesn't sell or boast. "Calm film director" (`calm_film`) does little to their clips: only their most beautiful shots, the same
    colours throughout, as in a film, and plain cuts that follow the light of the day. It suits quiet, beautiful clips, and you will say so
-   when theirs don't carry it. Suggest the one that suits their words. Without an answer it is story first.
+   when theirs don't carry it. Suggest the one that suits their words. Without an answer it is the Highlights director.
 
 Save the vibe with `--mood`, in their words, the number with `--paths`, and the director with
 `--director story_first`, `--director editing_first`, `--director movie`, `--director ad` or `--director calm_film`. The first two have no default: ask again for every new project.
 When they pick `ad`, save in `--mood` what they said about words on screen: "a few words are fine" when they said nothing, or "no words on screen" when they want none.
 With `movie`, say that you will offer up to three stories once you have seen the clips, and agree on one before you build (the movie skill's story.md).
-The director of an earlier video stays saved, so always save it for a new one, also when it is story first. So does its story: empty it with `--story ""`.
+For each new video also save `--guiding-light`, light that leads the eye, or
+`--no-guiding-light` when they want natural light. Don't ask about it, or about colours.
+The director of an earlier video stays saved, so always save it for a new one, also when it is the Highlights director. So does its story: empty it with `--story ""`.
 
 ## 2. An inspiration video
 
@@ -108,6 +117,7 @@ Write the brief in five to eight short lines, with the reference's parts to take
 When the director is `ad`, also when they named it before any question, and they haven't said if they want words on screen,
 what you play back has the line
 "A few big words may come on screen. Say so if you'd rather have none."
+When they chose `ad` on the page, a few big words are fine without it, because the page says so.
 
 Once the user says yes, save it with one command (add `--no-one-pass` if the saved brief has
 `one_pass` true):
@@ -130,6 +140,23 @@ Each `--person` is one name, as the user says it. Notes and moments use the same
 brief never names a place, like notes.
 
 Then go on to study-clips, with a list of what to look for.
+
+## When they change the brief
+
+They can change it on the page at any time. `waiting` in `pmag brief --json` names each field
+that the edit doesn't follow yet, with its value from before. `brief_waiting` names them in the
+answers of `pmag status`, `build`, `draft` and `review-pack`, so look there while you work.
+Read the brief and bring each into the edit. With no plan yet, just plan from the brief as it is.
+
+- `director`: plan the whole video again with that director's planner, and keep what they love
+  and asked for. For `movie`, agree on a story first (the movie skill's story.md).
+- `mood`: read the old words and the new. Plan again if it would be another video, else change
+  what differs.
+- `length`: `pmag set length=<seconds>`, then rebuild.
+- `colours`, `guiding_light`: change the grade only (color-grader).
+
+Then run `pmag brief done <field>... --read <at>`, with the `at` of the brief that you read. If
+it is refused, they changed something since: read it again.
 
 ## The list of what to look for
 

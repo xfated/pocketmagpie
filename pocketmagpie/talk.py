@@ -36,8 +36,11 @@ PAGE_PROMPT = (
     "command or to open a terminal: name the page's buttons instead, such as Make "
     "draft, Undo, Add a song, or the Yes and No of a request. Answer in one to three "
     "short plain sentences. To put clips in or take them out, use `pmag picks`. "
-    f"When they say “{NEXT_DRAFT_MESSAGE}”, follow `pmag picks list` and the open "
-    "comments, render a draft, and say in one or two sentences what changed."
+    f"When they say “{NEXT_DRAFT_MESSAGE}”, read `pmag brief --json`. With "
+    "`one_pass` true and no draft, follow the one-pass skill; else follow "
+    "`pmag picks list` and the open comments and render a draft. Either way, bring "
+    "what is in `waiting` into the edit (brief skill, When they change the brief) and "
+    "run `pmag brief done` before you show it. Say what changed."
 )
 BUSY_IN_A_TERMINAL = (
     "Claude is open in a terminal window on this Mac, so this was not sent. Quit "

@@ -14,15 +14,15 @@ footage yet.
 >    I finish that one. Each takes its own time and tokens.
 > 3. Is there a video you'd like this to feel like? If so, should I take only its feel, its scenes too,
 >    or copy its cuts and transitions exactly?
-> 4. Which director? "Story first" tells the evening with a few big moments. "Editing first" builds it all
->    on one editing idea. "Short film or music video" makes it catchy, with one visual idea that keeps
->    coming back. "Like a great ad" makes the evening
->    look as strong as a great ad: one idea from your clips, in strong, simple pictures, such as two
->    moments side by side. It doesn't sell or boast. "Calm film" lets only your most beautiful shots speak, with one look and
->    plain cuts. For a birthday I'd take story first.
+> 4. Which director? "Highlights director" tells the evening with a few big moments. "Cinematic director"
+>    builds it all on one editing idea. "Movie director" makes it catchy, with one visual idea that
+>    keeps coming back. "TV ad director" makes the evening look as strong as a great ad: one idea from
+>    your clips, in strong, simple pictures, such as two moments side by side. It doesn't sell or
+>    boast. "Calm film director" lets only your most beautiful shots speak, with one look and plain
+>    cuts. For a birthday I'd take the Highlights director.
 
 **User:** Slow, warm, then it kicks in, like that wedding teaser I added, `teaser`. Its scenes too. Just
-one video, story first.
+one video, Highlights director.
 
 **Claude** reads it with `pmag reference <name> --json` and looks at its storyboards.
 
@@ -61,7 +61,7 @@ pmag brief set --director story_first --occasion "Mia's birthday" --audience "fr
   --person Mia --person "her parents" --person Jun \
   --good-moments "real laughs, the cake" --mood "slow warm details, build, peak" \
   --length "45 s" --formats "vertical" --song "song.m4a" --avoid "the man in the red cap" \
-  --reference teaser --follow scenes --from-reference "not its text" --paths 1
+  --reference teaser --follow scenes --from-reference "not its text" --paths 1 --guiding-light
 pmag set length=45 formats=reels_vertical
 ```
 

@@ -117,6 +117,7 @@ Fixed limits:
 - At most three flashes in any second, and no fast red ones, whatever anyone asks for: more can harm people. A flash is a quarter of the picture or more that
   jumps to much brighter or darker and back, also when cuts or layers do it.
 - Words on screen only when the user or the brief asks for or allows them, and lyrics only when the user asks.
+- When the brief has `guiding_light`, say for each shot that stays long enough to look around in what the eye should go to first. Light can't save a shot that is burnt out or has a reflection on the glass, so take another where you can. When it has `colours`, prefer shots that carry them.
 - Keep to the brief: its length, its shape, its people, and what to avoid. A shorter film than asked needs your reason in the report.
 - Never name a place or give coordinates, except words the user wants on screen.
 - Give times in seconds with at most two decimals.

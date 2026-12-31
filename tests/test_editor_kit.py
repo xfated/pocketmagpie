@@ -22,6 +22,7 @@ from pocketmagpie.song import Beats
 from pocketmagpie.sound import make
 from pocketmagpie.sound.levels import Mix
 from pocketmagpie.state import Director
+from pocketmagpie.talk import PAGE_PROMPT
 from pocketmagpie.transitions.base import Then
 from pocketmagpie.windows import plan
 
@@ -617,3 +618,48 @@ def test_the_changes_that_build_edit_shows_are_ones_that_build_takes():
 
     assert made["clips"][2]["until"] == "9b"
     assert len(made["effects"]) == len(made["sounds"]) == 1
+
+
+DIRECTOR_NAMES = {
+    Director.story_first: "Highlights director",
+    Director.editing_first: "Cinematic director",
+    Director.movie: "Movie director",
+    Director.ad: "TV ad director",
+    Director.calm_film: "Calm film director",
+}
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["editor/.claude/skills/brief/SKILL.md", "editor/examples/good-session-brief.md"]
+    + ["README.md"],
+)
+def test_claude_calls_each_director_by_its_name_on_the_page(path):
+    text = " ".join((ROOT / path).read_text().replace("\n> ", "\n").split())
+    assert [name for name in DIRECTOR_NAMES.values() if name not in text] == []
+
+
+@pytest.mark.parametrize(
+    "planner", sorted(AGENTS.glob("*planner.md")), ids=lambda path: path.stem
+)
+def test_each_planner_plans_for_the_light_and_colours_in_the_brief(planner):
+    text = planner.read_text()
+    assert "`guiding_light`" in text and "`colours`" in text
+
+
+def test_what_they_change_on_the_page_reaches_the_edit():
+    for told in (PAGE_PROMPT, kit_text(".claude/skills/pmag-driver/SKILL.md")):
+        for words in (
+            "pmag brief --json",
+            "`one_pass`",
+            "`waiting`",
+            "pmag brief done",
+        ):
+            assert words in told, words
+    brief = kit_text(".claude/skills/brief/SKILL.md")
+    for words in ("`from_page`", "brief_waiting", "pmag brief done", "--asked"):
+        assert words in brief, words
+    assert "brief_waiting" in kit_text(".claude/skills/judge-draft/SKILL.md")
+    assert "pmag brief done" in kit_text("CLAUDE.md")
+    grader = kit_text(".claude/skills/color-grader/SKILL.md")
+    assert "`guiding-light.md`" in grader and "`colours`" in grader

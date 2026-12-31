@@ -137,26 +137,26 @@ Other things you can ask for:
 
 Claude plans each video in one of five ways. Say which you want, or Claude asks:
 
-- **Story first** tells a story from your best shots and what happened, with a few big moments and mostly clean cuts between. Good for
+- **Highlights director** tells a story from your best shots and what happened, with a few big moments and mostly clean cuts between. Good for
   memories, people and real moments. Any clips will do.
-- **Editing first** runs one editing idea through the video, such as places that arrive piece by piece, and picks only the shots that suit it.
+- **Cinematic director** runs one editing idea through the video, such as places that arrive piece by piece, and picks only the shots that suit it.
   Nearly every join is special and different, in time with the song. Good for showing off a trip with an edit that people watch twice. It needs
   clips held still, with clear things in them: windows, boats, towers, people.
-- **Short film or music video** has one visual idea that keeps coming back and grows, and sets rushes of quick glimpses against long looks, all
+- **Movie director** has one visual idea that keeps coming back and grows, and sets rushes of quick glimpses against long looks, all
   in one look of its own. Many quick cuts are tied together by one material, such as burning light or handwriting, with a few bold moments. Good
   for a catchy video that people watch to the end, even without sound. It needs many different clips, and a song with quiet parts and a lift helps.
-- **Like a great ad** takes one idea that your clips already show, such as two people who always move together, and builds strong, simple pictures
+- **TV ad director** takes one idea that your clips already show, such as two people who always move together, and builds strong, simple pictures
   around it: two moments side by side, one bowl on a plain background, or a person in front of big words. Good for a trip, a place, a meal or
   something you made that should look as strong as a great ad. It doesn't sell or boast. It needs clips in which people or things stand out
   clearly, and a song with a strong beat and quiet parts helps.
-- **Calm film** does little to your clips: only your most beautiful shots, the same colours throughout, as in a film, and mostly plain cuts
+- **Calm film director** does little to your clips: only your most beautiful shots, the same colours throughout, as in a film, and mostly plain cuts
   that follow the light of the day. Good for a quiet trip or day that should feel like a film. It needs clips held still with one clear thing in
   them, best with soft or low light. Words are few.
 
-For a short film or music video, Claude first offers you up to three stories that your clips can show, such as the day as it was, a couple from
+With the Movie director, Claude first offers you up to three stories that your clips can show, such as the day as it was, a couple from
 first love to marriage, or a tale everybody knows. You pick one and change it together, and Claude builds only once you both like it.
 
-Story first is what you get when you don't choose. "Editing first" learns most from videos you like, so
+The Highlights director is what you get when you don't choose. The Cinematic director learns most from videos you like, so
 add one or two.
 
 ## Several videos from the same clips
