@@ -2,6 +2,8 @@ import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, f
 import { changesWaiting, readScenes } from "./changes.js";
 import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
 import { storiesOffered, storyToPick, storyWaits } from "./questions.js";
+import { wantExample } from "./effect-examples.js";
+import { listedEffects } from "./effect-sheet.js";
 import { openSheet } from "./sheet.js";
 import { stillAddress, stillOf } from "./still.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
@@ -10,7 +12,7 @@ import { openWorkflows } from "./workflows.js";
 const SCENES_EVERY = 5;
 const NARROW_PIXELS = 700;
 const WORDS_SHOWN = 160;
-const HALF_A_STOP_PIXELS = 36;
+const HALF_A_STOP_PIXELS = 34;
 
 let view = null;
 let scenes = null;
@@ -51,6 +53,7 @@ export async function refresh({ folder, recent, workflow }) {
   const now = happening(status.result, pitches.result.pitches, videos);
   view.idea.hidden = !project.clips.ready || now.buttons.some(([, go]) => go === toYourIdea);
   announce(now.title, now.text, now.buttons, now);
+  listedEffects().then(showAnExample);
   placeStops(stopsFor(drafts[0], finals[0]));
   return true;
 }
@@ -173,7 +176,8 @@ function build() {
   const another = button("plain", "Make another video", openWorkflows, { id: "home-another" });
   $("home").replaceChildren(hello, planet, el("div", { className: "row below" }, idea, trips, another));
   new ResizeObserver(drawPlanet).observe(planet);
-  return { hello, planet, idea, trips, another };
+  const example = el("i", {}, el("img", { alt: "" }), icon("mark"));
+  return { hello, planet, idea, trips, another, example };
 }
 
 function announce(title, text, buttons, { progress, aside, recent = [] } = {}) {
@@ -222,8 +226,14 @@ function stopsFor(draft, final) {
     ["#scenes", "Scenes", first && stillAddress(first)],
     ["#watch", watch, poster(draft)],
     ["#finished", "Finished", poster(final)],
+    ["#effects", "Effects"],
     ["#style", "My style", second && stillAddress(second)],
   ];
+}
+
+function showAnExample(effects) {
+  const effect = effects && [...effects.values()].find((each) => each.example);
+  if (effect) wantExample(view.example, { still: effect.example.still });
 }
 
 function placeStops(wanted) {
@@ -281,11 +291,11 @@ function drawPlanet() {
     road("#f4d9a0", small ? 26 : 36),
     road("#fffaf0", 4, { "stroke-dasharray": "2 16" }),
   );
-  const widest = small ? Math.min(22, degreesTo(middle - HALF_A_STOP_PIXELS, radius - 40)) : 26;
-  const spots = [-widest, -widest / 2, 0, widest / 2, widest];
+  const widest = small ? Math.min(26, degreesTo(middle - HALF_A_STOP_PIXELS, radius - 40)) : 26;
+  const spots = stops.map((_, which) => widest * ((2 * which) / (stops.length - 1) - 1));
   const focused = box.contains(document.activeElement) && document.activeElement.hash;
   const links = stops.map(([hash, text, picture], which) => {
-    const circle = el("i", {}, picture ? el("img", { src: picture, alt: "" }) : icon("mark"));
+    const circle = hash === "#effects" ? view.example : el("i", {}, picture ? el("img", { src: picture, alt: "" }) : icon("mark"));
     const link = el("a", { className: "stop", href: hash }, circle, el("span", {}, text));
     if (hash === "#watch") link.ariaCurrent = "step";
     const [x, y] = at(spots[which], small ? -40 : -54);

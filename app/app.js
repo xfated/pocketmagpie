@@ -1,5 +1,6 @@
 import * as clips from "./clips.js";
 import { $, ask, folderName, say, showPlace, shownFolder, shownWorkflow, write } from "./common.js";
+import * as effects from "./effects.js";
 import * as finished from "./finished.js";
 import * as home from "./home.js";
 import * as ideas from "./ideas.js";
@@ -12,8 +13,8 @@ import { sayWorkflowNote, showWorkflow } from "./workflows.js";
 import * as watch from "./watch.js";
 import * as wishes from "./wishes.js";
 
-const PAGES = { home, clips, scenes, watch, wishes, ideas, finished, style, ask: questions };
-const NEEDS_NO_FOLDER = ["home", "style"];
+const PAGES = { home, clips, scenes, watch, wishes, ideas, finished, effects, style, ask: questions };
+const NEEDS_NO_FOLDER = ["home", "effects", "style"];
 let turn = 0;
 let lost = false;
 

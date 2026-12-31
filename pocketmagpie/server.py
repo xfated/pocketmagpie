@@ -1,6 +1,7 @@
 """The local server behind the UI. Only its own page, on this Mac, may use it."""
 
 import fcntl
+import json
 import logging
 import os
 import re
@@ -31,15 +32,16 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from pocketmagpie import (
+    by_hand,
     cards,
     chat,
     colour_choices,
     edit,
+    effect_page,
     film,
     health,
     pipeline,
     proxies,
-    samples,
     tags,
     talk,
     techniques,
@@ -51,6 +53,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie.assemble import (
     Head,
     Revision,
+    asked_head,
     footage_span,
     load_revision,
     reel_starts,
@@ -107,6 +110,7 @@ from pocketmagpie.proxies import (
     thumbnail,
 )
 from pocketmagpie.questions import (
+    Answer,
     Media,
     Question,
     QuestionMedia,
@@ -196,7 +200,7 @@ SONG_TYPES = ("public.audio", "public.movie")
 INSPO_TYPES = ("public.movie",)
 LOW_STORAGE_BYTES = 10_000_000_000
 
-_talk = talk.Talk()
+_talk = talk.Talk(lambda folder: _unread_answer_messages(folder))
 
 
 @asynccontextmanager
@@ -362,6 +366,8 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/reveal", VideoName, _reveal),
             Route("/api/black-bars/{name}", _bars_on_offer),
             _post("/api/black-bars", BlackBars, _save_with_bars),
+            Route("/api/by-hand", _changeable_by_hand),
+            _post("/api/by-hand", ByHandAsked, _make_by_hand),
             _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
             Route("/api/look", _look),
@@ -386,7 +392,6 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/project", _project),
             Route("/reference/{name}", _reference),
             Route("/technique/{name}", _technique_example),
-            Route("/sample/{name}", _sample),
             Route("/sheet/{name}", _sheet),
             Route("/thumbnail/{id}", _thumbnail),
             Route("/still/{id}", _still),
@@ -397,6 +402,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/layers", _draft_layers),
             Route("/poster/{name}", _poster),
             Route("/film/{name}/{sheet:int}", _film),
+            *effect_page.routes(_post),
             Mount("/", StaticFiles(directory=PAGES, html=True)),
         ],
         middleware=[Middleware(BaseHTTPMiddleware, dispatch=guard)],
@@ -657,6 +663,7 @@ def _tracks(folder: Folder, ids: list[int]) -> list[dict[str, Any]]:
 def _numbered_drafts(folder: Folder, drafts: list[Made]) -> list[dict[str, Any]]:
     numbers = _part(lambda: cards.draft_numbers(folder, drafts))
     found = _part(lambda: comments(folder))
+    own = _part(lambda: cards.made_by_hand(folder))
     shown = []
     for video in drafts:
         head = (video.alternative, video.revision)
@@ -664,7 +671,7 @@ def _numbered_drafts(folder: Folder, drafts: list[Made]) -> list[dict[str, Any]]
         if head in numbers:
             facts["number"] = numbers[head]
         if isinstance(found, list):
-            facts["changed"] = cards.draft_changes(numbers, head, found)
+            facts["changed"] = cards.draft_changes(numbers, head, found, own)
             facts["open_notes"] = cards.open_notes(found, head)
         shown.append(facts)
     return shown
@@ -675,9 +682,14 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
     newest = next((v for v in drafts if v.current), drafts[0] if drafts else None)
     shown = next((v for v in drafts if v.name == wanted), newest)
     jobs = pipeline.status(folder).jobs
-    errors, timeline, remarks = [], None, []
+    errors, timeline, remarks, same_places = [], None, [], []
     try:
         timeline = shown and _timeline(folder, shown)
+        if shown:
+            head = Head.model_validate(
+                shown.model_dump(include={"alternative", "revision"})
+            )
+            same_places = cards.revisions_with_the_same_places(folder, head)
     except (UserError, OSError, ValidationError) as error:
         errors.append(str(error))
     try:
@@ -694,6 +706,7 @@ def _drafts(folder: Folder, wanted: str | None) -> dict[str, Any]:
         "newest": newest and newest.name,
         "timeline": timeline,
         "comments": remarks,
+        "same_places": same_places,
         "reference_facts": _newest_facts(folder, followed_reference(folder)),
         "vetting": found and found.model_dump(),
         **({"error": " ".join(map(for_page, errors))} if errors else {}),
@@ -726,8 +739,10 @@ def _timeline(folder: Folder, video: Made) -> dict[str, Any]:
     found = presets(folder)
     known = found.formats.get(video.format)
     fps = known.fps if known else found.defaults.fps
+    framing = project_settings(folder).framing.default_mode
     return {
         "fps": fps,
+        "framing": (known and known.mode) or framing,
         "frames": frame_at(length, fps),
         "film": film.film_facts(),
         "length": length,
@@ -979,6 +994,7 @@ def _question_picture(
         "src": f"/question/{media.folder}/{shown.file}" if there else None,
         "caption": shown.caption,
         "colours": shown.colours,
+        "is_effect_example": shown.is_effect_example,
     }
 
 
@@ -1148,6 +1164,29 @@ def _save_with_bars(asked: BlackBars) -> dict[str, Any]:
     return _stoppable(folder.artifacts, work)
 
 
+def _changeable_by_hand(request: Request) -> Response:
+    return JSONResponse(by_hand.changeable(active_folder()).model_dump(mode="json"))
+
+
+class ByHandAsked(InFolder):
+    alternative: str
+    revision: int
+    changes: by_hand.Changes
+
+
+def _make_by_hand(asked: ByHandAsked) -> dict[str, Any]:
+    folder = asked.open()
+    head = asked_head(folder, asked.revision, asked.alternative)
+
+    def work() -> dict[str, Any]:
+        changes = json.dumps([each.model_dump() for each in asked.changes])
+        of = ["--revision", str(asked.revision), "--alternative", asked.alternative]
+        with recorded(logged(["by-hand", *of, changes])):
+            return by_hand.make_by_hand(folder, head, asked.changes).model_dump()
+
+    return _stoppable(folder.artifacts, work)
+
+
 def _made_video(request: Request) -> Response:
     return _send(*_made(request.path_params["name"]))
 
@@ -1309,7 +1348,6 @@ def _taste(request: Request) -> Response:
             "taste": rows,
             "kept": kept,
             "techniques": _technique_rows(),
-            "samples": samples.listed(),
             "about": about_style(),
             "unsure": [each.model_dump() for each in guesses()],
         }
@@ -1605,13 +1643,6 @@ def _technique_example(request: Request) -> Response:
     return FileResponse(path, media_type="video/mp4")
 
 
-def _sample(request: Request) -> Response:
-    name = request.path_params["name"]
-    if name not in samples.names():
-        raise HTTPException(404)
-    return FileResponse(samples.sample(name), media_type="video/mp4")
-
-
 def _sheet(request: Request) -> Response:
     folder = active_folder()
     path = _sheet_files(folder).get(request.path_params["name"])
@@ -1770,7 +1801,43 @@ def _tag(asked: Tagged) -> dict[str, Any]:
 
 
 def _talk_state(request: Request) -> Response:
-    return JSONResponse(_talk.state(active_folder()))
+    folder = active_folder()
+    state = _talk.state(folder)
+    lines = _with_answers_as_given(folder, state["lines"])
+    return JSONResponse(state | {"lines": lines})
+
+
+def _with_answers_as_given(
+    folder: Folder, lines: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    given = _answers_by_their_message(folder)
+    return [
+        line | {"text": given[line["text"]]}
+        if line["from"] == "you" and line["text"] in given
+        else line
+        for line in lines
+    ]
+
+
+def _answers_by_their_message(folder: Folder) -> dict[str, str]:
+    return {
+        ANSWERED_MESSAGE.format(each.id): _answer_in_words(each, each.answer)
+        for each in asked_questions(folder)
+        if each.answer
+    }
+
+
+def _unread_answer_messages(folder: Folder) -> list[str]:
+    return [
+        ANSWERED_MESSAGE.format(each.id)
+        for each in asked_questions(folder)
+        if each.unread
+    ]
+
+
+def _answer_in_words(found: Question, answer: Answer) -> str:
+    labels = ", ".join(found.options[number - 1].label for number in answer.picked)
+    return " · ".join(filter(None, [labels, answer.words]))
 
 
 class Said(InFolder):
@@ -1787,7 +1854,9 @@ def _say(asked: Said) -> dict[str, Any]:
 def _stop_talk(asked: InFolder) -> dict[str, Any]:
     folder = asked.open()
     with recorded("Stopped Claude"):
-        return {"dropped": _talk.stop(folder)}
+        dropped = _talk.stop(folder)
+    for_claude = _answers_by_their_message(folder)
+    return {"dropped": [text for text in dropped if text not in for_claude]}
 
 
 def _bring_talk(asked: InFolder) -> dict[str, Any]:

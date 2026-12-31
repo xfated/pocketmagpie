@@ -1,4 +1,5 @@
-import { $, ask, button, draw, el, icon, madeVideo, refreshNow } from "./common.js";
+import { $, ask, button, draw, el, icon, madeVideo, refreshNow, say } from "./common.js";
+import { byHandPanel, makingByHand } from "./by-hand.js";
 import { drawChanges, readScenes } from "./changes.js";
 import { draftTitle, loadVersions, openDrafts, openKeys, refreshDrafts } from "./drafts.js";
 import { filmStrip, firstFrameFrom, frameAt, middleOfFrame } from "./film.js";
@@ -8,6 +9,7 @@ import { player } from "./player.js";
 import { openedSheet } from "./sheet.js";
 import { timeline } from "./strip.js";
 import { isSameMoment, isWhole } from "./subject.js";
+import { talkIsWorking } from "./talk.js";
 import { drawNewer, drawNoDraft, drawTop, drawWarnings, drawWork } from "./watch-head.js";
 
 const SPEEDS = [
@@ -46,6 +48,7 @@ let peeking = null;
 let frameRequest = 0;
 let asks = 0;
 let openingNewest = false;
+let madeByHand = null;
 
 const bar = el("div", { className: "bar" });
 const warnings = el("div", { className: "warnings" });
@@ -85,7 +88,19 @@ const frames = el(
 );
 const framesLink = button("link frames-link", "Frame by frame", () => toggleFrames());
 framesLink.append(" ", el("kbd", {}, "F"));
+const byHand = byHandPanel({
+  shown: whatIsShown,
+  onGo: goTo,
+  onChanged() {
+    byHand.showList();
+    follow();
+    refreshNow();
+  },
+  onTell: (line) => notes.tell(line),
+  onEmptied: () => notes.focusTitle(),
+});
 const layers = layersPanel({
+  byHand,
   compared: () => ({ draft: state.shown.name, shot: shotAt(at) + 1, ratio: ratioOf(draftVideo) }),
   sentenceOf: whatTheClipShows,
   onLoad() {
@@ -106,7 +121,7 @@ const viewer = el(
   { className: "viewer" },
   picture,
   notes.panel,
-  el("div", { className: "below" }, notes.list, keysLink),
+  el("div", { className: "below" }, byHand.list, notes.list, keysLink),
 );
 const stage = el("div", { className: "stage", hidden: true }, topRow, work, viewer);
 page.append(bar, warnings, newer, empty, stage);
@@ -121,8 +136,8 @@ const linkedDraft = () => {
   }
 };
 
-function openDraft(name) {
-  openingNewest = name === menu.found.newest;
+function openDraft(name, newest = menu.found.newest) {
+  openingNewest = name === newest;
   const hash = openingNewest ? "#watch" : `#watch/${encodeURIComponent(name)}`;
   if (location.hash !== hash) location.hash = hash;
   else refreshNow();
@@ -151,7 +166,8 @@ export async function refresh() {
   if (stale() || startedHolding(found)) return true;
   const shown = found.drafts?.find(({ name }) => name === found.shown);
   const data = found.timeline;
-  const ofNewestCut = !shown || shown.current;
+  const isBeingChangedByHand = makingByHand() && shown?.number === scenes.next_draft - 1;
+  const ofNewestCut = !shown || shown.current || isBeingChangedByHand;
   const ideas = found.drafts && !found.drafts.length ? await ask("/api/pitches") : null;
   useReference(found.reference_facts);
   if (stale()) return true;
@@ -180,7 +196,29 @@ export async function refresh() {
   drawWork(work, found);
   layout();
   refreshDrafts(sheetState());
+  tellWhatWasMadeByHand();
   return true;
+}
+
+async function openWhatWasMadeByHand({ detail }) {
+  const found = await review("");
+  if (!found?.drafts) return;
+  madeByHand = detail;
+  const made = found.drafts.filter(({ number }) => number === detail.number);
+  const inTheSameShape = made.find(({ format }) => format === state?.shown.format);
+  const waitsHere = ["#scenes", "#watch", "#wishes"].includes(location.hash.split("/")[0]) && !notes.writing;
+  if (waitsHere && page.hidden && document.activeElement?.closest(TYPED_IN)) {
+    say(`Draft ${detail.number} is ready. You’ll find it on Watch.`);
+  } else if (waitsHere) openDraft((inTheSameShape ?? made[0])?.name ?? found.newest, found.newest);
+}
+
+function tellWhatWasMadeByHand() {
+  if (!state || state.shown.number !== madeByHand?.number) return;
+  const { number, isSaidInTheBar } = madeByHand;
+  madeByHand = null;
+  const wayBack = `Draft ${number - 1} is still there: press “Draft ${number} ▾”.`;
+  notes.tell({ lead: isSaidInTheBar ? "" : `Draft ${number} has your changes.`, then: wayBack });
+  if (document.activeElement === document.body) notes.focusTitle();
 }
 
 function useReference(found) {
@@ -222,12 +260,15 @@ const openNote = ({ done, liked, sort }) => !done && (!liked || sort?.keep);
 function notesShown() {
   const { alternative, revision } = state.shown;
   const made = (one) => one?.alternative === alternative && one?.revision === revision;
-  return state.found.comments.filter((note) => made(note) || made(note.done)).sort((a, b) => a.start - b.start);
+  const stillFits = (note) =>
+    !note.done && !note.liked && note.alternative === alternative && state.found.same_places.includes(note.revision);
+  return state.found.comments.filter((note) => made(note) || made(note.done) || stillFits(note)).sort((a, b) => a.start - b.start);
 }
 
 function showNotes() {
   const all = notesShown();
   notes.show(all, state.shown.format);
+  byHand.showList();
   strip.show(state.data, all.filter(openNote).filter((note) => !isWhole(note)));
 }
 
@@ -355,6 +396,20 @@ function now() {
     shot: state.data.clips[shotAt(at)],
     nextDraft: state.scenes.next_draft,
   };
+}
+
+function whatIsShown() {
+  const { shown, found } = state;
+  const newest = found.drafts.find(({ name }) => name === found.newest);
+  const isNewest = shown.alternative === newest.alternative && shown.revision === newest.revision;
+  const isBeingMade = talkIsWorking() || makingByHand() || found.jobs.some((job) => job.step === "draft" && job.state === "running");
+  return { draft: shown, isNewest, isBeingMade, frame: frameOfTheDraft() };
+}
+
+function frameOfTheDraft() {
+  const { data, shown } = state;
+  const chosen = data.clips[shotAt(at)].crops[shown.format]?.mode;
+  return { ratio: ratioOf(draftVideo), fillsWithThisClip: (chosen ?? data.framing) === "fill", fillsWithOthers: data.framing === "fill" };
 }
 
 function whatTheClipShows({ group, name }) {
@@ -570,6 +625,8 @@ window.addEventListener("hashchange", () => {
   leaveLarge();
 });
 window.addEventListener("resize", refit);
+window.addEventListener("pmag:making-by-hand", () => notes.tell(null));
+window.addEventListener("pmag:made-by-hand", openWhatWasMadeByHand);
 window.addEventListener("pmag:sheet", () => page.hidden || halt());
 const resized = new ResizeObserver(refit);
 for (const each of [page, $("notices"), $("message")]) resized.observe(each);

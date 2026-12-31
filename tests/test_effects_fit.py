@@ -14,6 +14,7 @@ from typer.testing import CliRunner
 from pocketmagpie import (
     analyse,
     effect_choices,
+    effect_examples,
     effect_recipes,
     effects_fit,
     reference_parts,
@@ -1122,6 +1123,23 @@ def test_the_menu_lists_every_effect_once_apart_from_disliked_ones(index):
     (menu,) = every_page("effects-menu")
     assert [row["name"] for row in menu["transitions"]] == ["glass door"]
     assert [row["name"] for row in menu["effects"]] == ["slow sun"]
+
+
+def test_with_tags_the_menu_has_text_ones_too_and_says_what_each_tag_means():
+    effect_choices.choose(["Match cut"], "disliked")
+    pages = every_page("effects-menu", "--tags")
+    lists = ("transitions", "effects", "text_styles", "text_animations")
+    rows = [row for page in pages for name in lists for row in page[name]]
+    assert sorted(row["name"] for row in rows) == sorted(
+        set(effects_fit.index()) - {"Match cut"}
+    )
+    words = pages[0]["words"]
+    for row in rows:
+        assert row["bold"] and row["moves"]
+        assert not row.keys() & {"recipe", "places", "needs"}
+        assert row["has_example"] == (row["name"] in effect_examples.examples())
+        for tag in ("looks", "jobs", "moves"):
+            assert set(row[tag]) <= words[tag].keys()
 
 
 def test_the_menu_follows_what_the_user_said_for_this_kind_of_video(index):

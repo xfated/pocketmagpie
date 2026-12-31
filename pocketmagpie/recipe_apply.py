@@ -12,6 +12,7 @@ from pocketmagpie.assemble import (
     assemble_step,
     last_revision,
     load_revision,
+    refuse_unread_change,
 )
 from pocketmagpie.effects import Use, magpie
 from pocketmagpie.notes import require_agreed_story
@@ -557,6 +558,7 @@ def apply_recipe(folder: Folder, target: str, dry_run: bool) -> Applied:
         return result.model_copy(update={"steps": steps})
 
     require_agreed_story(folder)
+    refuse_unread_change(folder)
     before = _before_the_recipe(folder, name)
     prepared = pipeline.prepare(
         folder, partial(_place_song, needs_song=needs_song, kept=kept)

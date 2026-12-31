@@ -662,12 +662,14 @@ def at_a_terminal() -> bool:
     return bool(sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty())
 
 
-def _recent_folders() -> list[Folder]:
-    found = []
+def recent_folders() -> tuple[list[Folder], list[Path]]:
+    reached, not_reached = [], []
     for path in config().recent_folders:
-        with suppress(UserError, OSError):
-            found.append(Folder(path))
-    return found
+        try:
+            reached.append(Folder(path))
+        except (UserError, OSError):
+            not_reached.append(path)
+    return reached, not_reached
 
 
 def _clips_text(folder: Folder) -> str:
@@ -752,7 +754,7 @@ def _chosen(answer: str, recent: list[Folder]) -> Folder:
 
 
 def ask_for_folder() -> Path:
-    recent = _recent_folders()
+    recent, _ = recent_folders()
     print(_question(recent), flush=True)
     _tab_completes_paths()
     try:

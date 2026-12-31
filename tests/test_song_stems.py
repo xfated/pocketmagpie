@@ -274,7 +274,7 @@ def stand_in_downloads(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(song_stems, "SPLEETER_SHA256", pinned[song_stems.SPLEETER_FILE])
 
-    def download_stand_in(url, target, longest=None):
+    def download_stand_in(url, target, **_limits):
         shutil.copy(released / url.rsplit("/", 1)[1], target)
 
     monkeypatch.setattr(download, "download", download_stand_in)

@@ -17,7 +17,8 @@ the plan's, such as a blur, a fade or a plain cut that the plan doesn't have, ma
 For every other move: is it there, does it show what turns into what, and would a stranger get it? A
 move that is missing or can't be understood comes before everything below. When a check below
 disagrees with the plan, the plan wins, unless the picture is really broken. The user's comments,
-the brief and the taste notes win over the plan: a move they ruled out isn't missing.
+the brief and the taste notes win over the plan: a move they ruled out isn't missing. A part with `by_hand` is the user's own choice: never
+ask for another shot or other words in its place (pmag-driver, **Changed by hand**).
 
 ## Look
 
@@ -137,7 +138,8 @@ run `pmag vet --json` until `left` is 0.
 - Every kept comment in the pack still holds in this draft, and so do the taste notes
   (`pmag taste --json`). Follow a note with `video_types` only when this video is of that kind.
   The draft has no effect that they dislike for this kind of video (`pmag effect-choice --json`),
-  and one that is `sometimes` stands only as its `condition` says.
+  and one with a `condition`, liked or
+  `sometimes`, stands only as it says.
   When the user says they like or don't want one effect, keep it as the taste skill says.
 - It follows the reference, if there is one, as closely as the brief's `follow` says. With `exactly`:
   every point of follow-reference, "After every render", and no cut or caption off its time without a reason.

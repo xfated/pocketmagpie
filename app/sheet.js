@@ -1,4 +1,4 @@
-import { $, button, draw, el, say } from "./common.js";
+import { $, button, draw, el, focusShown, say } from "./common.js";
 
 const sheet = $("sheet");
 let shown = null;
@@ -12,7 +12,7 @@ export function openSheet(name, title, data, make) {
   if (!sheet.open) opener = document.activeElement?.id;
   if (!sheet.open || shown !== name) {
     sheet.replaceChildren(
-      el("div", { className: "head" }, el("h2", {}, title), button("arrow", "×", closeSheet, { ariaLabel: "Close" })),
+      el("div", { className: "head" }, el("h2", { id: "sheet-title" }, title), button("arrow", "×", closeSheet, { ariaLabel: "Close" })),
       el("div", { className: "more" }),
       el("p", { id: "sheet-said", role: "status" }),
     );
@@ -62,7 +62,8 @@ function forgetWhatTheSheetSaid() {
 function returnFocus() {
   if (document.activeElement !== document.body || !opener) return;
   const firstSceneOfSplitClip = () => document.querySelector(`[id^="${CSS.escape(opener)}@"]`);
-  ($(opener) ?? firstSceneOfSplitClip())?.focus({ preventScroll: true });
+  const instead = () => document.querySelector("main:not([hidden]) .focus-fallback");
+  focusShown($(opener) ?? firstSceneOfSplitClip() ?? instead());
 }
 
 sheet.addEventListener("close", () => {

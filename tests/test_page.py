@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -15,16 +16,18 @@ from test_server import (
     SYNTHETIC,
     add_reference_file,
     address,
-    few_small_samples,
     keep_pitches,
     wait_for,
 )
 from test_talk import claude
 
 from pocketmagpie import (
+    by_hand,
+    cards,
     chat,
     colour,
     colour_choices,
+    effect_choices,
     health,
     inbox,
     proxies,
@@ -60,7 +63,7 @@ from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.questions import changed_questions, withdraw_question
-from pocketmagpie.render import render
+from pocketmagpie.render import Rendered, render
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import (
@@ -77,7 +80,7 @@ from pocketmagpie.variants import add_variant, variants
 from pocketmagpie.vet import Vetting
 from pocketmagpie.watch import ClipNotes, ClipResult
 
-__all__ = ["address", "claude", "few_small_samples"]
+__all__ = ["address", "claude"]
 
 FPS = 30
 DRAFT_SECONDS = 4
@@ -900,7 +903,7 @@ def test_a_paused_moment_shows_what_is_in_it_and_a_note_names_the_part(
 
     words.fill("Too slow")
     row(page, "Clip").click()
-    expect(rows).to_have_count(1)
+    expect(rows).to_have_text([re.compile("^Clip"), "Swap this clip"])
     expect(words).to_have_attribute("placeholder", "What do you think of the clip?")
     rests_at(page, 0.7)
     expect(row(page, "Clip")).to_have_attribute("aria-pressed", "false")
@@ -985,7 +988,7 @@ def pressed_row(page):
 
 
 def open_draft(page, number):
-    page.get_by_role("button", name=re.compile("^Draft [12]")).click()
+    page.get_by_role("button", name=re.compile("^Draft [0-9]")).click()
     sheet(page).get_by_role("button", name=re.compile(f"Draft {number}")).click()
     draft, _ = videos(page)
     expect(draft).to_have_attribute("src", re.compile(f"-r{number}-draft-"))
@@ -1112,6 +1115,7 @@ def test_an_open_note_changes_only_by_what_is_done_to_it(page, address, trip):
     page.reload()
     expect(title).to_have_text("Your note on the colours, 0:00")
     expect(words).to_have_value("Far too warm")
+    expect(draft).to_have_js_property("readyState", 4)
     draft.click()
     button(section, "Save").click()
     expect(words).to_have_value("")
@@ -1496,6 +1500,563 @@ def test_an_older_draft_can_be_gone_back_to(page, address, trip):
     ).to_be_visible()
     now = load_revision(trip)
     assert [clip.why for clip in now.clips] == ["Shot 1 of cut 1", "Shot 2 of cut 1"]
+
+
+def clips_are_analysed(trip):
+    lengths = {file.id: file.video.duration for file in library(trip).files}
+    facts = {"shots": [], "lengths": lengths}
+    (trip.analysis / "shots.json").write_text(json.dumps(facts))
+
+
+def drawn_as_a_copy(trip, monkeypatch, problems=()):
+    problems = list(problems)
+    may_fail = threading.Event()
+
+    def draw(folder, *, final):
+        if problems:
+            may_fail.wait(10)
+            raise UserError(problems.pop())
+        revision = load_revision(folder).revision
+        made = folder.output / DRAFT.format(revision)
+        shutil.copy(folder.output / DRAFT.format(1), made)
+        return Rendered(files=[str(made)], revision=revision, warnings=[], credits=[])
+
+    clips_are_analysed(trip)
+    monkeypatch.setattr("pocketmagpie.edit.analyse_song", lambda *_: None)
+    monkeypatch.setattr("pocketmagpie.by_hand.render", draw)
+    monkeypatch.setattr("pocketmagpie.layers.text.font_set.file_of", lambda name: None)
+    monkeypatch.setattr(
+        "pocketmagpie.layers.text.installed_font", lambda name: (name, name)
+    )
+    return may_fail
+
+
+def scenes_read_after(revision):
+    return lambda answer: (
+        answer.url.endswith("/api/scenes")
+        and answer.json()["edit"]["revision"] > revision
+    )
+
+
+def asked_of_claude(monkeypatch):
+    asked = []
+    monkeypatch.setattr(server._talk, "send", lambda folder, text: asked.append(text))
+    return asked
+
+
+def save_a_cut_with_words(folder, revision, *words, lengths=(2, 2)):
+    save_cut(folder, revision, lengths)
+    saved = folder.artifacts / f"edits/a/r{revision:04}.json"
+    cut = Revision.model_validate_json(saved.read_text())
+    style = {"font": "Figtree", "size": 0.1, "colour": "#ffffff"}
+    effects = [
+        {
+            "effect": "text",
+            "from": 2 * n,
+            "to": 2 * n + 1.5,
+            "settings": {"words": each, **style},
+        }
+        for n, each in enumerate(words)
+    ]
+    Revision.model_validate(cut.model_dump() | {"effects": effects}).save(saved)
+
+
+def waits_by_hand(page):
+    return page.locator("#watch .by-hand-waiting li")
+
+
+def pick(page, share, name):
+    rests_at(page, share)
+    row(page, name).click()
+
+
+def test_a_shot_is_swapped_by_hand_and_drawn_without_claude(
+    page, address, trip, monkeypatch
+):
+    drawn_as_a_copy(trip, monkeypatch)
+    asked = asked_of_claude(monkeypatch)
+    save_cut(trip, 2)
+    shots = trip.analysis / "shots.json"
+    facts = json.loads(shots.read_text())
+    del facts["lengths"][next(f.id for f in library(trip).files if f.clip == "c003")]
+    shots.write_text(json.dumps(facts))
+    page.route("**/api/by-hand", lambda route: route.fulfill(status=500), times=1)
+    draft = watch(page, address)
+    section, window = comment_section(page), sheet(page)
+    swap = button(section, "Swap this clip")
+    make = page.locator("#make-draft")
+    pick(page, 0.7, "Clip")
+    expect(section).to_contain_text("We can’t show what you can change here.")
+    button(section, "Try again").press("Enter")
+    expect(swap).to_be_focused()
+    row(page, "Clip").click()
+    expect(row(page, "Clip")).to_contain_text("swap it, or say what you think")
+    row(page, "Clip").click()
+
+    swap.press("Enter")
+    off = button(window, "Pick another moment or scene")
+    expect(off).to_be_disabled()
+    expect(window.locator(".swap-scene[title=Noodles]")).to_have_count(0)
+    expect(window).to_have_accessible_name("Swap this clip")
+    expect(window).to_contain_text("Your video is upright, so the sides are cut off.")
+    moment = window.get_by_role("slider", name="Slide to another moment")
+    for _ in range(3):
+        moment.press("ArrowRight")
+    expect(button(window, "Use this")).to_be_enabled()
+    for _ in range(3):
+        moment.press("ArrowLeft")
+    expect(off).to_be_disabled()
+    window.get_by_role("button", name=re.compile("^A quiet start")).click()
+    moment.press("End")
+    expect(moment).to_have_js_property("value", "1")
+    button(window, "Use this").press("Enter")
+    expect(window).to_be_hidden()
+    expect(button(section, "Change again")).to_be_focused()
+    expect(section).to_contain_text("Got it. Press “Make draft 3” to see it")
+    expect(page.locator("#watch .changes")).to_contain_text("1 changed by you")
+    expect(waits_by_hand(page)).to_contain_text(["0:02Another scene"])
+
+    button(section, "Change again").click()
+    window.get_by_role("button", name=re.compile("as it is now$")).click()
+    button(window, "Use this").click()
+    expect(waits_by_hand(page)).to_have_count(0)
+    expect(section).to_contain_text("OK. This clip stays as it is.")
+    expect(swap).to_be_focused()
+    swap.click()
+    moment.press("End")
+    button(window, "Use this").click()
+    button(section, "Undo").press("Enter")
+    expect(waits_by_hand(page)).to_have_count(0)
+    expect(swap).to_be_focused()
+    swap.click()
+    moment.press("End")
+    button(window, "Use this").click()
+    expect(waits_by_hand(page)).to_contain_text(["Another moment"])
+    page.reload()
+    expect(waits_by_hand(page)).to_contain_text(["Not in this draft yet"])
+    open_draft(page, 1)
+    expect(waits_by_hand(page)).to_contain_text(["For your newest draft"])
+    open_draft(page, 2)
+    pick(page, 0.7, "Clip")
+    was_at = time_of(draft)
+
+    before = load_revision(trip).revision
+    make.dblclick()
+    expect(draft).not_to_have_attribute("src", re.compile("-r2-draft-"))
+    expect(section).to_contain_text(
+        "Draft 3 has your changes. Draft 2 is still there: press “Draft 3 ▾”."
+    )
+    expect(waits_by_hand(page)).to_have_count(0)
+    expect(make).to_have_count(0)
+    expect(section.get_by_role("heading")).to_be_focused()
+    wait_for_in(page, lambda: time_of(draft) == pytest.approx(was_at, abs=0.05))
+    made = load_revision(trip)
+    assert made.parent == before
+    assert made.clips[1].in_ == pytest.approx(1, abs=0.05)
+    assert asked == []
+
+    open_draft(page, 1)
+    pick(page, 0.2, "Clip")
+    expect(section).to_contain_text("press “Use this draft again” first.")
+    expect(swap).to_have_count(0)
+
+
+def claude_talks_while(page, asked):
+    lines = []
+    answer_with(
+        page,
+        "**/api/talk",
+        lambda found: found | {"lines": lines, "working": bool(asked)},
+    )
+    return lines
+
+
+def test_words_change_by_hand_first_and_claude_does_the_notes_after(
+    page, address, trip, monkeypatch
+):
+    may_fail = drawn_as_a_copy(trip, monkeypatch, ["The disk is full."])
+    asked = asked_of_claude(monkeypatch)
+
+    lines = claude_talks_while(page, asked)
+    save_a_cut_with_words(trip, 2, "DAY ONE", "DAY ONE")
+    add_comment(trip, "Shorter", 0.5, revision=2, alternative="a")
+    visit(page, address, "scenes")
+    expect(page.locator("#scenes #make-draft")).to_be_visible()
+    draft = watch(page, address)
+    section, window = comment_section(page), sheet(page)
+    bar = page.locator("#watch .changes")
+    revision = load_revision(trip).revision
+
+    pick(page, 0.6, "“DAY ONE”")
+    button(section, "Change the words").click()
+    expect(window).to_contain_text("They change everywhere they stand")
+    words = window.get_by_role("textbox", name="The words")
+    expect(words).to_be_focused()
+    expect(button(window, "Use these words")).to_be_disabled()
+    words.fill("DAY\nTWO")
+    button(window, "Use these words").click()
+    expect(bar).to_contain_text("1 changed by you, 1 note")
+    expect(bar).to_contain_text("Your changes first, then Claude does the rest.")
+
+    with page.expect_response(scenes_read_after(revision)):
+        button(page, "Make draft 3").click()
+    expect(bar).to_contain_text("Making draft 3 with your changes")
+    expect(bar.locator("#make-draft")).to_be_focused()
+    expect(waits_by_hand(page)).to_have_count(1)
+    expect(button(page, "Save this one")).to_be_disabled()
+    expect(button(section, "Change again")).to_be_disabled()
+    expect(waits_by_hand(page).locator(".x")).to_be_disabled()
+    note_box(page).fill("Warmer")
+    note_box(page).press("Enter")
+    expect(section).to_contain_text("Noted.")
+    with page.expect_response("**/api/scenes"), page.expect_response("**/api/review*"):
+        pass
+    wait_for_the_page_to_be_drawn(page)
+    expect(section).to_contain_text("Noted.")
+    other = page.context.new_page()
+    drawing = {"jobs": [{"step": "draft", "state": "running"}]}
+    answer_with(other, "**/api/review*", lambda found: found | drawing)
+    visit(other, address, "watch")
+    expect(waits_by_hand(other)).to_contain_text(["Not in this draft yet"])
+    pick(other, 0.6, "“DAY ONE”")
+    expect(comment_section(other)).to_contain_text("Your next draft is on its way.")
+    may_fail.set()
+    expect(bar).to_contain_text(
+        "The disk is full. Your changes are still here: press “Make draft 3” to try again."
+    )
+    expect(button(page, "Make draft 3")).to_be_focused()
+    expect(waits_by_hand(page)).to_contain_text(["“DAY TWO”"], use_inner_text=True)
+    expect(waits_by_hand(other)).to_have_count(1)
+    other.close()
+    assert asked == []
+    assert [each.settings["words"] for each in load_revision(trip).effects] == [
+        "DAY ONE",
+        "DAY ONE",
+    ]
+
+    button(page, "Make draft 3").click()
+    note_box(page).focus()
+    expect(draft).not_to_have_attribute("src", re.compile("-r2-draft-"))
+    expect(bar).to_contain_text(
+        "Draft 3 has your changes. Claude does your notes next."
+    )
+    expect(section).to_contain_text("Draft 2 is still there: press “Draft 3 ▾”.")
+    wait_for_in(page, lambda: asked == [talk.NEXT_DRAFT_MESSAGE])
+    expect(page.locator("#talk")).to_be_visible()
+    expect(note_box(page)).to_be_focused()
+    assert [each.settings["words"] for each in load_revision(trip).effects] == [
+        "DAY\nTWO",
+        "DAY\nTWO",
+    ]
+    earlier = page.locator("#watch .notes:not(.by-hand-waiting) li")
+    expect(earlier).to_contain_text(["Shorter"])
+    earlier.get_by_role("button", name=re.compile("^Edit")).click()
+    note_box(page).fill("Much shorter")
+    note_box(page).press("Enter")
+    expect(earlier).to_contain_text(["Much shorter"])
+    assert [each.revision for each in comments(trip) if each.is_open] == [2]
+    pick(page, 0.1, "“DAY TWO”")
+    button(section, "Change the words").click()
+    button(window, "Take the words out").click()
+    expect(section).to_contain_text("Your changes wait here until Claude is done.")
+    expect(waits_by_hand(page)).to_contain_text(["No words"])
+    button(page.locator("#talk"), "Close").click()
+    now = datetime.now().astimezone().isoformat()
+    lines.append({"from": "pmag", "text": "Claude reached its limit.", "at": now})
+    asked.clear()
+    expect(bar).to_contain_text("Claude wrote to you.")
+    button(bar, "Read it").click()
+    expect(page.locator("#talk")).to_contain_text("Claude reached its limit.")
+    expect(bar).to_contain_text("1 changed by you, 1 note")
+    after = load_revision(trip).revision + 1
+    save_a_cut_with_words(trip, after, "DAY THREE")
+    saved = trip.artifacts / f"edits/a/r{after:04}.json"
+    saved.write_text(json.dumps(json.loads(saved.read_text()) | {"parent": after - 1}))
+    shutil.copy(trip.output / DRAFT.format(2), trip.output / DRAFT.format(after))
+    expect(waits_by_hand(page)).to_have_count(0)
+    button(page, "Open it").click()
+    expect(earlier).to_have_count(0)
+
+
+def test_changes_by_hand_are_made_from_your_idea_and_without_a_clip_that_is_gone(
+    page, address, trip, monkeypatch
+):
+    drawn_as_a_copy(trip, monkeypatch, ["The disk is full."]).set()
+    asked = asked_of_claude(monkeypatch)
+    lines = claude_talks_while(page, asked)
+    monkeypatch.setattr(
+        cards, "_has_new_song", lambda folder: load_revision(folder).revision == 2
+    )
+    draft = watch(page, address)
+    section, window = comment_section(page), sheet(page)
+    pick(page, 0.2, "Clip")
+    button(section, "Swap this clip").click()
+    window.locator("summary").click()
+    button(window, "Noodles").click()
+    button(window, "Use this").click()
+    pick(page, 0.7, "Clip")
+    button(section, "Swap this clip").click()
+    window.get_by_role("slider").press("End")
+    button(window, "Use this").click()
+    expect(page.locator("#watch .changes")).to_contain_text("2 changed by you")
+
+    (trip.root / "c.mp4").unlink()
+    scan(trip)
+    expect(waits_by_hand(page).first).to_contain_text(
+        "The clip you picked isn’t in your folder any more"
+    )
+    expect(page.locator("#watch .changes")).to_contain_text("1 changed by you")
+    pick(page, 0.2, "Clip")
+    button(section, "Change again").click()
+    expect(
+        window.get_by_role("button", name=re.compile("as it is now$"))
+    ).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("Escape")
+
+    page.goto(f"http://{address}/#wishes")
+    place = page.locator("#wishes .make")
+    expect(place).to_contain_text("Your changes first, then Claude does the rest.")
+    drawing = Held(page, "**/api/by-hand")
+    drawing.holding = True
+    button(page, "Make draft 3").click()
+    expect(place).to_contain_text("Making draft 3 with your changes…")
+    wait_for_in(page, lambda: drawing.routes)
+    drawing.holding = False
+    drawing.release()
+    expect(place).to_contain_text("The disk is full. Your changes are still here")
+    button(page, "Make draft 3").click()
+    expect(draft).to_have_attribute("src", re.compile("-r4-draft-"))
+    expect(waits_by_hand(page)).to_have_count(1)
+    wait_for_in(page, lambda: asked == [talk.NEXT_DRAFT_MESSAGE])
+    bar = page.locator("#watch .changes")
+    expect(bar).to_contain_text("Claude does the rest next.")
+    button(page.locator("#talk"), "Close").click()
+
+    save_cut(trip, 5, (2, 2))
+    shutil.copy(trip.output / DRAFT.format(4), trip.output / DRAFT.format(5))
+    with page.expect_response(scenes_read_after(4)):
+        pass
+    now = datetime.now().astimezone().isoformat()
+    lines.append({"from": "claude", "text": "Draft 4 is ready.", "at": now})
+    asked.clear()
+    expect(bar).to_have_count(0)
+
+
+@pytest.mark.parametrize("on", ["watch", "wishes"])
+def test_a_story_that_waits_holds_claude_but_not_the_changes_by_hand(
+    page, address, trip, monkeypatch, on
+):
+    drawn_as_a_copy(trip, monkeypatch)
+    asked = asked_of_claude(monkeypatch)
+    save_a_cut_with_words(trip, 2, "DAY ONE", "DAY ONE")
+    add_comment(trip, "Shorter", 0.5, revision=2, alternative="a")
+    set_brief(trip, {"director": Director.movie})
+    road = {"label": "Road", "detail": "They lose it."}
+    add_question_of(trip, {"story": True, "options": [road]})
+    watch(page, address)
+    section, window = comment_section(page), sheet(page)
+    pick(page, 0.6, "“DAY ONE”")
+    button(section, "Change the words").click()
+    window.get_by_role("textbox", name="The words").fill("DAY TWO")
+    button(window, "Use these words").click()
+    bar = page.locator("#watch .changes")
+    expect(bar).to_contain_text("1 changed by you, 1 note")
+    expect(bar.get_by_role("link", name="Agree on your story first")).to_be_visible()
+    held = "Only your changes for now. The rest waits for your story."
+    expect(bar).to_contain_text(held)
+
+    if on == "wishes":
+        visit(page, address, "wishes")
+        expect(page.locator("#wishes .make")).to_contain_text(held)
+    button(page, "Make draft 3").click()
+
+    wait_for_in(page, lambda: load_revision(trip).command == "by-hand")
+    visit(page, address, "watch")
+    expect(bar.get_by_role("link", name="Agree on your story first")).to_be_visible()
+    expect(bar.locator("#make-draft")).to_have_count(0)
+    expect(bar).not_to_contain_text("changed by you")
+    assert asked == []
+
+
+OPEN_THE_SWAP_WINDOW = """async (now) => {
+    const { openSwap } = await import('/swap-sheet.js');
+    const { scenes: [real] } = await (await fetch('/api/scenes')).json();
+    const scene = { ...real.scenes[0], parts: [], ticked: true, dont_use: false };
+    const clip = (name, spans, more) => ({ ...real, clip: name, left_out: false, ...more,
+        scenes: spans.map(([start, end, facts]) =>
+            ({ ...scene, name: `${name} ${start}`, start, end, ...facts })) });
+    const clips = [
+        clip('own', [[0, 1.5], [1.5, 3, { dont_use: true }]]),
+        clip('used', [[0, 3]]),
+        clip('best', [[0, 3, { parts: [[0.5, 0.9]] }]]),
+        clip('late', [[0, 3, { parts: [[2.6, 3]] }]]),
+        clip('short', [[0, 0.7]]),
+        clip('left out', [[0, 3]], { left_out: true }),
+        clip('unticked', [[0, 3, { ticked: false }]]),
+        clip('photo', [[0, 0.2]], { kind: 'photo' }),
+    ];
+    const shot = { part: 'clips/1', clip: 'own', in: 0.345, start: 0, seconds: 1,
+        footage_seconds: 0.5, earliest: 0.1, latest: 2.4 };
+    window.used ??= [];
+    openSwap({ shot, now, clips, shots: [shot, { ...shot, clip: 'used', in: 1 }],
+        frame: { ratio: 9 / 16, fillsWithThisClip: false, fillsWithOthers: true },
+        onUse: (moment) => window.used.push(moment) });
+}"""
+
+
+def test_the_swap_window_offers_what_fits_and_starts_where_the_engine_can(
+    page, address, trip
+):
+    visit(page, address, "watch")
+    as_it_was = {"clip": "own", "at": 0.345}
+    page.evaluate(OPEN_THE_SWAP_WINDOW, as_it_was)
+    window = sheet(page)
+    labels = "tiles => tiles.map(tile => tile.ariaLabel)"
+    offered = window.locator(".swap-scene").evaluate_all(labels)
+    assert offered[0].endswith("as it is now")
+    used = "used 0, already in the video"
+    assert offered[1:] == ["best 0", "late 0", "photo 0", used, "unticked 0"]
+    moment = window.get_by_role("slider")
+    warning = window.get_by_text("You marked this Don’t use.")
+
+    def slider():
+        return moment.evaluate("range => [range.min, range.value, range.max]")
+
+    times = []
+
+    def started_again():
+        times.append(time_of(window.locator("video")))
+        return len(times) > 1 and times[-1] < times[-2]
+
+    wait_for_in(page, started_again)
+    assert max(times) < 1.2
+    assert slider() == ["0.1", "0.3", "2.4"]
+    expect(window).not_to_contain_text("cut off")
+    for key, value in (
+        ("ArrowLeft", "0.2"),
+        ("ArrowRight", "0.3"),
+        ("ArrowRight", "0.4"),
+    ):
+        moment.press(key)
+        assert slider()[1] == value
+        expect(button(window, "Use this")).to_have_count(int(value != "0.3"))
+    moment.press("End")
+    expect(warning).to_be_visible()
+    button(window, "best 0").click()
+    expect(warning).to_be_hidden()
+    expect(window).to_contain_text("cut off")
+    assert slider() == ["0", "0.5", "2"]
+    button(window, "late 0").click()
+    button(window, "Use this").click()
+    page.evaluate(OPEN_THE_SWAP_WINDOW, as_it_was)
+    button(window, "photo 0").click()
+    expect(moment).to_be_hidden()
+    expect(button(window, "photo 0")).to_have_attribute("aria-pressed", "true")
+    button(window, "Use this").click()
+    assert page.evaluate("window.used") == [
+        {"clip": "late", "at": 2},
+        {"clip": "photo", "at": 0},
+    ]
+
+
+def test_changes_by_hand_wait_for_the_shot_they_are_about(
+    page, address, trip, monkeypatch
+):
+    drawn_as_a_copy(trip, monkeypatch)
+    asked_of_claude(monkeypatch)
+    page.set_viewport_size(PHONE)
+    draft = watch(page, address)
+    section, window = comment_section(page), sheet(page)
+    bar = page.locator("#watch .changes")
+    for share in (0.2, 0.7):
+        pick(page, share, "Clip")
+        button(section, "Swap this clip").click()
+        window.get_by_role("slider").press("End")
+        assert page.evaluate(OFF_THE_SIDE) == []
+        assert page.evaluate(TOO_SMALL_TO_PRESS) == []
+        button(window, "Use this").click()
+    expect(bar).to_contain_text("2 changed by you")
+    assert page.evaluate(OFF_THE_SIDE) == []
+
+    save_cut(trip, 3, lengths=(0.5, 0.5, 1.2, 0.8))
+    expect(section).to_contain_text("The newest changes aren’t in a draft yet.")
+    expect(bar).to_have_count(0)
+    expect(waits_by_hand(page)).to_have_count(2)
+    shutil.copy(trip.output / DRAFT.format(2), trip.output / DRAFT.format(3))
+    page.keyboard.press("Escape")
+    expect(draft).to_have_attribute("src", re.compile("-r3-draft-"))
+    expect(bar).to_contain_text("2 changed by you")
+    expect(waits_by_hand(page)).to_contain_text(["0:00", "0:02"])
+    button(waits_by_hand(page), "0:02").click()
+    wait_for_in(page, lambda: time_of(draft) == pytest.approx(2.2, abs=0.1))
+
+    grand = make_another_workflow(trip)
+    save_cut(grand, 3, lengths=(0.5, 0.5, 1.2, 0.8))
+    grand.output.mkdir(parents=True, exist_ok=True)
+    grand_draft = DRAFT.format(3).replace("trip-", "trip--grand-")
+    shutil.copy(trip.output / DRAFT.format(3), grand.output / grand_draft)
+    workflows.switch_workflow(trip.root, "Grand", chat_running=False)
+    page.reload()
+    expect(draft).to_have_attribute("src", re.compile("-r3-draft-"))
+    expect(bar).to_have_count(0)
+    expect(waits_by_hand(page)).to_have_count(0)
+    workflows.switch_workflow(trip.root, "first", chat_running=False)
+    page.reload()
+    expect(waits_by_hand(page)).to_have_count(2)
+
+    save_cut(trip, 4, lengths=(1,))
+    shutil.copy(trip.output / DRAFT.format(2), trip.output / DRAFT.format(4))
+    expect(draft).to_have_attribute("src", re.compile("-r4-draft-"))
+    gone = waits_by_hand(page).filter(has_text="This clip isn’t in the newest draft")
+    expect(gone).to_have_count(1)
+    expect(bar).to_contain_text("1 changed by you")
+    page.goto(f"http://{address}/#wishes")
+    button(page, "Make draft 5").click()
+    wish_words(page).press_sequentially("xk")
+    expect(page.locator("#message")).to_have_text(
+        "Draft 5 is ready. You’ll find it on Watch."
+    )
+    expect(wish_words(page)).to_be_focused()
+    expect(wish_words(page)).to_have_value("xk")
+    wish_words(page).fill("")
+    page.goto(f"http://{address}/#watch")
+    expect(draft).to_have_attribute("src", re.compile("-r5-draft-"))
+    expect(waits_by_hand(page)).to_have_count(1)
+    pick(page, 0.1, "Clip")
+    button(section, "Swap this clip").click()
+    window.get_by_role("slider").press("Home")
+    button(window, "Use this").click()
+    expect(section).to_contain_text("Got it.")
+    gone.get_by_role("button").press("Enter")
+    expect(waits_by_hand(page)).to_have_count(1)
+    expect(section).not_to_contain_text("Got it.")
+    expect(
+        waits_by_hand(page).get_by_role("button", name=re.compile("^Drop"))
+    ).to_be_focused()
+    waits_by_hand(page).get_by_role("button", name=re.compile("^Drop")).press("Enter")
+    expect(section.get_by_role("heading")).to_be_focused()
+    expect(bar).to_have_count(0)
+
+
+def test_a_shot_that_can_not_be_swapped_says_why(page, address, trip):
+    save_a_cut_with_a_look(trip, 2)
+    saved = trip.artifacts / "edits/a/r0002.json"
+    cut = Revision.model_validate_json(saved.read_text())
+    cut.clips[1].reverse = True
+    cut.save(saved)
+    watch(page, address)
+    section = comment_section(page)
+    pick(page, 0.7, "Clip")
+    expect(section).to_contain_text(
+        "Claude can swap this one for you. Say above what you’d like to see."
+    )
+    expect(section).to_contain_text(by_hand.PLAYS_ANOTHER_WAY)
+    expect(note_box(page)).to_have_attribute(
+        "placeholder", "What should be here instead?"
+    )
+    expect(button(section, "Swap this clip")).to_have_count(0)
+    pick(page, 0.2, "Clip")
+    expect(button(section, "Swap this clip")).to_be_visible()
 
 
 def test_two_versions_are_compared_and_one_is_picked(page, address, trip):
@@ -2072,6 +2633,154 @@ def test_my_style_needs_no_folder_to_add_edit_and_forget_a_note(page, address):
     assert page.url.endswith("#style")
 
 
+def test_learn_my_style_fills_the_box_and_asks_for_a_trip_first(
+    page, address, trip, tmp_path
+):
+    config = tmp_path / "home/.pocketmagpie/config.json"
+    kept = config.read_bytes()
+    config.unlink()
+    learn = button(page, "Learn my style")
+    for name in ("effects", "style"):
+        visit(page, address, name)
+        main = page.locator(f"#{name}")
+        expect(main).to_contain_text("Open a trip first, then Claude can learn")
+        expect(main.get_by_role("link", name="Open a trip")).to_be_visible()
+        expect(learn).to_be_hidden()
+
+    config.write_bytes(kept)
+    effect_choices.tap("Flash", "liked")
+    visit(page, address, "style")
+    above, below = box_of(page.locator("#style .lead")), box_of(learn)
+    assert below["y"] - above["y"] - above["height"] >= 16
+    empty = page.locator(".talk-lines")
+    box, suggestions = message_box(page), page.locator(".talk-ideas button").first
+    for name in ("effects", "style"):
+        visit(page, address, name)
+        if name == "style":
+            expect(page.locator("#style")).to_contain_text("You love (1)")
+        learn.click()
+        expect(box).to_have_value("Learn my style.")
+        expect(empty).to_have_text("Press Send, and Claude asks you a question or two.")
+    expect(suggestions).to_be_hidden()
+    box.fill("")
+    expect(suggestions).to_be_visible()
+    expect(empty).to_contain_text("Say what you’d like different")
+
+    box.fill("More of the sea.\n" * 30)
+    box.evaluate("box => (box.scrollTop = 0)")
+    learn.click()
+    assert box.evaluate(
+        "box => box.scrollHeight - box.scrollTop - box.clientHeight < 2"
+    )
+    full = "x" * 3990
+    box.fill(full)
+    learn.click()
+    expect(box).to_have_value(full)
+    expect(page.locator(".talk-problem")).to_contain_text("Your message is full")
+    for width, height in ((320, 568), (640, 400), (667, 375)):
+        page.set_viewport_size({"width": width, "height": height})
+        send = box_of(button(page, "Send"))
+        assert send["y"] >= 0 and send["y"] + send["height"] <= height, (width, height)
+    box.press("Backspace")
+    expect(page.locator(".talk-problem")).to_be_hidden()
+
+
+def put_effect_question(folder, made):
+    made.mkdir()
+    video(made / "1.mp4", "90x136", 2)
+    labels = ["Real laughs", "A quiet ending", "Torn like paper"]
+    draft = questions.QuestionDraft(
+        ask="Which do you want?",
+        several=True,
+        options=[questions.Option(label=label) for label in labels],
+    )
+    shown = questions.Media(kind="video", file="1.mp4", is_effect_example=True)
+    media = questions.QuestionMedia(options=[[], [], [shown]])
+    questions.media_folder(folder).mkdir(parents=True, exist_ok=True)
+    questions.add_question(folder, draft, media, made)
+
+
+def box_of(locator):
+    locator.wait_for()
+    return locator.bounding_box()
+
+
+def test_a_card_of_effect_examples_is_easy_to_find_see_tick_and_send(
+    page, address, trip, tmp_path, monkeypatch
+):
+    put_effect_question(trip, tmp_path / "made")
+    visit(page, address)
+    button(page, "Ask Claude").click()
+    answer_it = button(page, "Answer Claude’s question")
+    answer_it.press("Enter")
+    expect(page).to_have_url(re.compile("#ask$"))
+    expect(page.locator(".ask-title")).to_be_focused()
+    chat_panel = page.get_by_role("complementary", name="Claude")
+    cards = page.locator(".ask-card")
+    example = page.locator(".ask-card video")
+    first, other = box_of(cards.first), box_of(cards.last)
+    assert first["x"] > 0
+    assert other["x"] + other["width"] < box_of(chat_panel)["x"]
+
+    page.wait_for_function("() => window.played.size")
+    assert example.get_attribute("controls") is None
+    assert example.get_attribute("tabindex") == "-1"
+    ticked = page.get_by_role("checkbox", name="Torn like paper", exact=True)
+    expect(ticked).to_have_count(1)
+    assert example.evaluate("video => video.muted && video.loop")
+
+    laughs, ending = box_of(cards.nth(1)), box_of(cards.nth(2))
+    assert laughs["y"] == ending["y"] > first["y"] + first["height"]
+    assert laughs["height"] < first["height"] / 2
+    assert other["y"] > laughs["y"]
+    assert other["width"] == box_of(page.locator(".ask-options"))["width"]
+
+    none = button(page, "None of these")
+    expect(none).to_be_enabled()
+    example.click()
+    page.get_by_text("Real laughs").click()
+    expect(none).to_be_hidden()
+
+    def no_room(*args, **kwargs):
+        raise UserError("No room. Fix: make some")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(server, "answer_question", no_room)
+        button(page, "Send answer").press("Enter")
+        expect(page.locator(".ask-bar")).to_contain_text("No room")
+        expect(button(page, "Send answer")).to_be_focused()
+        expect(page.locator("#message")).to_be_empty()
+
+    page.set_viewport_size(PHONE)
+    page.emulate_media(reduced_motion="reduce")
+    page.reload()
+    button(page, "Ask Claude").click()
+    answer_it.click()
+    expect(chat_panel).to_be_hidden()
+    expect(page.locator(".ask-title")).to_be_focused()
+    expect(example).to_be_visible()
+    assert example.evaluate("video => video.paused && !video.autoplay")
+    assert example.get_attribute("controls") is not None
+    assert example.get_attribute("tabindex") is None
+
+    name_size = "name => parseFloat(getComputedStyle(name).fontSize)"
+    usual = page.locator(".ask-name").first.evaluate(name_size)
+    page.evaluate("document.documentElement.style.fontSize = '200%'")
+    assert page.locator(".ask-name").first.evaluate(name_size) == 2 * usual
+    options = box_of(page.locator(".ask-options"))["width"]
+    for each in range(3):
+        assert box_of(cards.nth(each))["width"] == options
+    assert page.evaluate(OFF_THE_SIDE) == []
+
+    expect(ticked).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Real laughs")).to_be_checked()
+    button(page, "Send answer").press("Enter")
+    expect(page.locator(".ask-next")).to_be_focused()
+    assert questions.question(trip, 1).answer.picked == [1, 3]
+    button(page, "Ask Claude").click()
+    expect(answer_it).to_be_hidden()
+
+
 def test_a_look_is_deleted_only_after_a_question(page, address):
     techniques.folder().mkdir(parents=True, exist_ok=True)
     techniques.Technique(
@@ -2204,20 +2913,6 @@ def test_a_kept_bit_of_this_trip_can_be_let_go(page, address, trip):
     button(page, "Stop keeping").click()
     expect(page.locator("#style")).to_contain_text("Nothing is kept")
     assert comments(trip)[0].sort.keep is False
-
-
-def test_samples_are_made_only_when_their_section_is_opened(
-    page, address, few_small_samples
-):
-    asked = []
-    page.on("request", lambda each: "/sample/" in each.url and asked.append(each.url))
-    visit(page, address, "style")
-    section = page.locator("#style details").filter(has_text="Transitions and effects")
-    expect(section).to_be_visible()
-    assert asked == []
-    section.get_by_text("Transitions and effects").click()
-    expect(section.locator("video")).to_have_count(2)
-    expect(section).to_contain_text("needs a picture")
 
 
 def test_an_idea_is_sent_back_and_another_picked(page, address, trip):
@@ -3240,7 +3935,17 @@ def test_a_colour_choice_is_picked_from_tinted_pictures_and_undone(page, address
         wait_for_in(page, lambda: brief(trip).colours == "claude_picks")
 
 
-PAGES = ["home", "clips", "scenes", "watch", "wishes", "ideas", "finished", "style"]
+PAGES = [
+    "home",
+    "clips",
+    "scenes",
+    "watch",
+    "wishes",
+    "ideas",
+    "finished",
+    "effects",
+    "style",
+]
 SHOWN_BY_EACH = {
     "home": "#home a",
     "clips": "#clips li",
@@ -3249,6 +3954,7 @@ SHOWN_BY_EACH = {
     "wishes": "#wishes .director",
     "ideas": "#ideas button",
     "finished": "#finished li",
+    "effects": "#effects .grid li",
     "style": "#style li",
 }
 OFF_THE_SIDE = """() => {
@@ -3263,6 +3969,15 @@ OFF_THE_SIDE = """() => {
         })
         .map((part) => part.outerHTML.slice(0, 80));
 }"""
+
+
+TOO_SMALL_TO_PRESS = """() => [...document.querySelectorAll('dialog button, dialog input')]
+    .filter((part) => part.checkVisibility())
+    .filter((part) => {
+        const { width, height } = part.getBoundingClientRect();
+        return width < 44 || height < 44;
+    })
+    .map((part) => part.outerHTML.slice(0, 80))"""
 
 
 LENGTH_WITH_DOUBLED_TEXT = """() => {
@@ -3288,12 +4003,17 @@ STOPS_THAT_TOUCH = """() => {
 }"""
 
 
+def keep_off_the_internet(page):
+    page.route("**/effect-example/**", lambda route: route.fulfill(status=502))
+
+
 def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     long_words(trip)
     workflows.new_workflow(trip.root, "W" * 40, copy=True, chat_running=False)
     workflows.switch_workflow(trip.root, "first", chat_running=False)
     workflows.rename_workflow(trip.root, "first", "M" * 40)
     page = new_page(viewport={"width": 360, "height": 740})
+    keep_off_the_internet(page)
     visit(page, address)
     for name in PAGES:
         page.goto(f"http://{address}/#{name}")
@@ -3326,7 +4046,7 @@ def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     page.set_viewport_size({"width": 240, "height": 740})
     assert page.evaluate(OFF_THE_SIDE) == []
     page.goto(f"http://{address}/#home")
-    expect(page.locator("#home .stop")).to_have_count(5)
+    expect(page.locator("#home .stop")).to_have_count(6)
     wait_for_in(page, lambda: page.evaluate(STOPS_THAT_TOUCH) == [])
     assert page.evaluate(OFF_THE_SIDE) == []
 
@@ -3341,6 +4061,7 @@ REACHABLE = f"""() => [...document.querySelectorAll('{CONTROLS}')]
 
 def test_every_control_is_reached_with_the_keyboard(page, address, trip):
     long_words(trip)
+    keep_off_the_internet(page)
     visit(page, address)
     for name in PAGES:
         page.goto(f"http://{address}/#{name}")
@@ -3608,15 +4329,6 @@ def test_a_file_dropped_on_the_page_opens_the_add_sheet(page, address, trip):
     )
     assert kept == [True, True]
     expect(sheet(page)).to_contain_text("Choose it here")
-
-
-def test_leaving_my_style_pauses_its_samples(page, address, few_small_samples):
-    visit(page, address, "style")
-    page.get_by_text("Transitions and effects").click()
-    sample = page.locator("#style video").first
-    sample.evaluate("video => video.play()")
-    page.goto(f"http://{address}/#home")
-    expect(sample).to_have_js_property("paused", True)
 
 
 def test_finished_does_not_wait_for_posters(page, address, trip):
@@ -3988,6 +4700,16 @@ def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed(
     expect(box).to_have_value("green")
     box.fill("")
     page.get_by_text("Cool").click()
+    page.route("**/api/**", lambda route: route.abort())
+    page.get_by_role("button", name="Send answer").click()
+    expect(page.locator(".ask-problem")).to_contain_text("isn’t running")
+    button(page, "Ask Claude").click()
+    message_box(page).fill("hello")
+    message_box(page).press("Enter")
+    expect(page.locator(".talk-problem")).to_contain_text("isn’t running")
+    page.wait_for_timeout(1500)
+    expect(page.locator("#message")).to_be_empty()
+    page.unroute("**/api/**")
     page.get_by_role("button", name="Send answer").click()
     page.locator(".ask-next").wait_for()
     assert questions.question(trip, 1).answer.picked == [2]
@@ -3995,8 +4717,61 @@ def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed(
     add_question_of(trip, TWO_COLOURS)
     page.get_by_placeholder("Type your own answer").fill("Something greener")
     page.get_by_role("button", name="Send answer").click()
-    page.locator(".ask-next").nth(1).wait_for()
+    page.locator(".ask-next").wait_for()
     assert questions.question(trip, 2).answer.words == "Something greener"
+
+
+def test_a_waiting_question_comes_first_and_a_newer_one_takes_its_place(
+    new_page, address, trip, monkeypatch
+):
+    monkeypatch.setattr(server.talk.Talk, "send", lambda *args: None)
+    page = new_page(viewport=PHONE)
+    add_question_of(trip, TWO_COLOURS | {"several": True})
+    visit(page, address)
+    button(page, "Ask Claude").click()
+    send, suggestions = button(page, "Send"), page.locator(".talk-ideas")
+    answer_it = button(page, "Answer Claude’s question")
+    expect(answer_it).to_have_class(re.compile(r"\bgo\b"))
+    expect(suggestions.locator("button")).not_to_have_count(0)
+    expect(suggestions).to_be_hidden()
+    background_of = "button => getComputedStyle(button).backgroundColor"
+    quiet = send.evaluate(background_of)
+    assert quiet != answer_it.evaluate(background_of)
+    message_box(page).fill("More sea")
+    assert send.evaluate(background_of) != quiet
+    message_box(page).fill("")
+    answer_it.click()
+    expect(page.locator(".ask-title")).to_be_focused()
+
+    title, hint = box_of(page.locator(".ask-title")), box_of(page.locator(".ask-hint"))
+    assert hint["y"] - title["y"] - title["height"] >= 15
+    warm = page.get_by_role("checkbox", name="Warm")
+    warm.press("Enter")
+    page.wait_for_timeout(200)
+    assert questions.question(trip, 1).state == "open"
+    warm.check()
+    page.reload()
+    expect(warm).to_be_checked()
+    expect(button(page, "Send answer")).to_be_enabled()
+    warm.uncheck()
+
+    button(page, "None of these").click()
+    page.locator(".ask-next").wait_for()
+    assert questions.question(trip, 1).answer.words == "None of these"
+    see = button(page, "See what Claude says")
+    expect(see).to_be_hidden()
+    with questions._changed(trip) as kept:
+        kept[0].read = True
+    see.click()
+    expect(panel(page)).to_be_visible()
+    expect(see).to_be_hidden()
+    button(panel(page), "Close").click()
+    add_question_of(trip, TWO_COLOURS | {"ask": "Which sounds?"})
+    expect(page.locator(".ask-question")).to_have_count(1)
+    expect(page.locator(".ask-question")).to_contain_text("Which sounds?")
+    expect(button(page, "None of these")).to_be_hidden()
+    page.get_by_text("Your last answers").click()
+    expect(page.locator(".ask-past")).to_contain_text("None of these")
 
 
 def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
@@ -4009,8 +4784,8 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
             raise refusal
 
     monkeypatch.setattr(server.talk.Talk, "send", send)
-    for _ in range(4):
-        add_question_of(trip, TWO_COLOURS)
+    for several in (False, False, False, True):
+        add_question_of(trip, TWO_COLOURS | {"several": several})
     visit(page, address)
     page.get_by_role("link", name="Claude has a question").click()
     cards = page.locator(".ask-question")
@@ -4046,15 +4821,18 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
 
     words = cards.nth(3).get_by_placeholder("Type your own answer")
     words.fill("greener")
+    cards.nth(3).get_by_role("checkbox", name="Cool").check()
     workflows.new_workflow(trip.root, "Reel", copy=False, chat_running=False)
     expect(cards).to_have_count(0)
     workflows.switch_workflow(trip.root, "First workflow", chat_running=False)
     words = cards.get_by_placeholder("Type your own answer")
     expect(words).to_have_value("greener")
+    expect(cards.get_by_role("checkbox", name="Cool")).to_be_checked()
     expect(button(cards, "Send answer")).to_be_enabled()
     questions.withdraw_question(trip, 4)
     expect(cards).to_contain_text("Claude closed this question.")
     expect(button(cards, "Send answer")).to_be_disabled()
+    expect(cards.locator(".ask-none-of-these")).to_be_disabled()
     words.press("End")
     expect(words).to_have_value("greener")
 
@@ -4109,7 +4887,7 @@ def test_a_switch_leaves_the_old_draft_and_says_where_claude_carries_on(
     workflows_button(page, "Grand").click()
     with page.expect_navigation():
         sheet(page).get_by_role("button", name=re.compile("First workflow")).click()
-    expect(page.get_by_role("status")).to_have_text("Claude carries on in Grand.")
+    expect(page.locator("#message")).to_have_text("Claude carries on in Grand.")
     assert page.url.endswith("#watch")
 
 

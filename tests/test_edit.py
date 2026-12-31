@@ -1356,9 +1356,13 @@ def test_trim_keeps_the_steady_of_a_shot(folder):
     assert edit(folder, "trim", 1, "--out", "-0.5").clips[0].steady == kept
 
 
-def test_a_swap_clears_the_steady_of_a_shot(folder):
+def test_a_swap_clears_the_steady_of_a_shot_and_the_mark_of_a_change_by_hand(folder):
     built(folder, steady_plan())
-    assert edit(folder, "swap", 1, "d1").clips[0].steady is None
+    cut = now(folder)
+    chosen = cut.clips[0].model_copy(update={"by_hand": True})
+    add_revision(folder, cut, "by-hand", [chosen, *cut.clips[1:]])
+    swapped = edit(folder, "swap", 1, "d1").clips[0]
+    assert (swapped.steady, swapped.by_hand) == (None, False)
 
 
 @pytest.mark.parametrize(

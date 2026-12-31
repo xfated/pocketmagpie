@@ -20,8 +20,8 @@ What follows is taste with its reasons. Go another way where this video is bette
   this style looks for quiet shots, and those are easily left out. A clip with `must_use` has to be in it. Never use the seconds in `dont_use`. Give the command a timeout of 10 minutes.
 - The song in the same answer: the length it repeats, where it is quiet, lifts and ends. Go against none of its `lyrics`.
 - Before you plan that a clip is heard, such as water, wind in leaves or a laugh, run `pmag sound-timeline <clip> --json`: `wind_noise` and voices of people out of view spoil a calm picture.
-- Their taste: `pmag taste list --json` and `pmag effect-choice list --json`. Plan nothing that they dislike, an effect that is `sometimes` only where its
-  `condition` holds, and follow a note with `video_types` only when this video is of that kind.
+- Their taste: `pmag taste list --json` and `pmag effect-choice list --json`. Plan nothing that they dislike, an effect with a `condition`, liked or `sometimes`, only where
+  it holds, and follow a note with `video_types` only when this video is of that kind.
 - If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or as the brief's `follow` says. Write for each part what it makes one feel, such as "suddenly room" or "alone after many", and look for that in these clips first. Number, size and place come after it.
 - `pmag frames <clip> --start <s> --end <s> --count 8 --json` for every clip that could be in the film: look for its best second, not its middle. Then look at exactly the stretch that you
   would use, first, middle and last frame side by side, and see each pick large with `--count 1`. Stills hide movement: a pan looks like three good pictures.

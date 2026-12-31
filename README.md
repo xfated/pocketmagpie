@@ -183,7 +183,11 @@ Your video files are never uploaded, and everything is rendered on your Mac. Cla
 small sheets of stills from your clips and text about them, and the words heard in your song, so
 that it can choose pictures that fit them. It isn't sent the location saved
 in your clips. To suggest songs, Claude searches the web with general words, such as a mood or an
-artist. It is told to leave out the people in your clips, file names and any place you didn't name. PocketMagpie has no account and no usage tracking of its own.
+artist. It is told to leave out the people in your clips, file names and any place you didn't name. When you ask
+Claude to learn your style, it also reads what you wrote about your videos in the last ten folders
+you opened, with those folders' names. PocketMagpie has no account and no usage tracking of its own.
+The Effects page, and a question of Claude's that shows an effect, fetch short example videos from
+pocketmagpie.com, each once. Nothing about you, your clips or your answers is sent.
 
 ## More in this page
 
@@ -272,6 +276,11 @@ one on a spot. With the cursor in the note box, **From here to…** marks a long
 this bit** tells Claude to leave something as it is. The × at the top drops a note that you started
 by accident.
 
+**Do it yourself.** Pick a clip and press **Swap this clip** to use another moment or another scene, or pick
+words and press **Change the words**. **Make draft** then draws it on your Mac without Claude, in the same
+place and just as long. Some shots are made to fit their moment, such as one that flows into the next. The
+page says so, and Claude can change those.
+
 The menu on the draft's name holds every earlier draft, and your ideas for other videos.
 
 The button on the picture's corner shows the draft on the full screen. There, a press on the
@@ -302,11 +311,21 @@ moment beside it.
 Every video you finished, to play or to show in Finder. A new one never replaces an old one.
 Open a horizontal one to save a copy in another shape, with the whole picture and black bars.
 
+### Effects: what to use and what never to
+
+Short examples of the effects and transitions. Tap a heart, and Claude uses it where it fits; tap
+thumb down, and it leaves it out. Open one to say when or why, or that you like it only sometimes.
+Search them, or look through one kind. The examples need the internet the first time each is shown,
+or get them all beforehand with `pmag effect-examples fetch`.
+
 ### My style: what Claude thinks you like
 
 What Claude learned about your taste, and where from. It counts for every trip. Correct it, remove
-it, add to it, or answer what Claude isn't sure about. The looks you saved are here too, and a
-short sample of each built-in transition and effect.
+it, add to it, or answer what Claude isn't sure about. The effects you love, love only sometimes or
+don't want are here too, and the looks you saved.
+
+Press **Learn my style** there or on the Effects page, or say "learn my style" to Claude, and it asks a question or two, then shows you things to tick.
+What you tick is kept here.
 
 **Songs you've used** lists, for each video idea, the part of the song that its newest draft or final
 plays, without any other sound. Play, rename or delete them. The most saved is 300: change it with
@@ -488,6 +507,8 @@ pmag scopes --clip 2                      # measure its light and colour, and it
 pmag colours c003 c014                    # which colours those clips hold
 pmag edit zones 2 '[{"grade": {"exposure": -0.5}, "key": {"light": [0.7, 1]}, "invert": true}]'
                                 # darken all but the light parts of clip 2
+pmag by-hand                    # list the shots and words you can change in place
+pmag by-hand '[{"part": "clips/3", "clip": "c004", "at": 12.5}]'   # another moment, and a new draft
 pmag edit undo                  # changed your mind
 pmag render                     # a new draft of the latest cut
 ```
@@ -630,7 +651,8 @@ Import only adds. A file that is already there and differs stays as it is, and t
 it. Run again with `--replace` to use the zip's file: the old one is first copied to
 `~/.pocketmagpie/backups`. `--dry-run` shows what would happen and changes nothing.
 
-The small copies, caches and drafts of a project stay out of the zip unless you
+The example videos of effects don't go in either: the new Mac fetches them again. The small
+copies, caches and drafts of a project stay out of the zip unless you
 add `--everything`, which needs `--project`. Models and fonts never go in: `pmag models fetch` and
 `pmag fetch-fonts` download them again and check them. The paths of this Mac, the programs it uses and your Freesound
 key are never written, and the new Mac keeps its own. Only you can import: Claude can export,
@@ -723,6 +745,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag songs over <voice> <band>` | Find where one kept song's band fits under another's voice |
 | `pmag songs mix <json>` | Lay parts of kept songs, or their voice, drums, bass or other stems, over each other on one beat grid into a new kept song |
 | `pmag effect-choice like\|sometimes\|dislike <name>`, `list`, `forget <name>` | Keep which effects and transitions you love, love only under a `--condition`, or don't want. One that Claude made up is kept with a guide to make it again. `pmag effects-fit` never suggests one you don't want. `--video-type` keeps it for one kind of video |
+| `pmag effect-examples`, `fetch [<name>...]` | List the example videos of effects, or fetch them from pocketmagpie.com to have them without internet |
 | `pmag export [zip]` | Write your settings, taste, effect likes and dislikes, songs, sounds, pictures, LUTs, techniques, parts of reference videos and Claude chats to one zip. `--project` adds the open folder's notes and edits |
 | `pmag maps fetch`, `find`, `positions` | Get the map data once, look up a place, and tell where a map's places are in the frame |
 | `pmag import <zip>` | Add what a zip holds. Files that differ stay as they are unless `--replace`, which keeps a backup. `--dry-run` shows the plan |

@@ -47,6 +47,7 @@ SOURCES = (
     "sound",
     "song",
     "colours",
+    "effect",
 )
 OTHER_LABEL = re.compile(
     r"(others?|none( of (these|those|them|the above|the options))?|something else"
@@ -63,6 +64,7 @@ class Shown(State):
     reference: str | None = None
     technique: str | None = None
     sample: str | None = None
+    effect: str | None = None
     sound: str | None = None
     song: Literal[True] | None = None
     colours: list[HexColour] | None = Field(
@@ -94,7 +96,7 @@ class Shown(State):
                 "at is a still and from and to a stretch. Fix: give one of them"
             )
         source = named[0]
-        if source in ("colours", "technique", "sample") and (
+        if source in ("colours", "technique", "sample", "effect") and (
             stretch or self.at is not None
         ):
             raise ValueError(f"{source} takes no times. Fix: leave out at, from and to")
@@ -197,6 +199,7 @@ class Media(State):
     file: str | None = Field(default=None, pattern=r"^[0-9]+\.(jpg|mp4|m4a)$")
     caption: str | None = None
     colours: list[HexColour] | None = None
+    is_effect_example: bool = False
 
 
 class QuestionMedia(State):
@@ -475,11 +478,13 @@ def wait_for(folder: Folder, id_: int, seconds: float, parent: int) -> Question:
     return found
 
 
-def _picked_row(found: Question, number: int) -> dict[str, Any]:
+def _picked(found: Question, number: int) -> dict[str, Any]:
     option = found.options[number - 1]
     picked: dict[str, Any] = {"number": number, "label": option.label}
     if found.story:
         picked["detail"] = option.detail
+    if effect := next((each.effect for each in option.show if each.effect), None):
+        picked["effect"] = effect
     return picked
 
 
@@ -494,7 +499,7 @@ def row(found: Question) -> dict[str, Any]:
         shown["story"] = True
     if said := found.answer:
         shown["answer"] = {
-            "picked": [_picked_row(found, number) for number in said.picked],
+            "picked": [_picked(found, number) for number in said.picked],
             "words": said.words,
             "actor": said.actor,
             "at": said.at.isoformat(),

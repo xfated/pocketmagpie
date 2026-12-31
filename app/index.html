@@ -12,7 +12,9 @@
     <link rel="stylesheet" href="talk.css" />
     <link rel="stylesheet" href="watch.css" />
     <link rel="stylesheet" href="layers.css" />
+    <link rel="stylesheet" href="by-hand.css" />
     <link rel="stylesheet" href="pages.css" />
+    <link rel="stylesheet" href="effects.css" />
     <link rel="stylesheet" href="wishes.css" />
     <link rel="stylesheet" href="story.css" />
     <link rel="stylesheet" href="questions.css" />
@@ -44,6 +46,7 @@
         <a href="#scenes">Scenes</a>
         <a href="#watch">Watch</a>
         <a href="#finished">Finished</a>
+        <a href="#effects">Effects</a>
         <a href="#style">My style</a>
       </nav>
       <button id="open-talk" class="plain">Ask Claude</button>
@@ -58,9 +61,10 @@
     <main id="wishes" class="wide" hidden></main>
     <main id="ideas" class="wide" hidden></main>
     <main id="finished" class="wide" hidden></main>
+    <main id="effects" class="wide" hidden></main>
     <main id="style" class="wide" hidden></main>
     <main id="ask" hidden></main>
     <aside id="talk" aria-label="Claude" hidden></aside>
-    <dialog id="sheet"></dialog>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
   </body>
 </html>

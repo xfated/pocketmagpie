@@ -1,14 +1,17 @@
 import fcntl
+import hashlib
+import io
 import json
 import os
 import shutil
 import threading
 import time
+import urllib.error
 
 import pytest
 from helpers import fails, ffmpeg, make_trip, pmag, prepare_two_shots
 
-from pocketmagpie import cli, notes, question_media
+from pocketmagpie import cli, effect_examples, notes, question_media
 from pocketmagpie import questions as asked
 from pocketmagpie.assemble import load_revision
 from pocketmagpie.render import partial_drafts
@@ -162,6 +165,7 @@ def test_the_trial_scratch_is_locked_where_every_workflow_sees_it(folder):
     [
         ({"show": [{"reference": "51.50722, -0.12758"}]}, "51.50722"),
         ({"show": [{"sample": "/home/someone/a"}]}, "someone"),
+        ({"show": [{"effect": "/home/someone/a"}]}, "someone"),
         ({"show": [{"sound": "/home/someone/a.wav"}]}, "someone"),
         ({"show": [{"technique": "/home/someone/a"}]}, "someone"),
         ({"show": [{"draft": "51.50722, -0.12758"}]}, "51.50722"),
@@ -196,6 +200,75 @@ def test_other_is_refused_as_an_option(folder):
     for label in ("Other", "none of these", "Something else (type it)"):
         question = {"ask": "Which?", "options": [{"label": "A"}, {"label": label}]}
         assert "adds Other itself" in fails("ask", json.dumps(question))
+    assert not asked.questions(folder)
+
+
+@pytest.fixture
+def site(monkeypatch, tmp_path):
+    video = tmp_path / "example.mp4"
+    colour = "color=c=teal:s=90x136:r=10:d=1"
+    ffmpeg("-f", "lavfi", "-i", colour, "-pix_fmt", "yuv420p", video)
+    body = video.read_bytes()
+    pin = effect_examples.Pinned(len(body), hashlib.sha256(body).hexdigest())
+    pins = effect_examples.pins() | {"paper-tear.mp4": pin}
+    is_up = [True]
+
+    def urlopen(url, timeout):
+        if not is_up[0]:
+            raise urllib.error.URLError("No internet")
+        return io.BytesIO(body)
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.setattr(effect_examples, "pins", lambda: pins)
+    monkeypatch.setattr(effect_examples, "_paused_until", 0.0)
+    return is_up
+
+
+def showing(effect, **times):
+    return {
+        "ask": "Which do you want?",
+        "options": [
+            {"label": "Ripped open", "show": [{"effect": effect, **times}]},
+            {"label": "Real laughs"},
+        ],
+        "several": True,
+    }
+
+
+def test_an_effects_example_is_shown_and_its_listed_name_comes_with_the_answer(
+    folder, site
+):
+    ask(showing("paper-tear"))
+
+    (question,) = asked.questions(folder)
+    (media,) = question.media.options[0]
+    assert media.kind == "video" and media.is_effect_example
+    assert probed(media_file(folder, media))["streams"]
+    pmag("questions", "answer", question.id, "--pick", 1, "--pick", 2)
+    (row,) = pmag("questions", "--all", "--json")["questions"]
+    assert row["answer"]["picked"] == [
+        {"number": 1, "label": "Ripped open", "effect": "Paper tear"},
+        {"number": 2, "label": "Real laughs"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "question, is_up, said",
+    [
+        (showing("Paper tear", at=0.5), True, "takes no times"),
+        (showing("Torn map"), True, "has no example video"),
+        (showing("Paper tear"), False, "need the internet"),
+    ],
+)
+def test_an_effect_that_can_not_be_shown_saves_nothing_and_says_what_to_do(
+    folder, site, question, is_up, said
+):
+    site[0] = is_up
+
+    error = fails("ask", json.dumps(question))
+
+    assert said in error and "Fix:" in error
+    assert said == "takes no times" or "leave out show for it" in error
     assert not asked.questions(folder)
 
 

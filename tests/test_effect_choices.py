@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 
 from pocketmagpie import effect_choices, effect_recipes, effects_fit, techniques
 from pocketmagpie.cli import app, logged
-from pocketmagpie.state import open_folder
+from pocketmagpie.state import UserError, open_folder
 
 TRIED = [
     "Match cut",
@@ -193,14 +193,49 @@ def test_sometimes_needs_a_condition(condition):
     assert kept() == []
 
 
-@pytest.mark.parametrize("answer", ["like", "dislike"])
-def test_like_and_dislike_take_no_condition(answer):
-    args = ["effect-choice", answer, "Whip", "--condition", "Indoors"]
+def test_dislike_takes_a_condition():
+    (made,) = choose("dislike", "Whip", condition="Indoors")
 
-    result = CliRunner().invoke(app, args)
+    assert made["condition"] == "Indoors"
+    assert kept() == [made]
 
-    assert result.exit_code != 0
-    assert kept() == []
+
+def answers():
+    return [(each.effect, each.choice) for each in effect_choices.every()]
+
+
+def test_a_tap_adds_switches_and_takes_back_an_answer():
+    assert effect_choices.tap("whip", "none")
+    assert effect_choices.tap("whip", "liked")
+    assert answers() == [("Whip", "liked")]
+    assert effect_choices.tap("Whip", "disliked")
+    assert answers() == [("Whip", "disliked")]
+    assert effect_choices.tap("Whip", "none")
+    assert effect_choices.tap("Whip", "none")
+    assert answers() == []
+    with pytest.raises(UserError, match="no effect called Gold wall"):
+        effect_choices.tap("Gold wall", "liked")
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        {"choice": "liked", "condition": "Indoors"},
+        {"choice": "liked", "video_types": ["cinematic"]},
+        {"choice": "disliked", "guide": GUIDE},
+        {"effect": "Flash on a beat", "choice": "liked"},
+    ],
+)
+def test_a_tap_leaves_an_answer_that_holds_more_than_a_tick(held):
+    held = {"effect": "Flash"} | held
+    saved((held.pop("effect"), held.pop("choice"), held))
+    before = file()
+    name = effect_choices.every()[0].effect
+
+    for answer in ("liked", "disliked", "none"):
+        assert not effect_choices.tap(name, answer)
+
+    assert file() == before
 
 
 @pytest.mark.parametrize(
@@ -346,7 +381,7 @@ def test_liked_ones_come_before_every_sometimes_one(planned, index):
     choose("sometimes", "slow_door", condition="Only indoors")
     choose("sometimes", "Gold wall", condition="At the end", guide=GUIDE, own=True)
     choose("like", "Tin roof", guide="Rain on tin", own=True)
-    choose("like", "Whip")
+    choose("like", "Whip", condition="Outdoors")
     choose("dislike", "Glitter", own=True)
 
     loved = fit()["loved"]
@@ -359,6 +394,7 @@ def test_liked_ones_come_before_every_sometimes_one(planned, index):
         ("slow_door", "sometimes"),
         ("Gold wall", "sometimes"),
     ]
+    assert loved[0]["use"] == effects_fit.ONLY_WHERE
     assert loved[1] == {
         "name": "paper_flip",
         "about": "Paper turns",

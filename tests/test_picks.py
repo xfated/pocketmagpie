@@ -5,11 +5,17 @@ from helpers import cut, fails, pmag
 from test_moments import make_folder
 from typer.testing import CliRunner
 
-from pocketmagpie.assemble import Clip, Head, Revision, last_revision
+from pocketmagpie.assemble import Clip, Head, Revision, last_revision, used_parts
 from pocketmagpie.cards import scene_summary
 from pocketmagpie.cli import app
 from pocketmagpie.moments import add_moment
-from pocketmagpie.picks import clip_rows, pick_gaps, strictly, tick_scenes
+from pocketmagpie.picks import (
+    clip_rows,
+    follow_swaps,
+    pick_gaps,
+    strictly,
+    tick_scenes,
+)
 from pocketmagpie.project import ProjectSettings, change_settings, project_settings
 from pocketmagpie.proxies import proxy_path
 from pocketmagpie.scan import library
@@ -776,3 +782,66 @@ def test_an_old_untick_takes_out_only_what_the_draft_shows(scenes, claude, shown
     claude("you-ui")
     click(scenes, 10)
     assert pick_gaps(scenes, {"a": [(0, 2)]}).taken_out == ["c001 0-2 s"]
+
+
+def show(folder, **shots):
+    clips = [
+        Clip(slot=n, shot=file, file=file, **{"in": start}, out=end, why="")
+        for n, (file, (start, end)) in enumerate(
+            ((file, part) for file, parts in shots.items() for part in parts), 1
+        )
+    ]
+    head = Head(alternative="a", revision=1)
+    Revision(
+        **head.model_dump(),
+        parent=None,
+        command="by-hand",
+        settings=project_settings(folder),
+        clips=clips,
+    ).save(folder.artifacts / "edits/a/r0001.json")
+    head.save(folder.artifacts / "edits/head.json")
+
+
+@pytest.mark.parametrize(
+    ("ticks", "other_shots", "new", "parts"),
+    [
+        (["tick"], [], (22, 24), None),
+        (["tick"], [(32, 34)], None, None),
+        (["tick"], [], None, "unset"),
+        (["tick", "--part", "12-14"], [], (15, 17), [[15, 17]]),
+        (
+            ["tick", "--part", "12-14", "--part", "32-34"],
+            [(32, 34)],
+            (2, 4),
+            [[2, 4], [32, 34]],
+        ),
+        (["untick"], [(32, 34)], (2, 4), [[2, 4]]),
+        (None, [(32, 34)], (2, 4), [[2, 4], [30, 40]]),
+        (["tick", "--part", "12-14"], [], None, "unset"),
+        (None, [], None, "unset"),
+    ],
+)
+def test_ticks_follow_a_swapped_shot_and_keep_the_other_ones(
+    scenes, claude, ticks, other_shots, new, parts
+):
+    show(scenes, a=[(12, 14), *other_shots])
+    if ticks:
+        pmag("picks", ticks[0], "c001", *ticks[1:])
+    before = rows()["c001"]
+    chosen = {"a": [new]} if new else {"b": [(1, 2)]}
+    show(scenes, **chosen | {"a": [*chosen.get("a", []), *other_shots]})
+
+    follow_swaps(scenes, {"a": [(12, 14)]}, chosen)
+
+    after = rows()["c001"]
+    assert not pick_gaps(scenes, used_parts(last_revision(scenes))).missing
+    if parts == "unset":
+        assert "by" not in after and not after["ticked"]
+        return
+    assert after.get("parts") == parts
+    assert after["by"] == "you" and before.get("by") in (None, "you")
+    if new:
+        claude()
+        assert "The user" in fails(
+            "picks", "untick", "c001", "--part", f"{new[0]}-{new[1]}"
+        )

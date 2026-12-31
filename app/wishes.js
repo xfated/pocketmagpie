@@ -1,5 +1,6 @@
 import { openAdd } from "./add.js";
-import { changesWaiting, makeDraft, readScenes } from "./changes.js";
+import { countByHand, makingByHand, problemByHand } from "./by-hand.js";
+import { changesWaiting, makeDraft, readScenes, whoIsFirst } from "./changes.js";
 import { colourPart } from "./colour-choices.js";
 import { $, answerOf, ask, button, draw, el, inShownPlace, keepTyping, named, refreshNow, sayUnder } from "./common.js";
 import { storyPart } from "./story.js";
@@ -318,9 +319,10 @@ function build() {
     "",
     async (event) => {
       view.making = true;
-      await makeDraft(event, everythingSaved);
+      await makeDraft(event, { ticksSaved: everythingSaved, redraw: show, onlyByHand: view.byHandOnly });
       view.making = false;
       show();
+      if (document.activeElement === document.body) make.focus({ preventScroll: true });
     },
     { id: "wish-make", onmousedown: (event) => event.preventDefault() },
   );
@@ -363,7 +365,9 @@ function show() {
   const held = nothingNew ? "" : (parts.map((part) => part.whyStoryHolds?.(shown)).find(Boolean) ?? "");
   make.hidden = nothingNew;
   make.textContent = label;
-  if (!view.making) make.disabled = working || !shown.clips || Boolean(held);
+  const byHandOnly = Boolean(held) && countByHand() > 0;
+  view.byHandOnly = byHandOnly;
+  if (!view.making) make.disabled = working || !shown.clips || Boolean(held && !byHandOnly);
   watch.hidden = !nothingNew;
   const choosingStory = parts.some((part) => part.choosing?.(shown));
   ideas.hidden = shown.has_cut || Boolean(shown.story && (shown.story.id || held || working || choosingStory));
@@ -371,15 +375,19 @@ function show() {
   for (const part of parts) part.canPress?.(pressable);
   if (!refused.has(blockedField)) blockedField = "";
   const blocker = parts.find(({ fields }) => fields.includes(blockedField));
-  beside.className = blockedField ? "warning" : "soft";
+  const byHand = makingByHand() || problemByHand();
+  beside.className = blockedField || problemByHand() ? "warning" : "soft";
   beside.textContent = blocker
     ? `No draft yet. See what it says under “${blocker.title}”.`
-    : held ||
-      (working
-        ? "Claude is working. You can still change things here."
-        : shown.clips || nothingNew
-          ? ""
-          : "Your clips are still getting ready.");
+    : byHand ||
+      (byHandOnly
+        ? whoIsFirst(scenes, 0, held)
+        : held ||
+          (working
+            ? "Claude is working. You can still change things here."
+            : shown.clips || nothingNew
+              ? whoIsFirst(scenes)
+              : "Your clips are still getting ready."));
 
   const missing = shown.has_cut ? "Not in your draft yet." : "Claude doesn’t have this yet.";
   const toPress = held ? "" : `Press ${label} to bring it in.`;

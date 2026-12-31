@@ -33,7 +33,11 @@ export const stillAt = (file, at) => `/still/${encodeURIComponent(file)}?at=${at
 export const posterOf = (name) => `/poster/${encodeURIComponent(name)}`;
 export const picture = (src) => el("img", { src, alt: "", loading: "lazy", draggable: false });
 
-export function say(text, failed = false) {
+const isAlreadyAlerted = (text) =>
+  [...document.querySelectorAll('[role="alert"]')].some((alert) => alert.textContent === text && alert.checkVisibility());
+
+export function say(said, failed = false) {
+  const text = said === APP_STOPPED && isAlreadyAlerted(said) ? "" : said;
   for (const place of [$("message"), $("sheet").open && $("sheet-said")]) {
     if (!place || (place.textContent === text && place.classList.contains("failed") === failed)) continue;
     place.textContent = text;
@@ -56,6 +60,7 @@ export const facts = (pairs) =>
   );
 
 export const APP_STOPPED = "PocketMagpie isn’t running. Start it again, then use the page that it opens.";
+export const whyItFailed = () => $("message").textContent || APP_STOPPED;
 export const UNEXPECTED = "Something went wrong in PocketMagpie. Try again, or ask Claude about it.";
 
 export async function answerOf(path, change) {
@@ -128,8 +133,14 @@ export function draw(place, data, make) {
   const opened = new Map([...place.querySelectorAll("details[id]")].map(({ id, open }) => [id, open]));
   place.replaceChildren(...make().filter(Boolean));
   for (const [id, open] of opened) if ($(id)) $(id).open = open;
-  if (focused) $(focused)?.focus({ preventScroll: true });
+  if (focused) focusShown(place.querySelector(`#${CSS.escape(focused)}`));
   return true;
+}
+
+export function focusShown(found) {
+  const fold = found?.closest("details");
+  if (fold) fold.open = true;
+  found?.focus({ preventScroll: true });
 }
 
 export const count = (number, noun) => `${number} ${noun}${number === 1 ? "" : "s"}`;
