@@ -1,5 +1,6 @@
-import { $, ask, button, change, draw, el, icon, longDate, madeVideo, picture, posterOf, refreshNow, say, shapeName, whileBusy } from "./common.js";
-import { openSheet, openedSheet } from "./sheet.js";
+import { $, ask, button, change, draw, el, icon, longDate, madeVideo, picture, post, posterOf, refreshNow, say, shapeName, WITH_BARS, whileBusy } from "./common.js";
+import { closeSheet, openSheet, openedSheet } from "./sheet.js";
+import { wasStopped } from "./watch-head.js";
 
 const UNDER_WAY = ["queued", "running"];
 const ratios = new Map();
@@ -47,7 +48,8 @@ function measure({ name }) {
 function titledFilms(finals) {
   const titled = finals.map(({ name, format, at }) => {
     const shape = shapeName(format);
-    return { name, at, shape, ratio: ratios.get(name), title: `${shape}, ${longDate(at)}` };
+    const fits = FITS[shapeName(format.replace(WITH_BARS, ""))];
+    return { name, at, fits, ratio: ratios.get(name), title: `${shape}, ${longDate(at)}` };
   });
   return titled.map((film) => {
     if (titled.filter(({ title }) => title === film.title).length < 2) return film;
@@ -67,7 +69,7 @@ const shelved = (film) =>
       { type: "button", id: `film-${film.name}`, onclick: () => play(film) },
       el("span", { className: film.ratio < 1 ? "frame upright" : "frame" }, picture(posterOf(film.name)), icon("play")),
       el("b", {}, film.title),
-      el("span", { className: "soft small" }, FITS[film.shape]),
+      el("span", { className: "soft small" }, film.fits),
     ),
   );
 
@@ -88,6 +90,8 @@ function play(film) {
     const reveal = async () => {
       if (await ask("/api/reveal", { name: film.name })) say("Shown in Finder.");
     };
+    const shapes = el("div", { className: "shapes" });
+    offerShapes(shapes, film);
     return [
       video,
       el(
@@ -96,8 +100,58 @@ function play(film) {
         button("go", "Show it in Finder", reveal),
         button("plain", "Change something", () => (location.hash = "#watch")),
       ),
+      shapes,
     ];
   });
+}
+
+const SHAPE_WORDS = {
+  landscape_4k: "16:9 YouTube, TV",
+  landscape_1080: "16:9 YouTube, TV",
+  landscape_3x2: "3:2 camera photos",
+  landscape_4x3: "4:3 iPhone photos, retro look",
+  square: "1:1 square",
+  reels_vertical: "9:16 TikTok, Reels, Shorts",
+  feed_portrait: "4:5 Instagram posts",
+  portrait_3x4: "3:4 iPhone photos",
+  portrait_2x3: "2:3 camera photos, Pinterest",
+};
+
+async function offerShapes(place, film) {
+  const found = await ask(`/api/black-bars/${encodeURIComponent(film.name)}`);
+  const offered = found?.shapes.filter(({ file }) => !file) ?? [];
+  if (!offered.length) return;
+  const option = ({ format, width, height }) =>
+    el("option", { value: format }, `${SHAPE_WORDS[format] ?? shapeName(format)}, ${width} × ${height}`);
+  const isUpright = ({ width, height }) => height > width;
+  const upright = offered.filter(isUpright);
+  const select = el(
+    "select",
+    { id: "shape-with-bars" },
+    ...offered.filter((each) => !isUpright(each)).map(option),
+    upright.length && el("optgroup", { label: "More shapes" }, ...upright.map(option)),
+  );
+  const note = el("p", { className: "soft small" });
+  const tell = () => {
+    const { black } = offered.find(({ format }) => format === select.value);
+    note.textContent = `Whole, with black bars. Looks like this video, with black ${black}.`;
+  };
+  select.onchange = tell;
+  tell();
+  place.replaceChildren(
+    el("h3", {}, "Save it in another shape"),
+    el("label", { htmlFor: select.id }, "Shape"),
+    select,
+    note,
+    button("plain", "Save this shape", () => saveWithBars(film.name, select.value)),
+  );
+}
+
+async function saveWithBars(name, format) {
+  closeSheet();
+  if (await post("/api/black-bars", { name, format })) say("Saved. It’s here with your finished videos.");
+  else if (await wasStopped()) say("Stopped. Nothing was saved.");
+  refreshNow();
 }
 
 function beingMade() {

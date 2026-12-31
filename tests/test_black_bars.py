@@ -81,7 +81,11 @@ def test_the_whole_picture_is_in_the_middle_with_black_around_it(
     video = made(folder, f"trip-{name}-r1-1111aaaa.mp4", size)
     before = video.read_bytes()
     [shape] = [s for s in shapes_with_bars(folder, video) if s.format == target]
-    assert (shape.width, shape.height, shape.black, shape.file) == (*wanted, black, None)
+    assert (shape.width, shape.height, shape.black, shape.file) == (
+        *wanted,
+        black,
+        None,
+    )
 
     [copy] = save_with_bars(folder, video, [target])
 
@@ -94,7 +98,9 @@ def test_the_whole_picture_is_in_the_middle_with_black_around_it(
     picture = turned[bright[0] : bright[-1] + 1]
     for edge in (picture[1], picture[-2], picture[:, 1], picture[:, -2]):
         assert edge.mean() > 200
-    assert picture[len(picture) // 2, picture.shape[1] // 2] == pytest.approx(128, abs=8)
+    assert picture[len(picture) // 2, picture.shape[1] // 2] == pytest.approx(
+        128, abs=8
+    )
     assert frame_count(copy) == frame_count(video)
     assert sound_of(copy) == sound_of(video)
     assert video.read_bytes() == before
@@ -102,7 +108,12 @@ def test_the_whole_picture_is_in_the_middle_with_black_around_it(
 
 def test_only_a_wide_video_has_other_shapes_and_never_21x9(folder):
     wide = made(folder, "trip-landscape_1080-r1-1111aaaa.mp4")
-    assert offered(folder, wide) == ["landscape_3x2", "landscape_4x3", "square", *UPRIGHT]
+    assert offered(folder, wide) == [
+        "landscape_3x2",
+        "landscape_4x3",
+        "square",
+        *UPRIGHT,
+    ]
     photo = made(folder, "trip-landscape_3x2-r1-2222aaaa.mp4", "240x160")
     both = ["landscape_4k", "landscape_1080"]
     assert offered(folder, photo) == [*both, "landscape_4x3", "square", *UPRIGHT]

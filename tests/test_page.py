@@ -1311,6 +1311,42 @@ def test_a_finished_video_is_called_by_the_ratio_in_its_format(new_page, address
     expect(page.locator("#finished li")).to_contain_text("Landscape 3:2")
 
 
+def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
+    saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "180x120", 5)
+    visit(page, address, "finished")
+    films = page.locator("#finished li")
+    asked = Held(page, "**/api/black-bars/*")
+    asked.holding = True
+    films.get_by_role("button").click()
+    player = sheet(page).locator("video")
+    player.evaluate("video => (video.kept = true)")
+    wait_for_in(page, lambda: asked.routes)
+    asked.release()
+    asked.holding = False
+    shape = sheet(page).get_by_role("combobox", name="Shape")
+    expect(shape.locator("optgroup[label='More shapes'] option")).to_have_count(4)
+    expect(sheet(page)).to_contain_text("black at the sides")
+    expect(player).to_have_js_property("kept", True)
+
+    shape.focus()
+    page.keyboard.type("9:16")
+    expect(shape).to_have_value("reels_vertical")
+    expect(sheet(page)).to_contain_text("black above and below")
+    button(sheet(page), "Save this shape").click()
+
+    expect(sheet(page)).to_be_hidden()
+    expect(page.locator("#message")).to_contain_text("Saved.")
+    copy = films.filter(has_text="Upright, black bars")
+    expect(copy).to_contain_text("For a phone")
+    films.filter(has_text="Landscape 3:2").get_by_role("button").click()
+    expect(shape).to_be_visible()
+    expect(shape.locator("option[value=reels_vertical]")).to_have_count(0)
+    button(sheet(page), "Close").click()
+    with page.expect_response("**/api/black-bars/*"):
+        copy.get_by_role("button").click()
+    expect(sheet(page).get_by_role("combobox")).to_have_count(0)
+
+
 def test_finished_lists_only_finished_videos_and_an_upright_one_fits(
     new_page, address, trip, monkeypatch
 ):

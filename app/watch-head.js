@@ -97,7 +97,7 @@ async function saveFinal(confirmed, redraw) {
   refreshNow();
 }
 
-async function wasStopped() {
+export async function wasStopped() {
   const status = await ask("/api/status");
   return status?.project.jobs.some(({ step, stopped }) => step === "final" && stopped);
 }

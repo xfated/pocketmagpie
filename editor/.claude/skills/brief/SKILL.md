@@ -93,7 +93,8 @@ Ask in small groups, in plain words, and skip what the user or the settings alre
   These shapes have a format, whether the user names one or shows it in a picture:
   `landscape_4k` and `landscape_1080` (16:9), `reels_vertical` (9:16), `feed_portrait` (4:5),
   `square` (1:1), `portrait_3x4`, `portrait_2x3`, `landscape_3x2`, `landscape_4x3` and
-  `cinema_21x9`. Never put a picture on black in another shape because a format seems to be missing.
+  `cinema_21x9`. Never put a picture on black in another shape because a format seems to be missing. A user who
+  asks for black bars gets them from the finished video, with `pmag black-bars`.
 - **Real sound.** Whether to keep the clips' own sound where it is worth hearing, such as a
   train going past or chatter at a table, or the song alone. Save the answer in
   `--good-moments`.

@@ -13,6 +13,11 @@
 
 #sheet .finished-video, #sheet .example { justify-self: center; max-width: 100%; max-height: 58vh; border-radius: 20px; background: var(--ink); }
 #sheet .example { width: 100%; }
+#sheet .shapes:empty { display: none; }
+#sheet .shapes { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 8px; }
+#sheet .shapes label { font-weight: 650; }
+#sheet .shapes select { width: min(100%, 420px); min-height: 46px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--card); }
+#sheet .shapes .plain { background: var(--card); }
 
 #style .lead { max-width: 36em; margin-top: 8px; font-size: clamp(20px, 2.4vw, 24px); line-height: 1.4; overflow-wrap: anywhere; }
 #style .guesses:empty { display: none; }

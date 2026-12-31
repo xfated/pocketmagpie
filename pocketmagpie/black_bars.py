@@ -52,8 +52,7 @@ def why_no_bars(video: Path, found: Video) -> str | None:
     parts = VIDEO_NAME.fullmatch(video.stem)
     if parts and parts["format"].endswith(WITH_BARS):
         return (
-            f"{video.name} already has black bars. "
-            "Fix: name the video it was made from"
+            f"{video.name} already has black bars. Fix: name the video it was made from"
         )
     if found.width <= found.height:
         return (
@@ -125,9 +124,7 @@ class _Planned(State):
 
 def _planned(folder: Folder, video: Path, found: Video) -> list[_Planned]:
     source = found.width / found.height
-    shown = File(
-        id="video", path=video.name, copies=[], kind="video", video=found
-    )
+    shown = File(id="video", path=video.name, copies=[], kind="video", video=found)
     formats = sorted(presets(folder).formats.items(), key=_order)
     planned = []
     for name, style in formats:
@@ -190,7 +187,9 @@ def _pad(video: Path, planned: _Planned, seconds: float) -> None:
     refuse_links(planned.output)
     run_tool(
         "ffmpeg",
-        *("-i", video, *planned.options),
+        "-i",
+        video,
+        *planned.options,
         output=planned.output,
         folder=video.parent,
         timeout=60 + 10 * seconds,
