@@ -142,7 +142,7 @@ def test_the_gguf_files_are_fetched_at_the_pinned_revision_and_checked(
     pinned_files(monkeypatch, good=b"good", bad=b"wanted")
     asked = []
 
-    def fetched(url, target, longest=None):
+    def fetched(url, target, **_limits):
         asked.append(url)
         target.write_bytes(b"good")
 

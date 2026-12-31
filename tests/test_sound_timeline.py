@@ -331,7 +331,7 @@ def test_a_sound_model_that_is_not_the_pinned_one_is_not_kept(tmp_path, monkeypa
     target = tmp_path / "models/yamnet.tflite"
     monkeypatch.setattr(yamnet, "MODEL", target)
     monkeypatch.setattr(
-        download, "download", lambda url, part, longest: part.write_bytes(b"other")
+        download, "download", lambda url, part, **_limits: part.write_bytes(b"other")
     )
     with pytest.raises(UserError, match="not the pinned file"):
         yamnet.fetch_model()
