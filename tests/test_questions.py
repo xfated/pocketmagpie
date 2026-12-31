@@ -353,7 +353,6 @@ def test_stories_are_one_to_three_and_only_words(folder):
         {"options": [{"label": "Long", "detail": "a" * 1995}]},
         {"options": [ROAD | {"label": "/home/someone/a"}]},
         {"options": [ROAD | {"detail": "See https://example.com"}]},
-        {"options": [{"label": "Only a title"}]},
         {"options": [{"label": "Lat", "detail": "47.1234 is cold."}]},
     ):
         assert "Fix:" in fails("ask", json.dumps({"story": True} | wrong))

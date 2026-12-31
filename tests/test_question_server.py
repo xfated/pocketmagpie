@@ -175,7 +175,11 @@ def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder,
     def not_got():
         return got(address, "/api/wishes")["story"]["problem"]
 
+    def tell():
+        talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(1)))
+
     assert say(1) == ("told", 1)
+    tell()
     assert not_got() == server.NOT_READ
     assert say(1) == ("saved", 1)
     assert say(2) == ("told", 2)
@@ -183,8 +187,11 @@ def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder,
     (folder.artifacts / "edits/head.json").write_text("{}")
     assert say(1) == ("saved", 2)
     assert not_got() is None
-    talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(1)))
+    tell()
     assert not_got() == server.NOT_READ
+    with questions.changed_questions(folder) as kept:
+        kept[0].read = True
+    assert not_got() is None
     assert say(words="about the sea") == ("told", 3)
     assert say(words="about the sea") == ("saved", 3)
     add_question_of(folder, {"story": True, "options": [ROAD, SEA]})
