@@ -2351,9 +2351,9 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     expect(bar.get_by_role("link", name="See your story")).to_be_visible()
     expect(button(page, "Make draft 3")).to_have_count(0)
     visit(page, address, "watch")
-    empty = page.locator("#watch").get_by_role("link", name="See your story")
-    expect(empty).to_have_count(1)
-    expect(button(page, "Make the first draft")).to_have_count(0)
+    empty = page.locator("#watch .empty")
+    empty.get_by_role("link", name="See your story").click()
+    expect(page.locator("#story-title")).to_be_focused()
 
 
 def long_words(trip):
@@ -2862,7 +2862,7 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     hear()
     shutil.rmtree(trip.output)
     shutil.rmtree(trip.artifacts / "edits")
-    set_brief(trip, {"director": Director.movie})
+    set_brief(trip, {"one_pass": True})
     road = {"label": "Road", "detail": "They lose it."}
     sea = {"label": "Sea", "detail": "They find it."}
 
@@ -2870,9 +2870,10 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
         why = "I would make the first."
         add_question_of(trip, {"story": True, "detail": why, "options": list(options)})
 
-    talk_state = {"working": False}
+    talk_state = {"working": False, "terminal_listens": True}
     answer_with(page, "**/api/talk", lambda found: found | talk_state)
     visit(page, address, "wishes")
+    page.get_by_role("radio", name=re.compile("^Movie director")).check()
     story = page.locator("#wishes .story")
     title = story.get_by_role("heading")
     box = page.get_by_label("Want something different?")
@@ -2881,8 +2882,6 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     expect(story).to_contain_text(
         "Press Make my video, and Claude suggests a few stories"
     )
-    talk_state["terminal_listens"] = True
-    expect(story).to_contain_text("Press Make my video")
     talk_state.update(working=True, terminal_listens=False)
     expect(story).to_contain_text("When Claude is done, press Make my video.")
     talk._add(trip, talk._line("you", talk.NEXT_DRAFT_MESSAGE))
@@ -2899,6 +2898,11 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     )
     expect(make).to_be_disabled()
     expect(page.locator("#wishes .make")).to_contain_text("Pick a story first")
+    expect(page.get_by_role("link", name="Or see a few ideas first")).to_have_count(0)
+    not_yet = page.locator("#wishes .not-yet:visible")
+    expect(not_yet).to_have_count(0)
+    page.get_by_label("Length").select_option("30 seconds")
+    expect(not_yet).to_have_text("Claude doesn’t have this yet.")
 
     box.fill("about the food")
     page.reload()
@@ -2921,12 +2925,17 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     expect(page.locator("#wishes .make")).to_contain_text("Tell Claude again first")
     expect(story).to_contain_text("Claude stopped before reading them.")
     expect(page.get_by_label("You wrote")).to_have_value("about the food")
+    words.fill("more sea")
+    expect(send).to_have_text("Send to Claude")
+    expect(story.get_by_role("figure")).to_contain_text("about the food")
+    words.fill("")
     button(page, "Tell Claude again").click()
     wait_for_in(page, lambda: heard == [server.ANSWERED_MESSAGE.format(2)] * 2)
     expect(words).to_have_value("about the food")
     expect(button(page, "Tell Claude again")).to_be_enabled()
     button(page, "Pick one of the stories instead").click()
     expect(title).to_have_text("Is this your story?")
+    expect(page.locator("#wishes .make")).to_contain_text("Agree on your story first")
     expect(page.get_by_role("radio", name="Road")).to_be_checked()
     expect(box).to_have_value("")
     button(page, "Leave it with Claude").click()
@@ -2965,6 +2974,7 @@ def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     assert brief(trip).story == "Sea. They find it."
     page.reload()
     expect(story).to_contain_text("Press Make my video to carry on.")
+    expect(title).not_to_be_focused()
 
     hear()
     save_cut(trip, 1)
@@ -3056,7 +3066,11 @@ def test_words_for_claude_are_never_lost_on_your_idea(page, address, trip, monke
         "Answer Claude in the chat first"
     )
     words.fill("the hills")
+    page.route("**/api/talk", lambda route: None)
     send.click()
+    expect(title).to_have_text("Claude writes your version")
+    page.unroute("**/api/talk")
+    expect(title).to_have_text("Claude answered in the chat")
     expect(story.get_by_role("figure")).to_contain_text("the hills")
     assert heard[-1] == server.ANOTHER_STORY_MESSAGE.format("the hills")
     pmag("brief", "set", "--story", "Another from the chat.", "--asked")

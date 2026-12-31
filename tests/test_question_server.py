@@ -175,8 +175,12 @@ def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder,
     def not_got():
         return got(address, "/api/wishes")["story"]["problem"]
 
+    def wanted():
+        return got(address, "/api/wishes")["story"]["wanted"]
+
     def tell():
         talk._add(folder, talk._line("you", server.ANSWERED_MESSAGE.format(1)))
+        assert not wanted()
 
     assert say(1) == ("told", 1)
     tell()
@@ -184,7 +188,7 @@ def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder,
     assert say(1) == ("saved", 1)
     talk._add(folder, talk._line("you", talk.NEXT_DRAFT_MESSAGE))
     assert not_got() is None
-    assert got(address, "/api/wishes")["story"]["wanted"]
+    assert wanted()
     assert say(2) == ("told", 2)
     (folder.artifacts / "edits").mkdir(parents=True)
     (folder.artifacts / "edits/head.json").write_text("{}")
