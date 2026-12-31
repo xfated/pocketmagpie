@@ -1124,7 +1124,7 @@ def _changeable_by_hand(request: Request) -> Response:
 class ByHandAsked(InFolder):
     alternative: str
     revision: int
-    changes: Annotated[list[by_hand.Change], Field(min_length=1)]
+    changes: by_hand.Changes
 
 
 def _make_by_hand(asked: ByHandAsked) -> dict[str, Any]:

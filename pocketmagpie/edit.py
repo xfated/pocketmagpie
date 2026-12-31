@@ -41,6 +41,7 @@ from pocketmagpie.assemble import (
     add_revision,
     assemble_step,
     centre,
+    changes_by_hand,
     follow_from,
     footage_span,
     framed_parts,
@@ -151,7 +152,7 @@ SLOWEST_SPEED = 0.01
 FASTEST_SPEED = 100
 
 
-ByHand = Annotated[
+MarkedByHand = Annotated[
     bool,
     Field(
         strict=True,
@@ -257,7 +258,7 @@ class Part(State):
     remove_flicker: RemoveFlicker = "auto"
     then: Given = Field(default_factory=Given)
     moves: list[Moving] = Field(default_factory=list)
-    by_hand: ByHand = False
+    by_hand: MarkedByHand = False
 
 
 class Laid(State):
@@ -460,7 +461,7 @@ class Added(State):
         "lines they add, and with --replace take out only lines that carry it. Keep it "
         "on an effect that you change.",
     )
-    by_hand: ByHand = False
+    by_hand: MarkedByHand = False
 
     @field_validator("effect")
     @classmethod
@@ -895,7 +896,8 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
         ) = _checked(folder, text, settings, song, old)
         if command != BY_HAND_COMMAND:
             clips, kept_effects = _without_new_marks(old, clips, kept_effects)
-            added = added and kept_effects
+            if added:
+                added = kept_effects
         length = cuts[-1]
         counted = Beats.counted(song, heard.start)
         bars = [
@@ -930,7 +932,11 @@ def build(folder: Folder, text: str, dry_run: bool, command: str = "build") -> B
                     )
                 ),
                 *_lost_settings(old.clips if old else [], clips, dry_run),
-                *(_lost_by_hand(old, clips, kept_effects, dry_run) if old else []),
+                *(
+                    _undone_by_hand(folder, old, clips, kept_effects, dry_run)
+                    if old
+                    else []
+                ),
                 *magpie.build_warnings(added or [], presets(folder)),
             ],
             collages=len(kept),
@@ -1805,24 +1811,51 @@ def _words_by_hand(use: effects.Use) -> str | None:
     return use.settings["words"] if use.by_hand else None
 
 
-def _lost_by_hand(
-    old: Revision, clips: list[Clip], uses: list[effects.Use], dry_run: bool
+def words_in(uses: Iterable[effects.Use]) -> set[str]:
+    return {use.settings["words"] for use in uses if use.effect == "text"}
+
+
+def _undone_by_hand(
+    folder: Folder,
+    old: Revision,
+    clips: list[Clip],
+    uses: list[effects.Use],
+    dry_run: bool,
 ) -> list[str]:
-    way = "give it back as pmag build prints it" if dry_run else "pmag edit undo"
-    fix = f"Fix, if they didn't ask for this: {way}"
+    fix = "Fix, if they didn't ask for this: "
+    give_back = "give it back as pmag build prints it" if dry_run else "pmag edit undo"
+    leave_out = "leave it out" if dry_run else "pmag edit undo"
+    new_words = words_in(uses) - words_in(old.effects)
+    taken_away = {
+        words
+        for before, after in (changes_by_hand(folder, old) if new_words else ())
+        for words in words_in(before.effects) - words_in(after.effects)
+    }
+    return [
+        *(f"{lost}. {fix}{give_back}" for lost in _lost_by_hand(old, clips, uses)),
+        *(
+            f"The user took away {json.dumps(words, ensure_ascii=False)} by hand, and "
+            f"this edit brings it back. {fix}{leave_out}"
+            for words in sorted(new_words & taken_away)
+        ),
+    ]
+
+
+def _lost_by_hand(
+    old: Revision, clips: list[Clip], uses: list[effects.Use]
+) -> list[str]:
     lost = []
     for number, chosen in enumerate(old.clips, 1):
         same = [clip for clip in clips if _show_the_same_footage(chosen, clip)]
         if chosen.by_hand and not any(clip.by_hand for clip in same):
             change = "leaves out its by_hand" if same else "no longer shows it"
             lost.append(
-                f"Shot {number} was chosen by the user by hand, and this edit "
-                f"{change}. {fix}"
+                f"Shot {number} was chosen by the user by hand, and this edit {change}"
             )
     kept = {_words_by_hand(use) for use in uses}
     lost += [
         f"The user wrote {json.dumps(words, ensure_ascii=False)} by hand, and this "
-        f"edit no longer has it with its by_hand. {fix}"
+        "edit no longer has it with its by_hand"
         for words in dict.fromkeys(map(_words_by_hand, old.effects))
         if words is not None and words not in kept
     ]

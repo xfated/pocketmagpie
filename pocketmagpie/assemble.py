@@ -2,7 +2,6 @@ import json
 import os
 import re
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
 from datetime import datetime
 from functools import partial
 from itertools import accumulate, combinations, groupby, pairwise
@@ -216,8 +215,12 @@ class Edit(Head):
     command: str
 
 
+class EditRead(Head):
+    history_lines: int
+
+
 class ClaudeReadEdit(State):
-    history_lines_by_session: dict[str, int] = Field(default_factory=dict)
+    by_session: dict[str, EditRead] = Field(default_factory=dict)
 
 
 class Revision(Head):
@@ -529,8 +532,8 @@ def note_edit(folder: Folder, new: Revision, command: str) -> None:
     edit = Edit.model_validate(
         {**head, "at": now, "actor": actor(), "command": command}
     )
-    with claude_reads_edit(folder):
-        edit.append(folder.artifacts / HISTORY)
+    edit.append(folder.artifacts / HISTORY)
+    note_claude_read(folder, new)
 
 
 def _claude_session() -> str:
@@ -538,31 +541,59 @@ def _claude_session() -> str:
     return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 
 
-@contextmanager
-def claude_reads_edit(folder: Folder) -> Iterator[None]:
-    lines = len(Edit.load_lines(folder.artifacts / HISTORY))
-    yield
-    if actor() != "claude":
+def note_claude_read(folder: Folder, head: Head | None = None) -> None:
+    read = head or last_revision(folder)
+    if actor() != "claude" or read is None:
         return
+    lines = len(Edit.load_lines(folder.artifacts / HISTORY))
+    place = {"alternative": read.alternative, "revision": read.revision}
     path = folder.artifacts / CLAUDE_READ_EDIT
     with locked(path.with_suffix(".lock")):
-        read = ClaudeReadEdit.load(path) if path.exists() else ClaudeReadEdit()
-        read.history_lines_by_session[_claude_session()] = lines
-        read.save(path)
+        kept = ClaudeReadEdit.load(path) if path.exists() else ClaudeReadEdit()
+        kept.by_session[_claude_session()] = EditRead.model_validate(
+            place | {"history_lines": lines}
+        )
+        kept.save(path)
 
 
 def refuse_unread_change(folder: Folder) -> None:
-    path = folder.artifacts / CLAUDE_READ_EDIT
-    if actor() != "claude" or not path.exists():
+    path, now = folder.artifacts / CLAUDE_READ_EDIT, last_revision(folder)
+    if actor() != "claude" or now is None or not path.exists():
         return
-    read = ClaudeReadEdit.load(path).history_lines_by_session
-    seen = read.get(_claude_session(), min(read.values(), default=0))
-    unread = Edit.load_lines(folder.artifacts / HISTORY)[seen:]
-    if any(line.actor in OWNER_ACTORS for line in unread):
+    read = ClaudeReadEdit.load(path).by_session
+    oldest = min(read.values(), key=lambda each: each.history_lines)
+    seen = read.get(_claude_session(), oldest)
+    unread = Edit.load_lines(folder.artifacts / HISTORY)[seen.history_lines :]
+    if any(line.actor in OWNER_ACTORS for line in unread) and (
+        _shown_and_played(load_revision(folder, seen)) != _shown_and_played(now)
+    ):
         raise UserError(
             "The user changed the edit since you read it. "
             "Fix: pmag build --outline, then make your change again"
         )
+
+
+def _shown_and_played(cut: Revision) -> tuple[object, ...]:
+    settings = cut.settings
+    return (
+        *(cut.clips, cut.effects, cut.insets, cut.collages, cut.sounds, cut.mix),
+        *(settings.song, settings.look, settings.grade),
+    )
+
+
+def changes_by_hand(
+    folder: Folder, newest: Revision, since_revision: int = 0
+) -> Iterator[tuple[Revision, Revision]]:
+    history = Edit.load_lines(folder.artifacts / HISTORY)
+    if not any(line.command == BY_HAND_COMMAND for line in history):
+        return
+    after = newest
+    while after.parent is not None and after.revision > since_revision:
+        parent = Head(alternative=after.alternative, revision=after.parent)
+        before = load_revision(folder, parent)
+        if after.command == BY_HAND_COMMAND:
+            yield before, after
+        after = before
 
 
 def move_head(folder: Folder, new: Revision) -> None:

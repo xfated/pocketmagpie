@@ -819,6 +819,8 @@ def _without_replaced(
     known: _Clips, file: File, stretches: list[Part], replaced: list[Part]
 ) -> list[Part]:
     scenes, shots = known.scenes(file), (known.cut or {}).get(file.id, [])
+    if stretches == [known.whole(file)]:
+        return stretches if shots else []
     unseen = [part for part in replaced if not _is_shown(part, shots)]
     gone = [
         scene for scene in _scenes_shown(scenes, unseen) if not _is_shown(scene, shots)
@@ -832,7 +834,7 @@ def _without_replaced(
     ]
 
 
-def _whole_photo_or(part: Part, file: File) -> Part:
+def _whole_if_a_photo(file: File, part: Part) -> Part:
     assert file.video
     if file.kind == "photo":
         return (0.0, file.video.duration)
@@ -849,7 +851,7 @@ def follow_swaps(
         replaced,
     )
     wanted = {
-        file.id: [_whole_photo_or(part, file) for part in chosen[file.id]]
+        file.id: [_whole_if_a_photo(file, part) for part in chosen[file.id]]
         for file in files
         if file.id in chosen
     }

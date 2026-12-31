@@ -7,7 +7,6 @@ from typing import Any, NamedTuple
 from pydantic import AwareDatetime, Field, ValidationError
 
 from pocketmagpie.assemble import (
-    BY_HAND_COMMAND,
     HISTORY,
     Clip,
     Edit,
@@ -15,11 +14,12 @@ from pocketmagpie.assemble import (
     Letter,
     Revision,
     asked_head,
+    changes_by_hand,
     load_revision,
     reel_starts,
 )
 from pocketmagpie.draft_layers import WHOLE_VIDEO, layer_at_part
-from pocketmagpie.edit import reel_length, starts_before_the_end
+from pocketmagpie.edit import reel_length, starts_before_the_end, words_in
 from pocketmagpie.effects import Use
 from pocketmagpie.notes import checked_text
 from pocketmagpie.presets import presets
@@ -373,7 +373,7 @@ class Replaced(NamedTuple):
     words: set[str]
 
     def has_shot(self, cut: Revision, number: int) -> bool:
-        if _is_same(cut, self.before):
+        if is_same_edit(cut, self.before):
             return number in self.clips
         shot = cut.clips[number - 1]
         return any(
@@ -384,7 +384,7 @@ class Replaced(NamedTuple):
         )
 
 
-def _is_same(one: Head, other: Head) -> bool:
+def is_same_edit(one: Head, other: Head) -> bool:
     return (one.alternative, one.revision) == (other.alternative, other.revision)
 
 
@@ -398,12 +398,8 @@ def replaced_by_hand(before: Revision, after: Revision) -> Replaced:
             )
             if (old.file, old.in_) != (new.file, new.in_)
         },
-        _words_in(before.effects) - _words_in(after.effects),
+        words_in(before.effects) - words_in(after.effects),
     )
-
-
-def _words_in(uses: list[Use]) -> set[str]:
-    return {use.settings["words"] for use in uses if use.effect == "text"}
 
 
 def close_replaced(folder: Folder, replaced: Replaced) -> None:
@@ -428,7 +424,7 @@ def _is_only_about(folder: Folder, comment: Comment, replaced: Replaced) -> bool
     name, _, number = comment.part.partition("/")
     if name == "clips" and number.isdecimal():
         return replaced.has_shot(cut, int(number))
-    return bool(replaced.words & _words_in(_effects_about(folder, cut, comment)))
+    return bool(replaced.words & words_in(_effects_about(folder, cut, comment)))
 
 
 def _effects_about(folder: Folder, cut: Revision, comment: Comment) -> list[Use]:
@@ -444,14 +440,13 @@ def _effects_about(folder: Folder, cut: Revision, comment: Comment) -> list[Use]
 
 
 def _was_changed_by_hand(folder: Folder, cut: Revision, comment: Comment) -> bool:
-    if comment.part == WHOLE_VIDEO:
-        return False
-    end = comment.start if comment.end is None else comment.end
-    name, *number = (comment.part or "").split("/")
-    shots = [clip.slot for clip, _ in _clips_under(cut.clips, comment.start, end)]
-    if name:
+    if comment.part:
+        name, *number = comment.part.split("/")
         shots = [int(number[0])] if name == "clips" else []
-    words = _words_in(_effects_about(folder, cut, comment))
+    else:
+        end = comment.start if comment.end is None else comment.end
+        shots = [clip.slot for clip, _ in _clips_under(cut.clips, comment.start, end)]
+    words = words_in(_effects_about(folder, cut, comment))
     return any(
         replaced.words & words or any(replaced.has_shot(cut, shot) for shot in shots)
         for replaced in _replaced_since(folder, comment)
@@ -459,20 +454,10 @@ def _was_changed_by_hand(folder: Folder, cut: Revision, comment: Comment) -> boo
 
 
 def _replaced_since(folder: Folder, noted: Head) -> Iterator[Replaced]:
-    history = Edit.load_lines(folder.artifacts / HISTORY)
-    if not any(line.command == BY_HAND_COMMAND for line in history):
-        return
-    after = load_revision(folder)
-    while (
-        after.alternative == noted.alternative
-        and after.revision > noted.revision
-        and after.parent is not None
-    ):
-        parent = Head(alternative=after.alternative, revision=after.parent)
-        before = load_revision(folder, parent)
-        if after.command == BY_HAND_COMMAND:
+    newest = load_revision(folder)
+    if newest.alternative == noted.alternative:
+        for before, after in changes_by_hand(folder, newest, noted.revision):
             yield replaced_by_hand(before, after)
-        after = before
 
 
 def _clip_ids(folder: Folder) -> dict[str, str | None]:

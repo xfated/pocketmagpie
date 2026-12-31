@@ -76,8 +76,8 @@ from pocketmagpie.analyse import analyse as find_shots
 from pocketmagpie.assemble import (
     Revision,
     asked_head,
-    claude_reads_edit,
     last_revision,
+    note_claude_read,
 )
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.black_bars import (
@@ -2413,9 +2413,10 @@ def build(
             "alone, with no edit, --changes or --dry-run"
         )
     folder = announced_folder(announce=edits)
+    by_hand.undo_interrupted(folder)
     if outline:
-        with claude_reads_edit(folder):
-            lines = edit_parts.outline(folder)
+        note_claude_read(folder)
+        lines = edit_parts.outline(folder)
         if as_json:
             say(_compact({"outline": lines}))
         else:
@@ -2426,8 +2427,8 @@ def build(
         return
     if not edits:
         # Never cut short: building from half a list would lose shots.
-        with claude_reads_edit(folder):
-            say(json.dumps(edit.show(folder)))
+        note_claude_read(folder)
+        say(json.dumps(edit.show(folder)))
         return
     built = build_given(folder, edit_, changes, dry_run=dry_run)
     if as_json:
@@ -3942,10 +3943,12 @@ def change_by_hand(
     A change is {"part": "clips/3", "clip": "c014", "at": 12.5}, where at is the second
     of the clip to start at, or {"part": "effects/2", "words": "DAY ONE"}, where empty
     words take the text away. All of them make one new draft. Only the user makes them.
-    A swap keeps the shot's place, length, cut and small zoom, and from the same clip also its colours,
-    speed and sound. Words change everywhere they stand. A row with a reason can't be
-    changed by hand. seconds is how long a shot is in the reel, and footage_seconds how
-    much of its clip it shows.
+    A swap keeps the shot's place, length, cut and small zoom, and from the same clip also
+    its colours, speed and sound. When another video clip comes in, the level of the sound
+    stays. Words change everywhere they stand. A row with a reason can't be
+    changed by hand. seconds is how long a shot is in the reel, footage_seconds how much
+    of its clip it shows, and earliest and latest the first and last second of the clip
+    it can start at. clips are the ones that are ready to swap in.
     """
     folder = announced_folder()
     if changes is not None:
@@ -5898,6 +5901,7 @@ def draft_(
         )
     seen = None if viewed is None else viewer_answer(viewed)
     folder = announced_folder()
+    by_hand.undo_interrupted(folder)
     events = watching.event_actions(folder)
     made = make_draft(
         folder, edit_, changes, events, page=page, rough=rough, viewed=seen

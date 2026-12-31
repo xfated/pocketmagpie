@@ -427,6 +427,14 @@ def render_lock(folder: Folder, step: Step, holder: str = "") -> Iterator[None]:
 
 
 @contextmanager
+def edit_and_video_held(step: Step) -> Iterator[None]:
+    holder = render_holder(step.name)
+    edit_lock = step.stamps / "edit.lock"
+    with locked(edit_lock, holder=holder), locked(step.lock, holder=holder):
+        yield
+
+
+@contextmanager
 def partial_drafts(folder: Folder) -> Iterator[Path]:
     step = render_step(folder, final=False)
     with cancellable(step.stamps), render_lock(folder, step):
@@ -496,9 +504,7 @@ def _rendered_now(
     if not final:
         with job(folder, step):
             return step.run(work)
-    holder = render_holder(step.name)
-    edit_lock = step.stamps / "edit.lock"
-    with locked(edit_lock, holder=holder), locked(step.lock, holder=holder):
+    with edit_and_video_held(step):
         started = fingerprint(step.inputs())
         if confirmed is not None and started != confirmed:
             raise UserError(

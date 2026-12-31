@@ -1,5 +1,6 @@
 import json
 from collections.abc import Iterator
+from contextlib import suppress
 from itertools import pairwise
 from pathlib import Path
 from typing import Annotated, Any, NamedTuple
@@ -18,22 +19,36 @@ from pocketmagpie.assemble import (
     footage_span,
     heard_footage,
     load_revision,
+    move_head,
     parts_shown,
     reel_starts,
 )
-from pocketmagpie.comments import Replaced, close_replaced, replaced_by_hand
+from pocketmagpie.collage import ends
+from pocketmagpie.comments import (
+    Replaced,
+    close_replaced,
+    is_same_edit,
+    replaced_by_hand,
+)
 from pocketmagpie.edit_changes import changed
 from pocketmagpie.effects import magpie
 from pocketmagpie.effects.text import NUMBER_MARK, pieces_have_time, pieces_of
-from pocketmagpie.machines import render_holder
 from pocketmagpie.picks import follow_swaps
 from pocketmagpie.presets import presets
 from pocketmagpie.project import ProjectSettings, project_settings
 from pocketmagpie.proxies import clips, proxy_path, proxy_setup
-from pocketmagpie.render import Rendered, render, render_step, rendered
+from pocketmagpie.render import (
+    Made,
+    Rendered,
+    edit_and_video_held,
+    render,
+    render_step,
+    rendered,
+)
 from pocketmagpie.scan import File
 from pocketmagpie.state import (
     ROUNDED_TIME_SECONDS,
+    Busy,
     Folder,
     Seconds,
     State,
@@ -45,17 +60,18 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.steady import Held
 
-GONE = "its clip isn't in the folder any more"
-FLOWS = "it flows into the shot before or after it"
-ONE_MOVEMENT = "it is one movement with the shot before or after it"
-COVERED = "something was placed on top of this moment"
-EFFECT_FOR_IT = "an effect was made for this moment"
-WORKED_ON = "the picture was worked on just for this moment"
-PLAYS_ANOTHER_WAY = "it is still, runs backwards or changes speed"
-SOUND_FOR_IT = "its sound is timed to this moment"
-COUNTS = "they count or roll"
-PLACED_AROUND = "something was placed around them"
+GONE = "Its clip isn't in the folder any more."
+FLOWS = "It flows into the shot next to it."
+ONE_MOVEMENT = "It is one movement with the shot next to it."
+COVERED = "Something was placed on top of it."
+EFFECT_FOR_IT = "It has an effect made just for it."
+WORKED_ON = "Its picture was specially made."
+PLAYS_ANOTHER_WAY = "It stands still, runs backwards or changes speed."
+SOUND_FOR_IT = "Its sound was made just for it."
+COUNTS = "They count or roll."
+PLACED_AROUND = "Something was placed around them."
 
+STARTED = "by-hand-started.json"
 TIED_TO_A_PICTURE = frozenset({"matte", "clip", "moment", "object", "around"})
 KEPT_BY_A_PHOTO = ("until", "then", "moves")
 KEPT_BY_ANOTHER_CLIP = (*KEPT_BY_A_PHOTO, "sound")
@@ -108,12 +124,18 @@ class Reword(State):
 
 
 Change = Swap | Reword
+Changes = Annotated[list[Change], Field(min_length=1)]
+
+
+class Started(Head):
+    settings: ProjectSettings
 
 
 class _Reel(NamedTuple):
     cut: Revision
     plan: Facts
     seconds: Seconds
+    frame_seconds: Seconds
     files: dict[str, File]
     ready: dict[str, Seconds]
     shows_magpie: bool
@@ -121,6 +143,18 @@ class _Reel(NamedTuple):
     def numbered(self, name: str) -> Iterator[tuple[str, Facts]]:
         for number, each in enumerate(self.plan.get(name, []), 1):
             yield f"{name}/{number}", each
+
+    def flows_through_a_picture_on_top(self, clip: Clip, span: Span) -> bool:
+        start, end = span
+        beside = (start - self.frame_seconds, end + self.frame_seconds)
+        cells = ((all, each) for all in self.cut.collages for each in all.cells)
+        on_top = [
+            *((each.file, (each.from_, each.to)) for each in self.cut.insets),
+            *((each.file, (each.lands, ends(all, each))) for all, each in cells),
+        ]
+        return any(
+            file == clip.file and _overlap(beside, shown) for file, shown in on_top
+        )
 
     def is_covered(self, span: Span) -> bool:
         return any(
@@ -131,6 +165,7 @@ class _Reel(NamedTuple):
 
 
 def changeable(folder: Folder) -> ByHand:
+    undo_interrupted(folder)
     reel = _read(folder)
     return ByHand(
         revision=reel.cut.revision,
@@ -143,14 +178,15 @@ def changeable(folder: Folder) -> ByHand:
 
 def _read(folder: Folder) -> _Reel:
     cut = load_revision(folder)
-    files = clips(folder)
+    files, found = clips(folder), presets(folder)
     return _Reel(
         cut,
         edit.show(folder, as_seconds=True, cut=cut),
         edit.reel_length(cut),
+        1 / found.defaults.fps,
         {file.id: file for file in files},
         _lengths_of_ready_clips(folder, files),
-        presets(folder).magpie.hidden_in_videos,
+        found.magpie.hidden_in_videos,
     )
 
 
@@ -227,6 +263,8 @@ def _why_no_swap(
         return ONE_MOVEMENT
     if reel.is_covered(span):
         return COVERED
+    if reel.flows_through_a_picture_on_top(clip, span):
+        return FLOWS
     if _has_effect_for_it(reel, span):
         return EFFECT_FOR_IT
     if _is_worked_on(clip, printed):
@@ -343,14 +381,9 @@ def _why_no_other_words(reel: _Reel, shown: list[Facts]) -> str | None:
     return None
 
 
-CHANGES: TypeAdapter[list[Change]] = TypeAdapter(
-    Annotated[list[Change], Field(min_length=1)]
-)
-
-
 def parsed_changes(text: str) -> list[Change]:
     try:
-        return CHANGES.validate_json(text)
+        return TypeAdapter[list[Change]](Changes).validate_json(text)
     except ValidationError:
         raise UserError(
             "That isn't a list of changes by hand. Fix: give a list such as "
@@ -362,48 +395,75 @@ def parsed_changes(text: str) -> list[Change]:
 def make_by_hand(folder: Folder, head: Head | None, changes: list[Change]) -> Rendered:
     refuse_claude("Only the user changes things by hand. Fix: pmag build --changes")
     health.wait_for_room("rendering", folder_settings(folder).health)
-    step = render_step(folder, final=False)
-    holder = render_holder(step.name)
-    # A final render takes these two locks in the same order, so neither waits for the other.
-    with (
-        locked(assemble_step(folder).lock, holder=holder),
-        locked(step.lock, holder=holder),
-    ):
+    with edit_and_video_held(render_step(folder, final=False)):
+        _undo_interrupted(folder)
         before = load_revision(folder)
-        if head and (head.alternative, head.revision) != (
-            before.alternative,
-            before.revision,
-        ):
+        if head and not is_same_edit(head, before):
             raise UserError(
                 "The video changed since you opened this draft. Fix: open the newest "
                 "draft and try again"
             )
-        settings = project_settings(folder)
         plan = edit.show(folder)
         asked = _as_build_changes(folder, _read(folder), plan, changes)
         whole = json.dumps(changed(plan, json.dumps(asked)))
-        edit.build(folder, whole, dry_run=False, command=BY_HAND_COMMAND)
-        after = load_revision(folder)
+        started = Started(
+            alternative=before.alternative,
+            revision=before.revision,
+            settings=project_settings(folder),
+        )
+        started.save(folder.artifacts / STARTED)
         try:
+            edit.build(folder, whole, dry_run=False, command=BY_HAND_COMMAND)
             made = render(folder, final=False)
         except BaseException:
-            _go_back(folder, before, after, settings)
+            _go_back(folder, started)
             raise
-        problems = _follow_up(folder, before, after)
+        (folder.artifacts / STARTED).unlink()
+        problems = _follow_up(folder, before, load_revision(folder))
         return made.model_copy(update={"warnings": made.warnings + problems})
 
 
-def _go_back(
-    folder: Folder, before: Revision, after: Revision, settings: ProjectSettings
-) -> None:
-    if after.revision == before.revision:
+def undo_interrupted(folder: Folder) -> None:
+    if (folder.artifacts / STARTED).exists():
+        with suppress(Busy), locked(assemble_step(folder).lock, patience=0):
+            _undo_interrupted(folder)
+
+
+def _undo_interrupted(folder: Folder) -> None:
+    path = folder.artifacts / STARTED
+    if not path.exists():
         return
-    edit.restore(folder, before.revision)
-    settings.save(folder.artifacts / "project.json")
-    for path, video in rendered(folder, None).items():
-        made_from = (video.alternative, video.revision)
-        if not video.final and made_from == (after.alternative, after.revision):
+    now = load_revision(folder)
+    shapes = now.settings.formats or presets(folder).defaults.formats
+    if set(shapes) <= {video.format for video in _drafts_of(folder, now).values()}:
+        path.unlink()
+    else:
+        _go_back(folder, Started.load(path))
+
+
+def _go_back(folder: Folder, started: Started) -> None:
+    now = load_revision(folder)
+    was_built = (now.command, now.alternative, now.parent) == (
+        BY_HAND_COMMAND,
+        started.alternative,
+        started.revision,
+    )
+    if was_built or is_same_edit(now, started):
+        started.settings.save(folder.artifacts / "project.json")
+    if was_built:
+        move_head(folder, load_revision(folder, started))
+        for path in _drafts_of(folder, now):
             path.unlink(missing_ok=True)
+    (folder.artifacts / STARTED).unlink()
+
+
+def _drafts_of(folder: Folder, cut: Revision) -> dict[Path, Made]:
+    return {
+        path: video
+        for path, video in rendered(folder, None).items()
+        if not video.final
+        and (video.alternative, video.revision) == (cut.alternative, cut.revision)
+    }
 
 
 def _follow_up(folder: Folder, before: Revision, after: Revision) -> list[str]:
@@ -447,7 +507,7 @@ def _as_build_changes(
         done.add(row.part)
         if row.reason:
             raise UserError(
-                f"{change.part} can't be changed by hand, because {row.reason}. "
+                f"{change.part} can't be changed by hand. {row.reason} "
                 "Fix: ask Claude for it in a note"
             )
         if isinstance(change, Swap):
