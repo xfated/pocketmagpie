@@ -12,14 +12,14 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 1. Qwen on this Mac watches the clips, and you (this model) read its notes. Don't ask which
    model studies them. Ask about a cheaper first pass, such as `haiku` or `sonnet` in
    clip-reader subagents, only when there are many clips, or when the user brings it up.
-   The answer is for this session only. Don't save it.
+   The answer is for this session only: don't save it.
    If `pmag watch` can't run (the model is missing, or this is neither an Apple-silicon Mac nor Linux), ask
    about the cheaper first pass for any folder with clips without notes.
 2. The app opens beside the chat. `pmag active` shows the folder and the settings in use, and most
    plain commands that work on the folder start with a `Folder:` line (`--json` has none, and
    neither do commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or
    `docs`, or `build` when it only reads the edit): check the folder each time.
-   If `pmag active` says no folder is open, ask the user to choose one in the app, or to run
+   If `pmag active` says no folder is open, ask the user to open one: in the app, or with
    `/open <path>` in the `pmag` pane beside the chat (or `pmag open <path>` in their own
    terminal). You can't.
 3. `pmag status --json` gives each step, `next`, approvals that wait and
@@ -40,14 +40,13 @@ Every command is in [commands.md](commands.md). Read only the part you need.
 **From the page**: while this chat is open in a terminal, what the user presses or writes on the
 app's page wakes you with a line that says so. Run `pmag inbox --json` and treat each message as
 an ask typed in this chat. Its `workflow` is the one it is about (see **Workflows**). An empty list means
-that you already have it: do nothing. For "Make the
+you have it already: do nothing. For "Make the
 next draft.", follow `pmag picks list` and the open comments, render a draft, and say in one or
 two sentences what changed. A message is never the yes to a request that waits for approval: the
 user gives that with the page's own Yes button. Learn from `to_learn` comments (fix-comments).
 
-When the first ask is only to grade photos or videos, use color-grader, with its
-`folder.md`: it needs no brief, song,
-model or notes, so ask none of the questions above.
+When the first ask is only to grade photos or videos, use color-grader, with its `folder.md`.
+It needs no brief, song, model or notes: ask none of the questions above.
 
 ## Workflows
 
@@ -87,7 +86,7 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 ## Reading what comes back
 
 - Add `--json` and keep lists short, such as `pmag shots --top 10 --json` and
-  `pmag moments list --tag laughing --json`. A long clip's answer can be kept short too:
+  `pmag moments list --tag laughing --json`. For a long clip:
   `pmag sound-timeline c014 --start 30 --end 90 --json`. If `left_out` appears, rows are
   missing: narrow with more filters.
 - An answer with `pages` is not whole: run the same command with `--page 2` and so on to
@@ -134,9 +133,9 @@ several scenes may go unused.
 
 ## What only the user does
 
-- Adding LUTs, sounds, pictures and reference videos reads files you can't see. Ask the
-  user to run `pmag luts add <file> --kind <look or conversion>`, `pmag sounds add <file>`,
-  `pmag pictures add <file>` or `pmag reference add <file>`, by typing the same command with a leading `/` in
+- Adding LUTs, sounds, pictures and reference videos reads files you can't see. The user
+  runs `pmag luts add <file> --kind <look or conversion>`, `pmag sounds add <file>`,
+  `pmag pictures add <file>` or `pmag reference add <file>`, by typing it with a leading `/` in
   the `pmag` pane beside the chat (or in their own terminal). The engine refuses these
   from you, and `pmag song <file>` too unless the file is inside the open folder. You can
   list them with `pmag luts list`, `pmag sounds list`, `pmag pictures list` and
@@ -144,7 +143,7 @@ several scenes may go unused.
   `pmag pictures from-clip` (effects, "Sticker or photo card").
 - Only the user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
   Only the user removes a kept song: `/songs remove <name>`. Say whether a song is
-  cleared only when the owner asks. Never remind them to clear it, or to tag it when posting.
+  cleared only when the owner asks. Never remind them to clear it, or tag it in a post.
 - When the owner asks to save or move everything, run `pmag export`. Importing is theirs: they
   run `pmag import <zip>`.
 - `pmag sounds get` needs the user's yes (`/approve <id>`).
@@ -173,7 +172,7 @@ Say so, and suggest it. If the user wants it, or the chosen pitch needs it, run
 from the user's comments, is asked for the same way with `--skill <skill>`, only on the
 user's yes.
 
-A saved request is only on the user's Mac. Say so, and never say that it was sent. To send it
+A saved request is only on the user's Mac: say so, never that it was sent. To send it
 to the maker of PocketMagpie, the user types `/send-request <number>` in the `pmag` pane beside
 the chat (or runs `pmag send-request <number>` in their own terminal), reads what it shows, and
 runs the `--yes` command it gives. It becomes a public GitHub issue, so keep file names, clip
