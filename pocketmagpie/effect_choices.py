@@ -1,6 +1,7 @@
 import difflib
 import re
 from collections.abc import Sequence
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Any, Literal
 
@@ -296,7 +297,11 @@ def holds_more_than_a_tick(each: EffectChoice) -> bool:
     return bool(each.condition or each.video_types or each.guide)
 
 
-def tap(name: str, answer: Literal["liked", "disliked", "none"]) -> bool:
+def tap(
+    name: str,
+    answer: Literal["liked", "disliked", "none"],
+    recording: AbstractContextManager[None] | None = None,
+) -> bool:
     listed = {name_key(each): each for each in effect_recipes.recipes()}
     if name_key(name) not in listed:
         raise _unknown([name], listed)
@@ -305,10 +310,13 @@ def tap(name: str, answer: Literal["liked", "disliked", "none"]) -> bool:
         found = next((each for each in every() if each.effect == given), None)
         if found is not None and holds_more_than_a_tick(found):
             return False
-        if answer != "none":
-            choose([given], answer)
-        elif found is not None:
-            forget(given)
+        if answer == "none" and found is None:
+            return True
+        with recording or nullcontext():
+            if answer == "none":
+                forget(given)
+            else:
+                choose([given], answer)
     return True
 
 

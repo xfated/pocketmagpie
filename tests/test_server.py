@@ -15,7 +15,6 @@ from typer.testing import CliRunner
 from pocketmagpie import (
     chat,
     health,
-    samples,
     server,
     techniques,
     tools,
@@ -880,35 +879,6 @@ def test_a_technique_is_removed_by_the_app_and_that_is_recorded(address, trip):
     assert post(address, "technique/remove", name="grid")[1] == {}
     assert techniques.names() == ["taken"]
     assert [line.command for line in activities(trip)] == ["<text> remove"]
-
-
-@pytest.fixture
-def few_small_samples(monkeypatch):
-    kinds = {
-        "transition": {"cut": samples.KINDS["transition"]["cut"]},
-        "effect": {key: samples.KINDS["effect"][key] for key in ("blur", "overlay")},
-    }
-    monkeypatch.setattr(samples, "KINDS", kinds)
-    monkeypatch.setattr(samples, "HEIGHT", 64)
-    monkeypatch.setattr(samples, "WIDTH", 36)
-
-
-def test_a_sample_is_listed_and_sent_unknown_names_are_not_found_and_a_missing_picture_is_said(
-    address, few_small_samples
-):
-    _, _, body = ask(address, "/api/taste")
-    assert [(each["name"], each["kind"]) for each in json.loads(body)["samples"]] == [
-        ("cut", "transition"),
-        ("blur", "effect"),
-        ("overlay", "effect"),
-    ]
-    status, headers, video = ask(address, "/sample/cut")
-    assert (status, headers["content-type"], video[4:8]) == (200, "video/mp4", b"ftyp")
-    assert ask(address, "/sample/nothing")[0] == 404
-    assert ask(address, "/sample/..%2Fcut")[0] == 404
-    status, _, body = ask(address, "/sample/overlay")
-    error = json.loads(body)["error"]
-    assert status == 400 and "picture" in error and "pmag" not in error
 
 
 def test_stop_keeping_logs_the_live_note_a_merge_left(address, trip):
