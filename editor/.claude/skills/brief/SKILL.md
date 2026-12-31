@@ -20,7 +20,7 @@ Open every new project with these four, together in one short message, and leave
 already said:
 
 1. **What vibe do you expect?** Give three or four that differ, in a few words each and made from what
-   they told you, such as "dreamy and slow", "funny", "big and cinematic", and invite their own words.
+   they told you, such as "dreamy and slow", "funny", "big, like a trailer", and invite their own words.
 2. **How many paths should I explore?** Each path is a different video, made into a rough
    draft. They watch them, pick one, and you finish that one. Suggest 2, and say that each one takes
    its own time and tokens.
