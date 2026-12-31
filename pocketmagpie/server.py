@@ -53,6 +53,7 @@ from pocketmagpie.assemble import (
     load_revision,
     reel_starts,
 )
+from pocketmagpie.black_bars import finished_video, save_with_bars, shapes_with_bars
 from pocketmagpie.cli import logged
 from pocketmagpie.comments import (
     add_comment,
@@ -332,6 +333,8 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/status", _status),
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
+            Route("/api/black-bars/{name}", _bars_on_offer),
+            _post("/api/black-bars", BlackBars, _save_with_bars),
             _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
@@ -439,6 +442,7 @@ def _status(request: Request) -> Response:
         "name": folder.root.name,
         "steps": found.model_dump()["project"],
         "jobs": [_page_job(job) for job in found.jobs],
+        "stoppable": folder.artifacts in _stops,
         "clips": progress(folder).model_dump(),
         "scenes": {
             "waiting": len(clips_without_scenes(folder)),
@@ -1074,6 +1078,29 @@ def _made(name: str) -> tuple[Folder, Path]:
         if path.name == name:
             return folder, path
     raise HTTPException(404)
+
+
+def _bars_on_offer(request: Request) -> Response:
+    shapes = shapes_with_bars(*_made(request.path_params["name"]))
+    return JSONResponse({"shapes": [shape.model_dump() for shape in shapes]})
+
+
+class BlackBars(InFolder):
+    name: str
+    format: str
+
+
+def _save_with_bars(asked: BlackBars) -> dict[str, Any]:
+    folder = asked.open()
+
+    def work() -> dict[str, Any]:
+        words = ["black-bars", asked.name, "--formats", asked.format]
+        with recorded(logged(words)):
+            video = finished_video(folder, asked.name)
+            files = save_with_bars(folder, video, [asked.format])
+        return {"files": [str(path) for path in files]}
+
+    return _stoppable(folder.artifacts, work)
 
 
 def _made_video(request: Request) -> Response:

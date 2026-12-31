@@ -286,6 +286,14 @@ Show the width, height and framing of each video that render would make.
 - `--final, --draft` (bool, default True): The sizes of the final videos.
 - `--json` (bool): Print a short JSON result.
 
+### pmag black-bars
+
+Save a finished horizontal video in other shapes, with its whole picture and black bars around it. Without --formats, list the shapes. The video itself stays.
+
+- `<video>` (str, required): A finished video's name or path.
+- `--formats` (str): Formats to save, such as reels_vertical,square.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag make-reel
 
 Run every step from the clips and a song to a draft.

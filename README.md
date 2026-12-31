@@ -278,6 +278,7 @@ moment beside it.
 ### Finished: your videos
 
 Every video you finished, to play or to show in Finder. A new one never replaces an old one.
+Open a horizontal one to save a copy in another shape, with the whole picture and black bars.
 
 ### My style: what Claude thinks you like
 
@@ -474,7 +475,8 @@ stay.
 
 **4. Save it.** Press **Save this one** on Watch, or run
 `pmag render --final`. The finished videos go in an `Exports` folder inside your project
-folder, ready to post.
+folder, ready to post. For another shape with nothing cut off, `pmag black-bars <video>` lists
+the shapes, and `--formats` saves them with black bars.
 
 ## More about `pmag chat`
 
@@ -710,6 +712,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
+| `pmag black-bars <video> [--formats ...]` | Save a finished horizontal video in other shapes, with black bars |
 | `pmag screens draw`, `list` | Draw a made-up chat, folder of clips or timeline as a clip in `Exports/Screens`, to show how something is done |
 | `pmag signoff` | Add or remove the "made with PocketMagpie" end card (off by default) |
 | `pmag magpie` | A magpie flies into one scene of each video and perches (off by default) |

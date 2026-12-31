@@ -90,16 +90,24 @@ async function saveFinal(confirmed, redraw) {
   say("");
   saving = true;
   redraw();
+  const earlier = await lastFinalId();
   const result = await post("/api/render", { confirmed });
   saving = false;
   if (result) say(["Saved. You’ll find it under Finished.", ...(result.warnings ?? [])].join(" "));
-  else if (await wasStopped()) say("Stopped. Nothing was saved.");
+  else if (await wasStopped(earlier)) say("Stopped. Nothing was saved.");
   refreshNow();
 }
 
-async function wasStopped() {
+async function lastFinal() {
   const status = await ask("/api/status");
-  return status?.project.jobs.some(({ step, stopped }) => step === "final" && stopped);
+  return status?.project.jobs.find(({ step }) => step === "final");
+}
+
+export const lastFinalId = async () => (await lastFinal())?.id;
+
+export async function wasStopped(earlier) {
+  const job = await lastFinal();
+  return job?.stopped && job.id !== earlier;
 }
 
 export function drawNewer(place, newer, onOpen) {
