@@ -634,6 +634,13 @@ class Director(StrEnum):
     calm_film = "calm_film"
 
 
+class ColourChoice(StrEnum):
+    claude_picks = "claude_picks"
+    warm_and_cool = "warm_and_cool"
+    soft_and_pale = "soft_and_pale"
+    one_bright_colour = "one_bright_colour"
+
+
 MOST_PATHS = 6
 
 
@@ -654,6 +661,10 @@ class Brief(State):
     story: str = ""
     paths: int = Field(default=0, ge=0, le=MOST_PATHS)
     one_pass: bool = False
+    colours: ColourChoice = Field(
+        default=ColourChoice.claude_picks,
+        exclude_if=lambda chosen: chosen == ColourChoice.claude_picks,
+    )
     actor: str | None = None
     at: AwareDatetime | None = None
 
