@@ -734,6 +734,11 @@ def test_sounds_are_given_for_todays_name_an_earlier_one_or_other_letters(index)
     ]
 
 
+def test_an_unknown_effect_has_no_pair_and_says_so():
+    said = fails("sounds", "pair", "Wobble")
+    assert "There is no effect called Wobble. Fix: use a name" in said
+
+
 def test_a_long_answer_comes_in_pages(planned, index):
     recipes = list(effect_recipes.recipes())
     index(**{name: {"plain": "word " * 60} for name in recipes})

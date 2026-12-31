@@ -3,7 +3,7 @@ import io
 import tarfile
 
 import pytest
-from helpers import fails, ffmpeg, pmag
+from helpers import ffmpeg, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie import cli
@@ -164,8 +164,3 @@ def test_claude_can_not_download_when_the_kept_kit_goes_away(downloads, monkeypa
     refused = ask(OTHER, "label")
     assert refused.exit_code == 1 and "run this again" in refused.stderr
     assert len(downloads) == 1
-
-
-def test_an_unknown_effect_has_no_pair_and_says_so():
-    said = fails("sounds", "pair", "Wobble")
-    assert "There is no effect called Wobble. Fix: use a name" in said
