@@ -1,5 +1,7 @@
-import { $, APP_STOPPED, ask, button, clock, draw, el, icon, inShownPlace, longDate, named, prefersStillness, refreshNow, say, span, UNEXPECTED, whileBusy } from "./common.js";
+import { $, ask, button, clock, draw, el, icon, inShownPlace, longDate, named, prefersStillness, refreshNow, say, span, whileBusy } from "./common.js";
+import { listedEffects } from "./effect-sheet.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
+import { effectRows } from "./style-effects.js";
 
 const NOTE_LENGTH = 300;
 const GROUPS = [
@@ -14,22 +16,23 @@ const unsaved = new Map();
 
 export async function refresh(folders) {
   const mine = ++latest;
-  const found = await ask("/api/taste");
-  if (!found) return false;
+  const [found, effects, listed] = await Promise.all([ask("/api/taste"), ask("/api/effects"), listedEffects()]);
+  if (!found || !effects || !listed) return false;
   if (mine !== latest) return true;
   parts ??= build();
-  const { about, unsure, taste, kept, techniques, samples } = found;
+  const { about, unsure, taste, kept, techniques } = found;
+  const { answers } = effects;
   draw(parts.about, about, () => [
     el("p", { className: "lead" }, about || "Claude hasn’t summed up your style yet. It fills in as you say what you like."),
   ]);
   draw(parts.unsure, unsure, () => unsure.map(guess));
   draw(parts.likes, taste, () => GROUPS.map(([kind, title]) => group(kind, title, taste)));
   draw(parts.kept, [kept, Boolean(folders.folder)], () => [keptList(kept, folders.folder)]);
-  draw(parts.looks, techniques, () => [lookList(techniques)]);
-  draw(parts.samples, samples, () => [sampleList(samples)]);
+  draw(parts.effects, answers, () => effectRows(answers, listed));
+  const ofEffects = new Set(answers.map((answer) => answer.look));
+  const others = techniques.filter((look) => !ofEffects.has(look.name));
+  draw(parts.looks, [others, others.length < techniques.length], () => [lookList(others, techniques.length)]);
   refreshSheet(found);
-  const samplesShown = $("style-samples");
-  if (samplesShown.open) makeSamples(samplesShown);
   return true;
 }
 
@@ -49,27 +52,22 @@ function build() {
     likes: slot("likes"),
     kept: slot(),
     looks: slot(),
-    samples: slot(),
+    effects: slot("effect-folds"),
   };
   const folded = (id, title, ...children) => el("details", { id }, el("summary", {}, title), ...children);
-  const samples = folded(
-    "style-samples",
-    "Transitions and effects",
-    el("p", { className: "soft" }, "Every built-in one, with a short sample to play."),
-    made.samples,
-  );
-  samples.ontoggle = () => {
-    for (const slot of samples.querySelectorAll("[data-failed]")) delete slot.dataset.failed;
-    if (samples.open) makeSamples(samples);
-  };
   $("style").replaceChildren(
     el("div", {}, el("h1", {}, "What Claude thinks you like"), made.about),
     made.unsure,
     made.likes,
     adding(),
+    el(
+      "section",
+      { className: "effects-part" },
+      el("div", { className: "row" }, el("h2", {}, "Effects"), el("a", { href: "#effects" }, "See all effects")),
+      made.effects,
+    ),
     folded("style-kept", "Kept for this trip", made.kept),
     folded("style-looks", "Looks to use again", made.looks),
-    samples,
   );
   return made;
 }
@@ -218,9 +216,12 @@ function keptRow({ id, text, start, end }) {
   );
 }
 
-function lookList(looks) {
+function lookList(looks, saved) {
   if (!looks.length) {
-    return el("p", { className: "soft" }, "None yet. When you love a part of a draft, ask Claude to save its look.");
+    const none = saved
+      ? "Your saved looks are with their effects, above."
+      : "None yet. When you love a part of a draft, ask Claude to save its look.";
+    return el("p", { className: "soft" }, none);
   }
   return el(
     "ul",
@@ -240,7 +241,7 @@ function lookList(looks) {
   );
 }
 
-function openLook(look) {
+export function openLook(look) {
   const video = el("video", {
     src: `/technique/${encodeURIComponent(look.name)}`,
     controls: true,
@@ -291,49 +292,4 @@ function refreshSheet({ taste, techniques }) {
   if (note) drawNote(note);
   else if (look) drawLook(look);
   else closeSheet();
-}
-
-function sampleList(samples) {
-  return el(
-    "ul",
-    { className: "samples" },
-    ...samples.map(({ name, description }) =>
-      el(
-        "li",
-        {},
-        el("b", {}, named(name)),
-        el("p", { className: "soft small" }, description),
-        el("p", { className: "soft small slot", sample: name }),
-      ),
-    ),
-  );
-}
-
-let makingSamples = false;
-
-async function makeSamples(section) {
-  if (makingSamples) return;
-  makingSamples = true;
-  try {
-    for (const slot of section.querySelectorAll("p.slot:not([data-failed])")) {
-      if (!section.open || !slot.isConnected || section.closest("main").hidden) return;
-      await showSample(slot);
-    }
-  } finally {
-    makingSamples = false;
-  }
-}
-
-async function showSample(slot) {
-  const src = `/sample/${encodeURIComponent(slot.sample)}`;
-  slot.textContent = "Making the sample…";
-  const answer = await fetch(src).catch(() => null);
-  if (answer?.ok) {
-    await answer.body?.cancel().catch(() => {});
-    slot.replaceWith(el("video", { src, controls: true, loop: true, muted: true, playsInline: true, className: "example" }));
-    return;
-  }
-  const { error } = (await answer?.json().catch(() => null)) ?? {};
-  slot.dataset.failed = "yes";
-  slot.textContent = answer ? (error ?? UNEXPECTED) : APP_STOPPED;
 }
