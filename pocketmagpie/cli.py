@@ -70,7 +70,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import Revision, last_revision
+from pocketmagpie.assemble import LETTERS, Head, Revision, last_revision, load_revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
@@ -5745,17 +5745,42 @@ def look_pairs_(
             "checks.look_side.",
         ),
     ] = None,
+    revision: Annotated[
+        int | None,
+        typer.Option(help="Of an earlier draft. Otherwise the current edit."),
+    ] = None,
+    alternative: Annotated[
+        str | None, typer.Option(help="With --revision: a, b or c.")
+    ] = None,
+    shot: Annotated[
+        int | None, typer.Option(help="Only this shot, counted from 1.")
+    ] = None,
+    format_: Annotated[
+        str | None,
+        typer.Option(
+            "--format",
+            help="Such as reels_vertical. Otherwise the first format of the edit.",
+        ),
+    ] = None,
     page: Page = 1,
     as_json: Json = False,
 ) -> None:
     """Show the middle frame of each shot without and with its look, as two pictures.
 
-    with is the frame of the draft of the current edit, in the first format. without is
+    with is the frame of the draft of the current edit, in the first format. With
+    --revision it is the newest draft of that revision. without is
     the same frame drawn with no grades, zones, look, inset grades, nor effects that
     only change how the picture looks. Words, zooms, cut-outs and insets are in both.
     start and end are the seconds of the shot in the reel, at those of the frame.
     """
-    found = look_pairs(announced_folder(), side)
+    if alternative and (revision is None or alternative not in LETTERS):
+        raise UserError("--alternative is a, b or c, with --revision. Fix: give both")
+    folder = announced_folder()
+    head = None
+    if revision is not None:
+        letter = alternative or load_revision(folder).alternative
+        head = Head.model_validate({"alternative": letter, "revision": revision})
+    found = look_pairs(folder, side, head, shot, format_)
     if as_json:
         _print_page(found.model_dump(), page, "shots")
         return
