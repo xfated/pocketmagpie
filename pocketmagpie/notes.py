@@ -344,16 +344,24 @@ def change_brief(
     return made
 
 
+def _followed_from_now(saved: Brief, field: str, added: str | None) -> dict[str, Any]:
+    if field != "inspo" or not saved.reference or saved.reference == added:
+        return {}
+    return {"reference": added, "follow": None}
+
+
 def mark_changed_on_page(
     folder: Folder, field: str, before: str | None, after: str | None
 ) -> None:
     with locked(folder.state / "stamps/brief.lock"):
         saved = brief(folder)
-        if not work_has_begun(folder, saved):
-            return
-        waiting = _with_change(saved.waiting, field, before, after)
-        if waiting != saved.waiting:
-            made = saved.model_copy(update={"waiting": waiting} | _stamp())
+        changes = _followed_from_now(saved, field, after)
+        if work_has_begun(folder, saved):
+            waiting = _with_change(saved.waiting, field, before, after)
+            if waiting != saved.waiting:
+                changes["waiting"] = waiting
+        if changes:
+            made = saved.model_copy(update=changes | _stamp())
             made.save(folder.artifacts / "brief.json")
 
 
