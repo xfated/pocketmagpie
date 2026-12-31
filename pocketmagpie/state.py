@@ -1536,7 +1536,8 @@ class HighlightsSettings(State):
         default=1.0,
         gt=0,
         description="The time between the stills of a clip in pmag highlights, before "
-        "fewest_stills and most_stills.",
+        "fewest_stills and most_stills. Small stills on shared sheets are twice as far "
+        "apart.",
     )
     fewest_stills: int = Field(
         default=12, ge=1, le=48, description="At least this many stills of a clip."
@@ -1595,7 +1596,7 @@ class HighlightsSettings(State):
     @classmethod
     def _forget_removed_settings(cls, data: Any, info: ValidationInfo) -> Any:
         # `pmag set-folder` saved every setting, so folder.json files still hold these.
-        # Only what is read from a file may, so that setting one is still refused.
+        # Dropped only when read from a file, so that setting one is still refused.
         if info.mode == "json" and isinstance(data, dict):
             removed = ("most_clips", "rough_clips")
             return {name: data[name] for name in data if name not in removed}

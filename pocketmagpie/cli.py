@@ -9459,7 +9459,8 @@ def highlights_(
     as many as you like. The other `highlights.*` in pmag set-folder say how many stills.
     After `pmag analyse`, `rough` names up to three dark, blurred or shaky stretches of a
     clip: the pictures say whether they add something or are mistakes. `unreadable`
-    names clips that `pmag proxies` has not read.
+    names clips that can't be seen, because their small copy is missing or can't be
+    opened.
     """
     found = gather_highlights(announced_folder(), clips or [])
     if as_json:
@@ -9479,7 +9480,8 @@ def highlights_(
     for sheet in found.sheets:
         say(f"Small stills  {sheet}")
     if found.unreadable:
-        say(f"No small copy yet: {', '.join(found.unreadable)}. Fix: pmag proxies")
+        names = ", ".join(found.unreadable)
+        say(f"Can't be seen: {names}. pmag proxies makes a small copy that is missing")
     if found.song:
         say(f"Song: until {found.song.ends_at:g} s, {len(found.song.beats)} beats")
 

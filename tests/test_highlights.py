@@ -292,7 +292,8 @@ def test_every_usable_clip_is_in_short_once_and_on_the_sheet_it_names(
     assert marked["moments"] == [{"start": 1, "end": 2, "what": "A wave"}]
     assert marked["what"].startswith("A very long line")
     assert len(marked["what"]) <= 120
-    assert set(by_clip[photo]) == {"clip", "kind", "sheet"}
+    sheet = by_clip[photo]["sheet"]
+    assert by_clip[photo] == {"clip": photo, "kind": "photo", "sheet": sheet}
     [video] = [each for each in library(folder).files if each.clip == "c001"]
     assert video.video
     assert by_clip["c001"]["kind"] == "video"
@@ -303,6 +304,7 @@ def test_every_usable_clip_is_in_short_once_and_on_the_sheet_it_names(
 
 def test_every_clip_is_shown_large_while_the_pictures_fit(folder):
     add_clips(folder, u="108x192")
+    add_photo(folder)
     large = pmag("highlights")
     assert "in_short" not in large and "sheets" not in large
     assert not list((folder.state / "cache/sheets").glob("*-strip-*"))
@@ -319,7 +321,9 @@ def test_every_clip_is_shown_large_while_the_pictures_fit(folder):
     assert len(short["in_short"]) == len(large["clips"])
 
 
-def test_a_smaller_budget_gives_fewer_stills_and_never_drops_a_clip(folder):
+def test_a_smaller_budget_gives_fewer_stills_and_never_drops_a_clip(
+    folder, monkeypatch
+):
     [video, *_] = library(folder).files
     assert video.video
     longer = video.video.model_copy(update={"duration": 30})
@@ -327,11 +331,11 @@ def test_a_smaller_budget_gives_fewer_stills_and_never_drops_a_clip(folder):
         video.model_copy(update={"clip": f"c{number:04}", "video": longer})
         for number in range(1000)
     ]
-    known = highlights.Known(set(), {}, {}, {}, {}, {})
+    known = highlights.Known(set(), {}, {}, {}, {}, {}, {})
 
     def laid_out(budget):
         settings = HighlightsSettings(picture_tokens=budget)
-        layout = highlights._short_layout(files, known, [], settings)
+        layout = highlights._short_layout(files, known, settings)
         strips = [strip for sheet in layout for strip in sheet.strips]
         assert [strip.clip for strip in strips] == [file.clip for file in files]
         [stills] = {len(strip.times) for strip in strips}
@@ -345,29 +349,26 @@ def test_a_smaller_budget_gives_fewer_stills_and_never_drops_a_clip(folder):
     assert laid_out(fewer_tokens) == (5, fewer_tokens)
     assert laid_out(1)[0] == 1
 
-    for seconds, count in ((4, 3), (5, 4), (8, 5), (10, 6)):
+    def stills_of_the_first(files, known=known, **settings):
+        [sheet] = highlights._short_layout(files, known, HighlightsSettings(**settings))
+        return sheet.strips[0].times
+
+    for seconds, count in {1: 3, 5: 4, 8: 5, 10: 6}.items():
         video_of_that_length = video.video.model_copy(update={"duration": seconds})
         files = [video.model_copy(update={"video": video_of_that_length})]
-        [sheet] = highlights._short_layout(files, known, [], HighlightsSettings())
-        assert len(sheet.strips[0].times) == count
-    scores = Scores(steadiness=1, sharpness=1, exposure=1, motion=0)
-    best, worse = (
-        Shot(
-            id=id, file=video.id, **{"in": start}, out=start + 1, scores=scores, total=1
-        )
-        for id, start in (("best", 3), ("worse", 6))
-    )
-    [sheet] = highlights._short_layout(
-        files, known, [best, worse], HighlightsSettings()
-    )
-    assert 3.5 in sheet.strips[0].times and 6.5 not in sheet.strips[0].times
-
-
-def test_any_number_of_named_clips_is_shown_large(folder):
-    in_short_only()
-    found = pmag("highlights", "c001", "c002")
-    assert [row["clip"] for row in found["clips"]] == ["c001", "c002"]
-    assert "in_short" not in found and "sheets" not in found
+        assert len(stills_of_the_first(files)) == count
+    two = stills_of_the_first(files, fewest_small_stills=1, most_small_stills=2)
+    assert len(two) == 2
+    with_a_best_shot = known._replace(best_shot={video.id: 3.5})
+    assert 3.5 in stills_of_the_first(files, with_a_best_shot)
+    pmag("analyse")
+    ranked = analyse.load_shots(folder)
+    best = next(shot for shot in ranked.shots if shot.file == video.id)
+    worse = best.model_copy(update={"in_": best.in_ + 6, "out": best.out + 6})
+    both = ranked.model_copy(update={"shots": [best, worse]})
+    monkeypatch.setattr(highlights, "load_shots", lambda _: both)
+    middle = (best.in_ + best.out) / 2
+    assert highlights._known(folder, [video]).best_shot == {video.id: middle}
 
 
 def test_the_small_stills_spread_over_the_clip_and_take_in_what_matters(folder):
@@ -379,28 +380,30 @@ def test_the_small_stills_spread_over_the_clip_and_take_in_what_matters(folder):
 
     def times(best_shot=None, moments=(), dont_use=(), count=4):
         found = [highlights.MomentSeen(start=a, end=b, what="") for a, b in moments]
+        best = {} if best_shot is None else {file.id: best_shot}
         known = highlights.Known(
-            set(), {file.id: list(dont_use)}, {}, {file.id: found}, {}, {}
+            set(), {file.id: list(dont_use)}, {}, {file.id: found}, {}, {}, best
         )
-        return highlights._small_still_times(file, known, best_shot, count)
+        return highlights._small_still_times(file, known, count)
 
     assert times() == [1.5, 4.5, 7.5, 10.5]
     assert times(best_shot=5, moments=[(6, 7)]) == [1.5, 5, 6.5, 10.5]
-    assert times(best_shot=2, count=1) == [2]
     assert times(best_shot=2, moments=[(8, 9)], count=1) == [8.5]
     assert times(moments=[(4, 5), (4, 5)]) == [1.5, 4.5, 7.5, 10.5]
     assert times(best_shot=4, moments=[(4, 5)], dont_use=[(3, 5)]) == pytest.approx(
         [1.5, 5.1, 7.5, 10.5]
     )
-    assert times(dont_use=[(1, 2)]) == pytest.approx([0.9, 4.5, 7.5, 10.5])
+    assert times(moments=[(5, 5.4), (4.8, 5)]) == pytest.approx([1.5, 4.9, 5.2, 10.5])
+    assert times(dont_use=[(4, 4.55), (4.6, 4.8)]) == pytest.approx(
+        [1.5, 4.9, 7.5, 10.5]
+    )
     assert times(dont_use=[(3.2, 4.5)]) == pytest.approx([1.5, 4.6, 7.5, 10.5])
     assert times(dont_use=[(4.5, 5.8)]) == pytest.approx([1.5, 4.4, 7.5, 10.5])
-    assert times(dont_use=[(0, 6)]) == [7.5, 10.5]
     assert times(dont_use=[(0, 4), (4.2, 12)]) == pytest.approx([4.1])
     assert times(dont_use=[(0, 12)]) == [6]
     photo = file.model_copy(update={"kind": "photo"})
-    known = highlights.Known(set(), {}, {}, {}, {}, {})
-    assert highlights._small_still_times(photo, known, None, 6) == [0]
+    known = highlights.Known(set(), {}, {}, {}, {}, {}, {})
+    assert highlights._small_still_times(photo, known, 6) == [0]
 
 
 def strips_of(folder):
@@ -410,6 +413,7 @@ def strips_of(folder):
 def test_a_strip_is_drawn_once_and_cached_for_its_clip_alone(folder, monkeypatch):
     in_short_only()
     first = pmag("highlights")
+    drawn_first = [Path(each).read_bytes() for each in first["sheets"]]
     drawn = strips_of(folder)
     ids = [file.id for file in library(folder).files]
     assert len(drawn) == len(ids)
@@ -421,9 +425,7 @@ def test_a_strip_is_drawn_once_and_cached_for_its_clip_alone(folder, monkeypatch
         pmag("workflow", "new", "Second")
         second = pmag("highlights")
         assert second["in_short"] == first["in_short"]
-        assert [Path(each).read_bytes() for each in second["sheets"]] == [
-            Path(each).read_bytes() for each in first["sheets"]
-        ]
+        assert [Path(each).read_bytes() for each in second["sheets"]] == drawn_first
 
     strip = min(drawn)
     elsewhere = folder.root.parent / "elsewhere.jpg"
@@ -477,7 +479,7 @@ def test_a_clips_stills_stay_on_one_sheet_of_its_shape(folder):
         wide[2:],
         *([clip] for clip in upright),
     ]
-    drawn = sheets.strip_sheets(folder, one_row_of_two)
+    drawn = [each.file for each in sheets.strip_sheets(folder, one_row_of_two)]
     assert [Path(each).name for each in drawn] == [
         f"all-clips-{number}.jpg" for number in range(1, len(drawn) + 1)
     ]
@@ -491,6 +493,45 @@ def test_a_clips_stills_stay_on_one_sheet_of_its_shape(folder):
     assert panorama == (sheets.SHEET_PIXELS - sheets.GAP_PIXELS, 400)
 
 
+def test_each_small_still_shows_its_own_clip_at_the_second_above_it(
+    folder, monkeypatch
+):
+    add_clips(folder, w="192x108")
+    files = library(folder).files
+    grey_of_clip = {file.clip: 20 + 80 * n for n, file in enumerate(files)}
+    grey_of_proxy = {
+        proxy_path(folder, file).stem: grey_of_clip[file.clip] for file in files
+    }
+
+    def grey_that_tells_clip_and_second(proxy, at, size):
+        grey = round(grey_of_proxy[proxy.stem] + 20 * float(at))
+        return np.full((size[1], size[0], 3), grey, np.uint8)
+
+    monkeypatch.setattr(sheets, "_thumbnail", grey_that_tells_clip_and_second)
+    shown = []
+    draw = sheets._cells
+
+    def keep(cells, *args, **options):
+        shown.extend(cells)
+        return draw(cells, *args, **options)
+
+    monkeypatch.setattr(sheets, "_cells", keep)
+    pmag("set-folder", "highlights.picture_tokens=4000")
+
+    def check_every_still():
+        shown.clear()
+        pmag("highlights")
+        assert len(shown) > len(grey_of_clip)
+        for caption, picture in shown:
+            clip_name, second = caption.split()
+            expected = grey_of_clip[clip_name] + 20 * float(second.removesuffix("s"))
+            assert picture.mean() == pytest.approx(expected, abs=3), caption
+
+    check_every_still()
+    pmag("moments", "add", "c001", "--start", 0, "--end", 0.2, "--tags", "sea", "Wave")
+    check_every_still()
+
+
 def test_rows_in_short_are_paged_and_each_page_names_the_sheets(folder, monkeypatch):
     in_short_only()
     monkeypatch.setattr(cli, "PAGE_LIMIT", 1)
@@ -501,6 +542,9 @@ def test_rows_in_short_are_paged_and_each_page_names_the_sheets(folder, monkeypa
     ]
     assert first["sheets"] == second["sheets"]
     assert first["sheets"]
+    named = pmag("highlights", "c001", "c002")
+    assert [row["clip"] for row in named["clips"]] == ["c001"]
+    assert "in_short" not in named and "sheets" not in named
 
 
 def test_a_folder_with_removed_settings_loads_and_they_cannot_be_set(folder):
@@ -720,14 +764,25 @@ def test_looking_at_the_highlights_checks_no_moment(folder):
     pmag("set-folder", "highlights.gap=0.1", "highlights.most_stills=40")
     pmag("highlights")
     assert "wasn't checked" in fails("pitch", "add", json.dumps(pitch()))
+    in_short_only()
+    pmag("highlights")
+    assert "wasn't checked" in fails("pitch", "add", json.dumps(pitch()))
 
 
-def test_a_clip_without_a_small_copy_is_named_and_left_out(folder):
+def test_a_clip_that_cannot_be_drawn_is_named_and_hides_no_other(folder):
+    add_clips(folder, thin="4x4000")
     proxy_path(folder, library(folder).files[0]).unlink()
     gone = library(folder).files[0].clip
     found = pmag("highlights")
     assert found["unreadable"] == [gone]
     assert gone not in {each["clip"] for each in found["clips"]}
+    damaged = library(folder).files[1]
+    proxy_path(folder, damaged).write_bytes(b"damaged")
+    in_short_only()
+    found = pmag("highlights")
+    assert found["unreadable"] == [gone, damaged.clip]
+    [thin] = [each.clip for each in library(folder).files if "thin" in each.path]
+    assert [each["clip"] for each in found["in_short"]] == [thin]
     assert "pmag proxies" in fails("highlights", gone)
 
 
@@ -853,7 +908,10 @@ def test_large_and_small_clips_tell_their_three_longest_rough_stretches(folder):
     assert pmag("highlights")["clips"][0]["rough"] == longest
     in_short_only()
     assert pmag("highlights")["in_short"][0]["rough"] == longest
-    pmag("set-folder", "highlights.picture_tokens=85000")
+    pmag("set-folder", "highlights.picture_tokens=85000", "highlights.shaky_below=0")
+    assert "shaky" not in {
+        each["look"] for each in pmag("highlights")["clips"][0]["rough"]
+    }
 
     analyse._seconds_path(folder).unlink()
     assert pmag("highlights")["clips"][0]["rough"] == []

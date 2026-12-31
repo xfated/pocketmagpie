@@ -1637,15 +1637,29 @@ def _strip(
     return np.hsplit(saved.astype(np.uint8), len(frames))
 
 
-def strip_sheets(folder: Folder, layout: list[StripSheet]) -> list[str]:
+class DrawnSheet(NamedTuple):
+    file: str
+    clips: list[str]
+
+
+def _strip_if_readable(
+    folder: Folder, file: File, times: list[Seconds], box: tuple[int, int]
+) -> list[Picture] | None:
+    try:
+        return _strip(folder, file, times, box)
+    except ToolError:
+        return None
+
+
+def strip_sheets(folder: Folder, layout: list[StripSheet]) -> list[DrawnSheet]:
     files = {file.clip: file for file in clips(folder)}
-    drawn = []
-    for number, sheet in enumerate(layout, 1):
+    drawn: list[DrawnSheet] = []
+    for sheet in layout:
         with ThreadPoolExecutor() as threads:
             drawing = [
                 threads.submit(
                     copy_context().run,
-                    _strip,
+                    _strip_if_readable,
                     folder,
                     files[strip.clip],
                     strip.times,
@@ -1654,13 +1668,24 @@ def strip_sheets(folder: Folder, layout: list[StripSheet]) -> list[str]:
                 for strip in sheet.strips
             ]
             pictures = [each.result() for each in drawing]
+        readable = [
+            (strip, stills)
+            for strip, stills in zip(sheet.strips, pictures, strict=True)
+            if stills
+        ]
+        if not readable:
+            continue
         cells = [
             (f"{strip.clip} {at:.1f}s", picture)
-            for strip, stills in zip(sheet.strips, pictures, strict=True)
+            for strip, stills in readable
             for at, picture in zip(strip.times, stills, strict=True)
         ]
         picture = _cells(cells, sheet.columns, sheet.box)
-        drawn.append(write_sheet(folder, f"all-clips-{number}.jpg", picture))
+        # The hosted app never saves a sheet with this name, since it shows many clips:
+        # folders.py there.
+        name = f"all-clips-{len(drawn) + 1}.jpg"
+        shown = [strip.clip for strip, _ in readable]
+        drawn.append(DrawnSheet(write_sheet(folder, name, picture), shown))
     return drawn
 
 
@@ -2517,7 +2542,10 @@ def _cells(
 
 def _thumbnail(video: Path, time: float, size: tuple[int, int]) -> Picture:
     width, height = size
-    fit = f"scale={width}:{height}:force_original_aspect_ratio=decrease"
+    # `force_original_aspect_ratio=decrease` makes a side of a very thin picture 0 pixels,
+    # which ffmpeg refuses.
+    smaller = f"min({width}/iw,{height}/ih)"
+    fit = f"scale=w='max(1,round(iw*{smaller}))':h='max(1,round(ih*{smaller}))'"
     fit += f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
     return first_frame(video, time, ["-vf", fit], size)
 
@@ -2533,6 +2561,8 @@ def first_frame(
     show = [*options, "-frames:v", "1", "-pix_fmt", pix_fmt, "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", video, *show)
     if not raw:
-        last = max(0, picture_times(video)[-1] - ROUNDING_SECONDS)
+        last = max(0, max(picture_times(video), default=0) - ROUNDING_SECONDS)
         raw = run_tool("ffmpeg", "-ss", f"{last:.6f}", "-i", video, *show)
+    if not raw:
+        raise ToolError(f"ffmpeg found no picture in {video.name}")
     return np.frombuffer(raw, np.uint8).reshape(height, width, 3)

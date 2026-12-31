@@ -21,9 +21,9 @@ list holds, so the plan is made by someone who hasn't seen it.
   `ad`, or one `calm-film-planner` when it is `calm_film`, or one `movie-planner` when it is `movie` (read the movie skill first: the user agrees to a
   story before the planner starts). What this kit says about the planner holds for all of them. It reads `pmag highlights --json`: a picture of each
   clip, the notes and moments, what the video model saw, the song and the brief. It leaves out the clips the user doesn't want or took out of the
-  draft (pmag-driver, **Ticks**). The planner sees every clip. How much of each depends on the size of the folder: a large picture, or a few small
-  stills and then the large pictures that the planner asks for. A tick, a note or a moment says what matters, not what is seen. If the planner names
-  `unreadable` clips, run `pmag proxies`, tell the user which clips still can't be read, and plan again if it brought any.
+  draft (pmag-driver, **Ticks**). The planner is shown every other clip, large, or in a big folder as a few small stills and then the large pictures
+  that it asks for. A tick, a note or a moment says what matters, not what is seen. If the planner names `unreadable` clips, run `pmag proxies`, tell
+  the user which clips still can't be read, and plan again if it brought any.
 - Its message holds the user's own words, word for word, and nothing else but:
   - the name of the reference, if the brief has one, and how closely (`follow` in the brief);
   - for a further pitch, the idea of each earlier plan, and that this one must be a
