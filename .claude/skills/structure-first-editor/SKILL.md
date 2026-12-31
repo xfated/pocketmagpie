@@ -165,7 +165,8 @@ Look at the picture before you read what was meant.
 5. Look at the whole again: is it one idea or a catalogue, where does it rest, and does its pace fit the song and
    what the person asked for?
 
-A plan looks fuller on paper than on screen, because it lists every tool and every cut. So picture it running before you
+Ask first how much energy the wish wants, and hold the plan against that: a neat, slow one fails a hyped wish as surely as busy
+joins fail a calm one. A plan looks fuller on paper than on screen, because it lists every tool and every cut. So picture it running before you
 call it too much: which different gestures would a viewer notice, is each picture read at once, where are the rests? The
 number of joins says nothing by itself. A fast run of plain cuts is one passage, and often the boldest.
 

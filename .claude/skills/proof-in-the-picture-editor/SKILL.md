@@ -66,6 +66,9 @@ and turns the rest grey.
 
 ## Planning an edit
 
+The wish makes a claim too: settle first how much energy it asks for, then look in the plan for the proof, in many places and quick runs for a fast
+one, in room to look for a calm one.
+
 A cool edit happens at the joins, not in effects inside shots that are joined by plain cuts. So order the shots for their
 joins: neighbours should both show what the device needs.
 
