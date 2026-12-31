@@ -8,7 +8,11 @@ from typer.testing import CliRunner
 
 from pocketmagpie import draft_layers, edit, effects, transitions
 from pocketmagpie.cli import app
-from pocketmagpie.layer_sentences import effect_words, transition_words
+from pocketmagpie.layer_sentences import (
+    clip_grade_words,
+    effect_words,
+    transition_words,
+)
 from pocketmagpie.layer_words import (
     ANOTHER_CHANGE,
     ANOTHER_EFFECT,
@@ -446,6 +450,7 @@ def test_rows_tell_how_clips_move_change_and_sound(made, monkeypatch):
         }
         first["then"] = {"transition": "over", "align": "after", "length": 0.4}
         plan["sounds"][0] = {"sound": "gone", "at": 1.5}
+        plan["sounds"][1] = {"sound": "swoosh", "at": 0.2, "align": "peak"}
         plan["mix"] = {"song_volume": -80}
         plan["effects"] = [{"effect": "magpie", "to": 4}]
 
@@ -473,3 +478,12 @@ def test_rows_tell_how_clips_move_change_and_sound(made, monkeypatch):
         ("sounds/1", "Gone", 1.5, 2.0, "gone"),
     ]
     assert "effects/1" not in found
+    assert (found["sounds/2"]["start"], found["sounds/2"]["end"]) == (0.0, 0.535)
+
+
+@pytest.mark.parametrize("reverse, when", [(False, "Later on"), (True, "At first")])
+def test_a_grade_that_comes_in_is_told_in_the_order_it_is_seen(reverse, when):
+    clip = {"in": 0, "out": 2, "reverse": reverse}
+    clip["zones"] = [{"grade": {"warmth": 0.4}, "amount": keys(0, 0, 1)}]
+
+    assert clip_grade_words(clip) == f"{when}: warmer."
