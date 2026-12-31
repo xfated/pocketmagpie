@@ -24,6 +24,7 @@ from test_talk import claude
 from pocketmagpie import (
     chat,
     colour,
+    health,
     inbox,
     proxies,
     questions,
@@ -44,9 +45,10 @@ from pocketmagpie.comments import (
     finish_comment,
     keep_comment,
 )
+from pocketmagpie.machines import cancel_render
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import owner_notes, set_note
-from pocketmagpie.picks import pick_rows, tick
+from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
 from pocketmagpie.render import render
@@ -307,6 +309,90 @@ def test_a_group_folds_keeps_its_count_and_stays_folded_and_ticks_as_one(
     expect(button(page, "Open sea")).to_be_visible()
     expect(group).to_contain_text("0 of 2 in the video")
     expect(checkbox(page, WAVES)).to_be_hidden()
+
+
+def test_a_scene_marked_dont_use_is_shown_as_that_until_it_is_ticked(
+    page, address, trip
+):
+    visit(page, address, "scenes")
+    [second] = [file for file, row in pick_rows(trip).items() if row.clip == "c002"]
+    filtered = button(page, "Don’t use")
+    looks = page.get_by_role("button", name=re.compile("^Look at"))
+    group = page.locator("#scenes section").filter(
+        has=page.get_by_role("heading", name="sea")
+    )
+    unwanted = checkbox(page, f"{WAVES}, don’t use")
+    in_the_video = checkbox(sheet(page), "In the video")
+    expect(filtered).to_be_hidden()
+    expect(page.locator("#scenes")).to_contain_text("Don’t want one? Open it.")
+
+    button(page, "Look at Waves, a good moment").click()
+    chip = button(sheet(page), "Don’t use this scene")
+    saving = Held(page, "**/api/picks/dont-use", answered=False)
+    saving.holding = True
+    chip.click()
+    expect(chip).to_have_attribute("aria-pressed", "true")
+    expect(sheet(page)).to_contain_text("Claude won’t use it in this video.")
+    in_the_video.check()
+    expect(chip).to_have_attribute("aria-pressed", "false")
+    wait_for_in(page, lambda: saving.routes)
+    saving.holding = False
+    with page.expect_response("**/api/picks"):
+        saving.release()
+    assert ticked(trip, "c002") and not pick_rows(trip)[second].dont_use
+    chip.click()
+    wait_for_in(page, lambda: pick_rows(trip)[second].dont_use)
+    page.keyboard.press("Escape")
+
+    tile = group.get_by_role("listitem").filter(
+        has=button(page, "Look at Waves, a good moment, don’t use")
+    )
+    expect(unwanted).not_to_be_checked()
+    expect(tile.locator("label")).to_have_text("", use_inner_text=True)
+    expect(tile.get_by_title("Good moment")).to_be_hidden()
+    tile.get_by_text("Don’t use", exact=True).click()
+    expect(in_the_video).not_to_be_checked()
+    page.keyboard.press("Escape")
+    expect(group).to_contain_text("1 of 1 in the video")
+    every = checkbox(page, "All of sea in the video")
+    expect(every).to_be_checked()
+    every.click()
+    expect(group).to_contain_text("0 of 1 in the video")
+    every.click()
+    expect(group).to_contain_text("1 of 1 in the video")
+    expect(tile).to_be_visible()
+
+    for width in (320, 360, 390):
+        page.set_viewport_size({"width": width, "height": 740})
+        for name in ("All", "In video", "Good moments", "Don’t use"):
+            assert button(page, name).bounding_box()["width"] >= 44, (width, name)
+
+    button(page, "In video").click()
+    button(page, "Look at A quiet start, a good moment").click()
+    chip.click()
+    page.keyboard.press("Escape")
+    expect(button(page, "All")).to_be_focused()
+
+    filtered.click()
+    expect(looks).to_have_count(2)
+    expect(page.locator("#scenes")).to_contain_text("Claude won’t use these.")
+    expect(every).to_be_hidden()
+    expect(group).not_to_contain_text("in the video", use_inner_text=True)
+    unwanted.press("Space")
+    expect(
+        button(page, "Look at A quiet start, a good moment, don’t use")
+    ).to_be_focused()
+    wait_for_in(page, lambda: ticked(trip, "c002"))
+    mark_dont_use(trip, ["c002"], True)
+    expect(looks).to_have_count(2)
+    checkbox(page, "A quiet start is in the video, don’t use").press("Space")
+    expect(button(page, "Look at Waves, a good moment, don’t use")).to_be_focused()
+    filtered.focus()
+    tick(trip, ["c002"], True)
+    expect(filtered).to_be_hidden()
+    expect(button(page, "All")).to_be_focused()
+    expect(looks).to_have_count(3)
+    expect(checkbox(page, WAVES)).to_be_checked()
 
 
 def test_two_chosen_tags_show_only_scenes_with_both(page, address, trip):
@@ -1271,15 +1357,19 @@ def test_a_photo_stays_a_picture(page, address, trip):
         expect(scene.locator("video")).to_have_count(0)
         expect(scene.locator("[role=slider]")).to_have_count(0)
 
+    def place_below():
+        scrolled = sheet(page).evaluate("dialog => dialog.scrollTop")
+        return below.bounding_box()["y"] + scrolled
+
     expect(getting_ready).to_be_visible()
     is_no_video()
-    before = below.bounding_box()["y"]
+    before = place_below()
     clips["working"] = False
     expect(not_ready).to_be_visible()
-    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert place_below() == pytest.approx(before, abs=1)
     button(scene, "Get it ready").click()
     expect(could_not).to_be_focused()
-    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert place_below() == pytest.approx(before, abs=1)
 
     bring_back()
     expect(picture).to_have_attribute("src", re.compile("^/still/"))
@@ -1287,7 +1377,7 @@ def test_a_photo_stays_a_picture(page, address, trip):
     expect(could_not).to_be_hidden()
     expect(picture).to_have_accessible_name("A quiet start")
     expect(picture).to_be_focused()
-    assert below.bounding_box()["y"] == pytest.approx(before, abs=1)
+    assert place_below() == pytest.approx(before, abs=1)
     is_no_video()
 
     button(scene, "Close").click()
@@ -1306,11 +1396,42 @@ def saved_final(folder, name, size, at):
     return path
 
 
-def test_a_finished_video_is_called_by_the_ratio_in_its_format(new_page, address, trip):
+def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
     saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "180x120", 5)
-    page = new_page()
     visit(page, address, "finished")
-    expect(page.locator("#finished li")).to_contain_text("Landscape 3:2")
+    films = page.locator("#finished li")
+    expect(films).to_contain_text("Landscape 3:2")
+    asked = Held(page, "**/api/black-bars/*")
+    asked.holding = True
+    films.get_by_role("button").click()
+    player = sheet(page).locator("video")
+    player.evaluate("video => (video.kept = true)")
+    wait_for_in(page, lambda: asked.routes)
+    asked.release()
+    asked.holding = False
+    shape = sheet(page).get_by_role("combobox", name="Shape")
+    expect(shape.locator("option")).to_have_count(7)
+    expect(shape.locator("optgroup[label='More shapes'] option")).to_have_count(4)
+    expect(sheet(page)).to_contain_text("black at the sides")
+    expect(player).to_have_js_property("kept", True)
+
+    shape.focus()
+    page.keyboard.type("9:16")
+    expect(shape).to_have_value("reels_vertical")
+    expect(sheet(page)).to_contain_text("black above and below")
+    button(sheet(page), "Save this shape").click()
+
+    expect(sheet(page)).to_be_hidden()
+    expect(page.locator("#message")).to_contain_text("Saved in 9:16, with black bars.")
+    copy = films.filter(has_text="9:16, black bars")
+    expect(copy).to_contain_text("For TikTok, Reels and Shorts")
+    films.filter(has_text="Landscape 3:2").get_by_role("button").click()
+    expect(shape).to_be_visible()
+    expect(shape.locator("option[value=reels_vertical]")).to_have_count(0)
+    button(sheet(page), "Close").click()
+    with page.expect_response("**/api/black-bars/*"):
+        copy.get_by_role("button").click()
+    expect(sheet(page).get_by_role("combobox")).to_have_count(0)
 
 
 def test_finished_lists_only_finished_videos_and_an_upright_one_fits(
@@ -1354,6 +1475,63 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
         button(page.locator("#finished"), "Stop").click()
         with pytest.raises(UserError, match="was cancelled"):
             running.result(10)
+
+    saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "3240x2160", 5)
+    film = page.locator("#finished li").get_by_role("button")
+    save = button(sheet(page), "Save this shape")
+    started.clear()
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render, trip, final=False)
+        assert started.wait(10)
+        film.click()
+        expect(save).to_be_disabled()
+        options = sheet(page).locator("option")
+        expect(options.filter(has_text="3840 × 2160")).to_have_count(1)
+        button(sheet(page), "Close").click()
+        cancel_render(trip.artifacts / "stamps")
+        with pytest.raises(UserError, match="was cancelled"):
+            running.result(10)
+    padding = threading.Event()
+
+    def pad(*_):
+        padding.set()
+        tools._run("sleep", ["/bin/sleep", "60"], 120)
+
+    monkeypatch.setattr("pocketmagpie.black_bars._pad", pad)
+    sent = Held(page, "**/api/black-bars", answered=False)
+    sent.holding = True
+    film.click()
+    save.click()
+    expect(page.locator("#finished")).to_contain_text("Your video is being made")
+    wait_for_in(page, lambda: sent.routes)
+    for _ in range(4):
+        with page.expect_response("**/api/status"):
+            pass
+    expect(button(page.locator("#finished"), "Stop")).to_be_disabled()
+    sent.release()
+    sent.holding = False
+    assert padding.wait(10)
+    film.click()
+    expect(save).to_be_disabled()
+    expect(sheet(page)).to_contain_text("once the video being made is ready")
+    button(sheet(page), "Close").click()
+    cancel_render(trip.artifacts / "stamps")
+    expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
+
+    with monkeypatch.context() as short_of_memory:
+        short_of_memory.setattr(health, "light", lambda: health.Light("critical", 0.0))
+        film.click()
+        save.click()
+        button(page.locator("#finished"), "Stop").click()
+        expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
+
+    def full(*_):
+        raise UserError("The disk is full.")
+
+    monkeypatch.setattr(server, "save_with_bars", full)
+    film.click()
+    save.click()
+    expect(page.locator("#message")).to_have_text("The disk is full.")
 
 
 def test_my_style_needs_no_folder_to_add_edit_and_forget_a_note(page, address):

@@ -11,7 +11,7 @@
 #finished .frame .icon { position: relative; width: 46px; height: 46px; color: var(--card); filter: drop-shadow(0 2px 8px #0008); }
 #finished .making { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-radius: var(--round); background: var(--band); }
 
-#sheet .finished-video, #sheet .example { justify-self: center; max-width: 100%; max-height: 58vh; border-radius: 20px; background: var(--ink); }
+#sheet .finished-video, #sheet .example { justify-self: center; max-width: 100%; max-height: var(--tall, 58vh); border-radius: 20px; background: var(--ink); }
 #sheet .example { width: 100%; }
 #sheet audio { width: 100%; }
 #sheet .used { display: flex; align-items: center; gap: 12px; }
@@ -27,6 +27,15 @@
   #sheet .used > div { flex-basis: calc(100% - 70px); }
   #sheet .used .plain { margin-left: auto; }
 }
+@media (max-width: 360px) {
+  #sheet .shapes select { font-size: 0.9rem; }
+}
+@media (min-height: 700px) {
+  #sheet .more:has(.shapes > *) { --tall: min(58vh, 100vh - 480px); }
+}
+#sheet .shapes:empty { display: none; }
+#sheet .shapes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
+#sheet .shapes select { flex: 0 1 420px; min-width: 0; min-height: 46px; padding: 0 10px; border: 0; border-radius: 18px; background: var(--card); }
 
 #style .lead { max-width: 36em; margin-top: 8px; font-size: clamp(20px, 2.4vw, 24px); line-height: 1.4; overflow-wrap: anywhere; }
 #style .guesses:empty { display: none; }

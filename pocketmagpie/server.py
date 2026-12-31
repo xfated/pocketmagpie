@@ -54,6 +54,7 @@ from pocketmagpie.assemble import (
     load_revision,
     reel_starts,
 )
+from pocketmagpie.black_bars import finished_video, save_with_bars, shapes_with_bars
 from pocketmagpie.cli import logged
 from pocketmagpie.comments import (
     add_comment,
@@ -65,7 +66,13 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import brief, clip_file, owner_notes, remove_note, set_note
-from pocketmagpie.picks import mark_good, see_changes, tick_scenes, undo_changes
+from pocketmagpie.picks import (
+    mark_dont_use,
+    mark_good,
+    see_changes,
+    tick_scenes,
+    undo_changes,
+)
 from pocketmagpie.pitches import (
     behind,
     choose_pitch,
@@ -299,6 +306,7 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/scenes", _scenes),
             _post("/api/picks", Picked, _pick),
             _post("/api/picks/good", MarkedGood, _mark_good),
+            _post("/api/picks/dont-use", MarkedDontUse, _mark_dont_use),
             _post("/api/picks/undo", InFolder, _undo_picks),
             _post("/api/picks/seen", InFolder, _see_picks),
             _post("/api/describe", Described, _describe),
@@ -331,6 +339,8 @@ def _app(address: str, key: str) -> Starlette:
             Route("/api/status", _status),
             _post("/api/render", Render, _render),
             _post("/api/reveal", VideoName, _reveal),
+            Route("/api/black-bars/{name}", _bars_on_offer),
+            _post("/api/black-bars", BlackBars, _save_with_bars),
             _post("/api/stop", Stop, _stop),
             Route("/api/review", _review),
             _post("/api/comment", NewComment, _comment),
@@ -438,6 +448,7 @@ def _status(request: Request) -> Response:
         "name": folder.root.name,
         "steps": found.model_dump()["project"],
         "jobs": [_page_job(job) for job in found.jobs],
+        "stoppable": folder.artifacts in _stops,
         "clips": progress(folder).model_dump(),
         "scenes": {
             "waiting": len(clips_without_scenes(folder)),
@@ -1075,6 +1086,29 @@ def _made(name: str) -> tuple[Folder, Path]:
     raise HTTPException(404)
 
 
+def _bars_on_offer(request: Request) -> Response:
+    shapes = shapes_with_bars(*_made(request.path_params["name"]))
+    return JSONResponse({"shapes": [shape.model_dump() for shape in shapes]})
+
+
+class BlackBars(InFolder):
+    name: str
+    format: str
+
+
+def _save_with_bars(asked: BlackBars) -> dict[str, Any]:
+    folder = asked.open()
+
+    def work() -> dict[str, Any]:
+        words = ["black-bars", asked.name, "--formats", asked.format]
+        with recorded(logged(words)):
+            video = finished_video(folder, asked.name)
+            files = save_with_bars(folder, video, [asked.format])
+        return {"files": [str(path) for path in files]}
+
+    return _stoppable(folder.artifacts, work)
+
+
 def _made_video(request: Request) -> Response:
     return _send(*_made(request.path_params["name"]))
 
@@ -1562,6 +1596,23 @@ def _mark_good(asked: MarkedGood) -> dict[str, Any]:
     verb = "good" if asked.good else "not-good"
     with recorded(logged(["picks", verb, asked.clip, *_part_words(part)])):
         mark_good(folder, [asked.clip], asked.good, parts=[part])
+    return {}
+
+
+class MarkedDontUse(InFolder):
+    clip: str
+    start: float
+    end: float
+    dont_use: bool
+
+
+def _mark_dont_use(asked: MarkedDontUse) -> dict[str, Any]:
+    folder = asked.open()
+    part = (asked.start, asked.end)
+    back = [] if asked.dont_use else ["--take-back"]
+    command = ["picks", "dont-use", asked.clip, *_part_words(part), *back]
+    with recorded(logged(command)):
+        mark_dont_use(folder, [asked.clip], asked.dont_use, parts=[part])
     return {}
 
 

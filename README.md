@@ -139,7 +139,7 @@ Claude plans each video in one of five ways. Say which you want, or Claude asks:
 
 - **Story first** tells a story from your best shots and what happened, with a few big moments and mostly clean cuts between. Good for
   memories, people and real moments. Any clips will do.
-- **Editing first** runs one editing idea through the video, such as places that arrive piece by piece, and picks only the shots that suit it.
+- **Flashy edit** runs one editing idea through the video, such as places that arrive piece by piece, and picks only the shots that suit it.
   Nearly every join is special and different, in time with the song. Good for showing off a trip with an edit that people watch twice. It needs
   clips held still, with clear things in them: windows, boats, towers, people.
 - **Short film or music video** has one visual idea that keeps coming back and grows, and sets rushes of quick glimpses against long looks, all
@@ -149,14 +149,14 @@ Claude plans each video in one of five ways. Say which you want, or Claude asks:
   around it: two moments side by side, one bowl on a plain background, or a person in front of big words. Good for a trip, a place, a meal or
   something you made that should look as strong as a great ad. It doesn't sell or boast. It needs clips in which people or things stand out
   clearly, and a song with a strong beat and quiet parts helps.
-- **Calm film** does little to your clips: only your most beautiful shots, the same colours throughout, as in a film, and mostly plain cuts
-  that follow the light of the day. Good for a quiet trip or day that should feel like a film. It needs clips held still with one clear thing in
-  them, best with soft or low light. Words are few.
+- **Cinematic** is calm and does little to your clips: only your most beautiful shots, the same colours throughout, as in a film, and
+  mostly plain cuts that follow the light of the day. Good for a quiet trip or day that should feel like a film. It needs clips held still
+  with one clear thing in them, best with soft or low light. Words are few.
 
 For a short film or music video, Claude first offers you up to three stories that your clips can show, such as the day as it was, a couple from
 first love to marriage, or a tale everybody knows. You pick one and change it together, and Claude builds only once you both like it.
 
-Story first is what you get when you don't choose. "Editing first" learns most from videos you like, so
+Story first is what you get when you don't choose. "Flashy edit" learns most from videos you like, so
 add one or two.
 
 ## Several videos from the same clips
@@ -237,7 +237,8 @@ the folder, and **Look for new clips** then finds what you put there.
 Every scene of your trip, grouped by what is in it. A tick means that it is in the video, and a ★
 marks a good moment, used or not. Claude ticks first, then you change what you like: one scene or
 a whole group. Claude never undoes your ticks unless you ask, and when it changes some, the page
-says how many and offers **Undo**.
+says how many and offers **Undo**. Unticking a scene that the draft shows takes it out of the next
+draft. To keep a scene out of the video for good, press it and then **Don't use this scene**.
 
 Fold a group down to its title when you don't need it. The magnifier searches, and groups the
 scenes by day. Press a scene to play it, choose the part to use, change its tags, or correct what
@@ -278,6 +279,7 @@ moment beside it.
 ### Finished: your videos
 
 Every video you finished, to play or to show in Finder. A new one never replaces an old one.
+Open a horizontal one to save a copy in another shape, with the whole picture and black bars.
 
 ### My style: what Claude thinks you like
 
@@ -478,7 +480,8 @@ stay.
 
 **4. Save it.** Press **Save this one** on Watch, or run
 `pmag render --final`. The finished videos go in an `Exports` folder inside your project
-folder, ready to post.
+folder, ready to post. For another shape with nothing cut off, `pmag black-bars <video>` lists
+the shapes, and `--formats` saves them with black bars.
 
 ## More about `pmag chat`
 
@@ -715,6 +718,7 @@ missing, the message says how to fix it. To use your own copies, set `graphics_l
 | `pmag render [--final]` | Make a quick draft, or the final videos in `Exports` |
 | `pmag render --cancel` | Stop the render that is running or waiting |
 | `pmag sizes` | Show the size and framing of each video |
+| `pmag black-bars <video> [--formats ...]` | Save a finished horizontal video in other shapes, with black bars |
 | `pmag screens draw`, `list` | Draw a made-up chat, folder of clips or timeline as a clip in `Exports/Screens`, to show how something is done |
 | `pmag signoff` | Add or remove the "made with PocketMagpie" end card (off by default) |
 | `pmag magpie` | A magpie flies into one scene of each video and perches (off by default) |
