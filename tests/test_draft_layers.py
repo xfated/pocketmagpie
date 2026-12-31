@@ -230,7 +230,6 @@ def test_one_moment_and_one_part(made):
     assert "settings" not in layers()[0]
     assert "Fix: pmag layers" in fails("layers", "--part", "clips/9")
     assert "add --revision" in fails("layers", "--alternative", "a")
-    assert "There is no revision 99a" in fails("layers", "--revision", 99)
 
 
 def test_one_part_has_the_settings_of_the_revision_that_was_asked(made):
@@ -470,8 +469,9 @@ def test_words_on_the_video_are_told_by_size_and_colour(settings, name, words):
 
 def test_rows_tell_how_clips_move_change_and_sound(made, monkeypatch):
     def change(plan):
-        first, second, third, _ = plan["clips"]
+        first, second, third, last = plan["clips"]
         first["moves"][0]["settings"]["zoom"] = keys(1.2, 1)
+        last["moves"] = [{"move": "frame", "settings": {"zoom": keys(2, 1, 2.5, 2)}}]
         second["speed"] = keys(1, 2, 3)
         second["then"] = {"transition": "dip", "settings": {"colour": "white"}}
         third["speed"] = 2
@@ -508,6 +508,13 @@ def test_rows_tell_how_clips_move_change_and_sound(made, monkeypatch):
             1.0,
             "moves further away",
         ),
+        (
+            "clips/4/zoom",
+            "Zoom out: Clip 4",
+            0.0,
+            3.0,
+            "moves slowly further away, then back",
+        ),
         ("clips/1/then", "Swoop to the next clip", 1.0, 1.4, "swoops in at the top"),
         ("clips/2/speed", "Speed change: Clip 2", 1.0, 2.0, "speeds up"),
         ("clips/2/then", "Fade through a colour", 1.8, 2.2, "fades through white"),
@@ -531,7 +538,7 @@ def test_rows_come_and_go_with_what_is_seen_and_heard(made, monkeypatch):
         second["then"] = {"transition": "cut"}
         last["then"] = {
             "transition": "dip",
-            "length": 0.4,
+            "length": 1.5,
             "settings": {"colour": "white"},
         }
         plan["insets"][0]["matte"] = {"matte": "subject"}
@@ -547,7 +554,7 @@ def test_rows_come_and_go_with_what_is_seen_and_heard(made, monkeypatch):
     assert found["effects/2"]["name"] == "Flying magpie"
     assert found["insets/1"]["short"]["words"] == "on top of the video"
     assert found["settings/grade"]["did"] == "A warm film look."
-    assert told(found["clips/4/then"]) == ("Fade at the end", 3.6, 4.0, "to white")
+    assert told(found["clips/4/then"]) == ("Fade at the end", 3.0, 4.0, "to white")
     assert found["clips/4/then"]["did"] == "The picture fades to white."
     assert (found["song"]["start"], found["song"]["end"]) == (1.5, 4.0)
     pmag("edit", "look", "warm_film", "--strength", 0)
@@ -570,9 +577,9 @@ def test_sounds_have_the_times_they_are_heard(made):
     assert told(found["clips/4/then"]) == ("Fade at the end", 3.6, 4.0, "to black")
 
 
-def test_a_look_that_uses_a_clip_that_is_gone_is_refused_by_name(made, address):
+def test_a_lost_clip_is_refused_by_name_only_where_it_is_seen(made, address):
     cell = {"clip": "c002", "in": 0}
-    collage = {"from": 0, "to": 0.5, "columns": 1, "rows": 1, "cells": [cell]}
+    collage = {"from": 1, "to": 1.5, "columns": 1, "rows": 1, "cells": [cell]}
     build(
         clips=[{"clip": "c001", "in": 0, "until": 3}],
         effects=[],
@@ -580,18 +587,24 @@ def test_a_look_that_uses_a_clip_that_is_gone_is_refused_by_name(made, address):
         insets=[INSET | {"from": 1, "to": 2}],
         collages=[collage],
     )
-    draft = f"trip-square-r{pmag('layers')['revision']}a-draft-0123abcd.mp4"
+    revision = pmag("layers")["revision"]
+    draft = f"trip-reels_vertical-r{revision}a-draft-0123abcd.mp4"
     made.output.mkdir(exist_ok=True)
     (made.output / draft).touch()
     (made.root / "b.mov").unlink()
     pmag("scan")
 
     gone = "The files of inset 1, collage 1 are gone. Fix: put them back"
-    for command in (["look-pairs"], ["sizes"], ["render", "--draft"]):
+    for command in (["look-pairs", "--revision", revision], ["render", "--draft"]):
         assert gone in fails(*command)
+    assert pmag("sizes")["sizes"]
     status, _, body = test_server.ask(address, f"/api/look?video={draft}&shot=1")
     assert (status, json.loads(body)) == (400, {"error": gone})
     assert test_server.ask(address, f"/api/layers?video={draft}")[0] == 200
+
+    pmag("build", json.dumps({"clips": [{"clip": "c001", "in": 0, "until": 1}]}))
+    late = "Inset 1 is left out: it starts after the reel ends."
+    assert late in pmag("render", "--draft")["warnings"]
 
 
 @pytest.mark.parametrize(

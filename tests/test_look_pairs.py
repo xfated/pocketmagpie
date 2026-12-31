@@ -1,3 +1,4 @@
+import fcntl
 import threading
 import time
 from collections.abc import Callable
@@ -256,4 +257,11 @@ def test_the_page_draws_nothing_while_a_render_runs(two_shots):
             with pytest.raises(Busy, match=why):
                 page_draws(two_shots)
             assert time.monotonic() - asked < 5
+    wanted = render_step(two_shots, final=False).stamps / "render-wanted.lock"
+    with (
+        ThreadPoolExecutor() as pool,
+        state.locked(wanted, kind=fcntl.LOCK_SH),
+        pytest.raises(Busy, match="A video is being made"),
+    ):
+        pool.submit(page_draws, two_shots).result(10)
     assert page_draws(two_shots).shots

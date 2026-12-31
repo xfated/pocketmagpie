@@ -276,7 +276,12 @@ def turn_at_rendering(
     ]
 
     def let_a_render_go_first() -> None:
-        if for_page and is_locked(wanted, fcntl.LOCK_EX):
+        if not for_page:
+            return
+        # A flock is tested by taking it, so two looks at once would see each other.
+        with locked(step.stamps / "render-wanted-look.lock", holder=holder):
+            a_render_waits = is_locked(wanted, fcntl.LOCK_EX)
+        if a_render_waits:
             raise Busy(NO_BEFORE_AND_AFTER_WHILE_RENDERING)
 
     def wait() -> None:
@@ -284,7 +289,6 @@ def turn_at_rendering(
         while_waiting()
         let_a_render_go_first()
 
-    let_a_render_go_first()
     with (
         nullcontext() if for_page else locked(wanted, kind=fcntl.LOCK_SH),
         locked(step.lock, holder=holder, while_waiting=wait),

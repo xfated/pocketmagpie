@@ -9,6 +9,7 @@ from pocketmagpie.assemble import Clip, Head, Revision, kept_sound_edges, load_r
 from pocketmagpie.layer_sentences import (
     clip_grade_words,
     effect_words,
+    farthest_zoom,
     plain,
     shortened,
     speed_words,
@@ -232,8 +233,7 @@ def _read_reel(folder: Folder, cut: Revision) -> Reel:
 
 
 def _heard_span(clip: Clip, file: File, span: Span, reel_length: Seconds) -> Span:
-    if file.video is None:
-        return span
+    assert file.video
     kept = kept_sound_edges(clip, file.video.duration, span, reel_length)
     return span[0] - kept["sound_before"], span[1] + kept["sound_after"]
 
@@ -411,8 +411,7 @@ def _zoom_rows(path: str, clip: Facts, name: str) -> Iterator[Layer]:
         keys = _timed_keys(move.get("settings", {}).get("zoom"))
         values = [key["value"] for key in keys]
         if len(set(values)) > 1:
-            first, last = values[0], values[-1]
-            goes_in = last > first or (last == first and max(values) > first)
+            goes_in = farthest_zoom(values) > values[0]
             start, end = keys[0]["at"], keys[-1]["at"]
             yield _row(
                 f"{path}/zoom",

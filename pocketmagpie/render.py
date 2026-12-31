@@ -60,6 +60,8 @@ from pocketmagpie.assemble import (
     makes_pictures,
     reel_starts,
     too_slow,
+    used_parts,
+    uses_left_out,
 )
 from pocketmagpie.cell_edges import cell_edge
 from pocketmagpie.collage_room import room_warnings
@@ -943,6 +945,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     counts, borders = shot_frames(cut.clips, style.fps)
     cache = folder.state / "cache/effects"
     total_frames = sum(counts)
+    _refuse_overlays_without_files(cut, files, style.fps, total_frames)
     for number, use in enumerate(cut.effects, 1):
         if magpie.left_out(use, found):
             continue
@@ -1741,22 +1744,32 @@ def _mix_reel(
 
 def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:
     files = {file.id: file for file in clips(folder)}
-    used = [(clip.shot, clip.file) for clip in cut.clips]
-    used += [
-        (f"inset {number}", inset.file) for number, inset in enumerate(cut.insets, 1)
-    ]
-    used += [
-        (f"collage {number}", cell.file)
-        for number, each in enumerate(cut.collages, 1)
-        for cell in each.cells
-    ]
-    gone = dict.fromkeys(name for name, file in used if file not in files)
+    gone = [clip.shot for clip in cut.clips if clip.file not in files]
     if gone:
         raise UserError(
-            f"The files of {', '.join(gone)} are gone. Fix: put them back, or build "
-            "the edit without them: pmag build"
+            f"The files of {', '.join(gone)} are gone. Fix: put them back, or: "
+            "pmag assemble"
         )
     return files
+
+
+def _refuse_overlays_without_files(
+    cut: Revision, files: dict[str, File], fps: float, total_frames: int
+) -> None:
+    insets, collages = uses_left_out(
+        cut.insets, cut.collages, used_parts(cut).keys() - files.keys()
+    )
+
+    def is_seen(overlay: Inset | collage.Collage) -> bool:
+        return frame_at(overlay.from_, fps) < total_frames
+
+    gone = [f"inset {n}" for n in insets if is_seen(cut.insets[n - 1])]
+    gone += [f"collage {n}" for n in collages if is_seen(cut.collages[n - 1])]
+    if gone:
+        raise UserError(
+            f"The files of {', '.join(gone)} are gone. Fix: put them back, or leave "
+            "them out of the insets and collages that you give to pmag build"
+        )
 
 
 class PlannedSize(State):

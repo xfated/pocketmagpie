@@ -335,12 +335,19 @@ class ZoomChange(NamedTuple):
     goes_back: bool
 
 
+def farthest_zoom(zooms: list[float]) -> float:
+    first, last = zooms[0], zooms[-1]
+    if last != first:
+        return last
+    return max(zooms, key=lambda zoom: abs(zoom - first))
+
+
 def zoom_change(zooms: list[float]) -> ZoomChange | None:
     first, last = zooms[0], zooms[-1]
-    goes_back = last == first
-    farthest = max(zooms, key=lambda zoom: abs(zoom - first)) if goes_back else last
-    share = farthest / first - 1
-    return None if abs(share) < SMALLEST_ZOOM_CHANGE else ZoomChange(share, goes_back)
+    share = farthest_zoom(zooms) / first - 1
+    if abs(share) < SMALLEST_ZOOM_CHANGE:
+        return None
+    return ZoomChange(share, goes_back=last == first)
 
 
 def zoom_words(zooms: list[float]) -> str | None:
