@@ -5,7 +5,7 @@ from helpers import cut, fails, pmag
 from test_moments import make_folder
 from typer.testing import CliRunner
 
-from pocketmagpie.assemble import Clip, Head, Revision, last_revision
+from pocketmagpie.assemble import Clip, Head, Revision, last_revision, used_parts
 from pocketmagpie.cards import scene_summary
 from pocketmagpie.cli import app
 from pocketmagpie.moments import add_moment
@@ -805,18 +805,18 @@ def show(folder, **shots):
 @pytest.mark.parametrize(
     ("ticks", "other_shots", "new", "parts"),
     [
-        (["tick"], [], (22, 24), [[0, 10], [20, 40]]),
-        (["tick"], [(16, 18)], (22, 24), None),
+        (["tick"], [], (22, 24), None),
+        (["tick"], [(32, 34)], None, None),
+        (["tick"], [], None, "unset"),
         (["tick", "--part", "12-14"], [], (15, 17), [[15, 17]]),
         (
             ["tick", "--part", "12-14", "--part", "32-34"],
-            [],
+            [(32, 34)],
             (2, 4),
             [[2, 4], [32, 34]],
         ),
         (["untick"], [(32, 34)], (2, 4), [[2, 4]]),
         (None, [(32, 34)], (2, 4), [[2, 4], [30, 40]]),
-        (["tick"], [], None, [[0, 10], [20, 40]]),
         (["tick", "--part", "12-14"], [], None, "unset"),
         (None, [], None, "unset"),
     ],
@@ -828,11 +828,13 @@ def test_ticks_follow_a_swapped_shot_and_keep_the_other_ones(
     if ticks:
         pmag("picks", ticks[0], "c001", *ticks[1:])
     before = rows()["c001"]
-    show(scenes, a=[*([new] if new else []), *other_shots])
+    chosen = {"a": [new]} if new else {"b": [(1, 2)]}
+    show(scenes, **chosen | {"a": [*chosen.get("a", []), *other_shots]})
 
-    follow_swaps(scenes, {"a": [(12, 14)]}, {"a": [new]} if new else {"b": [(1, 2)]})
+    follow_swaps(scenes, {"a": [(12, 14)]}, chosen)
 
     after = rows()["c001"]
+    assert not pick_gaps(scenes, used_parts(last_revision(scenes))).missing
     if parts == "unset":
         assert "by" not in after and not after["ticked"]
         return
