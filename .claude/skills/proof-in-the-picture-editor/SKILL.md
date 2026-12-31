@@ -76,15 +76,13 @@ Name the video's one device first and the shots that prove it. Give the biggest 
 song's biggest change. Then fill in the rests. If only one shot can carry it, it is a highlight, not the device.
 
 Then look for sleepy stretches. A match cut is not a plain cut. Three plain cuts in a row between shots longer than about half a second
-are too careful. A fast run of them is the opposite, a bold passage, when every picture is clear at once and the last one holds. So their share of
-all joins proves nothing. For a sleepy stretch, reorder the shots, change what the pieces are, or declare the
-device with lines, before you accept another plain cut.
+are too careful, unless the wish is calm: reorder the shots, change what the pieces are, or declare the
+device with lines, before you accept another plain cut. A fast run of them is the opposite, a bold passage, when every picture is clear at once and the last one holds.
 
 Write the plan as: the device and the shots that prove it; the shots in order; for each join its transition, its proof and
 what announces it; the fast runs and where each lands; the rests; the pace, and why the song and the wish call for it.
 
 To judge someone's plan, ask what claims a viewer would notice, whether each picture proves itself at a glance, and where the eye rests.
-A long list of joins or tool names is no fault.
 
 ## Judging
 

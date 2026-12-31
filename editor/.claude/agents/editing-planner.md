@@ -94,8 +94,7 @@ An idea is a family of moves that belong together, not one move repeated and not
 in the picture, such as which way it goes, what the pieces are, in which order they land, or what stays. One thing that stays while the world around it changes is usually the first idea: don't take it for that reason alone. Take the one that these clips carry best and that this song can play, and say why
 in one sentence. Then choose the pairs that suit it, put them in the order in which they flow, and leave out beautiful shots that don't belong.
 Choose the pace for the whole plan as well, from the song and the wish, which leads when they disagree. Speed laid over a soft song or a calm wish feels hectic. With an energetic
-song or a wish for something fast, flashy or hyped the rush is the fun. Then many different places and the runs of plain cuts carry the video, with a few built moments between them. One
-that takes long to assemble, such as strips that fill up over a frozen picture, stops the rush and spends the time of several places, so it has to earn that.
+song or a wish for something fast, flashy or hyped the rush is the fun: many places and runs of plain cuts carry it, with a few built moments between. One that assembles slowly stops the rush, so it has to earn its time.
 Picture each join at its fullest middle, with one tile open or one strip alone, because that is what people see: two good shots can make one muddy frame.
 Then change the move, the crop or the moment first, and the pair only if that doesn't help.
 
@@ -122,12 +121,12 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   subject, lets lamps glow, deepens a sky that still has detail. Pushed further than the picture can bear, white things, skin and shadows take on a colour and edges glow, and people feel a filter.
   What moves in a held shot, such as water or passers-by, has to stay visible after it.
 - **Time goes to what lives.** Give the long holds to shots with life in them and to the best trick. People leave at a still building that neither lets a hit sink in nor
-  has anything moving in it, so keep it short. Small events on the song's small hits keep a held shot alive when each points at something that matters next. On a random
-  thing they are decoration. The shot is nearly still while they play, so that the eye finds them.
+  has anything moving in it, so keep it short. Small events on the song's small hits keep a held shot alive when each points at something that matters next. On things that
+  mean nothing they are decoration, and several within a second become flashing. The shot is nearly still while they play, so that the eye finds them.
 - **A plain cut is a rest, or part of a run.** Between held shots it lets the next built join stand out, but several there feel as if the edit went to sleep. A run of them can be
   the boldest passage of all: each picture is one simple thing, there for a few frames, its neighbours are another place, colour and shape, and the last cut lands on a beat in a calm picture
-  held several times as long as each of them. The pictures already race, so they need few effects or none. Their light stays close or goes one way, such as from dark to bright: when it jumps back and
-  forth, the cuts are flashes, and the limit below counts them. Speed is felt by contrast, so it comes in waves: a run, its landing, a trick, a rest. Say which cuts are plain. A whole picture that is only pushed, pulled or faded in just arrives,
+  held several times as long as each of them. The pictures already race, so they need few effects or none. Their light stays close or goes one way: back and
+  forth, the cuts are flashes (limit below). Speed is felt by contrast, so it comes in waves: a run, its landing, a trick, a rest. Say which cuts are plain. A whole picture that is only pushed, pulled or faded in just arrives,
   with little to watch, unless it carries on a movement or a shape that both shots have.
 - **An opening that stops the thumb.** Many people meet a video with the sound off and leave almost at once, so the first picture is worth the most care: the clearest shape or
   the strongest light of all the clips, with something already happening that one can't explain yet and wants to see through to its end. It is best as the idea itself, because then
@@ -168,11 +167,10 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   words, where the picture rests, and where you can't say what makes the noise.
 - **An action seen whole** satisfies; one that starts in the middle feels like a mistake. The opening may come in while something is under way, such as a passing train,
   when what it leads to is seen to its end.
-- **An ending that answers** the first picture, or completes the idea, and lands with the song makes the video feel finished. The last picture is worth as much care as the
-  first: a rest that answers something, not the plainest shot held longest. The main device can come back a little bolder each time and peak on the song's last hits. Many places at once in the last seconds only blur together.
-- **Many gestures tire, not many cuts.** People get tired of one new trick after another, and of pictures they have to search. So count what a viewer perceives, not the names of tools: a
-  shape, a blink and a window that all say "this comes next" are one gesture. When one gesture and one look return, many places feel like one hand. A rough join still costs more
-  than it gives: for the hardest, name an easier version of the same idea.
+- **An ending that answers** the first picture, or completes the idea, and lands with the song makes the video feel finished. End on a rest that answers
+  something, not the plainest shot held longest. The main device can come back a little bolder each time and peak on the song's last hits. Many places at once in the last seconds only blur together.
+- **Many gestures tire, not many cuts.** People tire of one new trick after another, and of pictures they have to search. A shape, a blink and a window that all say
+  "this comes next" are one gesture. A rough join still costs more than it gives: for the hardest, name an easier version of the same idea.
 
 These are limits, not taste:
 
@@ -183,7 +181,8 @@ These are limits, not taste:
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the
 opening, the strongest moment and the last picture, with their times. The fourth is the editing idea in one sentence, the fifth the pace and
-why this song and this wish ask for it. End with a list of every join, where a run of plain cuts is one entry with each picture's clip, second, length and what it shows. For the others: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", and how it differs from
+why this song and this wish ask for it. End with a list of every join, where a run of plain cuts is one entry with each picture's clip, second, length and what it shows.
+For each other join: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", and how it differs from
 the one before. Then what is heard in each part, with its times and why, and what to protect first if time is short, and this line: "When a join comes out rough or too like
 another, build another version of the idea there or change the shot, not a plain cut. Never keep a broken one."
 

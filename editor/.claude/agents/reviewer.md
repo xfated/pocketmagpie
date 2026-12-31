@@ -30,7 +30,7 @@ starts with `pmag --workflow <id>`.
      flashes within a second, also when plain cuts make them: a quarter of the picture or more that jumps to much brighter or darker and back (they can harm people).
    - **Smooth**: movement that stops, jumps, turns back or changes speed for no reason, a join where
      the eye has to search for the subject, a landing off the beat (`cuts`).
-   - **Coherent**: a shot that doesn't follow from the one before, a move whose point a stranger
+   - **Coherent**: a shot that doesn't follow from the one before, unless the plan has it in a fast run, a move whose point a stranger
      would miss, a move plainer than the plan's or different from it, unless the user's words or the brief
      ruled the planned one out.
    - **Consistent**: lettering or colour that changes when the plan doesn't ask for it, lettering whose

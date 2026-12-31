@@ -85,8 +85,9 @@ The values here are made up. Only the keys are fixed.
   from 1 to 0.3 and back, it stretches one moment. Glitter on water, and thin things that cross
   fast, can smear: look at stills one frame apart. A shot or an inset played backwards stays at the
   slowest speed that the clip's own pictures allow.
-- A clip filmed at a few pictures a second fewer than the reel shows some of them twice and stutters, and nothing warns of it. On draft stills one frame
-  apart, every fifth picture twice means 24 in a reel of 30, every sixth 25. With the reel's rate divided by the clip's as `speed`, here 1.25 or 1.2, each shows once.
+- A clip filmed at a few pictures a second fewer than the reel shows some of them twice and stutters, and `build` doesn't warn of it. On draft stills one frame
+  apart, every fifth picture twice means 24 in a reel of 30, every sixth 25. A `speed` of 1.25 or 1.2 then shows each once. Where people, a calm pace or the
+  clip's own sound would suffer from hurrying, 0.95 makes the pictures in between.
 - `why` says why the shot is there. The app shows it, and it helps the next change.
 - `sound` is the level in dB of the clip's own sound. Left out, the clip is silent. Only the part of
   the clip that the shot uses plays. Give it to every shot whose storyboard shot in the pitch has a
