@@ -86,7 +86,7 @@ export const problemByHand = () => problem;
 
 export async function makeByHand(number) {
   const sent = toMake();
-  making = `Making draft ${number} with your changes`;
+  making = `Making draft ${number} with your changes…`;
   problem = "";
   const changes = sent.map(({ part, now }) => ({ part: part.part, ...now }));
   const { alternative, revision } = found;

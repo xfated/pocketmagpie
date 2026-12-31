@@ -11,11 +11,12 @@ const isSame = (one, other) => one.clip === other.clip && Math.abs(one.at - othe
 const isOver = (start, end) => (moment) => moment.start < end - ROUNDED_AWAY_SECONDS && moment.end > start + ROUNDED_AWAY_SECONDS;
 const roundedDown = (seconds) => Math.floor(seconds * 1000) / 1000;
 
-function loopingPreview() {
+function loopingPreview(tallestShape) {
   const video = el("video", { hidden: true });
   const still = el("img", { alt: "", hidden: true });
   const node = button("swap-preview", "", () => (video.paused ? play() : video.pause()));
   node.append(video, still, icon("play"));
+  node.style.setProperty("--ratio", tallestShape);
   const playing = player(video, { silent: true });
   let shown = null;
   let frame = 0;
@@ -166,7 +167,8 @@ export function openSwap({ shot, now, clips, shots, onUse }) {
   const own = clipOf(shot.clip);
   let chosen = now;
 
-  const preview = loopingPreview();
+  const scenes = scenesToSwapIn({ shot, clips, shots });
+  const preview = loopingPreview(Math.min(own.shape, ...scenes.map(({ shape }) => shape)));
   const slider = momentSlider({
     onSlide(at) {
       preview.pause();
@@ -184,7 +186,7 @@ export function openSwap({ shot, now, clips, shots, onUse }) {
   const choices = sceneChoices({
     shot,
     own,
-    scenes: scenesToSwapIn({ shot, clips, shots }),
+    scenes,
     onPick(moment) {
       choose(moment);
       preview.playUnlessStillIsPreferred();
