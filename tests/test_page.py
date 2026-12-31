@@ -1658,19 +1658,23 @@ def test_a_shot_is_swapped_by_hand_and_drawn_without_claude(
     expect(swap).to_have_count(0)
 
 
+def claude_talks_while(page, asked):
+    lines = []
+    answer_with(
+        page,
+        "**/api/talk",
+        lambda found: found | {"lines": lines, "working": bool(asked)},
+    )
+    return lines
+
+
 def test_words_change_by_hand_first_and_claude_does_the_notes_after(
     page, address, trip, monkeypatch
 ):
     may_fail = drawn_as_a_copy(trip, monkeypatch, ["The disk is full."])
     asked = asked_of_claude(monkeypatch)
 
-    def answer_as_claude(route):
-        answer = route.fetch()
-        said = {"lines": lines, "working": bool(asked)}
-        route.fulfill(response=answer, json=answer.json() | said)
-
-    lines = []
-    page.route("**/api/talk", answer_as_claude)
+    lines = claude_talks_while(page, asked)
     save_a_cut_with_words(trip, 2, "DAY ONE", "DAY ONE")
     add_comment(trip, "Shorter", 0.5, revision=2, alternative="a")
     visit(page, address, "scenes")
@@ -1763,6 +1767,8 @@ def test_words_change_by_hand_first_and_claude_does_the_notes_after(
     expect(bar).to_contain_text("1 changed by you, 1 note")
     after = load_revision(trip).revision + 1
     save_a_cut_with_words(trip, after, "DAY THREE")
+    saved = trip.artifacts / f"edits/a/r{after:04}.json"
+    saved.write_text(json.dumps(json.loads(saved.read_text()) | {"parent": after - 1}))
     shutil.copy(trip.output / DRAFT.format(2), trip.output / DRAFT.format(after))
     expect(waits_by_hand(page)).to_have_count(0)
     button(page, "Open it").click()
@@ -1774,6 +1780,7 @@ def test_changes_by_hand_are_made_from_your_idea_and_without_a_clip_that_is_gone
 ):
     drawn_as_a_copy(trip, monkeypatch, ["The disk is full."]).set()
     asked = asked_of_claude(monkeypatch)
+    lines = claude_talks_while(page, asked)
     monkeypatch.setattr(
         cards, "_has_new_song", lambda folder: load_revision(folder).revision == 2
     )
@@ -1818,6 +1825,18 @@ def test_changes_by_hand_are_made_from_your_idea_and_without_a_clip_that_is_gone
     expect(draft).to_have_attribute("src", re.compile("-r4-draft-"))
     expect(waits_by_hand(page)).to_have_count(1)
     wait_for_in(page, lambda: asked == [talk.NEXT_DRAFT_MESSAGE])
+    bar = page.locator("#watch .changes")
+    expect(bar).to_contain_text("Claude does the rest next.")
+    button(page.locator("#talk"), "Close").click()
+
+    save_cut(trip, 5, (2, 2))
+    shutil.copy(trip.output / DRAFT.format(4), trip.output / DRAFT.format(5))
+    with page.expect_response(scenes_read_after(4)):
+        pass
+    now = datetime.now().astimezone().isoformat()
+    lines.append({"from": "claude", "text": "Draft 4 is ready.", "at": now})
+    asked.clear()
+    expect(bar).to_have_count(0)
 
 
 OPEN_THE_SWAP_WINDOW = """async (now) => {
