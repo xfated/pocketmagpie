@@ -111,6 +111,8 @@ def refused(*changes, **options):
             {"middle": shot(moves=[zoom(1, 1.3)], speed=0.5, steady=SMOOTHED)},
             {},
         ),
+        ({"middle": shot(moves=[{"move": "frame", "settings": {"zoom": 1.2}}])}, {}),
+        ({"middle": shot(moves=[{"move": "frame"}])}, {}),
         ({"last": shot("c002", 0.5, then=DIP)}, {}),
         ({"middle": shot(then=SLIDE)}, {2: by_hand.FLOWS, 3: by_hand.FLOWS}),
         ({"middle": shot(then=DIP)}, {2: by_hand.FLOWS, 3: by_hand.FLOWS}),
@@ -317,7 +319,7 @@ def test_a_photo_takes_the_place_of_a_shot_and_a_shot_that_of_a_photo(
     ("pieces", "words", "still_in_pieces"),
     [
         ({"piece": "word", "gap": 0.3}, "ONE MORE DAY", True),
-        ({"piece": "word", "gap": 0.3}, "ONE MORE VERY LONG DAY HERE", False),
+        ({"piece": "word", "gap": 0.3}, "ONE MORE VERY LONG DAY", False),
         ({"piece": "line", "gap": 0.3}, "ONE MORE VERY LONG DAY HERE", True),
         ({"piece": "word", "times": [0, 0.4]}, "DAY TWO", True),
         ({"piece": "word", "times": [0, 0.4]}, "DAY NUMBER TWO", False),
@@ -332,12 +334,12 @@ def test_words_arrive_in_pieces_only_while_there_is_time_for_them(
     three_shots, drawn_at_once, pieces, words, still_in_pieces
 ):
     quick = {"in_time": 0.2, "out_time": 0.2}
-    build(effects=[text(**quick, **pieces)])
-    [before] = printed()["effects"]
+    build(effects=[text(0, 0.2, words="HI"), text(0.4, 1.5, **quick, **pieces)])
+    [_, before] = printed()["effects"]
 
-    change(reword("effects/1", words))
+    change(reword("effects/2", words))
 
-    [after] = printed()["effects"]
+    [_, after] = printed()["effects"]
     kept = before["settings"] | {"words": words}
     if not still_in_pieces:
         kept = {name: kept[name] for name in kept if name not in pieces}
