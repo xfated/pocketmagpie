@@ -16,6 +16,7 @@ from pocketmagpie.layer_words import (
     TRANSITION_NAMES,
     effect_in_short,
     transition_in_short,
+    words_in_short,
 )
 
 trip = test_transitions.trip
@@ -285,3 +286,190 @@ def test_every_transition_has_a_name_and_words(name):
         settings = {"way": way} if way else {}
         assert transition_words(name, {"settings": settings})
         assert transition_in_short(name, settings).words != ANOTHER_CHANGE
+
+
+def keys(*values):
+    return [{"at": at, "value": value} for at, value in enumerate(values)]
+
+
+@pytest.mark.parametrize(
+    "effect, settings, did, words",
+    [
+        ("tone", {}, "hardly shows", "hardly changed"),
+        ("tone", {"saturation": -1}, "Black and white.", "black and white"),
+        (
+            "tone",
+            {"exposure": keys(0, 1.2), "width": 0.5},
+            "In one part of the picture only: much brighter. It changes",
+            "other colours, in one part",
+        ),
+        ("grain", {"amount": 0}, "you can't see it", "too weak to see"),
+        ("grain", {"amount": 0.2}, "film. Just a touch.", "like an old film photo"),
+        (
+            "grain",
+            {"amount": 0.8, "mask": {}},
+            "film. Quite strong.",
+            "like an old film photo",
+        ),
+        ("glow", {"object": {"at": [0, 0]}}, "Only on part", "in one part"),
+        (
+            "colour_map",
+            {},
+            "lean towards dark blue and bright parts towards orange",
+            "more blue and orange",
+        ),
+        (
+            "colour_map",
+            {"strength": 0.2},
+            "lean towards",
+            "a little more blue and orange",
+        ),
+        (
+            "colour_map",
+            {"strength": 0.9, "shadows": "black", "highlights": "#20d040"},
+            "towards green",
+            "a lot more green",
+        ),
+        (
+            "colour_map",
+            {"shadows": "black", "highlights": "white"},
+            "towards white",
+            "hardly changed",
+        ),
+        (
+            "colour_map",
+            {"way": "replace", "strength": 1},
+            "turn dark blue",
+            "only blue and orange",
+        ),
+        (
+            "colour_map",
+            {"way": "replace"},
+            "bright parts turn orange",
+            "leans to blue and orange",
+        ),
+        ("fade", {}, "fades to black.", "to black"),
+        (
+            "fade",
+            {"way": "in", "colour": "#ffffff"},
+            "appears out of white.",
+            "out of white",
+        ),
+        ("fade", {"amount": 0.5}, "ends partly covered in black.", "partly to black"),
+        (
+            "fade",
+            {"way": "in", "amount": 0.5},
+            "starts partly covered",
+            "partly out of black",
+        ),
+        ("fade", {"amount": 0}, "partly covered", "too weak to see"),
+        ("flat", {}, "Black covers the picture.", "black over the picture"),
+        (
+            "flat",
+            {"opacity": 0.5, "colour": "#808080"},
+            "see through it",
+            "see-through grey over the picture",
+        ),
+        (
+            "flat",
+            {"width": 0.5, "colour": "#3050ff"},
+            "Blue covers part",
+            "blue over part of the picture",
+        ),
+        ("flat", {"opacity": 0}, "see through it", "too weak to see"),
+        ("lens", {"bulge": 0.5}, "round lens", "round glass"),
+        ("lens", {"swirl": 1}, "twists", "twisted round one point"),
+        ("lens", {"ripple": 1}, "Waves", "as on water"),
+        ("lens", {"fringe": 1}, "drift apart", "red and blue at the edges"),
+        ("lens", {}, "you can't see it", "too weak to see"),
+        ("light_leak", {"colour": "#402000"}, "Soft brown light", "soft brown light"),
+        (
+            "light_leak",
+            {"colour": "#ffd0d0"},
+            "Soft pale red light",
+            "soft pale red light",
+        ),
+        ("shape", {}, "A box is drawn", "a box over the video"),
+        (
+            "shape",
+            {"shape": "ellipse"},
+            "A round shape",
+            "a round shape over the video",
+        ),
+        ("vignette", {"colour": "#8020a0"}, "fade to purple", "fade to purple"),
+    ],
+)
+def test_an_effect_is_told_by_what_it_was_set_to(effect, settings, did, words):
+    assert did in effect_words(effect, settings)
+    assert words in effect_in_short(effect, settings).words
+
+
+@pytest.mark.parametrize(
+    "settings, name, words",
+    [
+        ({"words": "Hi", "size": 0.1, "colour": "#ff0000"}, "“Hi”", "big red words"),
+        (
+            {"words": "Hi", "colour_to": "white", "colour": "red"},
+            "“Hi”",
+            "words on the video",
+        ),
+        (
+            {"words": "A very long title indeed"},
+            "“A very long tit…”",
+            "words on the video",
+        ),
+        ({}, "Words", "words on the video"),
+    ],
+)
+def test_words_on_the_video_are_told_by_size_and_colour(settings, name, words):
+    assert words_in_short(settings).model_dump() == {"name": name, "words": words}
+
+
+def test_rows_tell_how_clips_move_change_and_sound(made, monkeypatch):
+    def change(plan):
+        first, second, third, _ = plan["clips"]
+        first["moves"][0]["settings"]["zoom"] = keys(1.2, 1)
+        second["speed"] = keys(1, 2, 3)
+        second["then"] = {"transition": "dip", "settings": {"colour": "white"}}
+        third["speed"] = 2
+        there_and_back = [
+            {"at": 2, "value": 1},
+            {"at": 2.5, "value": 1.3},
+            {"at": 3, "value": 1},
+        ]
+        third["moves"] = [{"move": "frame", "settings": {"zoom": there_and_back}}]
+        third["then"] = {
+            "transition": "zoom",
+            "length": 0.4,
+            "align": "before",
+            "settings": {"way": "out"},
+        }
+        first["then"] = {"transition": "over", "align": "after", "length": 0.4}
+        plan["sounds"][0] = {"sound": "gone", "at": 1.5}
+        plan["mix"] = {"song_volume": -80}
+        plan["effects"] = [{"effect": "magpie", "to": 4}]
+
+    shown_with(monkeypatch, change)
+    found = by_part()
+
+    assert [
+        (part, each["name"], each["start"], each["end"], each["short"]["words"])
+        for part, each in found.items()
+        if part.endswith(("zoom", "then", "speed")) or part in ("sounds/1", "song")
+    ] == [
+        (
+            "clips/1/zoom",
+            "Zoom out: Running up the hill",
+            0.0,
+            1.0,
+            "moves further away",
+        ),
+        ("clips/1/then", "Swoop to the next clip", 1.0, 1.4, "swoops in at the top"),
+        ("clips/2/speed", "Speed change: Clip 2", 1.0, 2.0, "speeds up"),
+        ("clips/2/then", "Fade through a colour", 1.8, 2.2, "fades through white"),
+        ("clips/3/zoom", "Zoom in: Clip 3", 2.0, 3.0, "moves closer, then back"),
+        ("clips/3/speed", "Faster: Clip 3", 2.0, 3.0, "2 times normal speed"),
+        ("clips/3/then", "Zoom into the next clip", 2.6, 3.0, "pulls back"),
+        ("sounds/1", "Gone", 1.5, 2.0, "gone"),
+    ]
+    assert "effects/1" not in found
