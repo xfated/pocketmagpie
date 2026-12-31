@@ -312,9 +312,9 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/song/add", InFolder, _add_song),
             _post("/api/song/from-inspo", Named, _song_from_inspo),
             Route("/api/songs/used", _used_songs),
-            _post("/api/song/used", UsedInFolder, _use_used_song),
+            _post("/api/song/used", UsedSongInFolder, _use_used_song),
             _post("/api/songs/used/rename", RenamedSong, _rename_used_song),
-            _post("/api/songs/used/remove", OneSong, _remove_used_song),
+            _post("/api/songs/used/remove", OneUsedSong, _remove_used_song),
             Route("/used-song/{id}", _used_sound),
             _post("/api/inspo/add", InFolder, _add_inspo),
             _post("/api/clips/show", InFolder, _show_clips),
@@ -1335,10 +1335,12 @@ def _song_facts(folder: Folder) -> dict[str, Any] | None:
     if not song_path(folder).is_file():
         return None
     source = load_source(folder)
+    kept = song_library.placed(folder)
     stat = song_path(folder).stat()
     facts: dict[str, Any] = {
         "version": f"{stat.st_mtime_ns:x}-{stat.st_size:x}",
         "kept": source and source.kept,
+        "title": kept and kept.record.title,
         "from_reference": source and source.from_reference,
         "tempo": None,
         "length": None,
@@ -1689,15 +1691,15 @@ def _song_from_inspo(asked: Named) -> dict[str, Any]:
     return {"added": True}
 
 
-class OneSong(State):
+class OneUsedSong(State):
     id: str
 
 
-class RenamedSong(OneSong):
+class RenamedSong(OneUsedSong):
     name: str
 
 
-class UsedInFolder(InFolder):
+class UsedSongInFolder(InFolder):
     id: str
 
 
@@ -1705,7 +1707,7 @@ def _used_songs(request: Request) -> Response:
     return JSONResponse({"songs": used_songs.list_used()})
 
 
-def _use_used_song(asked: UsedInFolder) -> dict[str, Any]:
+def _use_used_song(asked: UsedSongInFolder) -> dict[str, Any]:
     folder = asked.open()
     take = partial(used_songs.take_used, folder, asked.id)
     _use_song(folder, ["--used", asked.id], take, afresh=False)
@@ -1718,7 +1720,7 @@ def _rename_used_song(asked: RenamedSong) -> dict[str, Any]:
     return {}
 
 
-def _remove_used_song(asked: OneSong) -> dict[str, Any]:
+def _remove_used_song(asked: OneUsedSong) -> dict[str, Any]:
     with recorded(logged(["songs", "used", "remove", asked.id])):
         used_songs.remove_used(asked.id)
     return {}

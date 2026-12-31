@@ -14,7 +14,11 @@
 #sheet .finished-video, #sheet .example { justify-self: center; max-width: 100%; max-height: 58vh; border-radius: 20px; background: var(--ink); }
 #sheet .example { width: 100%; }
 #sheet audio { width: 100%; }
-#sheet .used { display: grid; gap: 8px; justify-items: start; }
+#sheet .used { display: flex; align-items: center; gap: 12px; }
+#sheet .used > div { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+#sheet .used .one-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#sheet .used .plain { flex: none; padding: 0 14px; }
+#sheet .quiet-actions { gap: 4px 28px; }
 
 #style .lead { max-width: 36em; margin-top: 8px; font-size: clamp(20px, 2.4vw, 24px); line-height: 1.4; overflow-wrap: anywhere; }
 #style .guesses:empty { display: none; }

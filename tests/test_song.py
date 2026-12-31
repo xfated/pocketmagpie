@@ -160,7 +160,7 @@ def test_mistakes_are_explained(folder, args, problem):
     ("args", "problem"),
     [
         (
-            ["song", CLICKS, "--kept", "clicks"],
+            ["song", CLICKS, "--used", "0123456789abcdef"],
             "give only one of a file, --kept, --used or --reference",
         ),
         (["song", "--name", "tune"], "--name goes with a file"),

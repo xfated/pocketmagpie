@@ -6524,17 +6524,22 @@ def list_songs(as_json: Json = False) -> None:
     _print_songs(as_json)
 
 
+def _minutes_and_seconds(length: Seconds) -> str:
+    minutes, seconds = divmod(round(length), 60)
+    return f"{minutes}:{seconds:02}"
+
+
 def _print_songs(as_json: bool) -> None:
     rows = song_library.list_songs()
     if as_json:
         _print_json({"songs": rows})
         return
     for row in rows:
-        minutes, seconds = divmod(round(row["length"]), 60)
         tempo = f"{row['tempo']:g} bpm" if row["tempo"] else "-"
         licence = printable(row["licence"] or "-")
         say(
-            f"{row['name']:<20} {minutes}:{seconds:02}  {tempo:<9} {licence:<10} "
+            f"{row['name']:<20} {_minutes_and_seconds(row['length'])}  "
+            f"{tempo:<9} {licence:<10} "
             f"{_cleared_text(row['cleared'])}  from {printable(row['source'])}"
         )
     if not rows:
@@ -6625,7 +6630,8 @@ def set_a_song(
     record = song_library.set_song(
         name, licence=licence, credit=credit, cleared=cleared
     )
-    follow_song(record)
+    given = {"licence": licence, "credit": credit, "cleared": cleared}
+    follow_song(record, {key for key, value in given.items() if value is not None})
     if as_json:
         _print_json({"name": name} | song_library.said_facts(record))
         return
@@ -6678,9 +6684,9 @@ def show_used_songs(context: typer.Context, as_json: Json = False) -> None:
         _print_json({"songs": rows})
         return
     for row in rows:
-        minutes, seconds = divmod(round(row["seconds"]), 60)
         say(
-            f"{row['id']}  {minutes}:{seconds:02}  {_cleared_text(row['cleared'])}  "
+            f"{row['id']}  {_minutes_and_seconds(row['seconds'])}  "
+            f"{_cleared_text(row['cleared'])}  "
             f"{printable(row['title'])} (from {printable(row['from']['project'])})"
         )
     if not rows:
@@ -7546,7 +7552,12 @@ def describe_a_song(
     record = song_library.describe_song(
         name, tag or [], description, clear_tags=clear_tags, title=title
     )
-    follow_song(record)
+    given = {
+        "title": title,
+        "description": description,
+        "tags": tag or clear_tags or None,
+    }
+    follow_song(record, {key for key, value in given.items() if value is not None})
     _say_described(name, record, as_json)
 
 

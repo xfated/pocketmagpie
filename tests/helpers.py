@@ -25,7 +25,7 @@ from pocketmagpie.cutouts import (
 from pocketmagpie.layers import text
 from pocketmagpie.looks import Look, record_looks
 from pocketmagpie.presets import FORMATS_NEWER_THAN_SAVED_DRAFTS, presets
-from pocketmagpie.project import ProjectSettings
+from pocketmagpie.project import ProjectSettings, SongSettings
 from pocketmagpie.proxies import clips, proxy_fps, ready_proxy
 from pocketmagpie.scan import File, Video, library, scan
 from pocketmagpie.sound.levels import Mix
@@ -376,11 +376,15 @@ def add_question_of(folder, question, pictures=()):
     return questions.add_question(folder, draft, media, made)
 
 
+def made_up_cut(seconds, start=0.0, delay=0.0, volume=0.0):
+    clip = Clip(slot=1, shot="s1", file="f1", **{"in": 0}, out=seconds, why="")
+    settings = ProjectSettings(song=SongSettings(start=start, delay=delay))
+    return SimpleNamespace(clips=[clip], settings=settings, mix=Mix(song_volume=volume))
+
+
 def save_a_used_song(folder):
     pmag("open", folder.root)
     pmag("song", CLICKS)
-    clip = Clip(slot=1, shot="s1", file="f1", **{"in": 0}, out=3, why="")
-    drawn = SimpleNamespace(clips=[clip], settings=ProjectSettings(), mix=Mix())
-    save_used_song(folder, drawn)
+    save_used_song(folder, made_up_cut(3))
     [row] = pmag("songs", "used")["songs"]
     return row["id"]

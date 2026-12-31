@@ -19,7 +19,7 @@ export async function refresh(folders) {
   if (!found && !songs) return false;
   if (mine !== latest) return true;
   parts ??= build();
-  if (songs) showUsed(parts.songs, songs);
+  showUsed(parts.songs, songs, Boolean(folders.folder));
   if (!found) return false;
   const { about, unsure, taste, kept, techniques, samples } = found;
   draw(parts.about, about, () => [

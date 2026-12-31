@@ -1,6 +1,5 @@
 import re
 import secrets
-from collections.abc import Callable
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
@@ -28,6 +27,7 @@ from pocketmagpie.songs import (
     MOST_TITLE_LENGTH,
     KeptSong,
     Lyrics,
+    describe_song,
     hash_sound,
     keep_flac,
     lyrics_after_cuts,
@@ -36,6 +36,7 @@ from pocketmagpie.songs import (
     placed,
     said_facts,
     songs,
+    withdraw_clearance,
 )
 from pocketmagpie.sound.levels import SONG_LEVEL
 from pocketmagpie.sound.tracks import probe_sound
@@ -102,13 +103,16 @@ class SongOfPart(NamedTuple):
     record: KeptSong | None
 
 
+_load_shared_record = read_once_until_changed(UsedSong.load)
+
+
 def _read_used(path: Path) -> UsedSong:
     # Only a plain sound and record are read, so a link can't show another file.
     record = None if path.is_symlink() else plain_record(path)
     if not record:
         raise UserError(f"{path.stem} has no record that can be read")
     refuse_devices(path)
-    return UsedSong.load(record)
+    return _load_shared_record(record)
 
 
 used_songs = Library(
@@ -140,12 +144,20 @@ def _records() -> dict[str, UsedSong]:
     for path in sorted(used_songs.folder.glob("*.json")):
         if USED_ID.fullmatch(path.stem) and path.is_file() and not path.is_symlink():
             with suppress(UserError):
-                found[path.stem] = UsedSong.load(path)
+                found[path.stem] = _load_shared_record(path)
     return found
 
 
 def _save(used_id: str, record: UsedSong) -> None:
     record.save(record_file(_sound(used_id)))
+
+
+def _id_of(sound_hash: str) -> str:
+    return sound_hash.removeprefix("sha256:")[:16]
+
+
+def _with_idea(record: UsedSong, idea: str, used_in: UsedIn) -> UsedSong:
+    return record.model_copy(update={"ideas": record.ideas | {idea: used_in}})
 
 
 def _idea_file(folder: Folder) -> Path:
@@ -182,11 +194,14 @@ def _heard_part(folder: Folder, cut: Revision) -> Part | None:
     return Part(start, seconds) if seconds > 0 else None
 
 
+_sound_of_the_song = read_once_until_changed(hash_sound)
+
+
 def _song_of_part(folder: Folder) -> SongOfPart:
     if found := placed(folder):
         made_from = sorted(original_songs(found.record))
         return SongOfPart(found.record.sound_hash, made_from, found.name, found.record)
-    sound = hash_sound(song_path(folder))
+    sound = _sound_of_the_song(song_path(folder))
     source = load_source(folder)
     name = source.kept if source else None
     return SongOfPart(sound, [sound], name, None)
@@ -261,21 +276,6 @@ def _is_its_whole_song(part: UsedSong) -> bool:
     return part.song_hash == part.sound_hash
 
 
-def _add_to_the_part_that_is_the_song(
-    saving: Saving, records: dict[str, UsedSong], listed: dict[str, UsedSong]
-) -> tuple[bool, str | None]:
-    for used_id, record in records.items():
-        if record.sound_hash != saving.song.song_hash or _is_its_whole_song(record):
-            continue
-        if used_id in listed:
-            record.ideas[saving.idea] = saving.used_in
-            _save(used_id, record)
-            return True, used_id
-        if record.deleted_in:
-            return True, None
-    return False, None
-
-
 def _new_record(
     saving: Saving, old: UsedSong | None, previous: UsedSong | None
 ) -> UsedSong:
@@ -293,22 +293,32 @@ def _new_record(
             deleted_in=old.deleted_in if old else [],
             **_facts_of_part(saving.song, saving.part),
         )
-    changes: dict[str, Any] = {"ideas": record.ideas | {saving.idea: saving.used_in}}
+    changes: dict[str, Any] = {}
+    if old and old.cleared is False:
+        changes["cleared"] = False
     if named := next((r for r in (old, previous) if r and r.is_named_by_person), None):
         changes |= {"title": named.title, "is_named_by_person": True}
-    return record.model_copy(update=changes)
+    return _with_idea(record.model_copy(update=changes), saving.idea, saving.used_in)
 
 
 def _keep_part(saving: Saving, most: int) -> str | None:
     records = _records()
     listed = _listed()
-    taken, used_id = _add_to_the_part_that_is_the_song(saving, records, listed)
-    if taken:
-        return used_id
-    idea, made_from = saving.idea, saving.song.made_from
-    if any(idea in r.deleted_in and r.made_from == made_from for r in records.values()):
+    idea, song = saving.idea, saving.song
+    whole_id = _id_of(song.song_hash)
+    if (whole := records.get(whole_id)) and not _is_its_whole_song(whole):
+        if whole_id in listed:
+            _save(whole_id, _with_idea(whole, idea, saving.used_in))
+            return whole_id
+        if whole.deleted_in:
+            return None
+    if any(
+        idea in r.deleted_in
+        and (r.made_from == song.made_from or r.song_hash == song.song_hash)
+        for r in records.values()
+    ):
         return None
-    used_id = saving.sound_hash.removeprefix("sha256:")[:16]
+    used_id = _id_of(saving.sound_hash)
     own = [record for record in listed.values() if idea in record.ideas]
     if len(listed) >= most and not own and used_id not in listed:
         return None
@@ -317,7 +327,7 @@ def _keep_part(saving: Saving, most: int) -> str | None:
             return None
         add_own_file(saving.flac, _sound(used_id))
     previous = next(
-        (r for r in own if r.is_named_by_person and r.made_from == made_from), None
+        (r for r in own if r.is_named_by_person and r.made_from == song.made_from), None
     )
     _save(used_id, _new_record(saving, records.get(used_id), previous))
     return used_id
@@ -326,8 +336,8 @@ def _keep_part(saving: Saving, most: int) -> str | None:
 def _leave_other_parts(idea: str, but: str | None) -> None:
     for used_id, record in _records().items():
         if used_id != but and idea in record.ideas:
-            del record.ideas[idea]
-            _save(used_id, record)
+            others = {key: each for key, each in record.ideas.items() if key != idea}
+            _save(used_id, record.model_copy(update={"ideas": others}))
 
 
 def _tidy() -> None:
@@ -410,6 +420,13 @@ def used_sound(used_id: str) -> Path:
     return _sound(used_id)
 
 
+def _bring_to_the_copy_kept_before(name: str, part: UsedSong) -> None:
+    if part.cleared is False:
+        withdraw_clearance(name)
+    if part.is_named_by_person:
+        describe_song(name, [], None, clear_tags=False, title=part.title)
+
+
 def take_used(folder: Folder, used_id: str) -> None:
     songs.refuse_linked()
     used_songs.refuse_linked()
@@ -429,23 +446,20 @@ def take_used(folder: Folder, used_id: str) -> None:
             flac,
             None,
             default=Path(f"{record.title.replace('/', ' ')}.flac"),
-            fields={"source": record.source} | fields,
+            fields=fields,
             propose=False,
         )
+    if not made.new:
+        _bring_to_the_copy_kept_before(made.name, record)
     place_kept(folder, made.path, made.name)
-
-
-_sound_of_the_song = read_once_until_changed(hash_sound)
 
 
 def _song_of_open_project() -> tuple[str | None, list[str] | None]:
     try:
         folder = active_folder()
-        if found := placed(folder):
-            return found.record.sound_hash, sorted(original_songs(found.record))
         if song_path(folder).is_file():
-            sound = _sound_of_the_song(song_path(folder))
-            return sound, [sound]
+            song = _song_of_part(folder)
+            return song.song_hash, song.made_from
     except (UserError, OSError):
         pass
     return None, None
@@ -483,12 +497,6 @@ def list_used() -> list[dict[str, Any]]:
     return rows
 
 
-def _change(used_id: str, change: Callable[[UsedSong], UsedSong]) -> None:
-    used_songs.refuse_linked()
-    with locked(used_songs.lock):
-        _save(used_id, change(_saved(used_id)))
-
-
 def rename_used(used_id: str, title: str) -> str:
     refuse_claude(
         "Only the user renames a saved song. "
@@ -496,7 +504,9 @@ def rename_used(used_id: str, title: str) -> str:
     )
     title = checked_text(title, MOST_TITLE_LENGTH, "A name", minimum=1)
     named = {"title": title, "is_named_by_person": True}
-    _change(used_id, lambda record: record.model_copy(update=named))
+    used_songs.refuse_linked()
+    with locked(used_songs.lock):
+        _save(used_id, _saved(used_id).model_copy(update=named))
     return title
 
 
@@ -517,20 +527,22 @@ def remove_used(used_id: str) -> None:
             deleted_in=sorted({*record.deleted_in, *record.ideas}),
         )
 
-    _change(used_id, forgotten)
-    _sound(used_id).unlink(missing_ok=True)
+    used_songs.refuse_linked()
+    with locked(used_songs.lock):
+        _save(used_id, forgotten(_saved(used_id)))
+        _sound(used_id).unlink(missing_ok=True)
 
 
-def follow_song(song: KeptSong) -> None:
+def follow_song(song: KeptSong, given: set[str]) -> None:
     if not used_songs.folder.is_dir():
         return
     used_songs.refuse_linked()
-    said = said_facts(song) | {"tags": song.tags, "description": song.description}
+    said = song.model_dump(include=given)
     with locked(used_songs.lock):
         for used_id, record in _listed().items():
             if song.sound_hash not in (record.song_hash, record.sound_hash):
                 continue
             changes = dict(said)
-            if song.title and not record.is_named_by_person:
-                changes["title"] = song.title[:MOST_TITLE_LENGTH]
+            if record.is_named_by_person:
+                changes.pop("title", None)
             _save(used_id, record.model_copy(update=changes))

@@ -3,12 +3,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie import tags
+from pocketmagpie import recipes, tags
 from pocketmagpie.assemble import HISTORY, Edit, last_revision, used_parts
 from pocketmagpie.comments import Comment, comments
+from pocketmagpie.library import hash_of
 from pocketmagpie.picks import SceneRow, clip_rows, pick_gaps, shows
-from pocketmagpie.render import Made
+from pocketmagpie.render import Made, recipe_fingerprints
 from pocketmagpie.scan import library
+from pocketmagpie.song import song_path
 from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
 
 NAME_CHARACTERS = 60
@@ -199,4 +201,15 @@ def scene_summary(
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": len(draft_numbers(folder, drafts)) + 1,
         "has_cut": cut is not None,
+        "new_song": read(lambda: _has_new_song(folder, drafts), False),
     }
+
+
+def _has_new_song(folder: Folder, drafts: list[Made]) -> bool:
+    if not drafts:
+        return False
+    newest = max(drafts, key=lambda draft: draft.at)
+    made_from = recipe_fingerprints(folder, Path(newest.name))
+    song = song_path(folder)
+    now = hash_of(song) if song.exists() else recipes.MISSING
+    return made_from is not None and made_from.get(recipes.SONG_KEY) != now

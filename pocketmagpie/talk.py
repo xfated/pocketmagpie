@@ -36,8 +36,8 @@ PAGE_PROMPT = (
     "command or to open a terminal: name the page's buttons instead, such as Make "
     "draft, Undo, Add a song, or the Yes and No of a request. Answer in one to three "
     "short plain sentences. To put clips in or take them out, use `pmag picks`. "
-    f"When they say “{NEXT_DRAFT_MESSAGE}”, follow `pmag picks list` and the open "
-    "comments, render a draft, and say in one or two sentences what changed."
+    f"When they say “{NEXT_DRAFT_MESSAGE}”, follow `pmag picks list`, the open "
+    "comments and a changed song, render a draft, and say in one or two sentences what changed."
 )
 BUSY_IN_A_TERMINAL = (
     "Claude is open in a terminal window on this Mac, so this was not sent. Quit "

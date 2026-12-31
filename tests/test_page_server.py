@@ -86,6 +86,7 @@ def test_a_scene_says_its_name_who_described_it_and_whether_it_is_ticked(
         "open_notes": 0,
         "next_draft": 1,
         "has_cut": False,
+        "new_song": False,
     }
 
 

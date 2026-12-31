@@ -14,9 +14,11 @@ from pydantic import AwareDatetime, Field
 from pocketmagpie.describe import Described, described
 from pocketmagpie.library import (
     Library,
+    hash_of,
     name_rule,
     odd_record,
     plain_record,
+    read_once_until_changed,
     record_file,
     write_with_record,
 )
@@ -104,7 +106,6 @@ from pocketmagpie.state import (
     UserError,
     Word,
     ask_user_to,
-    file_hash,
     file_sha256,
     locked,
     refuse_claude,
@@ -202,6 +203,9 @@ class Kept(NamedTuple):
     is_sound: bool = False
 
 
+_load_shared_record = read_once_until_changed(KeptSong.load)
+
+
 def read_kept(path: Path) -> KeptSong:
     if path.is_symlink():
         raise UserError(f"{path.name} is a link. Fix: remove the link")
@@ -209,7 +213,7 @@ def read_kept(path: Path) -> KeptSong:
     # Only a plain record is read, so a link can't show another file's text.
     if record := plain_record(path):
         try:
-            return KeptSong.load(record)
+            return _load_shared_record(record)
         except UserError:
             pass
     raise UserError(
@@ -503,7 +507,7 @@ def _retag_reused(made: Kept, reference: str | None) -> None:
         _tag_reference(made.name, reference)
 
 
-def _withdraw_clearance(name: str) -> None:
+def withdraw_clearance(name: str) -> None:
     edit_song(name, lambda record: record.model_copy(update={"cleared": False}))
 
 
@@ -571,7 +575,7 @@ def _keep_blend(
         )
     _retag_reused(made, fields["from_reference"])
     if not made.new and fields["cleared"] is False:
-        _withdraw_clearance(made.name)
+        withdraw_clearance(made.name)
     return made
 
 
@@ -859,7 +863,7 @@ def placed(folder: Folder) -> PlacedSong | None:
         record = read_kept(path)
     except UserError:
         return None
-    if file_hash(path) != source.file_hash:
+    if hash_of(path) != source.file_hash:
         return None
     return PlacedSong(source.kept, record)
 
