@@ -9,6 +9,7 @@ from test_cutouts import finder_finds, follower_keeps_the_first_outline
 from typer.testing import CliRunner
 
 from pocketmagpie import cli, draft, sheets
+from pocketmagpie.assemble import load_revision
 from pocketmagpie.cli import app
 from pocketmagpie.cutout_checks import set_check
 from pocketmagpie.notes import set_brief
@@ -224,3 +225,83 @@ def test_build_takes_changes_to_the_printed_edit_but_not_with_a_whole_edit(two_s
     assert (made["revision"], made["length"]) == (3, 1.2)
     assert "give one of them" in fails("build", edit, "--changes", changes)
     assert "give one of them" in fails("draft", edit, "--changes", changes)
+
+
+def test_claude_is_refused_until_it_has_read_what_the_user_changed(
+    two_shots, monkeypatch
+):
+    def be(session):
+        monkeypatch.setenv("PMAG_ACTOR", "claude" if session else "you-ui")
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+
+    def until(seconds):
+        return ("--changes", json.dumps([{"set": "clips/2/until", "to": seconds}]))
+
+    def state():
+        return [
+            (two_shots.artifacts / name).read_text()
+            for name in ("edits/head.json", "project.json", "history.jsonl")
+        ]
+
+    def refused(*command):
+        before = state()
+        said = fails(*command)
+        assert "The user changed the edit since you read it" in said, said
+        assert state() == before
+
+    be("")
+    pmag("build", *until(1.2))
+    be("first")
+    pmag("build", *until(1.3))
+    be("")
+    pmag("build", *until(1.2))
+
+    be("first")
+    refused("build", *until(1.3))
+    refused("build", *until(1.3), "--dry-run")
+    refused("draft", *until(1.3))
+    refused("edit", "move", "2", "--to", "1")
+    refused("edit", "undo")
+    refused("edit", "fork", "b")
+    refused("set", "pacing.mid=2 bars")
+    refused("assemble")
+
+    be("second")
+    pmag("build", "--outline")
+    pmag("build", *until(1.25))
+    be("first")
+    refused("build", *until(1.4))
+    CliRunner().invoke(app, ["build"])
+    pmag("build", *until(1.4))
+    pmag("edit", "move", "2", "--to", "1")
+
+    be("")
+    pmag("set", "formats=square")
+    here = load_revision(two_shots).revision
+    pmag("edit", "undo")
+    pmag("edit", "restore", here)
+    be("first")
+    pmag("edit", "grade", "--warmth", 0.1)
+
+    grain = [{"effect": "grain", "from": 0, "to": 1}]
+    for change in (
+        ("edit", "grade", "--warmth", 0.2),
+        ("build", "--changes", json.dumps([{"set": "effects", "to": grain}])),
+    ):
+        be("")
+        pmag(*change)
+        be("first")
+        refused("edit", "undo")
+        CliRunner().invoke(app, ["build"])
+
+    be("")
+    CliRunner().invoke(app, ["build"])
+    pmag("edit", "restore", "3")
+    be("first")
+    refused("edit", "move", "2", "--to", "1")
+    be("second")
+    pmag("build", "--outline")
+    be("after-clear")
+    refused("edit", "move", "2", "--to", "1")
+    pmag("build", "--outline")
+    pmag("edit", "move", "2", "--to", "1")

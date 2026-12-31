@@ -162,7 +162,7 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     emptyBox();
     onGo(note);
     words.value = saidIn(note);
-    setSubject(noteOn(now(), note, layers.called(note.part) ?? note.about ?? null));
+    setSubject(noteOn(now(), note, (isMadeOnShownDraft(note) && layers.called(note.part)) || note.about || null));
     told = null;
     words.focus({ preventScroll: true });
     onMark();
@@ -323,12 +323,14 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     const { editing, called } = subject;
     if (editing) return editing.liked ? "What do you like about it?" : "What would you change?";
     if (isMarking()) return "Slide to where it ends";
+    const own = isHere() && layers.question();
+    if (own) return own;
     return called ? `What do you think of ${called}?` : "What would you change or love?";
   }
 
   function toldLine({ failed, lead, then, toExplain }) {
     if (failed) return [failed];
-    return [el("b", {}, lead), ` ${then} `, toExplain && button("link", "Say why", () => edit(toExplain), { id: "watch-say-why" })];
+    return [lead && el("b", {}, lead), ` ${then} `, toExplain && button("link", "Say why", () => edit(toExplain), { id: "watch-say-why" })];
   }
 
   function drawGuide() {
@@ -398,7 +400,9 @@ export function noteBox({ layers, now, onStart, onGo, onReturn, onMark }) {
     takeOut,
     leave,
     reveal,
+    tell,
     cancelIfEmpty,
+    focusTitle: () => title.focus({ preventScroll: true }),
     write: () => words.focus({ preventScroll: true }),
     get spot() {
       return isOnShownDraft() && subject.spot && { ...subject.spot, start: subject.at };

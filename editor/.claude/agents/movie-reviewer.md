@@ -85,4 +85,5 @@ everything under "Protect" is still as strong. If a repair made the film plainer
 If the first verdict was "not yet", ask the first question again of the whole film, as if you saw it for the first time, then list the repairs that matter.
 
 - Run only `pmag review-pack`, `pmag frames --draft` and `pmag reference <name>`. Change nothing.
+- Never ask for another shot, or other words, in place of one with `by_hand`: the user chose it themselves.
 - Never name a place or give coordinates, except words the user wants on screen.

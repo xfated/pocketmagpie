@@ -1,5 +1,6 @@
 import { openAdd } from "./add.js";
-import { changesWaiting, makeDraft, readScenes } from "./changes.js";
+import { makingByHand, problemByHand } from "./by-hand.js";
+import { changesWaiting, makeDraft, readScenes, whoIsFirst } from "./changes.js";
 import { colourPart } from "./colour-choices.js";
 import { $, answerOf, ask, button, draw, el, inShownPlace, keepTyping, named, refreshNow } from "./common.js";
 import { STARTING_IDEAS, hasWordsToBringBack, wishAfterBringingBack, wishAfterTapping } from "./starting-ideas.js";
@@ -308,9 +309,10 @@ function build() {
     "",
     async (event) => {
       view.making = true;
-      await makeDraft(event, everythingSaved);
+      await makeDraft(event, { ticksSaved: everythingSaved, redraw: show });
       view.making = false;
       show();
+      if (document.activeElement === document.body) make.focus({ preventScroll: true });
     },
     { id: "wish-make", onmousedown: (event) => event.preventDefault() },
   );
@@ -364,14 +366,16 @@ function show() {
   ideas.hidden = shown.has_cut;
   if (!refused.has(blockedField)) blockedField = "";
   const blocker = parts.find(({ fields }) => fields.includes(blockedField));
-  beside.className = blockedField ? "warning" : "soft";
+  const byHand = makingByHand() || problemByHand();
+  beside.className = blockedField || problemByHand() ? "warning" : "soft";
   beside.textContent = blocker
     ? `No draft yet. See what it says under “${blocker.title}”.`
-    : working
-      ? "Claude is working. You can still change things here."
-      : shown.clips || nothingNew
-        ? ""
-        : "Your clips are still getting ready.";
+    : byHand ||
+      (working
+        ? "Claude is working. You can still change things here."
+        : shown.clips || nothingNew
+          ? whoIsFirst(scenes)
+          : "Your clips are still getting ready.");
 
   const missing = shown.has_cut ? "Not in your draft yet." : "Claude doesn’t have this yet.";
   const next = working ? "Claude picks it up at its next step." : `Press ${label} to bring it in.`;

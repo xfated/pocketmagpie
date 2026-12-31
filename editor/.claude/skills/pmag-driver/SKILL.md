@@ -13,12 +13,11 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    model studies them. Ask about a cheaper first pass, such as `haiku` or `sonnet` in
    clip-reader subagents, only when there are many clips, or when the user brings it up.
    The answer is for this session only: don't save it.
-   If `pmag watch` can't run (the model is missing, or this is neither an Apple-silicon Mac nor Linux), ask
-   about the cheaper first pass for any folder with clips without notes.
-2. The app opens beside the chat. `pmag active` shows the folder and the settings in use, and most
-   plain commands that work on the folder start with a `Folder:` line (`--json` has none, and
-   neither do commands that don't depend on a folder, such as `taste`, `sounds`, `effects` or
-   `docs`, or `build` when it only reads the edit): check the folder each time.
+   If `pmag watch` can't run (no model, or neither an Apple-silicon Mac nor Linux), ask about
+   the cheaper first pass for any folder with clips without notes.
+2. The app opens beside the chat. `pmag active` shows the folder and the settings in use. Most plain
+   commands start with a `Folder:` line (not with `--json`, nor those that need no folder, such as
+   `taste`, `sounds` or `docs`, nor `build` when it only reads): check the folder each time.
    If `pmag active` says no folder is open, ask the user to open one: in the app, or with
    `/open <path>` in the `pmag` pane beside the chat (or `pmag open <path>` in their own
    terminal). You can't.
@@ -33,8 +32,8 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    `unwatched`, start the video model on them (study-clips, step 2).
 5. Before a heavy step, read `pmag health --json`; if `room` is false, wait and say why.
 6. When the user says stop, or a newer revision makes a render that you started pointless,
-   run `pmag render --cancel --json`, then render again if it is still wanted. It stops every
-   render of your workflow, also a waiting one, and none of another workflow. Ask first if
+   run `pmag render --cancel --json`, then render again if still wanted. It stops every
+   render of your workflow, also a waiting one, and no other's. Ask first if
    the user may have started it.
 
 **From the page**: in a terminal chat, the app's page wakes you. Run `pmag inbox --json` and
@@ -89,15 +88,14 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   `pmag moments list --tag laughing --json`. For a long clip:
   `pmag sound-timeline c014 --start 30 --end 90 --json`. If `left_out` appears, rows are
   missing: narrow with more filters.
-- An answer with `pages` is not whole: run the same command with `--page 2` and so on to
-  the end before you plan from it.
+- An answer with `pages` is not whole: read `--page 2` and so on to the end before you
+  plan from it.
 - `pmag tags groups --json` is a cheap overview of what the clips show, and
-  `pmag tags find <words> --json` shortlists clips before you read each. Fix a tag
-  that stills show is wrong with `pmag tags add` or `pmag tags remove` (study-clips).
+  `pmag tags find <words> --json` shortlists clips before you read each. Fix a wrong tag with `pmag tags add` or `pmag tags remove` (study-clips).
 - `pmag shots --clip c014 --json` lists one clip's shots, also a left-out one (`excluded`).
-- `pmag watch <clip>` gives a small video model's notes as text: look at frames only to check them.
-  For every clip, follow study-clips step 2.
-- Read a sheet (the answer's `file`) once, and keep what you saw in a note.
+- `pmag watch <clip>` gives a small video model's notes: look at frames only to check them. For
+  every clip, follow study-clips step 2.
+- Read a sheet (`file`) once, and keep what you saw in a note.
 - `pmag layers --json` lists what a draft holds, in plain words.
 - An error ends with `Fix: ...`: run it if it is a `pmag` command inside the ask, else tell the user.
 
@@ -121,13 +119,19 @@ several scenes may go unused.
   that names the clip.
 - `pmag picks good` marks a good moment. It doesn't put the clip in.
 
+## Changed by hand
+
+The user can swap a shot's moment or clip and change words without you. Such a part has `by_hand: true`.
+Unless they ask, never swap, trim or reword it, or put back words they took away. Give the mark back as
+printed. Read [changed-by-hand.md](changed-by-hand.md) when you see one.
+
 ## Times and numbers
 
 - A time in an edit is seconds, or a beat of the reel such as `8b`. A length can be
   `'2 beats'`. A trim is `+0.5` or `-1beat`.
 - In `pmag edit` commands, a clip is its place in the reel, from 1. Names such as `c014` are
   clips of the folder.
-- `pmag set` shows the settings and vibes. `pmag sizes --json` shows the size of each video.
+- `pmag set` shows the settings and vibes, `pmag sizes --json` each video's size.
 - Read [recipes-and-screens.md](recipes-and-screens.md) to draw a made-up screen (`pmag screens`), or to
   see or repeat how a video was made (`pmag recipe`).
 
@@ -139,7 +143,7 @@ several scenes may go unused.
   the `pmag` pane beside the chat (or in their own terminal). The engine refuses these
   from you, and `pmag song <file>` too unless the file is inside the open folder. You can
   list them with `pmag luts list`, `pmag sounds list`, `pmag pictures list` and
-  `pmag reference`. You can make a picture from a clip of the open folder yourself:
+  `pmag reference`. You can make one from a clip of the open folder:
   `pmag pictures from-clip` (effects, "Sticker or photo card").
 - Only the user runs `pmag songs add <file>` and `pmag songs set <name> --licence ... --cleared`.
   Only they remove or rename songs (`/songs remove`, `/songs used`). Say whether a song is
@@ -153,7 +157,7 @@ describe a song or sound, or use lyrics or hits.
 
 ## The end card
 
-An optional "made with PocketMagpie" card after the video, off until the user says yes. When
+An optional "made with PocketMagpie" card after the video. When
 `answered` in `pmag signoff --json` is false, ask once, near the first finished video. In one pass, never
 ask before delivery. Never turn it on without a yes.
 Read [end-card.md](end-card.md) before you ask, or when the user brings it up or asks for a
@@ -162,7 +166,7 @@ watermark.
 ## The hidden magpie
 
 An easter egg, off unless the user turns it on. Never offer it or turn it on unasked.
-Read [magpie.md](magpie.md) when they ask for it, or `hidden_in_videos` in `pmag magpie --json` is true.
+Read [magpie.md](magpie.md) when they ask, or `hidden_in_videos` in `pmag magpie --json` is true.
 
 ## A tool that doesn't exist
 
@@ -172,8 +176,8 @@ Say so, and suggest it. If the user wants it, or the chosen pitch needs it, run
 from the user's comments, is asked for the same way with `--skill <skill>`, only on the
 user's yes.
 
-A saved request is only on the user's Mac: say so, never that it was sent. To send it
-to the maker of PocketMagpie, the user types `/send-request <number>` in the `pmag` pane beside
+A saved request is only on the user's Mac: say so, never that it was sent. To send it to
+PocketMagpie's maker, the user types `/send-request <number>` in the `pmag` pane beside
 the chat (or runs `pmag send-request <number>` in their own terminal), reads what it shows, and
 runs the `--yes` command it gives. It becomes a public GitHub issue, so keep file names, clip
 numbers, people and places out of both texts.

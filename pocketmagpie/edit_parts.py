@@ -102,8 +102,8 @@ def _effect_line(path: str, effect: dict[str, Any]) -> str:
     head = f"{path} {_span(effect.get('from', 0), effect['to'])} {effect['effect']}"
     if words := settings.get("words"):
         head += " " + json.dumps(words, ensure_ascii=False)
-    keyed = ", ".join(timed_settings(settings))
-    return f"{head} {keyed}".rstrip()
+    said = [*timed_settings(settings), *(["by_hand"] if effect.get("by_hand") else [])]
+    return f"{head} {', '.join(said)}".rstrip()
 
 
 def _collage_line(path: str, collage: dict[str, Any]) -> str:

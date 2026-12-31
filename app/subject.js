@@ -22,16 +22,17 @@ export const momentOn = ({ draft: { name, number, alternative, revision, format 
 export const wholeOf = (screen) => ({ ...momentOn(screen), part: WHOLE_VIDEO });
 
 export function noteOn(screen, note, called) {
-  const { start, end, part = null, x, y, format } = note;
-  if (isWhole(note)) return { ...wholeOf(screen), editing: note };
+  const { start, end, part = null, x, y, format, alternative, revision } = note;
+  const moment = isWhole(note) ? wholeOf(screen) : momentOn(screen);
+  const onItsOwnDraft = { ...moment, draft: { ...moment.draft, alternative, revision }, editing: note };
+  if (isWhole(note)) return onItsOwnDraft;
   return {
-    ...momentOn(screen),
+    ...onItsOwnDraft,
     at: end ?? start,
     from: end === null ? null : start,
     part,
     called,
     spot: isSpot(note) ? { x, y, format } : null,
-    editing: note,
   };
 }
 

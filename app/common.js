@@ -117,7 +117,7 @@ export function draw(place, data, make) {
   const opened = new Map([...place.querySelectorAll("details[id]")].map(({ id, open }) => [id, open]));
   place.replaceChildren(...make().filter(Boolean));
   for (const [id, open] of opened) if ($(id)) $(id).open = open;
-  if (focused) $(focused)?.focus({ preventScroll: true });
+  if (focused) place.querySelector(`#${CSS.escape(focused)}`)?.focus({ preventScroll: true });
   return true;
 }
 
