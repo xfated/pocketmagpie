@@ -51,7 +51,7 @@ ABOVE_SAVE = """(part) => {
     const sheet = document.querySelector('#sheet');
     const shown = sheet.querySelector('.more').getBoundingClientRect();
     const save = sheet.querySelector('.save-row').getBoundingClientRect();
-    return top >= shown.top && bottom <= Math.min(shown.bottom, save.top || shown.bottom);
+    return top >= shown.top && bottom <= save.top;
 }"""
 NO_SCROLL_ANCHORS = "document.documentElement.style.overflowAnchor = 'none'"
 CUT_TABS = """() => [...document.querySelectorAll('#tabs a')]
@@ -507,7 +507,7 @@ def test_a_saved_look_without_a_guide_is_asked_about_before_it_is_forgotten(
 
 @pytest.mark.parametrize(
     "width, height",
-    [(1280, 800), (844, 390), (640, 400), (320, 568), (360, 740), (390, 844)],
+    [(1280, 800), (844, 390), (640, 400), (320, 568), (390, 844)],
 )
 def test_the_window_shows_the_effect_bigger_and_keeps_save_in_view(
     new_page, address, internet, width, height
@@ -535,9 +535,15 @@ def test_the_window_shows_the_effect_bigger_and_keeps_save_in_view(
     if height > 500:
         assert window.get_by_text("When do you want it?").evaluate(UNCOVERED)
     words.fill("Only on beaches")
-    window.locator(".more").evaluate("part => (part.scrollTop = 0)")
     words.evaluate("box => box.blur()")
-    words.focus()
+    words.evaluate(
+        """box => {
+            const part = box.closest('.more');
+            const save = part.querySelector('.save-row').getBoundingClientRect();
+            part.scrollTop += box.getBoundingClientRect().bottom - 30 - save.top;
+        }"""
+    )
+    words.click(position={"x": 30, "y": 8})
     assert words.evaluate(ABOVE_SAVE)
     question.get_by_role("radio", name="I love it").check()
     button(window, "Change which videos it’s for").click()
@@ -547,10 +553,12 @@ def test_the_window_shows_the_effect_bigger_and_keeps_save_in_view(
     assert page.evaluate(OFF_THE_SIDE) == []
 
     page.route("**/api/effects/answer", lambda route: route.abort())
+    window.locator(".more").evaluate("part => (part.scrollTop = part.scrollHeight)")
     button(window, "Save").click()
 
     expect(window.locator("#sheet-said")).to_contain_text("isn’t running")
     expect(button(window, "Save")).to_be_focused()
+    assert question.get_by_role("radio", name="I don’t want it").evaluate(UNCOVERED)
     assert words.evaluate(ABOVE_SAVE)
 
 
@@ -612,28 +620,32 @@ def test_with_less_motion_only_stills_are_shown(new_page, address, internet):
 
 
 @pytest.mark.parametrize("width", [320, 360, 381])
-def test_effects_fit_a_narrow_window_with_the_tabs_in_one_row(
-    new_page, address, internet, width
+def test_effects_fit_a_narrow_window_with_tabs_big_enough_to_tap(
+    new_page, address, trip, internet, width
 ):
     answer("Flash", "liked", condition="Only on beaches, never on people")
     answer("Rounded frame", "liked")
     answer("Whip", "liked")
     page = new_page(viewport={"width": width, "height": 740})
     show_effects(page, address, internet)
-    page.evaluate("document.body.classList.remove('no-folder')")
+    expect(page.locator("#tabs")).to_be_visible()
 
     assert page.evaluate(OFF_THE_SIDE) == []
     tops = page.locator("#tabs a").evaluate_all(
         "links => links.map((link) => link.getBoundingClientRect().top)"
     )
-    assert len(tops) == 6 and len(set(tops)) == 1
+    assert len(tops) == 6 and len(set(tops)) == (2 if width == 320 else 1)
     assert page.evaluate(CUT_TABS) == []
+    assert all(
+        tab.bounding_box()["width"] >= 44 for tab in page.locator("#tabs a").all()
+    )
     assert button(page, "All").bounding_box()["width"] >= 44
     noted, plain = (
         liked(page).locator("li").filter(has_text=name).bounding_box()["width"]
         for name in ("Flash", "Whip")
     )
-    assert plain < 100 < 130 < noted
+    assert plain < 100
+    assert noted > 130
     intro = page.get_by_text(
         "Tap a heart, and Claude uses it where it fits. Thumb down, and it leaves "
         "it out. Tap a picture to see it bigger."

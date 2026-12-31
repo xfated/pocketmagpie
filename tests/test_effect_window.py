@@ -127,6 +127,10 @@ def test_an_answer_changed_back_while_being_saved_can_still_be_saved(page, addre
 
     wait_for_in(page, lambda: answers()["Flash"].choice == "sometimes")
     expect(button(window, "Save")).to_be_enabled()
+    button(window, "Close").click()
+    expect(fold(page, "Only sometimes")).to_contain_text("Flash")
+    window = open_row(page, "Only sometimes", "Flash")
+    expect(radio(window, "I love it")).to_be_checked()
     button(window, "Save").click()
     wait_for_in(page, lambda: held)
     held.pop().continue_()

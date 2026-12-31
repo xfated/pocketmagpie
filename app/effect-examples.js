@@ -18,6 +18,8 @@ let arrived = () => {};
 
 export const whenAnExampleArrives = (run) => (arrived = run);
 
+const hasUnreachableExample = () => [...failed.values()].includes(SITE_UNREACHABLE);
+
 export const offlineLine = (afterTryAgain) => {
   const words = el("p", {}, OFFLINE);
   const retry = async () => {
@@ -36,7 +38,7 @@ export const offlineLine = (afterTryAgain) => {
   };
   return el(
     "div",
-    { className: "told", id: "effects-offline", role: "status", hidden: ![...failed.values()].includes(SITE_UNREACHABLE) },
+    { className: "told", id: "effects-offline", role: "status", hidden: !hasUnreachableExample() },
     words,
     button("plain", "Try again", retry, { id: "effects-retry" }),
   );
@@ -44,7 +46,7 @@ export const offlineLine = (afterTryAgain) => {
 
 function showFailures() {
   const line = $("effects-offline");
-  if (line) line.hidden = ![...failed.values()].includes(SITE_UNREACHABLE);
+  if (line) line.hidden = !hasUnreachableExample();
 }
 
 export function fetchAgainWhatTheAppMissed() {

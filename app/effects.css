@@ -17,7 +17,6 @@
 #effects .text-card .liked-open { min-height: 152px; padding: 8px; border: 2px solid var(--line); border-radius: 16px; }
 #effects .is-editing .text-card .liked-open { padding-top: 40px; }
 #effects .liked-open > :not(.picture) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-#effects .liked-open > .soft { display: block; white-space: nowrap; text-overflow: ellipsis; }
 #effects .liked-open > .about { -webkit-line-clamp: 4; line-clamp: 4; }
 #effects .liked .picture { aspect-ratio: 1; }
 #effects .liked li.has-note { width: 140px; }

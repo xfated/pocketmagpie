@@ -157,7 +157,7 @@ function build() {
   const another = button("plain", "Make another video", openWorkflows, { id: "home-another" });
   $("home").replaceChildren(hello, planet, el("div", { className: "row below" }, idea, trips, another));
   new ResizeObserver(drawPlanet).observe(planet);
-  const example = el("div", { className: "example-still" }, el("img", { alt: "" }), icon("mark"));
+  const example = el("i", {}, el("img", { alt: "" }), icon("mark"));
   return { hello, planet, idea, trips, another, example };
 }
 
@@ -276,8 +276,7 @@ function drawPlanet() {
   const spots = stops.map((_, which) => widest * ((2 * which) / (stops.length - 1) - 1));
   const focused = box.contains(document.activeElement) && document.activeElement.hash;
   const links = stops.map(([hash, text, picture], which) => {
-    const unpictured = hash === "#effects" ? view.example : icon("mark");
-    const circle = el("i", {}, picture ? el("img", { src: picture, alt: "" }) : unpictured);
+    const circle = hash === "#effects" ? view.example : el("i", {}, picture ? el("img", { src: picture, alt: "" }) : icon("mark"));
     const link = el("a", { className: "stop", href: hash }, circle, el("span", {}, text));
     if (hash === "#watch") link.ariaCurrent = "step";
     const [x, y] = at(spots[which], small ? -40 : -54);
