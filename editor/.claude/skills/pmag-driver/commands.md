@@ -518,6 +518,17 @@ Show the middle frame of each shot without and with its look, as two pictures. w
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
 - `--json` (bool): Print a short JSON result.
 
+### pmag layers
+
+List what is in a draft, in plain words: its words, clips, effects, look, changes of clip and sounds, with their times. part is the path that pmag build --changes takes, such as clips/3 or effects/2, or a part of one, such as clips/3/zoom or clips/3/then. look is everything that changes how the picture looks, and settings/grade the colours of the whole video. in_look marks each row that the look holds. start and end are seconds of the reel, and best a second at which an effect shows most.
+
+- `--revision` (int): Of an earlier draft. Left out: the current edit.
+- `--alternative` (str): Of that revision.
+- `--at` (float): Only what is on at this second of the reel.
+- `--part` (str): One part, such as clips/3, with its settings.
+- `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
+- `--json` (bool): Print a short JSON result.
+
 ### pmag frames
 
 Make one picture of stills of a clip, the edit, the draft or a reference, each with its time. For a clip, `taken` is its own date and time where it was filmed, left out when the file doesn't state its local time. With --edit, the stills are of the reel, drawn from the current revision with its transitions, insets, effects, text and collages, so that one join can be checked before there is a draft: --start and --end around it. They are as large as those of --whole, in the first format, and the end card isn't among them. It makes the cut-outs the edit needs and doesn't have yet, and cutouts lists those that nobody has judged, as in the answer of pmag draft. With --draft, they are of the newest draft. With --reference, they show how that video joins two shots. With --draft --whole, the stills are 0.125 s apart from 0 to the last frame, on as many pictures as they need, so that a viewer can see all of it. It takes no --start, --end or --count.

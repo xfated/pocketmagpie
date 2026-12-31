@@ -88,19 +88,20 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
 ## Reading what comes back
 
 - Add `--json` and keep lists short, such as `pmag shots --top 10 --json` and
-  `pmag notes list --missing --json` and `pmag moments list --tag laughing --json`. A long clip's
-  answer can be kept short too: `pmag sound-timeline c014 --start 30 --end 90 --json`. If
-  `left_out` appears, rows are missing: narrow with more filters.
-- An answer with `pages` is not whole: run the same command with `--page 2`, and on to the
-  last page, before you plan from it.
+  `pmag moments list --tag laughing --json`. A long clip's answer can be kept short too:
+  `pmag sound-timeline c014 --start 30 --end 90 --json`. If `left_out` appears, rows are
+  missing: narrow with more filters.
+- An answer with `pages` is not whole: run the same command with `--page 2` and so on to
+  the end before you plan from it.
 - `pmag tags groups --json` is a cheap overview of what the clips show, and
-  `pmag tags find <words> --json` shortlists clips before you read them one by one. Fix a tag
+  `pmag tags find <words> --json` shortlists clips before you read each. Fix a tag
   that stills show is wrong with `pmag tags add` or `pmag tags remove` (study-clips).
 - `pmag shots --clip c014 --json` lists the shots of one clip, even a clip that is left out.
-  The answer's `excluded` says whether that clip is left out.
+  Its `excluded` says if that clip is left out.
 - `pmag watch <clip>` gives a small video model's notes as text: look at frames only to check them.
   For every clip, follow study-clips step 2.
 - A sheet is the `file` in the answer. Read it once, and keep what you saw in a note.
+- `pmag layers --json` lists what a draft holds, in plain words.
 - An error ends with `Fix: ...`. Run the fix if it is a `pmag` command inside the ask.
   Otherwise tell the user.
 
