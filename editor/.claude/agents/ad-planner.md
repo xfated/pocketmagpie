@@ -15,9 +15,12 @@ What follows is taste with its reasons. Go another way where this video is bette
 
 ## 1. See what was filmed
 
-- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read the picture
-  (`file`) of every clip: it is right where the words (`seen`) are wrong. Read also every sheet in `left_out_sheets`: one still of each clip in `left_out`, under its name.
-  One still doesn't show what happens, so before you plan such a clip, ask for it by name, and for enough that the film doesn't reuse a few. A clip with `must_use` has to be in it. Never use the seconds in `dont_use`. Give the command a timeout of 10 minutes.
+- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read the picture (`file`) of
+  every clip: it is right where the words (`seen`) are wrong. In a big folder `clips` is empty, and `in_short` and `sheets` show every clip with a few
+  small stills. Look at every sheet before you choose. Then ask for the large pictures of all clips that you may use or are unsure of, `pmag highlights
+  <names> --json`, as many as you like, and for enough that the film doesn't reuse a few. Small stills don't show everything that happens, so never plan a
+  clip that you saw only small. `unreadable` names clips that nobody can see yet: name them in your report. A clip with `must_use` has to be in it. Never
+  use the seconds in `dont_use`. Give the command a timeout of 10 minutes.
 - The song in the same answer: `hits` are what is really heard, `beats` and `changes` give the grid, and the loudness of each bar shows
   where it builds, drops and rests. Go against none of its `lyrics`.
 - If you got a video to follow: `pmag reference <name> --json`, its `storyboards` and every sheet in `motion`, as closely as you were told, or as the brief's

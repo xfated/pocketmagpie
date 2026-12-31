@@ -37,17 +37,19 @@ How you get there is up to you.
 
 You get the user's own words, and sometimes a list of clips or a video to follow.
 
-- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the
-  answer has `pages`. It gives the brief, the `length` of the video, the song in seconds of the video
-  (its `beats`, the `hits` that are really heard, where it changes, how loud each bar is, and its `lyrics`)
-  and the clips. Read the picture (`file`) of every clip and every sheet in `left_out_sheets`: one still of each clip in `left_out`, under its
-  name. One still doesn't show what happens, so before you plan such a clip, look at it with `pmag highlights <names> --json`. Never pick clips by
-  their number alone. Many clips take minutes, so give the command a timeout of 10 minutes.
-  What the video model wrote (`seen`) can be wrong, the pictures are right.
-  `rough` names up to three dark, soft (blurred, foggy or plain) or shaky stretches of a clip,
-  also of clips left out. Some add something to a video and others are mistakes. Judge by eye with
-  `pmag frames <clip> --start <s> --end <s> --count 6 --glance --json`: a short stretch can fall
-  between the stills. A clip with `must_use` has to be in the video. Never use the seconds in `dont_use`.
+- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has
+  `pages`. It gives the brief, the `length` of the video, the song in seconds of the video (its `beats`, the `hits`
+  that are really heard, where it changes, how loud each bar is, and its `lyrics`) and the clips. Read the picture
+  (`file`) of every clip. In a big folder `clips` is empty, and `in_short` and `sheets` show every clip with a few
+  small stills. Look at every sheet before you choose. Then ask for the large pictures of all clips that you may use
+  or are unsure of, `pmag highlights <names> --json`, as many as you like. Small stills don't show everything that
+  happens, so never plan a clip that you saw only small. `unreadable` names clips that nobody can see yet: name them
+  in your report. Never pick clips by their number alone. Many clips take minutes, so give the command a timeout of 10
+  minutes. What the video model wrote (`seen`) can be wrong, the pictures are right. `rough` names up to three dark,
+  soft (blurred, foggy or plain) or shaky stretches of a clip, also of clips in `in_short`. Some add something to a
+  video and others are mistakes. Judge by eye with `pmag frames <clip> --start <s> --end <s> --count 6 --glance
+  --json`: a short stretch can fall between the stills. A clip with `must_use` has to be in the video. Never use the
+  seconds in `dont_use`.
 - The song's `lyrics`, sung or spoken: read them before you choose a picture, so that the video feels
   made for this song. A model wrote the words down, so ignore what makes no sense. They go on screen
   only when the user asks.
