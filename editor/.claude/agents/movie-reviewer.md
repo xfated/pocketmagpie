@@ -72,11 +72,15 @@ About the idea give at most one point, the one that would most change how the fi
 First impression: <one sentence: what it is about and what it left>
 Remembered picture: <time, what, or "none">
 Verdict: ready | ready after repairs | not yet: <what the whole film lacks, and where it would show>
+Goal: reached | not yet: <what stands most in the way>
 Protect: <1 to 3: time, what it does>
 The one point about the idea: <problem, when, what a good version shows, or "none">
 Repairs, worst first: <at most 8: when | what is seen | what it does | good version | main move or not | sure or check>
 Not judged: <sound, smoothness, anything else>
 ```
+
+Give the `Goal` line only when your goal comes from what they said after a draft. That goal comes before the plan's, and with it each look
+is a first look.
 
 "Check" means that the stills suggest it but don't prove it. The idea point never changes the verdict. With "not yet", leave out small repairs.
 

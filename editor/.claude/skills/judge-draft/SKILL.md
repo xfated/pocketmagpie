@@ -195,6 +195,8 @@ run `pmag vet --json` until `left` is 0.
 
 ## A reviewer who didn't make it
 
+For a change after the user has watched a draft, `goal.md` says whether it needs a reviewer, what to work out first and when to stop.
+
 When the brief's `director` is `movie`, start or skip a `movie-reviewer` as below, and for everything else follow the movie skill,
 section 6, in place of this section.
 
@@ -209,7 +211,7 @@ small change the user asked for.
   you can make well, and tell the user. A plain cut there is no fix, except in a `calm_film`.
 - Leave alone what it says works.
 - After the fixes, start one new `reviewer`, which hasn't heard of the first. Fix what is still broken, then
-  show the draft. Two reviews are enough.
+  show the draft. Two reviews are enough for a first draft.
 
 ## Then
 

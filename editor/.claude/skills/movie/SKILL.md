@@ -67,7 +67,8 @@ judge-draft, with these differences:
 Start a `movie-reviewer` when judge-draft would start a `reviewer`. Give it only this:
 
 - the user's own words;
-- the story they agreed to, and the goal, which is the second line of the plan;
+- the story they agreed to, and the goal, which is the brief's `goal` when there is one (then judge-draft's `goal.md` says how often to
+  look), else the second line of the plan;
 - the time and the name of each main move, as the user's comments or taste notes changed it, without what it means or why it is there;
 - the name of the example, if the brief has one, with its `follow`, and the workflow's id when you work with `--workflow`.
 

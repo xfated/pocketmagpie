@@ -526,6 +526,9 @@ def test_a_draft_is_judged_by_its_worst_thing_on_stills_of_all_of_it():
         assert "a viewer" in text
     assert "Someone will pause this video anywhere." in viewer
     assert "worst thing a viewer" in reviewer
+    goal = kit_text(".claude/skills/judge-draft/goal.md")
+    assert "`pmag brief set --goal" in goal
+    assert "brief has a `goal`" in reviewer
     assert front_matter_keys((AGENTS / "viewer.md").read_text())["tools"] == "Read"
     one_pass = kit_text(".claude/skills/one-pass/SKILL.md")
     assert "no 6 or more of the last `viewer` is open" in one_pass

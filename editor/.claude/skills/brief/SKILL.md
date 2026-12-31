@@ -46,7 +46,7 @@ When they pick `ad`, save in `--mood` what they said about words on screen: "a f
 With `movie`, say that you will offer up to three stories once you have seen the clips, and agree on one before you build (the movie skill's story.md).
 For each new video also save `--guiding-light`, light that leads the eye, or
 `--no-guiding-light` when they want natural light. Don't ask about it, or about colours.
-The director of an earlier video stays saved, so always save it for a new one, also when it is the Highlights director. So does its story: empty it with `--story ""`.
+The director of an earlier video stays saved, so always save it for a new one, also when it is the Highlights director. So do its story and goal: empty them with `--story "" --goal ""`.
 
 ## 2. An inspiration video
 

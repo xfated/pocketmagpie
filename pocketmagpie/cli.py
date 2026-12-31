@@ -8253,6 +8253,14 @@ def set_brief_(
             "pitch or edit is saved without it.",
         ),
     ] = None,
+    goal: Annotated[
+        str | None,
+        typer.Option(
+            help="What the owner is after, worked out from their words once they have "
+            "watched a draft: who the video must win over, how good it has to be, what "
+            "must stay and what bothers them.",
+        ),
+    ] = None,
     paths: Annotated[
         int | None,
         typer.Option(
@@ -8312,6 +8320,7 @@ def set_brief_(
         "follow": follow,
         "director": director,
         "story": story,
+        "goal": goal,
         "paths": paths,
         "one_pass": one_pass,
         "colours": colours,

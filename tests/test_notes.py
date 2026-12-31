@@ -286,6 +286,19 @@ def test_the_brief_keeps_the_story_the_owner_agreed_to(folder):
     assert brief_json("set", "--story", "")["story"] == ""
 
 
+def test_the_brief_keeps_the_goal_and_leaves_it_out_while_empty(folder):
+    longest = "It must win over the owner. ".ljust(1000, "a")
+    saved = folder.artifacts / "brief.json"
+    brief_json("set", "--mood", "calm")
+    assert "goal" not in json.loads(saved.read_text())
+    assert brief_json("set", "--goal", longest)["goal"] == longest
+    assert brief_json("set", "--mood", "warm")["goal"] == longest
+    assert pmag("brief", "set", "--goal", longest + "a").exit_code != 0
+    assert brief_json()["goal"] == longest
+    assert "goal" not in brief_json("set", "--goal", "")
+    assert "goal" not in json.loads(saved.read_text())
+
+
 def test_a_change_of_director_asks_for_a_story_anew_but_not_on_the_page(
     folder, monkeypatch
 ):
