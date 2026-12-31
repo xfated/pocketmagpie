@@ -71,9 +71,7 @@ def test_my_style_lists_answers_and_the_window_saves_a_changed_one(page, address
 
     effect_choices.choose(["Flash"], "liked")
     effect_choices.choose(["Whip"], "disliked", condition="Too shaky")
-    expect(part.locator("summary")).to_have_text(
-        ["You love (1)", "You don’t want (1)"]
-    )
+    expect(part.locator("summary")).to_have_text(["You love (1)", "You don’t want (1)"])
     window = open_row(page, "You love", "Flash")
     expect(radio(window, "I love it")).to_be_checked()
     expect(window).to_contain_text("For every video")
@@ -200,9 +198,7 @@ def test_the_window_plays_each_way_says_when_offline_and_fits_a_phone(
     ).click()
     other = effect_examples.files(effect, way).video
     expect(video).to_have_attribute("src", f"/effect-example/{other}")
-    expect(words_box(window)).to_have_attribute(
-        "placeholder", f"Such as: only “{way}”"
-    )
+    expect(words_box(window)).to_have_attribute("placeholder", f"Such as: only “{way}”")
     assert window.evaluate("box => box.scrollWidth <= box.clientWidth")
 
     example_files.append(True)
