@@ -119,16 +119,19 @@ export function changesWaiting(found, ticked = 0) {
   return capitalised([byHand, ...waitingForClaude(found, ticked)].filter(Boolean).join(", "));
 }
 
-export function storyLink() {
+export const isOnlyByHand = (held) => Boolean(held) && countByHand() > 0;
+
+export function storyLink(look = "go") {
   const label = storyWaits() === "pick" ? pickFirst(storyToPick()) : "See your story";
-  return el("a", { className: "go story-first", href: "#wishes" }, label);
+  return el("a", { className: `${look} story-first`, href: "#wishes" }, label);
 }
 
 export const storyNotDone = (held) => (held === "claude" ? "Your story isn’t ready yet" : "Your story needs you");
 
 export function whoIsFirst(found, ticked = 0, held = "") {
   if (!countByHand() || !waitingForClaude(found, ticked).some(Boolean)) return "";
-  return held ? "Only your changes for now. The rest waits for your story." : "Your changes first, then Claude does the rest.";
+  if (!held) return "Your changes first, then Claude does the rest.";
+  return `Draft ${found.next_draft} gets what you changed by hand. The rest waits for your story.`;
 }
 
 export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
@@ -137,7 +140,7 @@ export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
   const working = talkIsWorking();
   const redraw = () => drawChanges(place, found, { ticked, ticksSaved });
   const held = storyWaits();
-  const onlyByHand = Boolean(held) && countByHand() > 0;
+  const onlyByHand = isOnlyByHand(held);
   const beside = problemByHand() || whoIsFirst(found, ticked, held);
   draw(place, [words, found.next_draft, working, making, beside, handedOver, held, storyToPick()], () => {
     if (making) return [el("div", { className: "changes" }, el("p", { id: "make-draft", role: "status", tabIndex: -1 }, making))];
@@ -165,7 +168,7 @@ export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
           "div",
           { className: "changes" },
           el("p", { role: "status" }, said, " ", beside && el("small", {}, beside)),
-          held && storyLink(),
+          held && storyLink(onlyByHand ? "plain" : "go"),
           (!held || onlyByHand) && make(),
         ),
     ];

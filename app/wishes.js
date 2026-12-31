@@ -1,6 +1,6 @@
 import { openAdd } from "./add.js";
-import { countByHand, makingByHand, problemByHand } from "./by-hand.js";
-import { changesWaiting, makeDraft, readScenes, whoIsFirst } from "./changes.js";
+import { makingByHand, problemByHand } from "./by-hand.js";
+import { changesWaiting, isOnlyByHand, makeDraft, readScenes, whoIsFirst } from "./changes.js";
 import { colourPart } from "./colour-choices.js";
 import { $, answerOf, ask, button, draw, el, inShownPlace, keepTyping, named, refreshNow, sayUnder } from "./common.js";
 import { storyPart } from "./story.js";
@@ -320,7 +320,7 @@ function build() {
     "",
     async (event) => {
       view.making = true;
-      await makeDraft(event, { ticksSaved: everythingSaved, redraw: show, onlyByHand: view.byHandOnly });
+      await makeDraft(event, { ticksSaved: everythingSaved, redraw: show, onlyByHand: view.onlyByHand });
       view.making = false;
       show();
       if (document.activeElement === document.body) make.focus({ preventScroll: true });
@@ -366,9 +366,9 @@ function show() {
   const held = nothingNew ? "" : (parts.map((part) => part.whyStoryHolds?.(shown)).find(Boolean) ?? "");
   make.hidden = nothingNew;
   make.textContent = label;
-  const byHandOnly = Boolean(held) && countByHand() > 0;
-  view.byHandOnly = byHandOnly;
-  if (!view.making) make.disabled = working || !shown.clips || Boolean(held && !byHandOnly);
+  const onlyByHand = isOnlyByHand(held);
+  view.onlyByHand = onlyByHand;
+  if (!view.making) make.disabled = working || !shown.clips || Boolean(held && !onlyByHand);
   watch.hidden = !nothingNew;
   const choosingStory = parts.some((part) => part.choosing?.(shown));
   ideas.hidden = shown.has_cut || Boolean(shown.story && (shown.story.id || held || working || choosingStory));
@@ -381,7 +381,7 @@ function show() {
   beside.textContent = blocker
     ? `No draft yet. See what it says under “${blocker.title}”.`
     : byHand ||
-      (byHandOnly
+      (onlyByHand && !working
         ? whoIsFirst(scenes, 0, held)
         : held ||
           (working

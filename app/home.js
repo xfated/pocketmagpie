@@ -132,7 +132,7 @@ function storyStep(waits) {
     ],
     claude: [CLAUDE_WRITES, SEEN_BEFORE_MADE],
     retry: ["Claude hasn’t read your words yet", `They are saved. Tell Claude again, or ${instead}.`],
-    chat: ["Claude answered in the chat", `See your story: read what Claude said, or ${instead}.`],
+    chat: ["Claude answered in the chat", `Read what Claude said, or ${instead}.`],
   }[waits];
   return { title, text, buttons: [[label, toYourIdea]] };
 }

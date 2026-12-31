@@ -1870,12 +1870,17 @@ def test_a_story_that_waits_holds_claude_but_not_the_changes_by_hand(
     bar = page.locator("#watch .changes")
     expect(bar).to_contain_text("1 changed by you, 1 note")
     expect(bar.get_by_role("link", name="Agree on your story first")).to_be_visible()
-    held = "Only your changes for now. The rest waits for your story."
+    held = "Draft 3 gets what you changed by hand. The rest waits for your story."
     expect(bar).to_contain_text(held)
 
     if on == "wishes":
         visit(page, address, "wishes")
         expect(page.locator("#wishes .make")).to_contain_text(held)
+        answer_with(page, "**/api/talk", lambda found: found | {"working": True})
+        expect(page.locator("#wish-make")).to_be_disabled()
+        expect(page.locator("#wishes .make")).not_to_contain_text(held)
+        page.unroute("**/api/talk")
+        expect(page.locator("#wish-make")).to_be_enabled()
     button(page, "Make draft 3").click()
 
     wait_for_in(page, lambda: load_revision(trip).command == "by-hand")
