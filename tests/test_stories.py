@@ -91,8 +91,11 @@ def test_the_story_is_shown_step_by_step(folder):
     with changed_questions(folder) as kept:
         kept[0].read = True
     assert stories.shown_story(folder).read
+    offer(folder, ROAD, SEA)
+    found = stories.shown_story(folder)
+    assert (found.step, found.own_words) == ("pick", "about the food")
     brief_set("--story", SEA_PARAGRAPH)
-    assert question(folder, 1).answer.picked == [2]
+    assert question(folder, 2).answer.picked == [2]
     found = stories.shown_story(folder)
     assert (found.step, found.agreed.title, found.agreed.text) == (
         "agreed",

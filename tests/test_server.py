@@ -308,6 +308,7 @@ def test_the_wishes_are_saved_and_logged_without_the_words(address, trip):
         "waiting": [],
         "begun": False,
         "has_cut": False,
+        "story": None,
         "next_draft": 1,
         "song": None,
         "inspo": None,

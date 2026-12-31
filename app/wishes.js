@@ -2,6 +2,7 @@ import { openAdd } from "./add.js";
 import { changesWaiting, makeDraft, readScenes } from "./changes.js";
 import { colourPart } from "./colour-choices.js";
 import { $, answerOf, ask, button, draw, el, inShownPlace, keepTyping, named, refreshNow } from "./common.js";
+import { storyHolds, storyPart } from "./story.js";
 import { STARTING_IDEAS, hasWordsToBringBack, wishAfterBringingBack, wishAfterTapping } from "./starting-ideas.js";
 import { talkIsWorking } from "./talk.js";
 
@@ -29,6 +30,7 @@ const MOOD_LENGTH = 1000;
 const PARTS = [
   [["mood"], wordsPart],
   [["director"], directorPart],
+  [["story"], storyPart],
   [["song", "inspo"], materialPart],
   [["length"], lengthPart],
   [["colours"], colourPart],
@@ -337,14 +339,16 @@ function show() {
     shown.has_cut && !shown.waiting.length && !pending.size && !words.unsaved(saved.mood) && !changesWaiting(scenes);
   const label = shown.has_cut ? `Make draft ${shown.next_draft}` : "Make my video";
 
+  const held = nothingNew ? "" : storyHolds(shown);
   make.hidden = nothingNew;
   make.textContent = label;
-  if (!view.making) make.disabled = working || !shown.clips;
+  if (!view.making) make.disabled = working || !shown.clips || Boolean(held);
   watch.hidden = !nothingNew;
   ideas.hidden = shown.has_cut;
   beside.className = blocked ? "warning" : "soft";
   beside.textContent =
     blocked ||
+    held ||
     (working
       ? "Claude is working. You can still change things here."
       : shown.clips || nothingNew
@@ -355,8 +359,8 @@ function show() {
   const next = working ? "Claude picks it up at its next step." : `Press ${label} to bring it in.`;
   let first = true;
   sections.forEach(({ note, refusal }, at) => {
-    const { fields, control, describedBy } = parts[at];
-    const waits = fields.some((field) => shown.waiting.includes(field));
+    const { fields, control, describedBy, quiet } = parts[at];
+    const waits = !quiet?.(shown) && fields.some((field) => shown.waiting.includes(field));
     sayUnder(note, waits ? (first ? `${missing} ${next}` : missing) : "");
     note.classList.toggle("first", waits && first);
     note.classList.toggle("soft", waits && !first);

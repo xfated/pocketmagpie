@@ -8,7 +8,7 @@ from datetime import datetime
 from itertools import pairwise
 
 import pytest
-from helpers import add_question_of, ffmpeg
+from helpers import add_question_of, ffmpeg, pmag
 from playwright.sync_api import expect, sync_playwright
 from test_page_server import got
 from test_server import (
@@ -49,12 +49,14 @@ from pocketmagpie.notes import brief, owner_notes, set_brief, set_note
 from pocketmagpie.picks import mark_dont_use, pick_rows, tick
 from pocketmagpie.pitches import pitches
 from pocketmagpie.project import ProjectSettings
+from pocketmagpie.questions import changed_questions
 from pocketmagpie.render import render
 from pocketmagpie.scan import library, scan
 from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import (
     Brief,
     ColourChoice,
+    Director,
     Folder,
     FolderSettings,
     UserError,
@@ -2073,6 +2075,101 @@ def test_a_first_video_is_described_and_made_with_the_words_still_in_the_box(
     expect(page.locator("#wishes .not-yet:visible")).to_have_text(
         "Claude doesn’t have this yet. Press Make my video to bring it in."
     )
+
+
+def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
+    page, address, trip, monkeypatch
+):
+    heard = []
+    monkeypatch.setattr(server._talk, "send", lambda folder, text: heard.append(text))
+    shutil.rmtree(trip.output)
+    shutil.rmtree(trip.artifacts / "edits")
+    set_brief(trip, {"director": Director.movie})
+    road = {"label": "Road", "detail": "They lose it."}
+    sea = {"label": "Sea", "detail": "They find it."}
+
+    def offer(*options):
+        add_question_of(trip, {"story": True, "options": list(options)})
+
+    visit(page, address, "wishes")
+    story = page.locator("#wishes .story")
+    title = story.get_by_role("heading")
+    box = page.get_by_label("Want something different?")
+    make = page.locator("#wish-make")
+    send = page.locator("#story-send")
+    expect(story).to_contain_text("Press Make my video, and Claude suggests some")
+
+    offer(road, sea)
+    expect(title).to_have_text("Pick your story")
+    expect(story).to_contain_text("Your video is only made once you agree.")
+    expect(send).to_be_disabled()
+    expect(send).to_have_accessible_description(
+        "Pick one, or write what you would like."
+    )
+    expect(make).to_be_disabled()
+    expect(page.locator("#wishes .make")).to_contain_text("Pick a story first")
+
+    box.fill("about the food")
+    page.reload()
+    expect(box).to_have_value("about the food")
+    offer(road)
+    expect(title).to_have_text("Is this your story?")
+    expect(story).to_contain_text("Claude has new stories.")
+    expect(box).to_have_value("about the food")
+    button(page, "Send to Claude").click()
+
+    expect(title).to_have_text("Claude writes your version")
+    expect(story).to_contain_text("You wrote")
+    expect(story).to_contain_text("about the food")
+    expect(page.locator("#wishes .make")).to_contain_text("Claude writes your story")
+    expect(story).to_contain_text(server.NOT_READ)
+    expect(box).to_have_value("about the food")
+    button(page, "Tell Claude again").click()
+    wait_for_in(page, lambda: heard == [server.ANSWERED_MESSAGE.format(2)] * 2)
+    button(page, "Pick one of the stories instead").click()
+    expect(page.get_by_role("radio", name="Road")).to_be_checked()
+    expect(box).to_have_value("")
+    page.reload()
+    expect(box).to_have_value("about the food")
+    with changed_questions(trip) as kept:
+        kept[-1].read = True
+    expect(story).to_contain_text("Claude answered in the chat.")
+    button(page, "Open the chat").click()
+    expect(panel(page)).to_be_visible()
+    button(page, "Close").click()
+
+    offer(road, sea)
+    expect(story).to_contain_text("Claude wrote these for your clips.")
+    page.get_by_role("radio", name="Sea").check()
+    button(page, "Use this story").click()
+    expect(title).to_have_text("Your story")
+    expect(story).to_contain_text("They find it.")
+    expect(story).to_contain_text("Claude has your story and carries on.")
+    expect(make).to_be_enabled()
+    assert brief(trip).story == "Sea. They find it."
+
+    save_cut(trip, 1)
+    button(page, "Change it").click()
+    button(page, "Keep this story").click()
+    expect(box).to_be_hidden()
+    button(page, "Change it").click()
+    page.get_by_role("radio", name="Road").check()
+    button(page, "Use this story").click()
+    expect(story).to_contain_text("Not in your draft yet.")
+    assert len(heard) == 3
+
+    set_brief(trip, {"director": Director.ad})
+    expect(story).to_be_hidden()
+    set_brief(trip, {"director": Director.movie})
+    pmag("brief", "set", "--story", "From the chat. All of it.", "--asked")
+    expect(story).to_contain_text("From the chat. All of it.")
+    button(page, "Change it").click()
+    expect(page.get_by_role("radio", name="Road")).to_have_count(0)
+    box.fill("the sea")
+    button(page, "Send to Claude").click()
+    expect(title).not_to_have_text("Pick your story")
+    wait_for_in(page, lambda: brief(trip).story == "")
+    assert heard[-1] == server.ANOTHER_STORY_MESSAGE.format("the sea")
 
 
 def test_your_idea_says_when_no_clip_is_ready_and_opens_add(page, address, tmp_path):

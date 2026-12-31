@@ -1,0 +1,13 @@
+#wishes section:has(> .story[hidden]) { display: none; }
+#wishes .story { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 10px; overflow-wrap: anywhere; }
+#wishes .story-agreed, #wishes .story-choices, #wishes .story-box, #wishes .you-wrote, #wishes .story-told { justify-self: stretch; }
+#wishes .story-agreed { display: grid; gap: 4px; padding: 14px 18px; border-radius: 22px; background: var(--card); }
+#wishes .story-choices { margin: 0; padding: 0; border: 0; }
+#wishes .story-choices .director-cards { margin-top: 0; }
+#wishes .story-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+#wishes .story-box label { font-weight: 650; }
+#wishes .story-box textarea { min-height: calc(2lh + 28px); }
+#wishes .story-box p:empty { display: none; }
+#wishes .you-wrote { margin: 0; padding: 14px 18px; border-radius: 22px; background: var(--card); white-space: pre-wrap; }
+#wishes .you-wrote blockquote { margin: 0; }
+#wishes .story-told { padding: 14px 18px; border-radius: 22px; background: var(--band); font-weight: 600; }

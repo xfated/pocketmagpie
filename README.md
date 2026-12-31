@@ -233,6 +233,10 @@ is optional and saved as you choose it, and **Make my video** asks Claude for a 
 a draft, **Your idea** on the little planet opens the same page: what you change there, the song and
 inspo too, says that it isn't in your draft yet, and **Make draft** brings it in.
 
+With the Movie director, Claude suggests up to three stories from your clips on the same page. Pick
+one with **Use this story**, or write what you would like and Claude writes that version for your
+yes. The film is only made once you agree. **Change it** offers the choice again later.
+
 ### Clips: everything in your folder
 
 Every video and photo in your folder, by the day it was filmed and under its own file name, with

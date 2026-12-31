@@ -8,7 +8,8 @@ from test_server import address, ask, post
 from test_talk import claude
 
 from pocketmagpie import questions, server, talk
-from pocketmagpie.state import UserError, activities, open_folder
+from pocketmagpie.notes import brief, set_brief
+from pocketmagpie.state import Director, UserError, activities, open_folder
 
 __all__ = ["address", "claude"]
 
@@ -141,3 +142,63 @@ def test_a_waiter_that_just_left_is_not_told_twice(
     monkeypatch.setattr(server, "answer_question", seen_by_the_waiter)
     assert answer(address, folder) == {"claude": "waiting"}
     assert not claude()
+
+
+ROAD = {"label": "Road", "detail": "They lose it."}
+SEA = {"label": "Sea", "detail": "They find it."}
+
+
+@pytest.fixture
+def heard(monkeypatch):
+    messages = []
+    monkeypatch.setenv("PMAG_ACTOR", "you-ui")
+    monkeypatch.setattr(
+        server._talk, "send", lambda folder, text: messages.append(text)
+    )
+    return messages
+
+
+def test_claude_hears_of_a_story_once_and_only_when_it_needs_to(address, folder, heard):
+    set_brief(folder, {"director": Director.movie})
+    add_question_of(folder, {"story": True, "options": [ROAD, SEA]})
+
+    def say(*picked, words=None):
+        key = questions.question(folder, 1).media.folder
+        named = {"folder": str(folder.root), "id": 1, "key": key}
+        answered = post(
+            address, "question/answer", **named, picked=list(picked), words=words
+        )
+        return answered[1]["claude"], len(heard)
+
+    assert say(1) == ("told", 1)
+    assert say(1) == ("saved", 1)
+    assert say(2) == ("told", 2)
+    (folder.artifacts / "edits").mkdir(parents=True)
+    (folder.artifacts / "edits/head.json").write_text("{}")
+    assert say(1) == ("saved", 2)
+    assert say(words="about the sea") == ("told", 3)
+    assert say(words="about the sea") == ("saved", 3)
+
+
+def test_another_story_is_asked_for_and_the_old_one_kept_until_claude_has_it(
+    address, folder, heard, monkeypatch
+):
+    set_brief(folder, {"director": Director.movie, "story": "Road. They lose it."})
+
+    def change(**more):
+        named = {"folder": str(folder.root), "words": "more\nfood"} | more
+        return post(address, "story/change", **named)
+
+    assert "workflow" in change(workflow="other")[1]["error"]
+
+    def busy(folder, text):
+        raise UserError(talk.BUSY_IN_A_TERMINAL)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(server._talk, "send", busy)
+        assert change()[0] == 400
+    assert brief(folder).story == "Road. They lose it."
+    assert change() == (200, {})
+    assert heard == [server.ANOTHER_STORY_MESSAGE.format("more food")]
+    assert brief(folder).story == ""
+    assert "changed meanwhile" in change()[1]["error"]

@@ -65,8 +65,11 @@ from pocketmagpie.comments import (
 )
 from pocketmagpie.machines import Approval, Job, answer, cancel_render
 from pocketmagpie.notes import (
+    STORY_LENGTH,
     brief,
+    checked_text,
     clip_file,
+    has_a_cut,
     mark_changed_on_page,
     owner_notes,
     remove_note,
@@ -162,6 +165,7 @@ from pocketmagpie.state import (
     storage,
     strictly,
 )
+from pocketmagpie.stories import save_brief, shown_story
 from pocketmagpie.taste import (
     about_style,
     add_taste,
@@ -363,6 +367,7 @@ def _app(address: str, key: str) -> Starlette:
             _post("/api/pitch/back", SendBack, _send_back),
             _post("/api/variant/pick", PickVariant, _pick_variant),
             _post("/api/question/answer", AnswerQuestion, _answer_question),
+            _post("/api/story/change", ChangedStory, _change_story),
             Route("/api/questions", _questions),
             Route("/question/{place}/{name}", _question_media),
             Route("/api/project", _project),
@@ -975,6 +980,7 @@ class AnswerQuestion(InFolder):
     key: str
     picked: list[int]
     words: str | None = None
+    again: bool = False
 
 
 ANSWERED_MESSAGE = (
@@ -994,8 +1000,41 @@ def _answer_question(asked: AnswerQuestion) -> dict[str, Any]:
     words += ["--words", asked.words] if asked.words else []
     was_waiting = _claude_waits(folder, asked.id)
     with recorded(logged(words)):
+        before = question(folder, asked.id)
         answer_question(folder, asked.id, asked.picked, asked.words, asked.key)
+    after = question(folder, asked.id)
+    if not _is_news_for_claude(folder, before, after, asked.again):
+        return {"claude": "saved"}
     return _tell_claude(folder, asked.id, was_waiting)
+
+
+def _is_news_for_claude(
+    folder: Folder, before: Question, after: Question, again: bool
+) -> bool:
+    if before.answer == after.answer:
+        return again and after.unread and not _is_telling(folder)
+    worded = bool(after.answer and after.answer.words)
+    return before.state == "open" or worded or not has_a_cut(folder)
+
+
+class ChangedStory(InFolder):
+    words: str
+
+
+ANOTHER_STORY_MESSAGE = "I want another story for this short film: {}"
+
+
+def _change_story(asked: ChangedStory) -> dict[str, Any]:
+    folder = asked.open()
+    found = shown_story(folder)
+    if not found or found.step != "agreed" or found.id:
+        raise UserError("The stories have changed meanwhile.")
+    words = " ".join(asked.words.split())
+    words = checked_text(words, STORY_LENGTH, "What you would like", minimum=1)
+    with recorded("Asked Claude for another story"):
+        _talk.send(folder, ANOTHER_STORY_MESSAGE.format(words))
+        save_brief(folder, {"story": ""})
+    return {}
 
 
 WAITER_PRINTS_SECONDS = 1.0
@@ -1674,7 +1713,24 @@ def _bring_talk(asked: InFolder) -> dict[str, Any]:
 
 
 def _wishes(request: Request) -> Response:
-    return JSONResponse(shown_wishes(active_folder()).model_dump(mode="json"))
+    folder = active_folder()
+    shown = shown_wishes(folder).model_dump(mode="json")
+    return JSONResponse(shown | {"story": _story_card(folder)})
+
+
+def _story_card(folder: Folder) -> dict[str, Any] | None:
+    found = shown_story(folder)
+    if found is None:
+        return None
+    untold = found.step == "sent" and not found.read and not _is_telling(folder)
+    problem = (
+        _telling_problem(
+            talk.conversation(folder).lines, question(folder, found.id or 0)
+        )
+        if untold
+        else None
+    )
+    return found.model_dump(mode="json") | {"problem": problem}
 
 
 class ChangedWishes(InFolder):

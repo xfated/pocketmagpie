@@ -75,17 +75,23 @@ def _agreed(offer: Question | None, story: str) -> AgreedStory:
     return AgreedStory(title=None, text=story)
 
 
+def _newest_words(kept: list[Question]) -> str | None:
+    answers = [each.answer for each in kept if each.story and each.answer]
+    return answers[-1].words if answers else None
+
+
 def shown_story(folder: Folder) -> ShownStory | None:
     saved = brief(folder)
     if saved.director is not Director.movie:
         return None
-    offer = newest_stories(questions(folder))
+    kept = questions(folder)
+    offer = newest_stories(kept)
     agreed = _agreed(offer, saved.story) if saved.story else None
     if offer is None:
         return ShownStory(step="agreed" if agreed else "none", agreed=agreed)
-    words = offer.answer.words if offer.answer else None
+    sent = bool(offer.answer and offer.answer.words)
     return ShownStory(
-        step="agreed" if agreed else "sent" if words else "pick",
+        step="agreed" if agreed else "sent" if sent else "pick",
         id=offer.id,
         key=offer.media.folder,
         proposals=[
@@ -93,7 +99,7 @@ def shown_story(folder: Folder) -> ShownStory | None:
             for number, option in enumerate(offer.options, 1)
         ],
         detail=offer.detail,
-        own_words=words,
+        own_words=_newest_words(kept),
         read=offer.read,
         agreed=agreed,
     )
