@@ -1,7 +1,7 @@
-import { answerOf, button, change, count, draw, el, say, whileBusy } from "./common.js";
+import { answerOf, button, capitalised, change, count, draw, el, say, whileBusy } from "./common.js";
 import { askClaude, openTalk, openWithProblem, talkIsWorking } from "./talk.js";
 
-const NO_SCENES = { scenes: [], waiting: 0, added: 0, taken_out: 0, open_notes: 0, next_draft: 1, has_cut: false };
+const NO_SCENES = { scenes: [], waiting: 0, added: 0, taken_out: 0, open_notes: 0, next_draft: 1, has_cut: false, new_song: false };
 
 export async function readScenes() {
   const { result, error, unreachable } = await answerOf("/api/scenes");
@@ -16,12 +16,19 @@ export function makeDraft({ target }, ticksSaved) {
   });
 }
 
-function waiting({ has_cut, added, taken_out, open_notes }, ticked) {
+function waiting({ has_cut, added, taken_out, open_notes, new_song }, ticked) {
   if (!has_cut) return [ticked && `${ticked} ticked`];
-  return [added && `${added} added`, taken_out && `${taken_out} taken out`, open_notes && count(open_notes, "note")];
+  return [
+    added && `${added} added`,
+    taken_out && `${taken_out} taken out`,
+    open_notes && count(open_notes, "note"),
+    new_song && "new song",
+  ];
 }
 
-export const changesWaiting = (found, ticked = 0) => waiting(found, ticked).filter(Boolean).join(", ");
+export function changesWaiting(found, ticked = 0) {
+  return capitalised(waiting(found, ticked).filter(Boolean).join(", "));
+}
 
 export function drawChanges(place, found, { ticked = 0, ticksSaved } = {}) {
   const words = changesWaiting(found, ticked);

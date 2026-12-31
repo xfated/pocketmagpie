@@ -208,6 +208,8 @@ small change the user asked for.
 ## Then
 
 - Fix what fails, render again and check only what changed.
+- Before you show a draft with a new song, describe the song, as pmag-driver's songs-and-sounds.md
+  says.
 - When `pmag brief --json` has `one_pass` true, the one-pass skill says when to stop. Otherwise,
   after two rounds, show the draft to the user with what you couldn't fix, and why.
 - Tell the user what to look at first, in one or two lines.

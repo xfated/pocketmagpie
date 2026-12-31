@@ -74,6 +74,7 @@ from pocketmagpie.framing import Box, Crop, Mode, fits_whole, view
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import Key, moved_in_time
 from pocketmagpie.layers import made_by_one_thread, paint
+from pocketmagpie.library import hash_of
 from pocketmagpie.machine_budget import (
     MachineBudget,
     NotStarted,
@@ -152,7 +153,6 @@ from pocketmagpie.state import (
     UserError,
     and_joined,
     empty_folder,
-    file_hash,
     fingerprint,
     folder_settings,
     frame_at,
@@ -175,6 +175,7 @@ from pocketmagpie.tools import (
     stream_values,
 )
 from pocketmagpie.transitions.dip import hold_frames
+from pocketmagpie.used_songs import save_used_song
 from pocketmagpie.windows import (
     Joined,
     behind_problems,
@@ -219,9 +220,13 @@ class Rendered(State):
     credits: list[str] = Field(default_factory=list)
 
 
+def song_fingerprint(folder: Folder) -> str:
+    song = song_path(folder)
+    return hash_of(song) if song.exists() else recipes.MISSING
+
+
 def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     files = {file.id: file for file in clips(folder)}
-    song = song_path(folder)
     used: list[Clip | Inset] = [*cut.clips, *cut.insets]
     found = presets(folder)
     drawn = _drawn_effects(cut, found, found.defaults.fps)
@@ -231,7 +236,7 @@ def render_inputs(folder: Folder, cut: Revision) -> dict[str, str]:
     unrendered = unrendered_parts(found, cut.settings.formats)
     return {
         "revision": fingerprint(cut.fingerprinted()),
-        recipes.SONG_KEY: file_hash(song) if song.exists() else recipes.MISSING,
+        recipes.SONG_KEY: song_fingerprint(folder),
         **used_hashes(cut.sounds),
         **effects.used_hashes(drawn),
         **effects.used_inputs(folder, drawn),
@@ -470,6 +475,7 @@ def _rendered_now(
                 paths.append(path)
                 warnings += [each for each in warning if each not in warnings]
                 warnings += _keep_recipe(folder, cut, name, path, final, inputs)
+        warnings += _keep_used_song(folder, cut)
         warnings += [
             each.text
             for each in soft_zooms(
@@ -516,6 +522,15 @@ def _keep_recipe(
             recipes.write(folder, cut, name, output, final, inputs)
     except Exception as error:  # noqa: BLE001
         return [f"The recipe of {output.name} couldn't be written: {error}"]
+    return []
+
+
+def _keep_used_song(folder: Folder, cut: Revision) -> list[str]:
+    try:
+        save_used_song(folder, cut)
+    except (UserError, OSError, ValidationError) as error:
+        said = "The video is ready, but its song couldn't be saved for your next ones"
+        return [f"{said}: {error}"]
     return []
 
 

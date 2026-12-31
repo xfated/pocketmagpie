@@ -21,6 +21,7 @@ from pydantic import (
     ValidationInfo,
 )
 
+from pocketmagpie.library import hash_of
 from pocketmagpie.project import SongSettings, project_settings
 from pocketmagpie.sound.tracks import best_track, probe_sound
 from pocketmagpie.state import (
@@ -331,7 +332,7 @@ def load_source(folder: Folder) -> SongSource | None:
         found = SongSource.load(path)
     except UserError:
         return None
-    return found if found.file_hash == file_hash(song) else None
+    return found if found.file_hash == hash_of(song) else None
 
 
 def decode_song(path: Path) -> Samples:

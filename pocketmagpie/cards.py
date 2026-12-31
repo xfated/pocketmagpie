@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie import tags
+from pocketmagpie import recipes, tags
 from pocketmagpie.assemble import (
     AUTOMATIC_REASON,
     HISTORY,
@@ -13,7 +13,7 @@ from pocketmagpie.assemble import (
 from pocketmagpie.comments import Comment, comments
 from pocketmagpie.layer_sentences import first_sentence
 from pocketmagpie.picks import SceneRow, clip_rows, pick_gaps, shows
-from pocketmagpie.render import Made
+from pocketmagpie.render import Made, recipe_fingerprints, rendered, song_fingerprint
 from pocketmagpie.scan import library
 from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
 
@@ -196,4 +196,13 @@ def scene_summary(
         "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": len(draft_numbers(folder, drafts)) + 1,
         "has_cut": cut is not None,
+        "new_song": read(lambda: _has_new_song(folder), False),
     }
+
+
+def _has_new_song(folder: Folder) -> bool:
+    for video in rendered(folder, None).values():
+        made_from = recipe_fingerprints(folder, Path(video.name))
+        if made_from is not None:
+            return made_from.get(recipes.SONG_KEY) != song_fingerprint(folder)
+    return False

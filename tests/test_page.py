@@ -8,7 +8,7 @@ from datetime import datetime
 from itertools import pairwise
 
 import pytest
-from helpers import add_question_of, ffmpeg
+from helpers import add_question_of, ffmpeg, save_a_used_song
 from playwright.sync_api import expect, sync_playwright
 from test_page_server import got
 from test_server import (
@@ -24,14 +24,17 @@ from test_talk import claude
 from pocketmagpie import (
     chat,
     colour,
+    health,
     inbox,
     proxies,
     questions,
+    recipes,
     scenes,
     server,
     talk,
     techniques,
     tools,
+    used_songs,
     workflows,
 )
 from pocketmagpie.assemble import Clip, Head, Revision, load_revision
@@ -42,6 +45,7 @@ from pocketmagpie.comments import (
     finish_comment,
     keep_comment,
 )
+from pocketmagpie.machines import cancel_render
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import owner_notes, set_note
 from pocketmagpie.picks import mark_dont_use, pick_rows, tick
@@ -1884,11 +1888,42 @@ def saved_final(folder, name, size, at):
     return path
 
 
-def test_a_finished_video_is_called_by_the_ratio_in_its_format(new_page, address, trip):
+def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
     saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "180x120", 5)
-    page = new_page()
     visit(page, address, "finished")
-    expect(page.locator("#finished li")).to_contain_text("Landscape 3:2")
+    films = page.locator("#finished li")
+    expect(films).to_contain_text("Landscape 3:2")
+    asked = Held(page, "**/api/black-bars/*")
+    asked.holding = True
+    films.get_by_role("button").click()
+    player = sheet(page).locator("video")
+    player.evaluate("video => (video.kept = true)")
+    wait_for_in(page, lambda: asked.routes)
+    asked.release()
+    asked.holding = False
+    shape = sheet(page).get_by_role("combobox", name="Shape")
+    expect(shape.locator("option")).to_have_count(7)
+    expect(shape.locator("optgroup[label='More shapes'] option")).to_have_count(4)
+    expect(sheet(page)).to_contain_text("black at the sides")
+    expect(player).to_have_js_property("kept", True)
+
+    shape.focus()
+    page.keyboard.type("9:16")
+    expect(shape).to_have_value("reels_vertical")
+    expect(sheet(page)).to_contain_text("black above and below")
+    button(sheet(page), "Save this shape").click()
+
+    expect(sheet(page)).to_be_hidden()
+    expect(page.locator("#message")).to_contain_text("Saved in 9:16, with black bars.")
+    copy = films.filter(has_text="9:16, black bars")
+    expect(copy).to_contain_text("For TikTok, Reels and Shorts")
+    films.filter(has_text="Landscape 3:2").get_by_role("button").click()
+    expect(shape).to_be_visible()
+    expect(shape.locator("option[value=reels_vertical]")).to_have_count(0)
+    button(sheet(page), "Close").click()
+    with page.expect_response("**/api/black-bars/*"):
+        copy.get_by_role("button").click()
+    expect(sheet(page).get_by_role("combobox")).to_have_count(0)
 
 
 def test_finished_lists_only_finished_videos_and_an_upright_one_fits(
@@ -1932,6 +1967,63 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
         button(page.locator("#finished"), "Stop").click()
         with pytest.raises(UserError, match="was cancelled"):
             running.result(10)
+
+    saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "3240x2160", 5)
+    film = page.locator("#finished li").get_by_role("button")
+    save = button(sheet(page), "Save this shape")
+    started.clear()
+    with ThreadPoolExecutor() as pool:
+        running = pool.submit(render, trip, final=False)
+        assert started.wait(10)
+        film.click()
+        expect(save).to_be_disabled()
+        options = sheet(page).locator("option")
+        expect(options.filter(has_text="3840 × 2160")).to_have_count(1)
+        button(sheet(page), "Close").click()
+        cancel_render(trip.artifacts / "stamps")
+        with pytest.raises(UserError, match="was cancelled"):
+            running.result(10)
+    padding = threading.Event()
+
+    def pad(*_):
+        padding.set()
+        tools._run("sleep", ["/bin/sleep", "60"], 120)
+
+    monkeypatch.setattr("pocketmagpie.black_bars._pad", pad)
+    sent = Held(page, "**/api/black-bars", answered=False)
+    sent.holding = True
+    film.click()
+    save.click()
+    expect(page.locator("#finished")).to_contain_text("Your video is being made")
+    wait_for_in(page, lambda: sent.routes)
+    for _ in range(4):
+        with page.expect_response("**/api/status"):
+            pass
+    expect(button(page.locator("#finished"), "Stop")).to_be_disabled()
+    sent.release()
+    sent.holding = False
+    assert padding.wait(10)
+    film.click()
+    expect(save).to_be_disabled()
+    expect(sheet(page)).to_contain_text("once the video being made is ready")
+    button(sheet(page), "Close").click()
+    cancel_render(trip.artifacts / "stamps")
+    expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
+
+    with monkeypatch.context() as short_of_memory:
+        short_of_memory.setattr(health, "light", lambda: health.Light("critical", 0.0))
+        film.click()
+        save.click()
+        button(page.locator("#finished"), "Stop").click()
+        expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
+
+    def full(*_):
+        raise UserError("The disk is full.")
+
+    monkeypatch.setattr(server, "save_with_bars", full)
+    film.click()
+    save.click()
+    expect(page.locator("#message")).to_have_text("The disk is full.")
 
 
 def test_my_style_needs_no_folder_to_add_edit_and_forget_a_note(page, address):
@@ -1987,6 +2079,91 @@ def test_a_look_is_deleted_only_after_a_question(page, address):
     expect(sheet(page)).to_be_hidden()
     expect(page.locator("#style")).to_contain_text("None yet")
     assert techniques.names() == []
+
+
+def test_a_used_song_is_picked_renamed_played_and_deleted(
+    page, address, trip, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    monkeypatch.setattr(
+        "pocketmagpie.cards.recipe_fingerprints",
+        lambda folder, video: {recipes.SONG_KEY: recipes.MISSING},
+    )
+    visit(page, address, "style")
+    page.get_by_text("Songs you’ve used").click()
+    expect(page.locator("#style")).to_contain_text("once a draft uses it")
+    (tmp_path / "Before").mkdir()
+    save_a_used_song(open_folder(tmp_path / "Before"))
+    open_folder(trip.root)
+    page.goto("about:blank")
+    visit(page, address, "scenes")
+    open_add(page)
+    expect(page.locator("body")).not_to_contain_text("new song", ignore_case=True)
+    button(sheet(page), "A song you’ve used From videos you’ve made").click()
+    expect(sheet(page)).to_contain_text("0:03 · Before")
+
+    button(sheet(page), "Use this: clicks").click()
+
+    expect(sheet(page)).to_contain_text("“clicks” is in use. It’s 0:03")
+    expect(sheet(page)).to_contain_text("clicks is in use, 0:03 long")
+    expect(sheet(page)).not_to_contain_text("A song you’ve used")
+    button(sheet(page), "Close").click()
+    expect(page.locator("body")).to_contain_text("new song", ignore_case=True)
+
+    visit(page, address, "style")
+    page.get_by_text("Songs you’ve used").click()
+    row = page.get_by_role("button", name=re.compile("^clicks"))
+    row.click()
+    playing = "() => { const a = document.querySelector('#sheet audio'); return a && a.currentTime > 0 }"
+    page.wait_for_function(playing)
+    expect(sheet(page).get_by_label("Name")).to_be_hidden()
+    button(sheet(page), "Rename").click()
+    sheet(page).get_by_label("Name").fill("Road trip")
+    button(sheet(page), "Save").click()
+    expect(sheet(page)).to_be_hidden()
+    page.get_by_role("button", name=re.compile("^Road trip")).click()
+    button(sheet(page), "Delete").click()
+    expect(sheet(page)).to_contain_text("Videos and drafts that use it keep it")
+    button(sheet(page), "Keep it").click()
+    button(sheet(page), "Delete").click()
+    button(sheet(page), "Delete").click()
+    expect(sheet(page)).to_be_hidden()
+    expect(page.locator("#used-deleted")).to_have_text("“Road trip” is deleted.")
+    expect(page.locator("#style")).to_contain_text("once a draft uses it")
+
+
+def test_a_used_song_deleted_while_it_is_offered_is_dropped(
+    page, address, trip, tmp_path, monkeypatch
+):
+    monkeypatch.setattr("pocketmagpie.song.find_beats", lambda samples: ([1], [1]))
+    (tmp_path / "Before").mkdir()
+    used_id = save_a_used_song(open_folder(tmp_path / "Before"))
+    open_folder(trip.root)
+    visit(page, address, "scenes")
+    page.route("**/api/songs/used", lambda route: route.abort())
+    open_add(page)
+    retry = button(
+        sheet(page), "A song you’ve used They couldn’t be loaded. Press to try again."
+    )
+    expect(retry).to_be_visible()
+    page.unroute("**/api/songs/used")
+    retry.click()
+    offered = button(sheet(page), "A song you’ve used From videos you’ve made")
+    expect(offered).to_be_focused()
+    expect(page.locator("#message")).to_be_empty()
+    offered.click()
+    expect(button(sheet(page), "Play clicks")).to_be_focused()
+    button(sheet(page), "Play clicks").click()
+    button(sheet(page), "Pause clicks").click()
+    expect(button(sheet(page), "Play clicks")).to_be_visible()
+    assert not page.locator("#sheet audio").evaluate("audio => audio.ended")
+    used_songs.remove_used(used_id)
+
+    button(sheet(page), "Use this: clicks").click()
+
+    expect(page.locator("#sheet")).to_contain_text("“clicks” was deleted.")
+    expect(sheet(page)).not_to_contain_text(used_id)
+    expect(button(sheet(page), "Use this: clicks")).to_have_count(0)
 
 
 def test_a_kept_bit_of_this_trip_can_be_let_go(page, address, trip):
