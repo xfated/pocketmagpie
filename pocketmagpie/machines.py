@@ -269,29 +269,34 @@ def turn_at_rendering(
 ) -> Iterator[None]:
     for_page = holder == PAGE_DRAWS
     wanted = step.stamps / "render-wanted.lock"
-    if for_page and is_locked(wanted, fcntl.LOCK_EX):
-        raise Busy(NO_BEFORE_AND_AFTER_WHILE_RENDERING)
     renders_at_once = folder_settings(folder).health.renders_at_once
     turns = [
         folder.state / f"stamps/render-{number + 1}.lock"
         for number in range(renders_at_once)
     ]
 
+    def let_a_render_go_first() -> None:
+        if for_page and is_locked(wanted, fcntl.LOCK_EX):
+            raise Busy(NO_BEFORE_AND_AFTER_WHILE_RENDERING)
+
     def wait() -> None:
         tools.stop_if_asked()
         while_waiting()
+        let_a_render_go_first()
 
+    let_a_render_go_first()
     with (
         nullcontext() if for_page else locked(wanted, kind=fcntl.LOCK_SH),
         locked(step.lock, holder=holder, while_waiting=wait),
-        locked_one_of(
+    ):
+        let_a_render_go_first()
+        with locked_one_of(
             turns,
             0 if for_page else OTHER_WORKFLOWS_PATIENCE_SECONDS,
             holder=OTHER_WORKFLOWS_RENDER,
             while_waiting=wait,
-        ),
-    ):
-        yield
+        ):
+            yield
 
 
 @contextmanager
