@@ -775,7 +775,7 @@ def comment_view(folder: Folder, comment: Comment) -> dict[str, Any]:
 def _spot_still(folder: Folder, comment: Comment) -> str | None:
     assert comment.x is not None and comment.y is not None and comment.format
     head = Head(alternative=comment.alternative, revision=comment.revision)
-    video = draft_of(folder, head, comment.format)
+    video = _draft_of(folder, head, comment.format)
     if video is None:
         return None
     if comment.format not in (formats := presets(folder).formats):
@@ -2143,7 +2143,7 @@ def look_pairs(
     *,
     for_page: bool = False,
 ) -> LookPairs:
-    cut = _revision_asked(folder, head)
+    cut = load_revision(folder, head)
     if shot is not None and not 1 <= shot <= len(cut.clips):
         raise UserError(f"There is no shot {shot}. Fix: choose 1 to {len(cut.clips)}")
     size, fps = _draft_format(folder, cut, format_)
@@ -2157,9 +2157,9 @@ def look_pairs(
     holder = PAGE_DRAWS if for_page else LOOK_PAIRS_HOLD_THE_RENDER_LOCK
     plain = _ungraded_frames(folder, cut, LOOK_EFFECTS, size, wanted, holder)
     box = _within_side(size, side or folder_settings(folder).checks.look_side)
-    parts = [cut.alternative, str(cut.revision), format_]
-    stem = "-".join(["look", *filter(None, parts)])
-
+    stem = f"look-{cut.alternative}-{cut.revision}"
+    if format_:
+        stem += f"-{format_}"
     names = [
         f"{stem}-shot{number}-{half}.jpg"
         for half in ("without", "with")
@@ -2193,19 +2193,7 @@ def _current_draft(folder: Folder, cut: Revision, name: str) -> Path:
     raise UserError(NO_DRAFT_OF_THE_EDIT)
 
 
-def _revision_asked(folder: Folder, head: Head | None) -> Revision:
-    try:
-        return load_revision(folder, head)
-    except (UserError, OSError) as error:
-        if not head:
-            raise
-        raise UserError(
-            f"There is no revision {head.revision}{head.alternative}. "
-            "Fix: leave out --revision for the current one"
-        ) from error
-
-
-def draft_of(folder: Folder, head: Head, format_: str) -> Path | None:
+def _draft_of(folder: Folder, head: Head, format_: str) -> Path | None:
     wanted = (head.revision, head.alternative, format_, False)
     return next(
         (
@@ -2218,7 +2206,7 @@ def draft_of(folder: Folder, head: Head, format_: str) -> Path | None:
 
 
 def _draft_of_revision(folder: Folder, head: Head, format_: str) -> Path:
-    if video := draft_of(folder, head, format_):
+    if video := _draft_of(folder, head, format_):
         return video
     raise UserError(
         f"There is no draft of revision {head.revision}{head.alternative} in "

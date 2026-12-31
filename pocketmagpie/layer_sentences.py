@@ -3,7 +3,10 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterable
 from itertools import groupby, pairwise
-from typing import Any
+from typing import Any, NamedTuple
+
+from pocketmagpie.effects.colour_map import USUAL_HIGHLIGHTS, USUAL_SHADOWS
+from pocketmagpie.effects.light_leak import USUAL_COLOUR as USUAL_LIGHT_LEAK
 
 EXPOSURE_TIMES_THE_RANGE_OF_THE_REST = 2
 SMALLEST_CHANGE = 0.03
@@ -19,6 +22,7 @@ LIGHT_USE = 0.25
 STRONG_USE = 0.75
 UNKNOWN_COLOUR = "a colour"
 SOLID = 0.95
+SENTENCE_END = re.compile(r"(?<![MSD]t\.)(?<![MD]r\.)(?<!Mrs\.)(?<!Ms\.)(?<=[.!?])\s")
 HEX_COLOUR = re.compile(r"#[0-9a-fA-F]{6}")
 HUES = (
     (0.04, "red"),
@@ -56,7 +60,7 @@ PMAG_LOOKS = {"warm_film": "a warm film look", "muted_film": "a muted film look"
 NOTHING_TO_SEE = "Turned down so far that you can't see it."
 HARDLY_SHOWS = "The colours were changed so little that it hardly shows."
 
-EFFECTS = {
+EFFECT_SENTENCES = {
     "blur": "The picture goes out of focus.",
     "echo": "Moving things leave fading copies of themselves behind.",
     "erase": "Something was taken out, and the background was filled in.",
@@ -110,7 +114,7 @@ MAIN_AMOUNT = {
     "zoom_blur": "strength",
 }
 
-TRANSITIONS = {
+TRANSITION_SENTENCES = {
     "burn": "The picture burns away in bright light, and the next clip appears.",
     "dive": "The camera dips into the water and comes out in the next clip.",
     "drops": "Raindrops land on the picture and open the next clip.",
@@ -140,7 +144,7 @@ TRANSITIONS = {
     "clip.",
 }
 
-BY_WAY = {
+SENTENCES_BY_WAY = {
     "over": {
         "up": "The picture swoops in towards its top, and the next clip settles back "
         "into place.",
@@ -172,6 +176,10 @@ def first_letter_upper(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
+def first_sentence(text: str) -> str:
+    return SENTENCE_END.split(text, maxsplit=1)[0].rstrip(".!?")
+
+
 def inside_a_sentence(words: str) -> str:
     return words[:1].lower() + words[1:]
 
@@ -190,8 +198,8 @@ def grade_words(
     becomes, gets = _changes(changed, BECOMES), _changes(changed, GETS)
     if is_grey:
         becomes.insert(0, "black and white")
-    if preset := (look or {}).get("preset"):
-        gets.insert(0, PMAG_LOOKS.get(preset, "a ready-made colour look"))
+    if look and look["preset"] and look.get("strength") != 0:
+        gets.insert(0, PMAG_LOOKS.get(look["preset"], "a ready-made colour look"))
     if not becomes and not gets:
         return None
     if not becomes:
@@ -260,8 +268,8 @@ def _when_it_is_on(amounts: list[float]) -> str:
 
 
 def effect_words(effect: str, settings: dict[str, Any]) -> str | None:
-    describe = BY_SETTINGS.get(effect)
-    sentence = describe(settings) if describe else EFFECTS.get(effect)
+    describe = SENTENCES_BY_SETTINGS.get(effect)
+    sentence = describe(settings) if describe else EFFECT_SENTENCES.get(effect)
     if sentence is None:
         return None
     if effect in MAIN_AMOUNT:
@@ -291,10 +299,10 @@ def transition_words(transition: str, then: dict[str, Any]) -> str | None:
     if transition == "dip":
         colour = colour_word(settings.get("colour", "black"))
         return f"The picture fades to {colour}, then the next clip fades in."
-    if transition in BY_WAY:
-        ways = BY_WAY[transition]
+    if transition in SENTENCES_BY_WAY:
+        ways = SENTENCES_BY_WAY[transition]
         return ways[settings.get("way", next(iter(ways)))]
-    return TRANSITIONS.get(transition)
+    return TRANSITION_SENTENCES.get(transition)
 
 
 def speed_words(speed: Any) -> str:
@@ -322,17 +330,27 @@ def speed_in_words(speed: float) -> str:
     return f"{speed:.1f}".removesuffix(".0") + " times normal speed"
 
 
-def zoom_words(zooms: list[float]) -> str | None:
+class ZoomChange(NamedTuple):
+    share: float
+    goes_back: bool
+
+
+def zoom_change(zooms: list[float]) -> ZoomChange | None:
     first, last = zooms[0], zooms[-1]
     goes_back = last == first
     farthest = max(zooms, key=lambda zoom: abs(zoom - first)) if goes_back else last
-    change = farthest / first - 1
-    if abs(change) < SMALLEST_ZOOM_CHANGE:
+    share = farthest / first - 1
+    return None if abs(share) < SMALLEST_ZOOM_CHANGE else ZoomChange(share, goes_back)
+
+
+def zoom_words(zooms: list[float]) -> str | None:
+    change = zoom_change(zooms)
+    if change is None:
         return None
-    way, size = ("closer", "bigger") if change > 0 else ("back", "smaller")
-    then = ", then returns" if goes_back else ""
+    way, size = ("closer", "bigger") if change.share > 0 else ("back", "smaller")
+    then = ", then returns" if change.goes_back else ""
     return (
-        f"The picture moves {way}, until things look {_percent(abs(change))} "
+        f"The picture moves {way}, until things look {_percent(abs(change.share))} "
         f"{size}{then}."
     )
 
@@ -370,10 +388,14 @@ def fills_the_frame(settings: dict[str, Any]) -> bool:
     return all(peak(settings.get(side, 1)) >= 1 for side in ("width", "height"))
 
 
-def _tone_words(settings: dict[str, Any]) -> str:
-    controls = {
+def tone_controls(settings: dict[str, Any]) -> dict[str, Any]:
+    return {
         name: settings.get(name, 0) for name in ("exposure", "saturation", "contrast")
     }
+
+
+def _tone_words(settings: dict[str, Any]) -> str:
+    controls = tone_controls(settings)
     words = grade_words(controls)
     if words is None:
         return HARDLY_SHOWS
@@ -385,34 +407,40 @@ def _tone_words(settings: dict[str, Any]) -> str:
 
 
 def _colour_map_words(settings: dict[str, Any]) -> str:
-    dark = colour_word(settings.get("shadows", "#0b2a3a"))
-    bright = colour_word(settings.get("highlights", "#ffb070"))
+    dark = colour_word(settings.get("shadows", USUAL_SHADOWS))
+    bright = colour_word(settings.get("highlights", USUAL_HIGHLIGHTS))
     if settings.get("way") == "replace":
         return f"Dark parts turn {dark} and bright parts turn {bright}."
     return f"Dark parts lean towards {dark} and bright parts towards {bright}."
 
 
 def _flat_words(settings: dict[str, Any]) -> str:
+    opacity = peak(settings.get("opacity", 1))
+    if opacity == 0:
+        return NOTHING_TO_SEE
     colour = first_letter_upper(colour_word(settings.get("colour", "black")))
     if not fills_the_frame(settings):
         return f"{colour} covers part of the picture."
-    solid = peak(settings.get("opacity", 1)) > SOLID
+    solid = opacity > SOLID
     return (
         f"{colour} covers the picture{'' if solid else ', but you can see through it'}."
     )
 
 
 def _fade_words(settings: dict[str, Any]) -> str:
+    amount = peak(settings.get("amount", 1))
+    if amount == 0:
+        return NOTHING_TO_SEE
     colour = colour_word(settings.get("colour", "black"))
     appears = settings.get("way") == "in"
-    if settings.get("amount", 1) < 1:
+    if amount < 1:
         starts = "starts" if appears else "ends"
         return f"The picture {starts} partly covered in {colour}."
     return f"The picture {'appears out of' if appears else 'fades to'} {colour}."
 
 
 def _light_leak_words(settings: dict[str, Any]) -> str:
-    colour = colour_word(settings.get("colour", "#ff9040"))
+    colour = colour_word(settings.get("colour", USUAL_LIGHT_LEAK))
     return f"Soft {colour} light washes over the picture."
 
 
@@ -439,7 +467,7 @@ def _shape_words(settings: dict[str, Any]) -> str:
     return f"{shape} is drawn over the video."
 
 
-BY_SETTINGS: dict[str, Callable[[dict[str, Any]], str]] = {
+SENTENCES_BY_SETTINGS: dict[str, Callable[[dict[str, Any]], str]] = {
     "colour_map": _colour_map_words,
     "fade": _fade_words,
     "flat": _flat_words,

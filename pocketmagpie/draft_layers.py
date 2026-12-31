@@ -5,7 +5,7 @@ from typing import Any, Literal, NamedTuple, get_args
 from pydantic import Field
 
 from pocketmagpie import edit, transitions
-from pocketmagpie.assemble import Head, Revision, load_revision
+from pocketmagpie.assemble import Clip, Head, Revision, kept_sound_edges, load_revision
 from pocketmagpie.layer_sentences import (
     clip_grade_words,
     effect_words,
@@ -36,6 +36,7 @@ from pocketmagpie.layer_words import (
     zoom_in_short,
 )
 from pocketmagpie.presets import presets
+from pocketmagpie.scan import File, library
 from pocketmagpie.song import song_path
 from pocketmagpie.sound.library import facts_of, sounds
 from pocketmagpie.state import Folder, Seconds, State, UserError
@@ -123,40 +124,37 @@ class Reel(NamedTuple):
         return self.clip_names[max(started, default=0)]
 
 
-def asked_head(
-    folder: Folder, revision: int | None, alternative: str | None
-) -> Head | None:
-    if revision is None:
-        if alternative:
-            raise UserError("--alternative goes with --revision. Fix: add --revision")
-        return None
-    letter = alternative or load_revision(folder).alternative
-    try:
-        head = Head.model_validate({"alternative": letter, "revision": revision})
-        load_revision(folder, head)
-    except (ValueError, UserError, OSError) as error:
-        raise UserError(
-            f"There is no revision {revision}{letter}. Fix: leave out --revision "
-            "for the current one"
-        ) from error
-    return head
-
-
 def draft_layers(folder: Folder, head: Head | None) -> DraftLayers:
     return _layers_of(folder, load_revision(folder, head))
 
 
 def layers_at(found: DraftLayers, at: Seconds) -> DraftLayers:
+    if not 0 <= at <= found.seconds + ROUNDED_AWAY_SECONDS:
+        raise UserError(
+            f"The video runs from 0 to {found.seconds:g} s. Fix: choose --at inside it"
+        )
+    seen_at = min(at, found.seconds - ROUNDED_AWAY_SECONDS)
     on = [
         layer
         for layer in found.layers
-        if layer.start <= at + ROUNDED_AWAY_SECONDS and at < layer.end
+        if layer.start <= seen_at + ROUNDED_AWAY_SECONDS and seen_at < layer.end
     ]
     return found.model_copy(update={"layers": on})
 
 
 def layer_at_part(folder: Folder, cut: Revision, part: str) -> Layer:
+    return _find_part(_layers_of(folder, cut), part)
+
+
+def one_part(folder: Folder, head: Head | None, part: str) -> DraftLayers:
+    cut = load_revision(folder, head)
     found = _layers_of(folder, cut)
+    layer = _find_part(found, part)
+    told = layer.model_copy(update={"settings": _settings_of(folder, cut, part)})
+    return found.model_copy(update={"layers": [told]})
+
+
+def _find_part(found: DraftLayers, part: str) -> Layer:
     if part == WHOLE_VIDEO:
         return _whole_video(found.seconds)
     for layer in found.layers:
@@ -165,18 +163,6 @@ def layer_at_part(folder: Folder, cut: Revision, part: str) -> Layer:
     if part == LOOK:
         return _look_layer(found.layers, found.seconds)
     raise UserError(f"There is no part {part!r} in this draft. Fix: pmag layers")
-
-
-def one_part(folder: Folder, head: Head | None, part: str) -> DraftLayers:
-    cut = load_revision(folder, head)
-    layer = layer_at_part(folder, cut, part)
-    settings = _settings_of(folder, cut, part)
-    return DraftLayers(
-        revision=cut.revision,
-        alternative=cut.alternative,
-        seconds=round(edit.reel_length(cut), 3),
-        layers=[layer.model_copy(update={"settings": settings})],
-    )
 
 
 def _settings_of(folder: Folder, cut: Revision, part: str) -> Facts:
@@ -232,11 +218,24 @@ def _read_reel(folder: Folder, cut: Revision) -> Reel:
             spans[f"{name}/{number}"] = (each.get("from", 0.0), each["to"])
     for number, sound in enumerate(plan.get("sounds", []), 1):
         spans[f"sounds/{number}"] = (sound["at"], sound["at"])
+    files = {file.id: file for file in library(folder).files}
+    for number, shown in enumerate(cut.clips, 1):
+        if shown.sound is not None:
+            spans[f"clips/{number}/sound"] = _heard_span(
+                shown, files[shown.file], spans[f"clips/{number}"], began
+            )
     names = [
         clip_name(clip.get("why", ""), number)
         for number, clip in enumerate(plan["clips"], 1)
     ]
     return Reel(cut, plan, spans, began, names)
+
+
+def _heard_span(clip: Clip, file: File, span: Span, reel_length: Seconds) -> Span:
+    if file.video is None:
+        return span
+    kept = kept_sound_edges(clip, file.video.duration, span, reel_length)
+    return span[0] - kept["sound_before"], span[1] + kept["sound_after"]
 
 
 def _row(
@@ -245,12 +244,12 @@ def _row(
     name: str,
     span: Span,
     *,
-    short: Callable[[], Short] | None = None,
+    short: Callable[[], Short] | Short | None = None,
     did: Callable[[], str | None] | str | None = None,
     best: Seconds | None = None,
     in_look: bool = False,
 ) -> Layer:
-    told = None if short is None else _told(short)
+    in_short = _none_if_unreadable(short) if callable(short) else short
     return Layer(
         part=part,
         group=group,
@@ -258,13 +257,13 @@ def _row(
         start=span[0],
         end=span[1],
         best=best,
-        short=told or Short(name=name),
-        did=_told(did) if callable(did) else did,
+        short=in_short or Short(name=name),
+        did=_none_if_unreadable(did) if callable(did) else did,
         in_look=in_look,
     )
 
 
-def _told[Told](in_words: Callable[[], Told]) -> Told | None:
+def _none_if_unreadable[Told](in_words: Callable[[], Told]) -> Told | None:
     try:
         return in_words()
     except UNEXPECTED_DATA:
@@ -275,7 +274,7 @@ def _word_rows(reel: Reel) -> Iterator[Layer]:
     for path, effect in reel.numbered("effects"):
         if effect["effect"] == "text":
             settings = effect.get("settings") or {}
-            words = _told(partial(plain, settings.get("words", ""))) or ""
+            words = _none_if_unreadable(partial(plain, settings.get("words", ""))) or ""
             yield _row(
                 path,
                 "words",
@@ -304,7 +303,7 @@ def _overlay_rows(reel: Reel) -> Iterator[Layer]:
             "overlays",
             "Clips side by side",
             reel.spans[path],
-            short=partial(Short, name="Side by side", words="several clips at once"),
+            short=Short(name="Side by side", words="several clips at once"),
             did="Several clips play next to each other.",
         )
 
@@ -358,7 +357,9 @@ def _effect_rows(reel: Reel, shows_magpie: bool) -> Iterator[Layer]:
             (start, end),
             short=partial(effect_in_short, kind, settings),
             did=partial(effect_words, kind, settings),
-            best=_told(partial(_strongest_second, settings, start, end, reel.seconds)),
+            best=_none_if_unreadable(
+                partial(_strongest_second, settings, start, end, reel.seconds)
+            ),
             in_look=kind in LOOK_EFFECTS,
         )
 
@@ -399,6 +400,8 @@ def _clip_change_rows(reel: Reel) -> Iterator[Layer]:
         )
         if number < len(reel.clip_names):
             yield from _transition_rows(path, clip, reel.spans[path][1])
+        else:
+            yield from _fade_at_the_end_rows(path, clip, reel.spans[path])
 
 
 def _zoom_rows(path: str, clip: Facts, name: str) -> Iterator[Layer]:
@@ -428,7 +431,7 @@ def _whole_clip_rows(
     def changed(
         part: str,
         change: str,
-        short: Callable[[], Short],
+        short: Callable[[], Short] | Short,
         did: Callable[[], str | None] | str,
     ) -> Layer:
         return _row(
@@ -458,25 +461,25 @@ def _whole_clip_rows(
         yield changed(
             "freeze",
             "Still picture",
-            partial(Short, name="Still picture", words="stands still, like a photo"),
+            Short(name="Still picture", words="stands still, like a photo"),
             "The clip stands still, like a photo.",
         )
     if clip.get("reverse"):
         yield changed(
             "reverse",
             "Backwards",
-            partial(Short, name="Backwards", words="the clip plays in reverse"),
+            Short(name="Backwards", words="the clip plays in reverse"),
             "The clip plays backwards.",
         )
     if clip.get("steady") is not None:
         yield changed(
             "steady",
             "Steadied",
-            partial(Short, name="Steadied", words="less shaking"),
+            Short(name="Steadied", words="less shaking"),
             "The camera's shaking was smoothed out.",
         )
     graded = clip | {"out": out}
-    if _told(partial(clip_grade_words, graded)):
+    if _none_if_unreadable(partial(clip_grade_words, graded)):
         yield changed(
             "grade",
             "Colours",
@@ -500,6 +503,22 @@ def _transition_rows(path: str, clip: Facts, at: Seconds) -> Iterator[Layer]:
         (start, start + length),
         short=partial(transition_in_short, kind, then.get("settings") or {}),
         did=partial(transition_words, kind, then),
+    )
+
+
+def _fade_at_the_end_rows(path: str, clip: Facts, span: Span) -> Iterator[Layer]:
+    length = clip["then"].get("length")
+    if clip["then"]["transition"] != "dip" or length is None:
+        return
+    start, end = span
+    colour = {"colour": (clip["then"].get("settings") or {}).get("colour", "black")}
+    yield _row(
+        f"{path}/then",
+        "effects",
+        "Fade at the end",
+        (max(start, end - length), end),
+        short=partial(effect_in_short, "fade", colour),
+        did=partial(effect_words, "fade", colour),
     )
 
 
@@ -547,19 +566,15 @@ def _sound_rows(reel: Reel) -> Iterator[Layer]:
             else sound_in_short(identifier)
         )
         name = "Voice" if is_voice else readable(identifier)
-        yield _row(
-            path, "sounds", name, (start, end), short=partial(Short.model_copy, short)
-        )
+        yield _row(path, "sounds", name, (start, end), short=short)
     for path, clip, name in reel.named_clips():
         if clip.get("sound") is not None:
             yield _row(
                 f"{path}/sound",
                 "sounds",
                 f"Sound of the clip: {name}",
-                reel.spans[path],
-                short=partial(
-                    Short, name="Clip's sound", words="what the camera recorded"
-                ),
+                reel.spans[f"{path}/sound"],
+                short=Short(name="Clip's sound", words="what the camera recorded"),
             )
 
 
@@ -589,7 +604,7 @@ def _song_rows(reel: Reel) -> Iterator[Layer]:
         SONG,
         "sounds",
         "Song",
-        (0, reel.seconds),
+        (reel.plan.get("song_delay", 0), reel.seconds),
         short=partial(song_in_short, reel.plan.get("song_start", 0)),
     )
 

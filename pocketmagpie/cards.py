@@ -1,4 +1,3 @@
-import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -12,13 +11,13 @@ from pocketmagpie.assemble import (
     used_parts,
 )
 from pocketmagpie.comments import Comment, comments
+from pocketmagpie.layer_sentences import first_sentence
 from pocketmagpie.picks import SceneRow, clip_rows, pick_gaps, shows
 from pocketmagpie.render import Made
 from pocketmagpie.scan import library
 from pocketmagpie.state import OWNER_ACTORS, Folder, Reading
 
 NAME_CHARACTERS = 60
-SENTENCE_END = re.compile(r"(?<![MSD]t\.)(?<![MD]r\.)(?<!Mrs\.)(?<!Ms\.)(?<=[.!?])\s")
 
 CutKey = tuple[str, int]
 
@@ -55,7 +54,7 @@ def plain_why(why: str) -> str:
 
 
 def short_name(text: str) -> str:
-    first = SENTENCE_END.split(" ".join(text.split()), maxsplit=1)[0].rstrip(".!?")
+    first = first_sentence(" ".join(text.split()))
     if len(first) <= NAME_CHARACTERS:
         return first
     return f"{first[:NAME_CHARACTERS].rsplit(' ', 1)[0]}…"

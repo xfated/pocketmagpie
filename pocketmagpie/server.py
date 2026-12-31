@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager, contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from types import FrameType
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 import uvicorn
 from pydantic import Field, ValidationError
@@ -1087,12 +1087,21 @@ def _made_video(request: Request) -> Response:
     return _send(*_made(request.path_params["name"]))
 
 
-def _draft_layers(request: Request) -> Response:
-    folder, path = _made(request.query_params.get("video", ""))
+class AskedDraft(NamedTuple):
+    folder: Folder
+    head: Head
+    format: str
+
+
+def _asked_draft(name: str) -> AskedDraft:
+    folder, path = _made(name)
     made = rendered(folder, None)[path]
-    head = Head.model_validate(
-        {"alternative": made.alternative, "revision": made.revision}
-    )
+    head = Head.model_validate(made.model_dump(include={"alternative", "revision"}))
+    return AskedDraft(folder, head, made.format)
+
+
+def _draft_layers(request: Request) -> Response:
+    folder, head, _ = _asked_draft(request.query_params.get("video", ""))
     return JSONResponse(draft_layers(folder, head).model_dump(mode="json"))
 
 
@@ -1112,13 +1121,11 @@ class LookAsked(State):
 
 def _look(request: Request) -> Response:
     asked = LookAsked.model_validate(dict(request.query_params))
-    folder, path = _made(asked.video)
-    made = rendered(folder, None)[path]
-    head = Head.model_validate(made.model_dump(include={"alternative", "revision"}))
-    found = look_pairs(folder, None, head, asked.shot, made.format, for_page=True)
-    [pair] = found.shots
-    names = {"without": pair.without, "with": pair.drawn_with}
-    return JSONResponse({key: Path(value).name for key, value in names.items()})
+    folder, head, format_ = _asked_draft(asked.video)
+    [pair] = look_pairs(folder, None, head, asked.shot, format_, for_page=True).shots
+    return JSONResponse(
+        {"without": Path(pair.without).name, "with": Path(pair.drawn_with).name}
+    )
 
 
 class NewSpot(State):

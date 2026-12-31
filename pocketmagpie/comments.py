@@ -13,6 +13,7 @@ from pocketmagpie.assemble import (
     Head,
     Letter,
     Revision,
+    asked_head,
     load_revision,
     reel_starts,
 )
@@ -130,17 +131,7 @@ def _find(found: list[Comment], number: int) -> Comment:
 
 
 def _watched(folder: Folder, revision: int | None, alternative: str | None) -> Revision:
-    if revision is None:
-        return load_revision(folder)
-    letter = alternative or load_revision(folder).alternative
-    head = Head.model_validate({"alternative": letter, "revision": revision})
-    try:
-        return load_revision(folder, head)
-    except (UserError, OSError) as error:
-        raise UserError(
-            f"There is no revision {revision}{letter}. "
-            "Fix: leave out --revision to comment on the current one"
-        ) from error
+    return load_revision(folder, asked_head(folder, revision, alternative))
 
 
 class Spot(NamedTuple):
@@ -183,8 +174,6 @@ def add_comment(
         raise UserError(
             "A spot is at one moment. Fix: leave out --to or --part whole_video"
         )
-    if alternative not in (None, "a", "b", "c") or (alternative and revision is None):
-        raise UserError("Say which revision, and as alternative a, b or c.")
     cut = _watched(folder, revision, alternative)
     length = sum(clip.length for clip in cut.clips)
     if part == WHOLE_VIDEO:

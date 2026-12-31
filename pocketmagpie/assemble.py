@@ -168,6 +168,19 @@ def sound_reach(
     }
 
 
+def kept_sound_edges(
+    clip: Clip,
+    file_seconds: Seconds,
+    span: tuple[Seconds, Seconds],
+    reel_length: Seconds,
+) -> dict[str, Seconds]:
+    reach = sound_reach(clip, file_seconds, span, reel_length)
+    return {
+        name: max(0, min(getattr(clip, name) or 0, *limits))
+        for name, limits in reach.items()
+    }
+
+
 def follow_from(clip: Clip | Inset) -> float:
     return clip.in_ if clip.freeze or clip.reverse else clip.out
 
@@ -281,11 +294,30 @@ def revision_path(folder: Folder, head: Head) -> Path:
 
 def load_revision(folder: Folder, head: Head | None = None) -> Revision:
     if head:
-        return Revision.load(revision_path(folder, head))
+        path = revision_path(folder, head)
+        if not path.exists():
+            raise UserError(
+                f"There is no revision {head.revision}{head.alternative}. Fix: leave "
+                "--revision out of the pmag command, for the current one"
+            )
+        return Revision.load(path)
     path = _edits(folder) / "head.json"
     if not path.exists():
         raise UserError("There is no cut yet. Fix: pmag assemble")
     return Revision.load(revision_path(folder, Head.load(path)))
+
+
+def asked_head(
+    folder: Folder, revision: int | None, alternative: str | None
+) -> Head | None:
+    if alternative not in (None, *LETTERS):
+        raise UserError("An alternative is a, b or c. Fix: choose one of them")
+    if revision is None:
+        if alternative:
+            raise UserError("--alternative goes with --revision. Fix: add --revision")
+        return None
+    letter = alternative or load_revision(folder).alternative
+    return Head.model_validate({"alternative": letter, "revision": revision})
 
 
 def last_revision(folder: Folder) -> Revision | None:

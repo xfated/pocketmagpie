@@ -231,10 +231,16 @@ def test_a_thousand_characters_are_allowed(folder):
 
 
 @pytest.mark.parametrize(
-    "which", [{"revision": 1, "alternative": "z"}, {"alternative": "b"}]
+    "which, fix",
+    [
+        ({"revision": 1, "alternative": "z"}, "a, b or c"),
+        ({"alternative": "b"}, "add --revision"),
+    ],
 )
-def test_an_unknown_alternative_or_one_without_a_revision_is_refused(folder, which):
-    with pytest.raises(UserError, match="which revision"):
+def test_an_unknown_alternative_or_one_without_a_revision_is_refused(
+    folder, which, fix
+):
+    with pytest.raises(UserError, match=fix):
         add_comment(folder, "x", 1, **which)
 
 

@@ -71,7 +71,7 @@ from pocketmagpie import songs as song_library
 from pocketmagpie import watch as watching
 from pocketmagpie.analyse import Shot, clip_motion, load_shots, saved_movements
 from pocketmagpie.analyse import analyse as find_shots
-from pocketmagpie.assemble import LETTERS, Head, Revision, last_revision, load_revision
+from pocketmagpie.assemble import Revision, asked_head, last_revision
 from pocketmagpie.assemble import assemble as cut_reel
 from pocketmagpie.chat import KIT
 from pocketmagpie.comments import (
@@ -5773,19 +5773,14 @@ def look_pairs_(
 ) -> None:
     """Show the middle frame of each shot without and with its look, as two pictures.
 
-    with is the frame of the draft of the current edit, in the first format. With
-    --revision it is the newest draft of that revision. without is
-    the same frame drawn with no grades, zones, look, inset grades, nor effects that
+    with is the frame of the draft of the current edit, in the first format or the one
+    that --format names. With --revision it is the newest draft of that revision.
+    without is the same frame drawn with no grades, zones, look, inset grades, nor effects that
     only change how the picture looks. Words, zooms, cut-outs and insets are in both.
     start and end are the seconds of the shot in the reel, at those of the frame.
     """
-    if alternative and (revision is None or alternative not in LETTERS):
-        raise UserError("--alternative is a, b or c, with --revision. Fix: give both")
     folder = announced_folder()
-    head = None
-    if revision is not None:
-        letter = alternative or load_revision(folder).alternative
-        head = Head.model_validate({"alternative": letter, "revision": revision})
+    head = asked_head(folder, revision, alternative)
     found = look_pairs(folder, side, head, shot, format_)
     if as_json:
         _print_page(found.model_dump(), page, "shots")
@@ -5822,7 +5817,7 @@ def layers(
     and best a second at which an effect shows most.
     """
     folder = announced_folder()
-    head = draft_layers.asked_head(folder, revision, alternative)
+    head = asked_head(folder, revision, alternative)
     found = (
         draft_layers.draft_layers(folder, head)
         if part is None

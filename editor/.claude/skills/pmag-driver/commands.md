@@ -512,7 +512,7 @@ Build the edit that is given, if any, then render the draft and give everything 
 
 ### pmag look-pairs
 
-Show the middle frame of each shot without and with its look, as two pictures. with is the frame of the draft of the current edit, in the first format. With --revision it is the newest draft of that revision. without is the same frame drawn with no grades, zones, look, inset grades, nor effects that only change how the picture looks. Words, zooms, cut-outs and insets are in both. start and end are the seconds of the shot in the reel, at those of the frame.
+Show the middle frame of each shot without and with its look, as two pictures. with is the frame of the draft of the current edit, in the first format or the one that --format names. With --revision it is the newest draft of that revision. without is the same frame drawn with no grades, zones, look, inset grades, nor effects that only change how the picture looks. Words, zooms, cut-outs and insets are in both. start and end are the seconds of the shot in the reel, at those of the frame.
 
 - `--side` (int range): The longest side of each picture, in pixels. Left out: the setting checks.look_side.
 - `--revision` (int): Of an earlier draft. Otherwise the current edit.

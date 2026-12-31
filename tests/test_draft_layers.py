@@ -11,16 +11,24 @@ from pocketmagpie.cli import app
 from pocketmagpie.layer_sentences import (
     clip_grade_words,
     effect_words,
+    speed_words,
     transition_words,
+    whole_grade_words,
+    zoom_words,
 )
 from pocketmagpie.layer_words import (
     ANOTHER_CHANGE,
     ANOTHER_EFFECT,
     EFFECT_NAMES,
     TRANSITION_NAMES,
+    clip_name,
     effect_in_short,
+    grade_in_short,
+    song_in_short,
+    speed_in_short,
     transition_in_short,
     words_in_short,
+    zoom_in_short,
 )
 
 trip = test_transitions.trip
@@ -81,6 +89,7 @@ INSET = {
     "from": 3,
     "to": 4,
 }
+GRADES = ("grade", "zones")
 SOUNDS = [
     {"sound": "swoosh", "at": 1.5, "align": "peak"},
     {"sound": "swoosh", "at": 3, "length": 0.25, "voice": True},
@@ -206,6 +215,11 @@ def test_one_moment_and_one_part(made):
         "clips/2/sound",
         "song",
     ]
+    at_the_end = [each["part"] for each in layers("--at", 4)]
+    assert at_the_end == [each["part"] for each in layers("--at", 3.99)]
+    assert {"clips/4", "song"} <= set(at_the_end)
+    for outside in (4.1, -1):
+        assert "from 0 to 4 s. Fix:" in fails("layers", "--at", outside)
 
     [zoom] = layers("--part", "clips/1/zoom")
     assert zoom["settings"]["moves"][0]["move"] == "frame"
@@ -219,26 +233,58 @@ def test_one_moment_and_one_part(made):
     assert "There is no revision 99a" in fails("layers", "--revision", 99)
 
 
-def test_an_older_revision_gives_its_own_layers(made):
-    before = pmag("layers")
+def test_one_part_has_the_settings_of_the_revision_that_was_asked(made):
+    [whole] = layers("--part", "whole_video")
+    assert (whole["name"], whole["end"], whole["settings"]) == (
+        "The whole video",
+        4.0,
+        {},
+    )
+    old = pmag("layers")["revision"]
+    pmag("edit", "grade", "--warmth", 0)
+    build(
+        clips=[
+            {name: value for name, value in clip.items() if name not in GRADES}
+            for clip in CLIPS
+        ],
+        effects=[{"effect": "tone", "settings": {"exposure": 0.5}, **WHOLE}],
+        sounds=[{"sound": "swoosh", "at": 3.5}],
+    )
+
+    [dark] = layers("--revision", old, "--part", "effects/4")
+    assert (dark["settings"]["effect"], dark["settings"]["settings"]) == (
+        "tone",
+        {"exposure": -1},
+    )
+    found = by_part()
+    assert not {"look", "settings/grade"} & set(found)
+    assert found["sounds/1"]["end"] == 4.0
+    [look] = layers("--part", "look")
+    assert look["did"] == "brighter"
+    assert set(look["settings"]) == {"grade", "look"}
+
+
+def test_every_draft_gives_its_own_layers_by_command_and_on_the_page(made, address):
+    first = pmag("layers")
+    pmag("edit", "fork", "b")
     build(effects=[], insets=[], sounds=[])
-
-    assert pmag("layers", "--revision", before["revision"]) == before
-    assert "effects/1" not in by_part()
-
-
-def test_the_page_gets_the_layers_of_the_draft_it_shows(made, address):
-    revision = pmag("layers")["revision"]
-    draft = f"trip-square-r{revision}a-draft-0123abcd.mp4"
+    of_b = pmag("layers")
     made.output.mkdir(exist_ok=True)
-    (made.output / draft).touch()
-    build(effects=[])
 
-    status, _, body = test_server.ask(address, f"/api/layers?video={draft}")
+    def on_the_page(revision, letter):
+        draft = f"trip-square-r{revision}{letter}-draft-0123abcd.mp4"
+        (made.output / draft).touch()
+        status, _, body = test_server.ask(address, f"/api/layers?video={draft}")
+        return status, json.loads(body)
 
-    assert status == 200
-    assert json.loads(body)["revision"] == revision
-    assert json.loads(body)["layers"][0]["name"] == "SPRING IN"
+    of_a = ["--revision", first["revision"], "--alternative", "a"]
+    assert pmag("layers", *of_a) == first
+    assert on_the_page(first["revision"], "a") == (200, first)
+    assert on_the_page(of_b["revision"], "b") == (200, of_b)
+    assert "effects/1" not in {each["part"] for each in of_b["layers"]}
+    assert pmag("layers", "--revision", of_b["revision"]) == of_b
+    assert "There is no revision 99b" in fails("layers", "--revision", 99)
+    assert on_the_page(99, "a") == (400, {"error": "There is no revision 99a."})
     assert test_server.ask(address, "/api/layers?video=other.mp4")[0] == 404
 
 
@@ -308,13 +354,6 @@ def keys(*values):
             "other colours, in one part",
         ),
         ("grain", {"amount": 0}, "you can't see it", "too weak to see"),
-        ("grain", {"amount": 0.2}, "film. Just a touch.", "like an old film photo"),
-        (
-            "grain",
-            {"amount": 0.8, "mask": {}},
-            "film. Quite strong.",
-            "like an old film photo",
-        ),
         ("glow", {"object": {"at": [0, 0]}}, "Only on part", "in one part"),
         (
             "colour_map",
@@ -325,13 +364,13 @@ def keys(*values):
         (
             "colour_map",
             {"strength": 0.2},
-            "lean towards",
+            "Just a touch.",
             "a little more blue and orange",
         ),
         (
             "colour_map",
             {"strength": 0.9, "shadows": "black", "highlights": "#20d040"},
-            "towards green",
+            "towards green. Quite strong.",
             "a lot more green",
         ),
         (
@@ -366,7 +405,7 @@ def keys(*values):
             "starts partly covered",
             "partly out of black",
         ),
-        ("fade", {"amount": 0}, "partly covered", "too weak to see"),
+        ("fade", {"amount": 0}, "you can't see it", "too weak to see"),
         ("flat", {}, "Black covers the picture.", "black over the picture"),
         (
             "flat",
@@ -380,7 +419,7 @@ def keys(*values):
             "Blue covers part",
             "blue over part of the picture",
         ),
-        ("flat", {"opacity": 0}, "see through it", "too weak to see"),
+        ("flat", {"opacity": 0}, "you can't see it", "too weak to see"),
         ("lens", {"bulge": 0.5}, "round lens", "round glass"),
         ("lens", {"swirl": 1}, "twists", "twisted round one point"),
         ("lens", {"ripple": 1}, "Waves", "as on water"),
@@ -413,7 +452,7 @@ def test_an_effect_is_told_by_what_it_was_set_to(effect, settings, did, words):
     [
         ({"words": "Hi", "size": 0.1, "colour": "#ff0000"}, "“Hi”", "big red words"),
         (
-            {"words": "Hi", "colour_to": "white", "colour": "red"},
+            {"words": "Hi", "colour_to": "white", "colour": "#ff0000"},
             "“Hi”",
             "words on the video",
         ),
@@ -481,9 +520,152 @@ def test_rows_tell_how_clips_move_change_and_sound(made, monkeypatch):
     assert (found["sounds/2"]["start"], found["sounds/2"]["end"]) == (0.0, 0.535)
 
 
+def test_rows_come_and_go_with_what_is_seen_and_heard(made, monkeypatch):
+    pmag("magpie", "--hide")
+    pmag("edit", "grade", "--warmth", 0)
+    pmag("edit", "look", "warm_film")
+
+    def change(plan):
+        first, second, _, last = plan["clips"]
+        first["moves"][0]["settings"]["zoom"] = keys(1.1, 1.1)
+        second["then"] = {"transition": "cut"}
+        last["then"] = {
+            "transition": "dip",
+            "length": 0.4,
+            "settings": {"colour": "white"},
+        }
+        plan["insets"][0]["matte"] = {"matte": "subject"}
+        plan["effects"][0]["settings"]["under_insets"] = True
+        plan["effects"][1] = {"effect": "magpie", "to": 4}
+        plan["mix"] = {"song_volume": keys(-80, 0)}
+        plan["song_delay"] = 1.5
+
+    shown_with(monkeypatch, change)
+    found = by_part()
+
+    assert "clips/1/zoom" not in found
+    assert found["effects/2"]["name"] == "Flying magpie"
+    assert found["insets/1"]["short"]["words"] == "on top of the video"
+    assert found["settings/grade"]["did"] == "A warm film look."
+    assert told(found["clips/4/then"]) == ("Fade at the end", 3.6, 4.0, "to white")
+    assert found["clips/4/then"]["did"] == "The picture fades to white."
+    assert (found["song"]["start"], found["song"]["end"]) == (1.5, 4.0)
+    pmag("edit", "look", "warm_film", "--strength", 0)
+    assert "hardly shows" in by_part()["settings/grade"]["did"]
+    (made.artifacts / "audio/song.flac").unlink()
+    assert "song" not in by_part()
+
+
+def test_sounds_have_the_times_they_are_heard(made):
+    clips = json.loads(json.dumps(CLIPS))
+    clips[1] |= {"sound_before": 0.4, "sound_after": 1.2}
+    clips[3]["then"] = {"transition": "dip"}
+    build(clips=clips, song_delay=4, effects=[], insets=[], sounds=[])
+
+    found = by_part()
+    heard = found["clips/2/sound"]
+
+    assert (heard["start"], heard["end"]) == (0.6, 3.2)
+    assert "song" not in found
+    assert told(found["clips/4/then"]) == ("Fade at the end", 3.6, 4.0, "to black")
+
+
+def test_a_look_that_uses_a_clip_that_is_gone_is_refused_by_name(made, address):
+    cell = {"clip": "c002", "in": 0}
+    collage = {"from": 0, "to": 0.5, "columns": 1, "rows": 1, "cells": [cell]}
+    build(
+        clips=[{"clip": "c001", "in": 0, "until": 3}],
+        effects=[],
+        sounds=[],
+        insets=[INSET | {"from": 1, "to": 2}],
+        collages=[collage],
+    )
+    draft = f"trip-square-r{pmag('layers')['revision']}a-draft-0123abcd.mp4"
+    made.output.mkdir(exist_ok=True)
+    (made.output / draft).touch()
+    (made.root / "b.mov").unlink()
+    pmag("scan")
+
+    gone = "The files of inset 1, collage 1 are gone. Fix: put them back"
+    for command in (["look-pairs"], ["sizes"], ["render", "--draft"]):
+        assert gone in fails(*command)
+    status, _, body = test_server.ask(address, f"/api/look?video={draft}&shot=1")
+    assert (status, json.loads(body)) == (400, {"error": gone})
+    assert test_server.ask(address, f"/api/layers?video={draft}")[0] == 200
+
+
+@pytest.mark.parametrize(
+    "why, name",
+    [
+        ("Mt. Fuji at dawn. The best one", "Mt. Fuji at dawn"),
+        ("St. Mark's square!", "St. Mark's square"),
+        ("(the best) Waves", "Waves"),
+        ("...", "Clip 3"),
+    ],
+)
+def test_a_clip_is_named_by_the_first_sentence_of_its_reason(why, name):
+    assert clip_name(why, 3) == name
+
+
+@pytest.mark.parametrize(
+    "speed, did, words",
+    [
+        (
+            keys(3, 1),
+            "Starts at 3 times normal speed, then normal speed.",
+            "slows down",
+        ),
+        (keys(1, 2, 0.5), "then half speed.", "goes faster and slower"),
+        (
+            keys(1, 2, 0.5, 3),
+            "goes up and down between half speed and 3 times normal speed.",
+            "goes faster and slower",
+        ),
+        (0.9, "Plays at just under normal speed.", "just under normal speed"),
+        (1.1, "Plays at just over normal speed.", "just over normal speed"),
+    ],
+)
+def test_a_speed_is_told_by_how_it_goes(speed, did, words):
+    assert did in speed_words(speed)
+    assert speed_in_short("Speed change", speed).words == words
+
+
+def test_a_song_and_a_zoom_are_told_by_their_times():
+    assert song_in_short(42).words == "starts 0:42 into the song"
+    assert zoom_in_short([1, 1.2], 1.5).words == "moves slowly closer"
+    assert zoom_in_short([1, 1.001], 1.5).words == "hardly changed"
+    assert zoom_words([1, 1.001]) is None
+
+
 @pytest.mark.parametrize("reverse, when", [(False, "Later on"), (True, "At first")])
 def test_a_grade_that_comes_in_is_told_in_the_order_it_is_seen(reverse, when):
     clip = {"in": 0, "out": 2, "reverse": reverse}
     clip["zones"] = [{"grade": {"warmth": 0.4}, "amount": keys(0, 0, 1)}]
 
     assert clip_grade_words(clip) == f"{when}: warmer."
+
+
+def test_a_zone_is_told_by_its_place_and_its_moment_in_a_still_picture():
+    sky = {
+        "name": "sky",
+        "shape": {"shape": "box"},
+        "invert": True,
+        "grade": {"warmth": 0.4},
+    }
+    still = {"in": 0.5, "out": 3, "freeze": True}
+    comes_in = {"grade": {"exposure": 1}, "amount": keys(0, 1)}
+
+    assert clip_grade_words({"zones": [sky]}) == "Everywhere except in “sky”: warmer."
+    assert clip_grade_words(still | {"zones": [comes_in]}) == "Brighter."
+
+
+def test_a_ready_made_look_is_told_unless_it_is_turned_off():
+    for look, did, words in (
+        ({"preset": "muted_film"}, "A muted film look.", "a muted film look"),
+        ({"preset": "mine", "strength": 0.5}, "A ready-made colour look.", None),
+        ({"preset": "muted_film", "strength": 0}, "hardly shows", "hardly changed"),
+    ):
+        assert did in whole_grade_words({}, look)
+        assert grade_in_short("Colours", {}, look).words == (
+            words or "a ready-made colour look"
+        )

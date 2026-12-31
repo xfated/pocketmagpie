@@ -1741,11 +1741,20 @@ def _mix_reel(
 
 def _files_of_cut(folder: Folder, cut: Revision) -> dict[str, File]:
     files = {file.id: file for file in clips(folder)}
-    gone = [clip.shot for clip in cut.clips if clip.file not in files]
+    used = [(clip.shot, clip.file) for clip in cut.clips]
+    used += [
+        (f"inset {number}", inset.file) for number, inset in enumerate(cut.insets, 1)
+    ]
+    used += [
+        (f"collage {number}", cell.file)
+        for number, each in enumerate(cut.collages, 1)
+        for cell in each.cells
+    ]
+    gone = dict.fromkeys(name for name, file in used if file not in files)
     if gone:
         raise UserError(
-            f"The files of {', '.join(gone)} are gone. Fix: put them back, or: "
-            "pmag assemble"
+            f"The files of {', '.join(gone)} are gone. Fix: put them back, or build "
+            "the edit without them: pmag build"
         )
     return files
 

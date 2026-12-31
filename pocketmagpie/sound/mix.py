@@ -11,7 +11,7 @@ from pocketmagpie.assemble import (
     Revision,
     begin,
     heard_footage,
-    sound_reach,
+    kept_sound_edges,
 )
 from pocketmagpie.insets import Inset
 from pocketmagpie.keys import expression
@@ -230,15 +230,13 @@ def _within_reach(
     reel: Reel,
     warnings: list[str],
 ) -> Clip:
-    kept = {}
-    reach = sound_reach(clip, video.duration, span, reel.length)
-    for name, limits in reach.items():
+    kept = kept_sound_edges(clip, video.duration, span, reel.length)
+    for name, seconds in kept.items():
         wanted = getattr(clip, name) or 0
-        kept[name] = max(0, min(wanted, *limits))
-        if wanted - kept[name] > 1 / reel.fps:
+        if wanted - seconds > 1 / reel.fps:
             warnings.append(
                 f"Clip {clip.slot}: {name} is cut from {wanted:g} to "
-                f"{kept[name]:.2f} s, where the clip or the reel ends."
+                f"{seconds:.2f} s, where the clip or the reel ends."
             )
     return clip.model_copy(update=kept)
 

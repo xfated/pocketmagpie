@@ -3,10 +3,11 @@ from collections.abc import Callable
 from typing import Any
 
 from pocketmagpie.assemble import AUTOMATIC_REASON
+from pocketmagpie.effects.colour_map import USUAL_HIGHLIGHTS, USUAL_SHADOWS
+from pocketmagpie.effects.light_leak import USUAL_COLOUR as USUAL_LIGHT_LEAK
 from pocketmagpie.layer_sentences import (
     LIGHT_USE,
     MAIN_AMOUNT,
-    SMALLEST_ZOOM_CHANGE,
     SOLID,
     STRONG_USE,
     UNKNOWN_COLOUR,
@@ -14,6 +15,7 @@ from pocketmagpie.layer_sentences import (
     covers_the_picture,
     fills_the_frame,
     first_letter_upper,
+    first_sentence,
     grade_words,
     inside_a_sentence,
     is_moving,
@@ -22,6 +24,8 @@ from pocketmagpie.layer_sentences import (
     plain,
     shortened,
     speed_in_words,
+    tone_controls,
+    zoom_change,
 )
 from pocketmagpie.state import State
 
@@ -31,11 +35,9 @@ LOOK_EFFECTS = GRADING_EFFECTS | {"flicker", "halftone", "lens", "tape"}
 LONGEST_CLIP_NAME = 48
 LONGEST_SHORT_NAME = 18
 BRACKETS = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
-SENTENCE_END = re.compile(r"[.!?](?:\s|$)")
 UNNAMED_CLIP = re.compile(r"Clip (\d+)")
-# Parts of the picture's height, as pmag gives the size of words.
-BIG_WORDS = 0.08
-SMALL_WORDS = 0.04
+BIG_WORDS_SHARE_OF_HEIGHT = 0.08
+SMALL_WORDS_SHARE_OF_HEIGHT = 0.04
 SLOW_ZOOM_SECONDS = 1.5
 MOST_CHANGES_IN_SHORT = 2
 
@@ -111,7 +113,7 @@ class Short(State):
     words: str | None = None
 
 
-EFFECTS = {
+SHORT_EFFECT_WORDS = {
     name: Short(name=short, words=words)
     for name, short, words in (
         ("blur", "Blur", "the picture goes soft"),
@@ -151,7 +153,7 @@ EFFECTS = {
     )
 }
 
-TRANSITIONS = {
+SHORT_TRANSITION_WORDS = {
     "burn": "burns away in bright light",
     "dive": "dives into the water",
     "drops": "opens through raindrops",
@@ -174,7 +176,7 @@ TRANSITIONS = {
     "turn_over": "turns over in space",
     "wall": "through a wall of pictures",
 }
-BY_WAY = {
+SHORT_WORDS_BY_WAY = {
     "over": {"up": "swoops in at the top", "down": "swoops in at the bottom"},
     "through": {"in": "flies through something", "out": "shrinks into the next clip"},
     "zoom": {"in": "rushes in", "out": "pulls back"},
@@ -215,19 +217,19 @@ def clip_name(why: str, number: int) -> str:
     said = plain(why)
     if not AUTOMATIC_REASON.fullmatch(said):
         without_brackets = " ".join(BRACKETS.sub("", said).split())
-        sentence = SENTENCE_END.split(without_brackets, maxsplit=1)[0].strip()
+        sentence = first_sentence(without_brackets).strip()
         if sentence:
             return shortened(first_letter_upper(sentence), LONGEST_CLIP_NAME)
     return f"Clip {number}"
 
 
 def effect_in_short(effect: str, settings: dict[str, Any]) -> Short:
-    known = EFFECTS.get(effect)
+    known = SHORT_EFFECT_WORDS.get(effect)
     if known is None:
         return Short(name=_short_name(readable(effect)), words=ANOTHER_EFFECT)
     if effect in MAIN_AMOUNT and peak(settings.get(MAIN_AMOUNT[effect], 1)) == 0:
         return Short(name=known.name, words=TOO_WEAK)
-    describe = BY_SETTINGS.get(effect)
+    describe = SHORT_WORDS_BY_SETTINGS.get(effect)
     words = describe(settings) if describe else known.words
     if (
         effect in SAY_WHERE
@@ -243,10 +245,10 @@ def words_in_short(settings: dict[str, Any]) -> Short:
     size = settings.get("size")
     height = None if size is None else peak(size)
     how_big = ""
-    if height is not None:
-        how_big = (
-            "big" if height >= BIG_WORDS else "small" if height <= SMALL_WORDS else ""
-        )
+    if height is not None and height >= BIG_WORDS_SHARE_OF_HEIGHT:
+        how_big = "big"
+    elif height is not None and height <= SMALL_WORDS_SHARE_OF_HEIGHT:
+        how_big = "small"
     colour = "" if settings.get("colour_to") else _known_colour(settings.get("colour"))
     look = " ".join(filter(None, [how_big, colour, "words"]))
     return Short(
@@ -264,23 +266,21 @@ def cut_out_in_short(cut_out: str | None, is_before_words: bool) -> Short:
 def transition_in_short(transition: str, settings: dict[str, Any]) -> Short:
     if transition == "dip":
         words = f"fades through {colour_word(settings.get('colour', 'black'))}"
-    elif transition in BY_WAY:
-        ways = BY_WAY[transition]
+    elif transition in SHORT_WORDS_BY_WAY:
+        ways = SHORT_WORDS_BY_WAY[transition]
         words = ways.get(settings.get("way", next(iter(ways))), ANOTHER_CHANGE)
     else:
-        words = TRANSITIONS.get(transition, ANOTHER_CHANGE)
+        words = SHORT_TRANSITION_WORDS.get(transition, ANOTHER_CHANGE)
     return Short(name="Change of clip", words=words)
 
 
 def zoom_in_short(zooms: list[float], seconds: float) -> Short:
-    first, last = zooms[0], zooms[-1]
-    goes_back = last == first
-    farthest = max(zooms, key=lambda zoom: abs(zoom - first)) if goes_back else last
-    if abs(farthest / first - 1) < SMALLEST_ZOOM_CHANGE:
+    change = zoom_change(zooms)
+    if change is None:
         return Short(name="Zoom", words=HARDLY_CHANGED)
-    way = "closer" if farthest > first else "further away"
+    way = "closer" if change.share > 0 else "further away"
     slowly = "slowly " if seconds >= SLOW_ZOOM_SECONDS else ""
-    then = ", then back" if goes_back else ""
+    then = ", then back" if change.goes_back else ""
     return Short(name="Zoom", words=f"moves {slowly}{way}{then}")
 
 
@@ -338,16 +338,15 @@ def _changing_speed(speeds: list[float]) -> str:
 def _few_changes(
     grade: dict[str, Any], look: dict[str, Any] | None = None
 ) -> str | None:
-    shown_look = look if look and look.get("strength") != 0 else None
-    words = grade_words(grade, shown_look, most_changes=MOST_CHANGES_IN_SHORT)
+    words = grade_words(grade, look, most_changes=MOST_CHANGES_IN_SHORT)
     return inside_a_sentence(words.removesuffix(".")) if words else None
 
 
 def _colour_map(settings: dict[str, Any]) -> str:
     strength = abs(peak(settings.get("strength", 0.5)))
     colours = [
-        settings.get("shadows", "#0b2a3a"),
-        settings.get("highlights", "#ffb070"),
+        settings.get("shadows", USUAL_SHADOWS),
+        settings.get("highlights", USUAL_HIGHLIGHTS),
     ]
     names = [
         colour_word(colour).removeprefix("dark ").removeprefix("pale ")
@@ -403,7 +402,7 @@ def _lens(settings: dict[str, Any]) -> str:
 
 
 def _light_leak(settings: dict[str, Any]) -> str:
-    return f"soft {colour_word(settings.get('colour', '#ff9040'))} light"
+    return f"soft {colour_word(settings.get('colour', USUAL_LIGHT_LEAK))} light"
 
 
 def _shape(settings: dict[str, Any]) -> str:
@@ -412,9 +411,7 @@ def _shape(settings: dict[str, Any]) -> str:
 
 
 def _tone(settings: dict[str, Any]) -> str:
-    controls = {
-        name: settings.get(name, 0) for name in ("exposure", "saturation", "contrast")
-    }
+    controls = tone_controls(settings)
     if any(is_moving(control) for control in controls.values()):
         return "changes as it plays"
     return _few_changes(controls) or HARDLY_CHANGED
@@ -427,7 +424,7 @@ def _vignette(settings: dict[str, Any]) -> str:
     return f"the corners fade to {colour}"
 
 
-BY_SETTINGS: dict[str, Callable[[dict[str, Any]], str]] = {
+SHORT_WORDS_BY_SETTINGS: dict[str, Callable[[dict[str, Any]], str]] = {
     "colour_map": _colour_map,
     "fade": _fade,
     "flat": _flat,
