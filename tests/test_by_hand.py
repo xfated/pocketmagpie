@@ -10,6 +10,7 @@ from helpers import build_two_shots, fails, ffmpeg, pmag
 from typer.testing import CliRunner
 
 from pocketmagpie import by_hand, render, tools
+from pocketmagpie.analyse import load_shots
 from pocketmagpie.assemble import (
     BY_HAND_REASON,
     load_revision,
@@ -20,6 +21,7 @@ from pocketmagpie.cli import app
 from pocketmagpie.comments import add_comment, comments, describe, finish_comment
 from pocketmagpie.picks import pick_gaps
 from pocketmagpie.project import change_settings, project_settings
+from pocketmagpie.proxies import clips
 from pocketmagpie.render import Rendered, rendered
 from pocketmagpie.state import UserError, activities, fingerprint, locked
 from pocketmagpie.tools import run_tool
@@ -326,16 +328,18 @@ def test_another_clip_keeps_the_place_the_cut_a_small_zoom_and_the_level_of_its_
 
 
 @pytest.mark.parametrize(
-    ("more", "earliest", "latest"),
+    ("more", "earliest", "kept_after"),
     [
-        ({"sound_before": 0.2, "speed": 0.5}, 0.1, 2.25),
-        ({"sound_after": 0.2, "speed": 0.5}, 0, 2.15),
+        ({"sound_before": 0.2, "speed": 0.5}, 0.1, 0.25),
+        ({"sound_after": 0.2, "speed": 0.5}, 0, 0.35),
     ],
 )
 def test_a_start_leaves_room_for_the_footage_and_for_sound_that_leads_or_lags(
-    three_shots, drawn_at_once, more, earliest, latest
+    three_shots, drawn_at_once, more, earliest, kept_after
 ):
     build(shot("c002", 0.5, sound=-6, **more), last=shot(start=2))
+    c002 = next(file for file in clips(three_shots) if file.clip == "c002")
+    latest = load_shots(three_shots).lengths[c002.id] - kept_after
     listed = changeable(three_shots).shots[1]
     assert (listed.earliest, listed.latest) == pytest.approx((earliest, latest))
 
