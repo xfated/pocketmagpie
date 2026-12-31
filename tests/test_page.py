@@ -1917,7 +1917,7 @@ def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     page.set_viewport_size({"width": 240, "height": 740})
     assert page.evaluate(OFF_THE_SIDE) == []
     page.goto(f"http://{address}/#home")
-    expect(page.locator("#home .stop")).to_have_count(5)
+    expect(page.locator("#home .stop")).to_have_count(6)
     wait_for_in(page, lambda: page.evaluate(STOPS_THAT_TOUCH) == [])
     assert page.evaluate(OFF_THE_SIDE) == []
 

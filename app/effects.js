@@ -1,5 +1,5 @@
 import { $, ask, button, draw, el, say } from "./common.js";
-import { offlineLine } from "./effect-examples.js";
+import { fetchAgainWhatTheAppMissed, offlineLine } from "./effect-examples.js";
 import { filtered, KINDS, SUBJECTS, TAG_WORDS, tagsOf, TRANSITION_WORDS } from "./effect-search.js";
 import { alsoForgotten, capitalised, keyOf, listedEffects, openEffect, videoTypesLine } from "./effect-sheet.js";
 import { idOf, markTile, pictureOf, playInTurn, tileOf } from "./effect-tiles.js";
@@ -10,8 +10,7 @@ const EVERYTHING = { search: "", kind: "all", tags: [], subject: "", transitionT
 
 let effects = null;
 let byName = null;
-let tapped = null;
-let toForget = null;
+let crossed = null;
 let answers = [];
 let parts = null;
 let filters = { ...EVERYTHING };
@@ -41,15 +40,16 @@ export async function refresh() {
   return read();
 }
 
-async function read() {
+async function read(pressed) {
   const mine = ++reads;
   const found = await ask("/api/effects");
   if (!found) return false;
+  fetchAgainWhatTheAppMissed();
   if (mine < applied) return true;
   applied = mine;
   answers = found.answers;
   for (const [key, sent] of sending) if (mine > sent.savedBefore) sending.delete(key);
-  show();
+  keptInPlace(pressed, show);
   return true;
 }
 
@@ -66,71 +66,67 @@ function withSent() {
   return rows;
 }
 
-function keptInPlace(change) {
-  if (!tapped?.isConnected || $("effects").hidden) return change();
-  const top = () => tapped.getBoundingClientRect().top;
+function keptInPlace(pressed, change) {
+  if (!pressed?.isConnected || $("effects").hidden) return change();
+  const top = () => pressed.getBoundingClientRect().top;
   const before = top();
-  parts.tools.style.marginTop = "";
   change();
   scrollBy(0, top() - before);
-  const short = before - top();
-  if (short > 0.5) parts.tools.style.marginTop = `${short}px`;
 }
 
 function show() {
-  keptInPlace(() => {
-    const rows = withSent();
-    drawLiked([...rows.values()]);
-    drawChips();
-    drawTiles(rows);
-  });
+  const rows = withSent();
+  drawLiked([...rows.values()]);
+  drawChips();
+  drawTiles(rows);
 }
 
 function hideNotices() {
   offered = null;
   removed = null;
-  toForget = null;
+  crossed = null;
   offer.remove();
   drawRemoved();
 }
 
-async function save(effect, choice) {
+async function save(effect, choice, pressed) {
   const key = keyOf(effect);
   const sent = { effect, choice, savedBefore: Infinity };
   sending.set(key, sent);
-  show();
+  const showInPlace = () => keptInPlace(pressed, show);
+  showInPlace();
   say("");
   saving = saving.then(() => ask("/api/effects/tap", { effect, choice }));
   const result = await saving;
   if (!result?.saved) {
     if (sending.get(key) === sent) sending.delete(key);
-    show();
+    showInPlace();
     return result ? open(effect) : undefined;
   }
   sent.savedBefore = reads;
-  await read();
+  await read(pressed);
   return true;
 }
 
 async function tap(name, choice) {
   const heart = choice === "liked";
-  tapped = $(`${heart ? "heart" : "thumb"}-${idOf(name)}`);
-  keptInPlace(hideNotices);
+  const pressedId = `${heart ? "heart" : "thumb"}-${idOf(name)}`;
+  const pressed = $(pressedId);
+  keptInPlace(pressed, hideNotices);
   const answer = withSent().get(keyOf(name));
   if (answer?.holds_more) return open(name);
   const isPressed = heart ? !answer?.only_rules_out && ["liked", "sometimes"].includes(answer?.choice) : answer?.choice === "disliked";
   const given = isPressed ? "none" : choice;
   const mine = given === "none" ? null : { name };
   offered = mine;
-  const pressed = tapped.id;
-  if ((await save(name, given)) && mine && offered === mine) {
-    drawOffer(name, heart ? `You love ${name}.` : `You don’t want ${name}.`, pressed);
+  if ((await save(name, given, pressed)) && mine && offered === mine) {
+    drawOffer(name, heart ? `You love ${name}.` : `You don’t want ${name}.`, pressedId);
   }
 }
 
-function drawOffer(name, words, pressed) {
+function drawOffer(name, words, pressedId) {
   const sayMore = () => {
-    $(pressed).focus({ preventScroll: true });
+    $(pressedId).focus({ preventScroll: true });
     open(name, { focusWords: true });
   };
   tiles.get(name).tile.append(offer);
@@ -144,8 +140,6 @@ function open(name, options) {
 
 function change(to) {
   hideNotices();
-  tapped = null;
-  parts.tools.style.marginTop = "";
   filters = { ...filters, ...to };
   tilesShown = TILES_AT_A_TIME;
   show();
@@ -189,9 +183,9 @@ function build() {
     search,
     subject,
     kinds,
-    tools: el(
+    filterRow: el(
       "div",
-      { className: "row kind-and-subject" },
+      { className: "row filter-row" },
       search,
       kinds,
       el("label", { className: "subject" }, "Good for", subject),
@@ -210,12 +204,13 @@ function build() {
     removed: el("div", { className: "removed", role: "status" }),
   };
   const said = "Tap a heart, and Claude uses it where it fits. Thumb down, and it leaves it out. Tap a picture to see it bigger.";
+  made.intro = el("p", {}, said);
   $("effects").replaceChildren(
     el("h1", {}, "Effects"),
-    el("p", {}, said),
+    made.intro,
     offlineLine(() => search.focus({ preventScroll: true })),
     made.liked,
-    made.tools,
+    made.filterRow,
     made.chips,
     made.found,
     made.none,
@@ -277,6 +272,7 @@ function drawLiked(rows) {
   if (!wanted.length) isEditing = false;
   const held = parts.liked.contains(document.activeElement);
   parts.liked.hidden = !wanted.length;
+  parts.intro.hidden = wanted.length > 0;
   const changed = draw(parts.liked, [wanted, isEditing], () => (wanted.length ? likedParts(wanted) : []));
   if (changed && held && !parts.liked.contains(document.activeElement)) focusLiked();
 }
@@ -320,7 +316,7 @@ function likedTile(row) {
     : [el("b", {}, name), guide && el("span", { className: "about" }, capitalised(guide.replace(/^\s*the idea:\s*/i, ""))), el("span", { className: "soft" }, "No example yet")];
   return el(
     "li",
-    { className: found?.example ? "" : "text-card" },
+    { className: !found?.example ? "text-card" : found.kind === "text" ? "has-words" : "" },
     el(
       "button",
       { type: "button", className: "liked-open", id: likedId(effect), onclick: () => open(effect) },
@@ -345,13 +341,12 @@ function focusBeside(cross) {
 
 async function cross(row, pressed) {
   hideNotices();
-  tapped = null;
   const moveFocus = focusBeside(pressed);
   if (row.holds_more || row.is_own) return askToForget(row, moveFocus);
-  const mine = (toForget = row.effect);
+  const mine = (crossed = row.effect);
   const saved = save(row.effect, "none");
   moveFocus();
-  if (!(await saved) || toForget !== mine) return;
+  if (!(await saved) || crossed !== mine) return;
   removed = mine;
   drawRemoved();
 }

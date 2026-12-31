@@ -17,15 +17,16 @@
 #effects .text-card .liked-open { min-height: 152px; padding: 8px; border: 2px solid var(--line); border-radius: 16px; }
 #effects .is-editing .text-card .liked-open { padding-top: 40px; }
 #effects .liked-open > :not(.picture) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-#effects .liked-open > .soft { -webkit-line-clamp: 3; line-clamp: 3; }
+#effects .liked-open > .soft { display: block; white-space: nowrap; text-overflow: ellipsis; }
 #effects .liked-open > .about { -webkit-line-clamp: 4; line-clamp: 4; }
 #effects .liked .picture { aspect-ratio: 1; }
+.has-words img, img.has-words { object-position: top; }
 #effects .cross { position: absolute; top: 0; right: 0; isolation: isolate; width: 44px; height: 44px; font-size: 24px; line-height: 1; }
 #effects .cross::before { content: ""; position: absolute; inset: 7px; z-index: -1; border-radius: 99px; background: var(--card); box-shadow: 0 2px 8px var(--shade); }
 
 #effects-search, #effects-subject { min-height: 44px; border: 0; border-radius: 99px; background: var(--card); }
 #effects-search { flex: 1 1 200px; max-width: 480px; padding: 0 20px; }
-#effects .kind-and-subject { gap: 12px 20px; }
+#effects .filter-row { gap: 12px 20px; }
 #effects .subject { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 #effects-subject { padding: 0 16px; }
 #effects .chips { display: flex; flex-wrap: wrap; gap: 8px; }

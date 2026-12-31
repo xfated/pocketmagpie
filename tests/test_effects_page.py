@@ -40,10 +40,19 @@ IN_VIEW = """(part) => {
     return top >= 0 && bottom <= innerHeight;
 }"""
 TOP = "(part) => part.getBoundingClientRect().top"
+UNCOVERED = """(part) => {
+    const { x, y, width, height } = part.getBoundingClientRect();
+    const found = document.elementFromPoint(x + width / 2, y + height / 2);
+    return part.contains(found);
+}"""
 NO_SCROLL_ANCHORS = "document.documentElement.style.overflowAnchor = 'none'"
 CUT_TABS = """() => [...document.querySelectorAll('#tabs a')]
     .filter((link) => link.scrollWidth > link.clientWidth).map((link) => link.text)"""
 TWO_FRAMES = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))"
+
+
+def is_fetched_video(reply):
+    return reply.url.endswith(".mp4") and reply.request.resource_type == "fetch"
 
 
 class Internet:
@@ -175,8 +184,10 @@ def test_edit_removes_at_once_with_undo_and_asks_before_words_are_lost(
 
     expect(page.locator("#effects .removed")).to_contain_text("Removed Flash.")
     expect(button(page, "Remove Flash")).to_have_count(0)
+    expect(button(page, "Remove Whip")).to_be_focused()
     wait_for_in(page, lambda: "Flash" not in answers())
     button(page, "Undo").click()
+    expect(page.locator("#liked-heading")).to_be_focused()
     expect(button(page, "Remove Flash")).to_be_visible()
     wait_for_in(page, lambda: answers().get("Flash") == "liked")
 
@@ -267,6 +278,11 @@ def test_only_the_internet_being_away_is_said_and_try_again_tries_at_once(
     heart(page, "Flash").click()
     wait_for_in(page, lambda: answers() == {"Flash": "liked"})
 
+    button(page, "Try again").click()
+
+    expect(line).to_contain_text("Still can’t connect")
+    expect(button(page, "Try again")).to_be_focused()
+
     failure.clear()
     button(page, "Try again").click()
 
@@ -279,17 +295,14 @@ def test_only_the_internet_being_away_is_said_and_try_again_tries_at_once(
     failure.append(urllib.error.HTTPError("", 404, "gone", None, None))
     shown = page.locator("#effects .grid b").all_inner_texts()
     unseen = [name for name in effect_examples.examples() if name not in shown][-1]
-    still = effect_examples.files(unseen).still
-    with page.expect_response(f"**/effect-example/{still}") as missed:
+    video_file = effect_examples.files(unseen).video
+    with page.expect_response(f"**/effect-example/{video_file}") as missed:
         find(page, unseen)
     assert missed.value.status == 400
     expect(line).to_be_hidden()
-    with page.expect_response(
-        lambda reply: (
-            reply.url.endswith(".mp4") and reply.request.resource_type == "fetch"
-        )
-    ):
+    with page.expect_response(is_fetched_video) as looked_into:
         tiles(page).first.locator(".see-effect").click()
+    looked_into.value.finished()
     page.evaluate(TWO_FRAMES)
     expect(sheet(page).get_by_text("needs the internet")).to_be_hidden()
 
@@ -321,6 +334,44 @@ def test_two_examples_are_fetched_at_a_time_stills_first_and_shown_when_found_ag
     )
 
 
+def test_an_example_the_app_did_not_answer_for_is_fetched_again(
+    page, address, internet
+):
+    dropped = []
+
+    def drop_the_first(route):
+        if dropped or route.request.resource_type != "fetch":
+            return internet.answer(route)
+        dropped.append(route.request.url)
+        return route.abort()
+
+    page.route("**/effect-example/**", drop_the_first)
+    visit(page, address, "effects")
+
+    expect(tiles(page).first.locator("video")).to_have_attribute(
+        "poster", re.compile("jpg")
+    )
+    assert dropped
+
+
+def test_a_second_press_waits_for_the_first_to_be_saved(page, address, internet):
+    held = []
+    show_effects(page, address, internet)
+    page.route("**/api/effects/tap", lambda route: held.append(route))
+    find(page, "flash")
+
+    heart(page, "Flash").click()
+    heart(page, "Flash").click()
+    wait_for_in(page, lambda: held)
+    page.evaluate(TWO_FRAMES)
+
+    assert len(held) == 1
+    held[0].continue_()
+    wait_for_in(page, lambda: len(held) == 2)
+    held[1].continue_()
+    wait_for_in(page, lambda: answers() == {})
+
+
 def test_a_tap_the_app_refuses_says_so_in_view_and_changes_nothing(
     page, address, internet
 ):
@@ -338,6 +389,8 @@ def test_a_tap_the_app_refuses_says_so_in_view_and_changes_nothing(
     expect(message).to_have_text("The answer couldn’t be saved.")
     assert message.evaluate(IN_VIEW)
     expect(last).to_have_attribute("aria-pressed", "false")
+    page.evaluate(TWO_FRAMES)
+    expect(page.locator("#effects .offer")).to_have_count(0)
     button(page, "Edit liked effects").click()
     button(page, "Remove Whip").click()
     expect(message).to_be_visible()
@@ -374,10 +427,23 @@ def test_the_pressed_heart_stays_where_it_is(new_page, address, internet, anchor
     stays(third)
     stays(third)
     page.evaluate("scrollTo(0, 0)")
-    stays(first)
+    first.click()
     expect(liked(page)).to_have_count(0)
+    intro = page.locator("#effects > p").first.bounding_box()
+    filters = page.locator("#effects .filter-row").bounding_box()
+    assert filters["y"] - intro["y"] - intro["height"] < 24
     stays(third, presses=2)
     wait_for_in(page, lambda: answers() == {})
+
+    if not anchors:
+        for _ in range(2):
+            with page.expect_response("**/api/effects"):
+                pass
+        page.evaluate(TWO_FRAMES)
+        scrolled = page.evaluate("scrollY")
+        answer("Film burn", "liked")
+        expect(liked(page)).to_be_visible()
+        assert page.evaluate("scrollY") == scrolled
 
 
 def test_an_earlier_name_that_is_disliked_only_rules_out_that_way(
@@ -396,7 +462,13 @@ def test_an_earlier_name_that_is_disliked_only_rules_out_that_way(
     window = sheet(page)
     expect(window.get_by_role("radio", checked=True)).to_have_count(0)
     expect(window).to_contain_text("Not: ")
-    expect(button(window, "Save")).to_be_disabled()
+    expect(button(window, "Save")).to_be_hidden()
+    button(window, "Close").click()
+
+    answer("Whip", "disliked")
+    tiles(page).first.locator(".see-effect").click()
+
+    expect(window.get_by_role("radio", name="I don’t want it")).to_be_checked()
 
 
 def test_a_saved_look_without_a_guide_is_asked_about_before_it_is_forgotten(
@@ -406,6 +478,11 @@ def test_a_saved_look_without_a_guide_is_asked_about_before_it_is_forgotten(
     answer("slow_door", "liked")
     answer("Flash", "liked")
     show_effects(page, address, internet)
+    liked(page).get_by_role("button", name="Slow_door").click()
+    button(sheet(page), "Remove my answer").click()
+    expect(sheet(page)).to_contain_text("Remove your answer?")
+    button(sheet(page), "Keep it").click()
+    button(sheet(page), "Close").click()
     button(page, "Edit liked effects").click()
 
     button(page, "Remove Slow_door").click()
@@ -436,9 +513,11 @@ def test_the_window_shows_the_effect_bigger_and_keeps_save_in_view(
 
     window = sheet(page)
     video = window.locator("video").bounding_box()
-    assert video["width"] > 1.1 * tile["width"]
+    is_much_bigger = (width, height) in [(1280, 800), (640, 400), (320, 568)]
+    assert video["width"] > (1.5 if is_much_bigger else 1.1) * tile["width"]
     if (width, height) == (1280, 800):
         assert 330 <= video["width"] <= 360
+    expect(button(window, "Save")).to_be_hidden()
     question = window.get_by_role("group", name="Do you want it in your videos?")
     plain = window.locator(".effect-plain")
     assert plain.evaluate(TOP) < question.evaluate(TOP)
@@ -448,6 +527,15 @@ def test_the_window_shows_the_effect_bigger_and_keeps_save_in_view(
         assert part.evaluate(IN_VIEW)
     assert window.evaluate("box => box.scrollWidth <= box.clientWidth")
     assert page.evaluate(OFF_THE_SIDE) == []
+
+    page.route("**/api/effects/answer", lambda route: route.abort())
+    button(window, "Save").click()
+
+    expect(window.locator("#sheet-said")).to_contain_text("isn’t running")
+    expect(button(window, "Save")).to_be_focused()
+    if (width, height) == (640, 400):
+        for name in ("I love it", "Only sometimes", "I don’t want it"):
+            assert question.get_by_role("radio", name=name).evaluate(UNCOVERED)
 
 
 def test_few_examples_play_and_none_behind_the_window_or_on_another_page(
@@ -496,10 +584,14 @@ def test_effects_fit_a_narrow_window_with_the_tabs_in_one_row(
     assert len(tops) == 6 and len(set(tops)) == 1
     assert page.evaluate(CUT_TABS) == []
     assert button(page, "All").bounding_box()["width"] >= 44
-    expect(page.locator("#effects")).to_contain_text(
+    intro = page.get_by_text(
         "Tap a heart, and Claude uses it where it fits. Thumb down, and it leaves "
         "it out. Tap a picture to see it bigger."
     )
+    expect(intro).to_be_hidden()
+    effect_choices.forget("Flash")
+    effect_choices.forget("Rounded frame")
+    expect(intro).to_be_visible()
 
 
 def test_on_a_computer_the_search_is_beside_the_kinds(new_page, address, internet):

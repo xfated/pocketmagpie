@@ -29,6 +29,7 @@ CANT_REACH = (
 )
 
 _paused_until = 0.0
+_retries = 0
 
 
 class Unreachable(UserError):
@@ -141,8 +142,9 @@ def is_new(added: date | None, today: date) -> bool:
 
 
 def try_again_now() -> None:
-    global _paused_until
+    global _paused_until, _retries
     _paused_until = 0.0
+    _retries += 1
 
 
 def kept(file: str) -> Path:
@@ -155,6 +157,7 @@ def kept(file: str) -> Path:
     refuse_own_link(target)
     if time.monotonic() < _paused_until and not target.is_file():
         raise Unreachable(CANT_REACH)
+    retries_before = _retries
     try:
         keep_pinned(
             ADDRESS + file,
@@ -175,7 +178,8 @@ def kept(file: str) -> Path:
         ssl.SSLError,
         http.client.HTTPException,
     ):
-        _paused_until = time.monotonic() + PAUSE_AFTER_FAILURE_SECONDS
+        if retries_before == _retries:
+            _paused_until = time.monotonic() + PAUSE_AFTER_FAILURE_SECONDS
         raise Unreachable(CANT_REACH) from None
     except OSError as error:
         raise UserError(

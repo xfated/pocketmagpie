@@ -104,6 +104,21 @@ def test_after_the_site_was_not_reached_it_is_not_tried_again_for_30_seconds(
     assert effect_examples.kept("flash.mp4").read_bytes() == VIDEO
 
 
+def test_a_fetch_that_failed_after_try_again_was_pressed_sets_no_pause(
+    site, monkeypatch
+):
+    def fails_late(url, timeout):
+        effect_examples.try_again_now()
+        raise urllib.error.URLError("offline")
+
+    with monkeypatch.context() as hanging:
+        hanging.setattr("urllib.request.urlopen", fails_late)
+        with pytest.raises(effect_examples.Unreachable):
+            effect_examples.kept("flash.mp4")
+
+    assert effect_examples.kept("flash.mp4").read_bytes() == VIDEO
+
+
 @pytest.mark.parametrize(
     "error, said",
     [
@@ -121,12 +136,11 @@ def test_a_missing_file_or_a_full_disk_says_so_and_stops_no_other(site, error, s
     assert effect_examples.kept("flash.jpg").read_bytes() == STILL
 
 
-@pytest.mark.parametrize("name", ["../config.json"])
-def test_a_name_that_is_not_listed_is_refused(site, name):
+def test_a_name_that_is_not_listed_is_refused(site):
     _, asked = site
 
     with pytest.raises(UserError, match="no example file"):
-        effect_examples.kept(name)
+        effect_examples.kept("../config.json")
 
     assert asked == []
 

@@ -145,6 +145,8 @@ def test_an_own_effect_keeps_how_it_is_made_until_removed_after_a_question(
     assert answers()["Paper birds"].guide == "Draw five of them."
 
     window = open_row(page, "You love", "Paper birds")
+    expect(button(window, "Save")).to_be_hidden()
+    words_box(window).fill("Only at dusk")
     button(window, "Remove my answer").click()
     expect(window).to_contain_text("Claude also forgets how it’s made.")
     expect(button(window, "Save")).to_be_hidden()

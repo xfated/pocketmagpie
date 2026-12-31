@@ -8,33 +8,46 @@ const wanted = new Map();
 const near = new Set();
 const fetched = new Set();
 const fetching = new Set();
-const failed = new Set();
-const unreachable = new Set();
+const failed = new Map();
+const APP_SILENT = 0;
 const SITE_UNREACHABLE = 503;
-let tries = 0;
+const OFFLINE = "The example videos need the internet the first time. Everything else works.";
+const STILL_OFFLINE = "Still can’t connect. The example videos need the internet the first time.";
+let retries = 0;
 let arrived = () => {};
 
 export const whenAnExampleArrives = (run) => (arrived = run);
 
 export const offlineLine = (afterTryAgain) => {
+  const words = el("p", {}, OFFLINE);
   const retry = async () => {
-    await ask("/api/effects/retry", {});
-    tries += 1;
+    if (!(await ask("/api/effects/retry", {}))) return;
+    retries += 1;
+    const probe = [...failed].find(([, status]) => status === SITE_UNREACHABLE)?.[0];
+    if (probe && (await statusOf(probe)) === SITE_UNREACHABLE) {
+      words.textContent = STILL_OFFLINE;
+      return;
+    }
     failed.clear();
-    unreachable.clear();
     showFailures();
+    words.textContent = OFFLINE;
     afterTryAgain();
     pump();
   };
   return el(
     "div",
     { className: "told", id: "effects-offline", role: "status", hidden: true },
-    el("p", {}, "The example videos need the internet the first time. Everything else works."),
+    words,
     button("plain", "Try again", retry, { id: "effects-retry" }),
   );
 };
 
-const showFailures = () => ($("effects-offline").hidden = !unreachable.size);
+const showFailures = () => ($("effects-offline").hidden = ![...failed.values()].includes(SITE_UNREACHABLE));
+
+export function fetchAgainWhatTheAppMissed() {
+  for (const [url, status] of failed) if (status === APP_SILENT) failed.delete(url);
+  pump();
+}
 
 async function statusOf(url) {
   try {
@@ -42,7 +55,7 @@ async function statusOf(url) {
     await answer.arrayBuffer();
     return answer.status;
   } catch {
-    return 0;
+    return APP_SILENT;
   }
 }
 
@@ -87,13 +100,12 @@ function pump() {
 
 async function get(url) {
   fetching.add(url);
-  const triedAt = tries;
+  const retriesBefore = retries;
   const status = await statusOf(url);
   fetching.delete(url);
   const ok = status === 200;
-  const isFromBeforeTryAgain = !ok && triedAt !== tries;
-  if (!isFromBeforeTryAgain) (ok ? fetched : failed).add(url);
-  if (!isFromBeforeTryAgain && status === SITE_UNREACHABLE) unreachable.add(url);
+  if (ok) fetched.add(url);
+  else if (retriesBefore === retries) failed.set(url, status);
   showFailures();
   if (ok) {
     for (const [spot, urls] of wanted) if (urls.still === url || urls.video === url) put(spot);

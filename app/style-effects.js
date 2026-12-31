@@ -49,7 +49,8 @@ function row(answer, effect) {
 
 function still(effect) {
   if (!effect?.example) return null;
-  const picture = el("img", { src: effect.example.still, alt: "", loading: "lazy", draggable: false });
+  const className = effect.kind === "text" ? "has-words" : "";
+  const picture = el("img", { className, src: effect.example.still, alt: "", loading: "lazy", draggable: false });
   picture.onerror = () => picture.remove();
   return picture;
 }

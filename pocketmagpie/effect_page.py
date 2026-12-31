@@ -42,7 +42,7 @@ def routes(post: Post) -> list[Route]:
         post("/api/effects/tap", Tapped, _tap),
         post("/api/effects/answer", Answered, _answer),
         post("/api/effects/forget", Forgotten, _forget),
-        post("/api/effects/retry", Retried, _retry),
+        post("/api/effects/retry", State, _retry),
         Route("/effect-example/{file}", _example),
     ]
 
@@ -246,11 +246,7 @@ def _forget(asked: Forgotten) -> dict[str, Any]:
     return {}
 
 
-class Retried(State):
-    pass
-
-
-def _retry(asked: Retried) -> dict[str, Any]:
+def _retry(asked: State) -> dict[str, Any]:
     effect_examples.try_again_now()
     return {}
 

@@ -52,12 +52,15 @@ export async function openEffect(name, { focusWords = false } = {}) {
   if (!effect && !answer) return refreshNow();
   const called = effect?.name ?? answer.effect;
   const form = answerForm(called, answer, found.video_types);
-  openSheet(`effect:${called}`, capitalised(called), called, () => [
-    ...shownAndSaid(effect, form.showsWay),
-    form.element,
-    answer?.look && button("link", "See the saved look", () => seeLook(answer.look), { id: "effect-look" }),
-    effect && about(effect),
-  ]);
+  openSheet(`effect:${called}`, capitalised(called), called, () => {
+    const plain = effect && el("p", { className: "effect-plain" }, effect.plain);
+    return [
+      ...(effect?.example ? example(effect, form.showsWay, plain) : [plain]),
+      form.element,
+      answer?.look && button("link", "See the saved look", () => seeLook(answer.look), { id: "effect-look" }),
+      effect && about(effect),
+    ];
+  });
   if (focusWords) form.focusWords();
 }
 
@@ -69,15 +72,7 @@ async function seeLook(name) {
   $("sheet").querySelector(".head button").focus();
 }
 
-function shownAndSaid(effect, showsWay) {
-  if (!effect) return [];
-  const plain = el("p", { className: "effect-plain" }, effect.plain);
-  if (!effect.example) return [plain];
-  const [video, missing, ...ways] = example(effect, showsWay);
-  return [video, missing, plain, ...ways];
-}
-
-function example(effect, showsWay) {
+function example(effect, showsWay, plain) {
   const video = el("video", {
     className: "effect-example",
     controls: true,
@@ -112,17 +107,20 @@ function example(effect, showsWay) {
     return chip;
   });
   choose(ways[0]);
-  if (!effect.ways.length) return [video, missing];
+  if (!effect.ways.length) return [video, missing, plain];
   return [
     video,
     missing,
+    plain,
     el("div", { className: "row", role: "group", ariaLabel: "Ways to use it" }, ...chips),
     el("p", { className: "soft small" }, "Claude picks the way that fits."),
   ];
 }
 
+const onlyRulesOutWays = (answer) => answer?.only_rules_out && answer.choice !== "disliked";
+
 function draftOf(answer) {
-  const choice = answer?.only_rules_out ? "" : (answer?.choice ?? "");
+  const choice = onlyRulesOutWays(answer) ? "" : (answer?.choice ?? "");
   return {
     choice,
     wanted: choice && choice !== "disliked" ? answer.condition : "",
@@ -147,6 +145,7 @@ function answerForm(name, answer, videoTypes) {
   const videos = videosField(draft, videoTypes, () => typed());
   const save = el("button", { className: "go" }, "Save");
   const made = isOwn ? howItIsMade(draft, () => typed()) : null;
+  let isAskingToRemove = false;
 
   const show = () => {
     const { choice } = draft;
@@ -162,6 +161,7 @@ function answerForm(name, answer, videoTypes) {
     const needsGuide = isOwn && choice !== "disliked" && !draft.guide.trim();
     made?.ask(Boolean(choice) && needsGuide);
     save.disabled = !choice || needsWords || needsGuide;
+    saveRow.hidden = isAskingToRemove || JSON.stringify(draft) === before;
   };
   const typed = () => {
     unsaved.set(key, { before, draft });
@@ -195,7 +195,10 @@ function answerForm(name, answer, videoTypes) {
       }),
     );
     show();
-    if (!saved) return;
+    if (!saved) {
+      if (element.isConnected) keepTheAnswersInViewAt(save);
+      return;
+    }
     say("");
     refreshNow();
     if (JSON.stringify(draft) !== sent) return;
@@ -203,17 +206,26 @@ function answerForm(name, answer, videoTypes) {
     if (element.isConnected) closeSheet();
   };
 
+  const question = el("fieldset", {}, el("legend", {}, "Do you want it in your videos?"), ...ANSWERS.map(radio));
+  const keepTheAnswersInViewAt = (control) => {
+    question.scrollIntoView({ block: "nearest" });
+    control.focus({ preventScroll: true });
+  };
+  const asking = (is) => {
+    isAskingToRemove = is;
+    show();
+  };
   const saveRow = el("div", { className: "row save-row" }, save);
   const element = el(
     "form",
     { className: "effect-form", onsubmit: submit },
-    el("fieldset", {}, el("legend", {}, "Do you want it in your videos?"), ...ANSWERS.map(radio)),
-    answer?.only_rules_out && el("p", { className: "soft" }, answer.condition),
+    question,
+    onlyRulesOutWays(answer) && el("p", { className: "soft" }, answer.condition),
     wordsField,
     videos.element,
     made?.element,
     saveRow,
-    answer && removing(name, answer, saveRow),
+    answer && removing(name, answer, asking),
   );
   show();
   return {
@@ -295,7 +307,7 @@ function howItIsMade(draft, typed) {
   };
 }
 
-function removing(name, answer, saveRow) {
+function removing(name, answer, asking) {
   const element = el("div", {});
   const remove = async () => {
     if (!(await whileBusy(element.querySelectorAll("button"), () => ask("/api/effects/forget", { effect: name })))) return;
@@ -305,16 +317,16 @@ function removing(name, answer, saveRow) {
     if (element.isConnected) closeSheet();
   };
   const start = () => {
-    saveRow.hidden = false;
     element.replaceChildren(button("link", "Remove my answer", confirm, { id: "effect-remove" }));
   };
   const confirm = () => {
     if (!answer.holds_more && !answer.is_own) return remove();
     const keep = () => {
       start();
+      asking(false);
       $("effect-remove").focus();
     };
-    saveRow.hidden = true;
+    asking(true);
     element.replaceChildren(
       el(
         "div",

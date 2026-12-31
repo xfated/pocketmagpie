@@ -9,7 +9,7 @@ import { openWorkflows } from "./workflows.js";
 const SCENES_EVERY = 5;
 const NARROW_PIXELS = 700;
 const WORDS_SHOWN = 160;
-const HALF_A_STOP_PIXELS = 36;
+const HALF_A_STOP_PIXELS = 34;
 
 let view = null;
 let scenes = null;
@@ -192,6 +192,7 @@ function stopsFor(draft, final) {
     ["#scenes", "Scenes", first && stillAddress(first)],
     ["#watch", watch, poster(draft)],
     ["#finished", "Finished", poster(final)],
+    ["#effects", "Effects"],
     ["#style", "My style", second && stillAddress(second)],
   ];
 }
@@ -251,8 +252,8 @@ function drawPlanet() {
     road("#f4d9a0", small ? 26 : 36),
     road("#fffaf0", 4, { "stroke-dasharray": "2 16" }),
   );
-  const widest = small ? Math.min(22, degreesTo(middle - HALF_A_STOP_PIXELS, radius - 40)) : 26;
-  const spots = [-widest, -widest / 2, 0, widest / 2, widest];
+  const widest = small ? Math.min(26, degreesTo(middle - HALF_A_STOP_PIXELS, radius - 40)) : 26;
+  const spots = stops.map((_, which) => widest * ((2 * which) / (stops.length - 1) - 1));
   const focused = box.contains(document.activeElement) && document.activeElement.hash;
   const links = stops.map(([hash, text, picture], which) => {
     const circle = el("i", {}, picture ? el("img", { src: picture, alt: "" }) : icon("mark"));
