@@ -61,6 +61,8 @@ Then go through the clips again for what a join can be made of. Note clip, secon
 - a movement that can start something: a hand, a turn, a flame, a door, a passer-by;
 - a still camera. Pieces only stay believable where the camera holds still or the picture can be frozen. A picture that arrives in pieces can rest until the last one lands, and start to move when it is whole.
   Slow drift shows only when you compare the first frame with the last;
+- places that differ, each with one simple thing, filmed steadily or good as a frozen picture. Speed uses up many of them. With only a few, a slower pace
+  suits the clips better than the same places again and again;
 - what can't be cut into pieces: a close face, or leaves, grass, a crowd or rough water that fill the picture. They can carry
   a hold, or a move of the whole picture.
 
@@ -68,7 +70,8 @@ Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` be
 you want to use: compare the frames of both shots, looking only at what the video's shape keeps, and write what a stranger
 sees in each. If what they share, or their contrast, isn't plain at once, drop the pair.
 If few are left, look for a match in another
-moment, crop or freeze: a direction, light, a colour or a clear contrast. Test it the same way, and use fewer shots and hold them longer.
+moment, crop or freeze: a direction, light, a colour or a clear contrast. Test it the same way. Then hold the shots
+that have a pair longer or, when the song and the wish call for speed, let clear pictures without one pass in a run of plain cuts.
 
 ## 3. One idea
 
@@ -91,6 +94,8 @@ An idea is a family of moves that belong together, not one move repeated and not
 in the picture, such as which way it goes, what the pieces are, in which order they land, or what stays. One thing that stays while the world around it changes is usually the first idea: don't take it for that reason alone. Take the one that these clips carry best and that this song can play. Say why. It should be possible to
 say it in one sentence, and to do it differently every time. Then choose the pairs that suit it, put them in the order in which they flow, and leave out
 beautiful shots that don't belong.
+Choose the pace as well, from the song and the wish. An energetic song or a wish for something fast, flashy or hyped gets speed, because there the rush is the
+fun. A soft song or a calm wish doesn't: speed laid over it feels hectic. When song and wish disagree, the wish leads.
 Picture each join at its fullest middle, with both shots half mixed, one tile open or one strip alone, because that is what people see: two good shots can make one muddy frame.
 When they do, change the move, the crop or the moment first, and the pair only if that doesn't help.
 
@@ -117,9 +122,12 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   subject, lets lamps glow, deepens a sky that still has detail. Pushed further than the picture can bear, white things, skin and shadows take on a colour and edges glow, and people feel a filter.
   What moves in a held shot, such as water or passers-by, has to stay visible after it.
 - **Time goes to what lives.** Give the long holds to shots with life in them and to the best trick. People leave at a still building that neither lets a hit sink in nor
-  has anything moving in it, so keep it short.
-- **A plain cut is a rest.** Between held shots or in a very fast burst it lets the next built join stand out, so say which cuts are plain. Several in a
-  row elsewhere feel as if the edit went to sleep. A whole picture that is only pushed, pulled or faded in just arrives,
+  has anything moving in it, so keep it short. Small events on the song's small hits keep a held shot alive when each points at something that matters next. On a random
+  thing they are decoration. The shot is nearly still while they play, so that the eye finds them.
+- **A plain cut is a rest, or part of a run.** Between held shots it lets the next built join stand out, but several there feel as if the edit went to sleep. A run of them can be
+  the boldest passage of all: each picture is one simple thing, there for a few frames, its neighbours are another place, colour and shape, and the last cut lands on a beat in a calm picture
+  held several times as long as each of them. The pictures already race, so they need few effects or none. Their light stays close or goes one way, such as from dark to bright: when it jumps back and
+  forth, the cuts are flashes, and the limit below counts them. Speed is felt by contrast, so it comes in waves: a run, its landing, a trick, a rest. Say which cuts are plain. A whole picture that is only pushed, pulled or faded in just arrives,
   with little to watch, unless it carries on a movement or a shape that both shots have.
 - **An opening that stops the thumb.** Many people meet a video with the sound off and leave almost at once, so the first picture is worth the most care: the clearest shape or
   the strongest light of all the clips, with something already happening that one can't explain yet and wants to see through to its end. It is best as the idea itself, because then
@@ -127,8 +135,9 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   idea in quite different ways, and see their first frames as small stills between other people's videos: which would you tap?
 - **A little context.** People care more once the pictures, the song's words or the user's words show what kind of day or journey this is. If a few words from the
   user would make it clearer, name them in your report as a question.
-- **A small riddle, then its answer.** When a piece of the next shot shows up first, one wonders for a
-  moment, and the eye already rests where the answer comes. What points and leads nowhere feels like decoration.
+- **A small riddle, then its answer.** What comes next can stand in the picture before the cut, in exactly its own place: as a flat shape, in a window, or as the thing itself.
+  One wonders for a moment, and the eye is already there when the place changes. It reads when the outline is whole and known at once. What points and leads nowhere
+  feels like decoration.
 - **A few marks hold the video together,** such as a blink, a thin line or a colour. One to three that come back in the same style look like one hand; more look like a
   sampler. They are worth it when they lead to something, and can't stand in for a join's own move. A colour mostly looks cleanest when it is a single one that is really in the shots.
 - **Loud needs quiet beside it.** When every picture is rich and colourful, none of them stands out. The simplest picture belongs where a run lands, because the eye arrives tired.
@@ -146,7 +155,7 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   was in the frame while whole places change behind it works for longer.
   Whatever stands in another place looks real when it is whole, with its feet inside the frame and on that ground, with that place's light, sharpness and shadow.
   Write in the plan how each is matched, or why one is left out.
-- **The song plays it.** A short run of small steps announces, the hit lands, and a calm longer than the run, on a still and simple picture, lets it sink in. Pieces with their own times, taken from the `hits` or a steady run between
+- **The song plays it.** A short run of small steps announces, the hit lands, and a calm on a still and simple picture lets it sink in. Pieces with their own times, taken from the `hits` or a steady run between
   them, feel played and not animated, most of all when the last one lands on a strong hit. After the opening, a place has to be known before it is fun to disturb it. A fast swap between two shots is easier on the eyes and can go on longer when they differ in shape or colour,
   while their light and dark areas lie in about the same places.
 - **What is heard is a choice in each part.** The song carries energy, a clip's own sound makes a moment feel real, and silence right before or after the peak makes people look up.
@@ -159,9 +168,11 @@ each piece is (parts of the frame) and in which clip second, when each piece lan
   words, where the picture rests, and where you can't say what makes the noise.
 - **An action seen whole** satisfies; one that starts in the middle feels like a mistake. The opening may come in while something is under way, such as a passing train,
   when what it leads to is seen to its end.
-- **An ending that answers** the first picture, or completes the idea, and lands with the song makes the video feel finished. The main device can come back a little
-  bolder each time and peak on the song's last hits. Many places at once in the last seconds only blur together.
-- **Few moves made perfectly beat many rough ones,** and with too many joins no picture is left to enjoy. For the hardest, name an easier version of the same idea.
+- **An ending that answers** the first picture, or completes the idea, and lands with the song makes the video feel finished. The last picture is worth as much care as the
+  first: a rest that answers something, not the plainest shot held longest. The main device can come back a little bolder each time and peak on the song's last hits. Many places at once in the last seconds only blur together.
+- **Many gestures tire, not many cuts.** People get tired of one new trick after another, and of pictures they have to search. So count what a viewer perceives, not the names of tools: a
+  shape, a blink and a window that all say "this comes next" are one gesture. When one gesture and one look return, many places feel like one hand. A rough join still costs more
+  than it gives: for the hardest, name an easier version of the same idea.
 
 These are limits, not taste:
 
@@ -171,8 +182,8 @@ These are limits, not taste:
   stays in place while whole places change behind it is fine.
 
 The first line is a title. The second is the goal: what the video is for, and its star. The third names the
-opening, the strongest moment and the last picture, with their times. The fourth is the editing idea in one sentence. End with a
-list of every join: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", and how it differs from
+opening, the strongest moment and the last picture, with their times. The fourth is the editing idea in one sentence, the fifth the pace and
+why this song and this wish ask for it. End with a list of every join, where a run of plain cuts is one entry with each picture's clip, second, length and what it shows. For the others: its time, the moves that make it, what in the shots it is made from, its sound and the piece or moment that it peaks on, or "no sound", and how it differs from
 the one before. Then what is heard in each part, with its times and why, and what to protect first if time is short, and this line: "When a join comes out rough or too like
 another, build another version of the idea there or change the shot, not a plain cut. Never keep a broken one."
 
@@ -183,7 +194,8 @@ Give times in seconds with at most two decimals, also for the shortest steps: se
 - With the sound off, what exactly stops a stranger in the first second? And would they say "whoever edited this is good" within three seconds, and again later?
 - Seen as a row of small stills, is each picture clear at once, and does each differ from its neighbours in light, colour, size or shape, unless being alike is the point of the join?
 - Which stretch of two seconds or more could any app have made from the same shots? Change it, unless it is a rest or the plan says what the viewer gets from it.
-- For each join: what do the two shots share, and what would be lost without its effect? If nothing, change the pair, or make
+- Does the pace fit the song and the wish, with a rest after each rush? Is each picture of a run understood in its blink?
+- For each built join: what do the two shots share, and what would be lost without its effect? If nothing, change the pair, or make
   the join from something else in the shots.
 - Would the person who filmed this know it as their own days, or is a story laid over them that nobody lived?
 - Does anything look stuck on, or go against a dislike, the brief or their own words?

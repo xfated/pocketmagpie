@@ -25,8 +25,9 @@ One editor's opinions. Don't blend them with another editor's skill. `sources.md
    alike give an effect nothing to show. After the burst comes a rest, long enough to see the place.
 7. **People are watched, places are played with.** Viewers read a face first, and any damage to it. Do the
    trick around people, behind them or with their outline. Leave faces and skin whole.
-8. **One device, varied.** The same idea in a new order, size or place is a style. Five devices in ten
-   seconds are a catalogue.
+8. **One gesture, varied.** The same idea in a new order, size or place is a style. Count what a viewer feels, not what
+   the tools are called: a silhouette, a blink and a window that all announce the next shot are one gesture. Five
+   that have nothing to do with each other are a catalogue, however many cuts there are.
 
 ## Read the shot first
 
@@ -161,7 +162,12 @@ Look at the picture before you read what was meant.
    - **Does it help this moment?** Contrast between the shots, the eye in one place, a reason to be here.
 4. With examples of the same device, put stills side by side, at the same step of the effect. Name what differs
    in things you can count: cells, frames, share of the frame that is flat colour, what stays.
-5. Look at the whole again: is it one idea or a catalogue, and where does it rest?
+5. Look at the whole again: is it one idea or a catalogue, where does it rest, and does its pace fit the song and
+   what the person asked for?
+
+A plan looks fuller on paper than on screen, because it lists every tool and every cut. So picture it running before you
+call it too much: which different gestures would a viewer notice, is each picture read at once, where are the rests? The
+number of joins says nothing by itself. A fast run of plain cuts is one passage, and often the boldest.
 
 Give each effect one verdict:
 

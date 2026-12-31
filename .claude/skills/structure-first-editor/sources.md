@@ -55,5 +55,7 @@ Four edits by four makers are few. Treat a number as a start, not a law.
 **Own opinion, not found anywhere**: the order of the five questions, "places are played with", the
 advice on animals, and most of the last column of the table.
 
-**Tried** on stills only, one run each. Plain Claude, told to judge as an editor beside the example edits, found nearly the
-same faults in one sample, so looking beside examples matters more than any single line here.
+**Tried** on stills only, one run each. Plain Claude, told to judge as an editor beside the example edits, found nearly
+the same faults in one sample, so looking beside examples matters more than any single line here. Counting gestures
+instead of devices comes from one fast, skilled edit, judged blind from stills: this editor liked it, but would have
+turned down its plan.
