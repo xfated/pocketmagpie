@@ -93,6 +93,7 @@ function save(field, value) {
       if (latest) {
         pending.delete(field);
         refused.set(field, { error, unreachable });
+        staleUpTo = asked;
       }
     } else {
       mine.kept = true;

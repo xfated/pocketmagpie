@@ -3437,6 +3437,22 @@ def test_a_choice_that_the_server_refuses_is_put_back(page, address, trip):
     expect(stopped).to_have_count(0)
 
 
+def test_a_read_from_before_a_failed_choice_keeps_the_reason(page, address, trip):
+    visit(page, address, "wishes")
+    expect(director(page, "Movie")).to_be_visible()
+    stale = Held(page, "**/api/wishes")
+    stale.holding = True
+    wait_for_in(page, lambda: stale.routes)
+    page.route("**/api/wishes", lambda route: route.abort())
+    director(page, "Movie").click()
+    stopped = page.locator("#wishes .warning:visible").filter(has_text="isn’t running")
+    expect(stopped).to_have_count(1)
+    with page.expect_response("**/api/wishes"):
+        stale.release()
+    page.wait_for_timeout(200)
+    expect(stopped).to_have_count(1)
+
+
 def test_a_change_after_a_draft_is_marked_and_sent_to_claude(
     page, address, trip, claude, monkeypatch
 ):
