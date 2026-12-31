@@ -27,6 +27,8 @@
   beats is kept as a sound, and `kept_as` says which it became (build-edit, `voiceover.md`).
 - `pmag song` keeps every song it takes. `pmag songs --json` lists them with `licence` and
   `cleared` (null: nobody has said yet); use one with `pmag song --kept <name>`.
+  A song, or a recording of one, that is a clip of the folder is taken with `pmag song <path>`, its
+  path from `pmag grades list c012 --json`, so don't ask the user for the file name.
 - Two or more songs that should become one track: decide what plays when with the music-mixer skill,
   and lay it with the commands below. When the owner asks for a mix, or picks several songs for one
   video, that is their yes to all of it but the download of models.
