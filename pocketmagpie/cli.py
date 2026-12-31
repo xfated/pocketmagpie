@@ -9450,9 +9450,8 @@ def highlights_(
     clips: Annotated[
         list[str] | None,
         typer.Argument(
-            help="Such as c003 c014. Left out: all but those whose every scene the "
-            "owner doesn't want or took out of the draft, the best of them when too "
-            "many."
+            help="Such as c003 c014. Left out: every clip whose scenes the owner "
+            "doesn't all refuse or take out of the draft."
         ),
     ] = None,
     page: Page = 1,
@@ -9460,16 +9459,18 @@ def highlights_(
 ) -> None:
     """Gather all that a video is planned from: the clips, the song and the brief.
 
-    Each clip has one picture of stills (`file`, with their `times`), its note, its
-    moments and what the video model saw. The song has its beats, the `hits` that are
-    really heard, its changes, how loud each bar is and its `lyrics`, all in seconds of
-    the video. The first time takes longer, because the words are written down.
-    `highlights.*` in pmag set-folder says
-    how many stills and clips. With more clips, `left_out` lists the ones not shown;
-    name them to see them. After `pmag analyse`, `rough` names up to three dark, blurred
-    or shaky stretches of a clip, and some places go to clips that have one: the pictures
-    say whether they add something or are mistakes. `unreadable` names clips that `pmag
-    proxies` has not read.
+    Each clip in `clips` has a large picture of stills (`file`, with their `times`), its
+    note, its moments and what the video model saw. The song has its beats, the `hits`
+    that are really heard, its changes, how loud each bar is and its `lyrics`, all in
+    seconds of the video. The first time takes longer, because the words are written
+    down. When large pictures of all clips take more than `highlights.picture_tokens`,
+    `clips` is empty, and `in_short` and `sheets` show every clip with a few small
+    stills: `sheet` says on which picture, and naming clips gives their large pictures,
+    as many as you like. The other `highlights.*` in pmag set-folder say how many stills.
+    After `pmag analyse`, `rough` names up to three dark, blurred or shaky stretches of a
+    clip: the pictures say whether they add something or are mistakes. `unreadable`
+    names clips that can't be seen, because their small copy is missing or, among the
+    small stills, can't be opened.
     """
     found = gather_highlights(announced_folder(), clips or [])
     if as_json:
@@ -9479,15 +9480,18 @@ def highlights_(
             "song.hits",
             "song.lyrics",
             "clips",
-            "left_out",
+            "in_short",
         )
         return
     for each in found.clips:
         say(f"{each.clip}  {each.file}")
-    if found.left_out:
-        say(f"Left out: {', '.join(each.clip for each in found.left_out)}")
+    for row in found.in_short:
+        say(f"{row.clip}  sheet {row.sheet}")
+    for sheet in found.sheets:
+        say(f"Small stills  {sheet}")
     if found.unreadable:
-        say(f"No small copy yet: {', '.join(found.unreadable)}. Fix: pmag proxies")
+        names = ", ".join(found.unreadable)
+        say(f"Can't be seen: {names}. pmag proxies makes a small copy that is missing")
     if found.song:
         say(f"Song: until {found.song.ends_at:g} s, {len(found.song.beats)} beats")
 

@@ -52,9 +52,9 @@ skill says how, and the other skills cover each part of the work.
   many a list with a minus sign right after `:` or `[`: put a space before it, as in `"value": -0.05`.
 - Every call sends the whole chat again, so put all the `pmag` commands whose answers you don't
   need in between in one call, with `;` between them, and read all the files and sheets you need
-  next in one go. Use only plain `pmag` commands: redirects to a file, variables in front of a
-  command and programs that change things are refused. Give a call that renders, vets or makes
-  cut-outs a timeout of 10 minutes.
+  next in one go, but at most 6 pictures of clips at a time. Use only plain `pmag` commands:
+  redirects to a file, variables in front of a command and programs that change things are refused.
+  Give a call that renders, vets or makes cut-outs a timeout of 10 minutes.
 - Final renders need no approval: run `pmag render --final` when the user asks for it.
   Before it, say which cut it renders, its alternative and revision, and if
   `pmag signoff --json` says `answered` is false, ask about the end card once (pmag-driver,

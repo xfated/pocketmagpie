@@ -29,6 +29,7 @@ from pydantic import (
     Field,
     StringConstraints,
     ValidationError,
+    ValidationInfo,
     model_validator,
 )
 from typer import Exit as TyperExit
@@ -1536,7 +1537,8 @@ class HighlightsSettings(State):
         default=1.0,
         gt=0,
         description="The time between the stills of a clip in pmag highlights, before "
-        "fewest_stills and most_stills.",
+        "fewest_stills and most_stills. Small stills on shared sheets are twice as far "
+        "apart.",
     )
     fewest_stills: int = Field(
         default=12, ge=1, le=48, description="At least this many stills of a clip."
@@ -1544,18 +1546,31 @@ class HighlightsSettings(State):
     most_stills: int = Field(
         default=24, ge=1, le=48, description="At most this many stills of a clip."
     )
-    most_clips: int = Field(
-        default=40,
+    picture_tokens: int = Field(
+        default=85_000,
         ge=1,
-        description="The most clips shown at once to plan from: each one is a picture "
-        "to read.",
+        description="About how many tokens the pictures of all clips may take "
+        "together. When large pictures take more, each clip gets a few small stills "
+        "on shared sheets instead, fewer in a larger folder. No clip is left out.",
     )
-    rough_clips: int = Field(
-        default=10,
-        ge=0,
-        description="When there are more clips than most_clips, up to this many of the "
-        "places go to clips with a dark, blurred or shaky stretch, after the ticked "
-        "clips and those with moments.",
+    fewest_small_stills: int = Field(
+        default=3,
+        ge=1,
+        le=12,
+        description="At least this many stills of a clip on the shared sheets. A very "
+        "large folder can get fewer.",
+    )
+    most_small_stills: int = Field(
+        default=6,
+        ge=1,
+        le=12,
+        description="At most this many stills of a clip on the shared sheets.",
+    )
+    small_still: int = Field(
+        default=130,
+        ge=60,
+        le=400,
+        description="The shorter side, in pixels, of each still on the shared sheets.",
     )
     # The three limits below were chosen on 172 real clips, where they mark 12, 19 and
     # 48 clips.
@@ -1577,6 +1592,16 @@ class HighlightsSettings(State):
         le=1,
         description="A second with a steadiness score under this is shaky.",
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _forget_removed_settings(cls, data: Any, info: ValidationInfo) -> Any:
+        # `pmag set-folder` saved every setting, so folder.json files still hold these.
+        # Dropped only when read from a file, so that setting one is still refused.
+        if info.mode == "json" and isinstance(data, dict):
+            removed = ("most_clips", "rough_clips")
+            return {name: data[name] for name in data if name not in removed}
+        return data
 
 
 LEAST_LOOK_SIDE = 160

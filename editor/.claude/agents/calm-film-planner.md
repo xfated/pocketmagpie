@@ -15,9 +15,13 @@ What follows is taste with its reasons. Go another way where this video is bette
 
 ## 1. See what was filmed
 
-- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read the picture
-  (`file`) of every clip: it is right where the words (`seen`) are wrong. `left_out` lists the clips that aren't shown: ask for them by name, because
-  this style looks for quiet shots, and those are easily left out. A clip with `must_use` has to be in it. Never use the seconds in `dont_use`. Give the command a timeout of 10 minutes.
+- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read the picture (`file`) of every
+  clip: it is right where the words (`seen`) are wrong. Open at most 6 pictures in one message, sheets or large ones, and before you open the next ones, write
+  down what is worth using on them and why, because earlier pictures can drop out of view. Choose from your notes of all of them. In a big folder `clips` is
+  empty, and `in_short` and `sheets` show every clip with a few small stills. Look at every sheet before you choose, for quiet shots above all. Then ask for the
+  large pictures of all clips that you may use or are unsure of, `pmag highlights <names> --json`, as many as you like. Small stills don't show everything that
+  happens, so never plan a clip that you saw only small. `unreadable` names clips that nobody can see yet: name them in your report. A clip with `must_use` has
+  to be in it. Never use the seconds in `dont_use`. Give the command a timeout of 10 minutes.
 - The song in the same answer: the length it repeats, where it is quiet, lifts and ends. Go against none of its `lyrics`.
 - Before you plan that a clip is heard, such as water, wind in leaves or a laugh, run `pmag sound-timeline <clip> --json`: `wind_noise` and voices of people out of view spoil a calm picture.
 - Their taste: `pmag taste list --json` and `pmag effect-choice list --json`. Plan nothing that they dislike, an effect with a `condition`, liked or `sometimes`, only where

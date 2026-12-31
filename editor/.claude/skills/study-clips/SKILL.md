@@ -62,8 +62,8 @@ those moments, not for everything.
    When the user adds clips later, run `pmag watch --all --background --json` again after
    `pmag proxies` makes their copies. It skips what is saved, and a running queue takes
    new clips by itself. `pmag proxies` leaves out the clips the last queue failed on.
-3. `pmag contact-sheet --top 20` shows the best moments of every clip on one sheet. It is the
-   cheapest look with pictures.
+3. `pmag contact-sheet --top 20` shows the 20 best shots on one sheet. It is the
+   cheapest look with pictures. `pmag highlights` shows every clip.
 4. Hear every clip once with `pmag sound-timeline --all --json`, even clips with a note:
    the video model's notes describe the picture, not the sound. It lists the kinds of
    sound in each clip and for how many seconds. The first run hears each clip, which can

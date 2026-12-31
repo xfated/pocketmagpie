@@ -313,6 +313,11 @@ def _features_path(folder: Folder, file: File) -> Path:
     return cache / f"{name}-no-subjects.json"
 
 
+def measured_length(folder: Folder, file: File) -> Seconds | None:
+    found = _readable_features(_features_path(folder, file))
+    return found.length if found else None
+
+
 def clip_features(folder: Folder, file: File) -> Features:
     return features_of_clips(folder, [file])[0]
 

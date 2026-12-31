@@ -1,10 +1,11 @@
 import math
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from functools import partial
 from itertools import accumulate, batched, groupby, pairwise
 from pathlib import Path
+from statistics import mode
 from time import monotonic
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -1532,6 +1533,166 @@ def contact_sheet(
     return share_sheet(folder, path)
 
 
+def _frame_of_the_clip(at: Seconds, duration: Seconds, fps: float) -> int:
+    last = max(0, math.ceil(duration * fps - 1e-3) - 1)
+    return min(round(at * fps), last)
+
+
+def picture_tokens(width: int, height: int) -> int:
+    # Claude counts one token for each patch of 28 by 28 pixels:
+    # platform.claude.com/docs/en/build-with-claude/vision
+    return math.ceil(width / 28) * math.ceil(height / 28)
+
+
+def large_sheet_tokens(file: File, count: int) -> int:
+    assert file.video
+    columns, (_, height) = _grid(count, file.video.width, file.video.height)
+    return picture_tokens(SHEET_PIXELS, _sheet_height(count, columns, height))
+
+
+def _sheet_height(cells: int, columns: int, cell_height: int) -> int:
+    return math.ceil(cells / columns) * (CAPTION_PIXELS + cell_height)
+
+
+class ClipStrip(NamedTuple):
+    clip: str
+    times: list[Seconds]
+
+
+class StripSheet(NamedTuple):
+    strips: list[ClipStrip]
+    columns: int
+    box: tuple[int, int]
+
+    @property
+    def tokens(self) -> int:
+        stills = sum(len(strip.times) for strip in self.strips)
+        height = _sheet_height(stills, self.columns, self.box[1])
+        return picture_tokens(SHEET_PIXELS, height)
+
+
+def _small_box(shapes: list[float], shorter_side: int) -> tuple[int, int]:
+    shape = mode(shapes)
+    longer = shorter_side * max(shape, 1 / shape)
+    longer_side = min(round(longer / 2) * 2, SHEET_PIXELS - GAP_PIXELS)
+    if shape >= 1:
+        return longer_side, shorter_side
+    return shorter_side, longer_side
+
+
+def _filled_clip_by_clip(
+    strips: list[ClipStrip], cells: int
+) -> Iterator[list[ClipStrip]]:
+    filled: list[ClipStrip] = []
+    used = 0
+    for strip in strips:
+        if filled and used + len(strip.times) > cells:
+            yield filled
+            filled, used = [], 0
+        filled.append(strip)
+        used += len(strip.times)
+    yield filled
+
+
+def strip_layout(
+    strips: list[ClipStrip], files: list[File], shorter_side: int
+) -> list[StripSheet]:
+    shapes = {
+        file.clip: file.video.width / file.video.height for file in files if file.video
+    }
+    wide = [strip for strip in strips if shapes[strip.clip] >= 1]
+    upright = [strip for strip in strips if shapes[strip.clip] < 1]
+    layout = []
+    for group in filter(None, (wide, upright)):
+        box = _small_box([shapes[strip.clip] for strip in group], shorter_side)
+        columns = max(1, SHEET_PIXELS // (box[0] + GAP_PIXELS))
+        rows = max(1, SHEET_PIXELS // (box[1] + CAPTION_PIXELS))
+        layout += [
+            StripSheet(shown, columns, box)
+            for shown in _filled_clip_by_clip(group, columns * rows)
+        ]
+    return layout
+
+
+def _strip(
+    folder: Folder, file: File, times: list[Seconds], box: tuple[int, int]
+) -> list[Picture]:
+    assert file.video
+    proxy = ready_proxy(folder, file)
+    fps = proxy_fps(folder, file)
+    frames = [_frame_of_the_clip(at, file.video.duration, fps) for at in times]
+    drawn_from = short_fingerprint([proxy.stem, frames, box])
+    path = folder.state / "cache/sheets" / f"{file.id}-strip-{drawn_from}.jpg"
+    width, height = box
+    saved = None
+    if path.is_file() and not path.is_symlink():
+        saved = cv2.imread(str(path))
+    if saved is None or saved.shape[:2] != (height, width * len(frames)):
+        stills = [_thumbnail(proxy, _moment(frame, fps), box) for frame in frames]
+        content = _jpg(np.hstack(stills))
+        replace_file(path, content)
+        # As a later run reads it, so that the sheets come out the same every time.
+        saved = cv2.imdecode(np.frombuffer(content, np.uint8), cv2.IMREAD_COLOR)
+        assert saved is not None
+    return np.hsplit(saved.astype(np.uint8), len(frames))
+
+
+class DrawnSheet(NamedTuple):
+    file: str
+    clips: list[str]
+
+
+def _strip_if_readable(
+    folder: Folder, file: File, times: list[Seconds], box: tuple[int, int]
+) -> list[Picture] | ToolError:
+    try:
+        return _strip(folder, file, times, box)
+    except ToolError as error:
+        return error
+
+
+def strip_sheets(folder: Folder, layout: list[StripSheet]) -> list[DrawnSheet]:
+    files = {file.clip: file for file in clips(folder)}
+    drawn: list[DrawnSheet] = []
+    failed: list[ToolError] = []
+    for sheet in layout:
+        with ThreadPoolExecutor() as threads:
+            drawing = [
+                threads.submit(
+                    copy_context().run,
+                    _strip_if_readable,
+                    folder,
+                    files[strip.clip],
+                    strip.times,
+                    sheet.box,
+                )
+                for strip in sheet.strips
+            ]
+            pictures = [each.result() for each in drawing]
+        readable = []
+        for strip, stills in zip(sheet.strips, pictures, strict=True):
+            if isinstance(stills, ToolError):
+                failed.append(stills)
+            else:
+                readable.append((strip, stills))
+        if not readable:
+            continue
+        cells = [
+            (f"{strip.clip} {at:.1f}s", picture)
+            for strip, stills in readable
+            for at, picture in zip(strip.times, stills, strict=True)
+        ]
+        picture = _cells(cells, sheet.columns, sheet.box)
+        # The hosted app never saves a sheet with this name, since it shows many clips:
+        # folders.py there.
+        name = f"all-clips-{len(drawn) + 1}.jpg"
+        shown = [strip.clip for strip, _ in readable]
+        drawn.append(DrawnSheet(write_sheet(folder, name, picture), shown))
+    if failed and not drawn:
+        raise failed[0]
+    return drawn
+
+
 def storyboard_sheet(
     folder: Folder, shots: list[tuple[str, Seconds, str]], path: Path
 ) -> Path:
@@ -1541,8 +1702,8 @@ def storyboard_sheet(
         assert file.video
         proxy = ready_proxy(folder, file)
         fps = proxy_fps(folder, file)
-        last = max(0, math.ceil(file.video.duration * fps - 1e-3) - 1)
-        moments.append((proxy, _moment(min(round(still * fps), last), fps), caption))
+        frame = _frame_of_the_clip(still, file.video.duration, fps)
+        moments.append((proxy, _moment(frame, fps), caption))
     columns = max(3, math.ceil(math.sqrt(len(moments))))
     side = SHEET_PIXELS // columns - CAPTION_PIXELS
     replace_file(path, _jpg(_sheet(moments, columns, (side, side))))
@@ -2364,8 +2525,7 @@ def _cells(
 ) -> Picture:
     width, height = box
     cell = sheet_width // columns
-    rows = math.ceil(len(cells) / columns)
-    tall = rows * (CAPTION_PIXELS + height)
+    tall = _sheet_height(len(cells), columns, height)
     sheet = np.full((tall, sheet_width, 3), background, np.uint8)
     for place, (caption, picture) in enumerate(cells):
         row, column = divmod(place, columns)
@@ -2386,7 +2546,10 @@ def _cells(
 
 def _thumbnail(video: Path, time: float, size: tuple[int, int]) -> Picture:
     width, height = size
-    fit = f"scale={width}:{height}:force_original_aspect_ratio=decrease"
+    # `force_original_aspect_ratio=decrease` makes a side of a very thin picture 0 pixels,
+    # which ffmpeg refuses.
+    smaller = f"min({width}/iw,{height}/ih)"
+    fit = f"scale=w='max(1,round(iw*{smaller}))':h='max(1,round(ih*{smaller}))'"
     fit += f",pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
     return first_frame(video, time, ["-vf", fit], size)
 
@@ -2402,6 +2565,8 @@ def first_frame(
     show = [*options, "-frames:v", "1", "-pix_fmt", pix_fmt, "-f", "rawvideo"]
     raw = run_tool("ffmpeg", "-ss", f"{time:.6f}", "-i", video, *show)
     if not raw:
-        last = max(0, picture_times(video)[-1] - ROUNDING_SECONDS)
+        last = max(0, max(picture_times(video), default=0) - ROUNDING_SECONDS)
         raw = run_tool("ffmpeg", "-ss", f"{last:.6f}", "-i", video, *show)
+    if not raw:
+        raise ToolError(f"ffmpeg found no picture in {video.name}")
     return np.frombuffer(raw, np.uint8).reshape(height, width, 3)

@@ -54,12 +54,16 @@ The form, the look and the material are the film, not a finish that is added to 
 ## See what there is
 
 - `.claude/skills/movie/craft.md`: what film and music video editors teach, with the reasons.
-- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read
-  the picture (`file`) of every clip. It also gives the brief, whose `story` is what this film tells (without one, stop and report that no story is agreed yet), the `length`, and the song in seconds of the video: `beats`,
-  the `hits` that are really heard, `changes`, how loud each bar is, and `lyrics`. `left_out` lists the clips that aren't shown:
-  ask for any of them by name. The pictures are right where the words (`seen`) are wrong. `rough` names dark, soft or shaky
-  stretches: some are exactly the mood a film needs, others are mistakes. A clip with `must_use` has to be in the
-  video. Never use the seconds in `dont_use`. Many clips take minutes, so give the command a timeout of 10 minutes.
+- `pmag highlights --json` (with the clip names, if you got a list), and every further `--page` when the answer has `pages`. Read the picture (`file`) of
+  every clip. It also gives the brief, whose `story` is what this film tells (without one, stop and report that no story is agreed yet), the `length`, and
+  the song in seconds of the video: `beats`, the `hits` that are really heard, `changes`, how loud each bar is, and `lyrics`. Open at most 6 pictures in one
+  message, sheets or large ones, and before you open the next ones, write down what is worth using on them and why, because earlier pictures can drop out of
+  view. Choose from your notes of all of them. In a big folder `clips` is empty, and `in_short` and `sheets` show every clip with a few small stills. Look at
+  every sheet before you choose: who returns and what changes can be in any of them. Then ask for the large pictures of all clips that you may use or are
+  unsure of, `pmag highlights <names> --json`, as many as you like. Small stills don't show everything that happens, so never plan a clip that you saw only
+  small. `unreadable` names clips that nobody can see yet: name them in your report. The pictures are right where the words (`seen`) are wrong. `rough` names
+  dark, soft or shaky stretches: some are exactly the mood a film needs, others are mistakes. A clip with `must_use` has to be in the video. Never use the
+  seconds in `dont_use`. Many clips take minutes, so give the command a timeout of 10 minutes.
 - Look for events, not views: what changes, who is in it, where they look, which way things move, when the action starts and is
   done. Note pairs: the same person, place, shape, gesture or direction at another distance, time or light.
 - Look closely with `pmag frames <clip> --start <s> --end <s> --count 8 --json` before you count on anything.

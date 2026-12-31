@@ -1,14 +1,17 @@
-from itertools import chain, zip_longest
-from typing import NamedTuple, get_args
+from functools import partial
+from operator import not_
+from textwrap import shorten
+from typing import NamedTuple
 
 from pydantic import Field
 
 from pocketmagpie.analyse import (
-    Look,
+    CLIPS_READ_AT_ONCE,
     RoughStretch,
     analysed,
     load_scores_of_each_second,
     load_shots,
+    measured_length,
     rough_stretches,
 )
 from pocketmagpie.assemble import Part
@@ -20,7 +23,15 @@ from pocketmagpie.picks import clip_rows, pick_rows
 from pocketmagpie.project import project_settings
 from pocketmagpie.proxies import kept_clips, proxy_path
 from pocketmagpie.scan import File
-from pocketmagpie.sheets import frame_sheet, stills_needed
+from pocketmagpie.sheets import (
+    ClipStrip,
+    StripSheet,
+    frame_sheet,
+    large_sheet_tokens,
+    stills_needed,
+    strip_layout,
+    strip_sheets,
+)
 from pocketmagpie.song import Band, analysis_of_placed_song
 from pocketmagpie.song_changes import reel_changes
 from pocketmagpie.songs import LyricLine, Lyrics
@@ -35,6 +46,7 @@ from pocketmagpie.state import (
     Word,
     folder_settings,
 )
+from pocketmagpie.tools import ToolError, run_at_once, stream_values
 from pocketmagpie.watch import ClipNotes, saved_parts
 
 FOR_THE_TOOLS_NOT_THE_STORY = {
@@ -47,6 +59,8 @@ FOR_THE_TOOLS_NOT_THE_STORY = {
     "waiting",
 }
 ROUGH_STRETCHES_TOLD = 3
+FIRST_WORDS_SEEN_CHARACTERS = 120
+JUST_OUTSIDE_SECONDS = 0.1
 ROUGH_DESCRIPTION = (
     "Dark, blurred or shaky stretches. The pictures say whether they add something or "
     "are mistakes."
@@ -87,12 +101,23 @@ class ClipHighlights(State):
     rough: list[RoughStretch] = Field([], description=ROUGH_DESCRIPTION)
 
 
-class LeftOut(State):
+class ClipInShort(State):
     clip: str
-    must_use: bool = Field(False, description="The owner ticked it.")
-    dont_use: list[Part] = Field([], description=DONT_USE_DESCRIPTION)
-    what: str | None = None
-    rough: list[RoughStretch] = Field([], description=ROUGH_DESCRIPTION)
+    kind: str
+    seconds: Seconds | None = Field(None, exclude_if=not_)
+    sheet: int = Field(description="Which of `sheets` shows it, from 1.")
+    must_use: bool = Field(False, exclude_if=not_, description="The owner ticked it.")
+    dont_use: list[Part] = Field([], exclude_if=not_, description=DONT_USE_DESCRIPTION)
+    note: str | None = Field(None, exclude_if=not_)
+    moments: list[MomentSeen] = Field([], exclude_if=not_)
+    what: str | None = Field(
+        None,
+        exclude_if=not_,
+        description="The start of what the small video model saw first.",
+    )
+    rough: list[RoughStretch] = Field(
+        [], exclude_if=not_, description=ROUGH_DESCRIPTION
+    )
 
 
 class Change(State):
@@ -141,13 +166,22 @@ class Highlights(State):
     brief: dict[str, str | bool | list[str]]
     song: SongHighlights | None
     clips: list[ClipHighlights]
-    left_out: list[LeftOut] = Field(
+    in_short: list[ClipInShort] = Field(
         [],
-        description="Clips not shown, to keep the pictures few. Any of them can be "
-        "asked for by name.",
+        exclude_if=not_,
+        description="Every clip, when there are too many for a large picture each. "
+        "Name any of them, as many as you like, for their large pictures.",
     )
     unreadable: list[str] = Field(
-        [], description="Clips left out because they have no small copy yet."
+        [],
+        description="Clips that nobody can see yet, because their small copy is missing "
+        "or, among the small stills, can't be opened. Not a judgement of them.",
+    )
+    sheets: list[str] = Field(
+        [],
+        exclude_if=not_,
+        description="Pictures with a few small stills of every clip in `in_short`, "
+        "with the clip's name and the second above each.",
     )
 
 
@@ -162,17 +196,22 @@ def _chosen_clips(folder: Folder, names: list[str]) -> list[File]:
     ]
 
 
-def _refuse_too_many_names(files: list[File], most: int) -> None:
-    if len(files) > most:
-        raise UserError(
-            f"{len(files)} clips are too many to plan from at once. Fix: name at most "
-            f"{most}"
-        )
+def _as_long_as_its_small_copy(folder: Folder, file: File) -> File:
+    assert file.video
+    if file.kind == "photo":
+        return file
+    held = measured_length(folder, file)
+    if held is None:
+        try:
+            [held] = map(float, stream_values(proxy_path(folder, file), "duration"))
+        except ToolError:
+            return file
+    video = file.video.model_copy(update={"duration": min(file.video.duration, held)})
+    return file.model_copy(update={"video": video})
 
 
-def _still_count(length: Seconds, settings: HighlightsSettings) -> int:
-    wanted = stills_needed(0, length, settings.gap)
-    return min(max(wanted, settings.fewest_stills), settings.most_stills)
+def _still_count(length: Seconds, gap: Seconds, fewest: int, most: int) -> int:
+    return min(max(stills_needed(0, length, gap), fewest), most)
 
 
 class Known(NamedTuple):
@@ -182,6 +221,7 @@ class Known(NamedTuple):
     moments: dict[str, list[MomentSeen]]
     seen: dict[str, list[Seen]]
     rough: dict[str, list[RoughStretch]]
+    best_shot: dict[str, Seconds]
 
 
 def _known(folder: Folder, files: list[File]) -> Known:
@@ -207,6 +247,7 @@ def _known(folder: Folder, files: list[File]) -> Known:
     ticked = {file for file, row in picks.items() if row.by == "you" and row.ticked}
     dont_use = {file: row.dont_use for file, row in picks.items()}
     rough = {}
+    best_shot: dict[str, Seconds] = {}
     if analysed(folder):
         settings = folder_settings(folder).highlights
         scores = load_scores_of_each_second(folder)
@@ -214,33 +255,13 @@ def _known(folder: Folder, files: list[File]) -> Known:
         rough = {
             file.id: rough_stretches(shots, scores, file, settings) for file in files
         }
-    return Known(ticked, dont_use, notes, moments, seen, rough)
+        for shot in shots.shots:
+            best_shot.setdefault(shot.file, (shot.in_ + shot.out) / 2)
+    return Known(ticked, dont_use, notes, moments, seen, rough, best_shot)
 
 
 def _length(stretch: RoughStretch) -> Seconds:
     return stretch.end - stretch.start
-
-
-def _longest_first(
-    files: list[File], rough: dict[str, list[RoughStretch]], look: Look
-) -> list[str]:
-    longest = {
-        file.id: max(
-            (_length(each) for each in rough.get(file.id, []) if each.look == look),
-            default=0,
-        )
-        for file in files
-    }
-    having = [file for file, length in longest.items() if length]
-    return sorted(having, key=lambda file: -longest[file])
-
-
-def _rough_in_turn(
-    files: list[File], rough: dict[str, list[RoughStretch]], most: int
-) -> list[str]:
-    queues = [_longest_first(files, rough, look) for look in get_args(Look)]
-    turns = chain.from_iterable(zip_longest(*queues))
-    return list(dict.fromkeys(filter(None, turns)))[:most]
 
 
 def _told(stretches: list[RoughStretch]) -> list[RoughStretch]:
@@ -248,40 +269,104 @@ def _told(stretches: list[RoughStretch]) -> list[RoughStretch]:
     return sorted(longest, key=lambda each: each.start)
 
 
-def _best_clips(
-    folder: Folder, files: list[File], known: Known, most: int
-) -> list[File]:
-    shots = load_shots(folder).shots if analysed(folder) else []
-    best_first = list(dict.fromkeys(shot.file for shot in shots))
-    rank = {file: place for place, file in enumerate(best_first)}
-    ranked = sorted(
-        files,
-        key=lambda file: (
-            file.id not in known.ticked,
-            file.id not in known.moments,
-            rank.get(file.id, len(rank)),
-        ),
+def _is_unwanted(at: Seconds, unwanted: list[Part]) -> bool:
+    return any(start <= at <= end for start, end in unwanted)
+
+
+def _moved_to_wanted(
+    at: Seconds, first: Seconds, last: Seconds, unwanted: list[Part]
+) -> Seconds | None:
+    if not _is_unwanted(at, unwanted):
+        return at
+    edges = [
+        edge
+        for start, end in unwanted
+        for edge in (start - JUST_OUTSIDE_SECONDS, end + JUST_OUTSIDE_SECONDS)
+    ]
+    wanted = [
+        edge
+        for edge in edges
+        if first <= edge <= last and not _is_unwanted(edge, unwanted)
+    ]
+    return min(wanted, key=lambda edge: abs(edge - at), default=None)
+
+
+def _small_still_times(file: File, known: Known, count: int) -> list[Seconds]:
+    assert file.video
+    if file.kind == "photo":
+        return [0]
+    unwanted = known.dont_use.get(file.id, [])
+    slice_seconds = file.video.duration / count
+    times = [(number + 0.5) * slice_seconds for number in range(count)]
+    worth_showing = [
+        (each.start + each.end) / 2 for each in known.moments.get(file.id, [])
+    ]
+    if file.id in known.best_shot:
+        worth_showing.append(known.best_shot[file.id])
+    not_replaced = list(range(count))
+    for at in dict.fromkeys(worth_showing):
+        inside = at < file.video.duration
+        if not_replaced and inside and not _is_unwanted(at, unwanted):
+            nearest = min(not_replaced, key=lambda number: abs(times[number] - at))
+            times[nearest] = at
+            not_replaced.remove(nearest)
+    moved = [
+        _moved_to_wanted(
+            at, number * slice_seconds, (number + 1) * slice_seconds, unwanted
+        )
+        for number, at in enumerate(times)
+    ]
+    return sorted(at for at in moved if at is not None) or [file.video.duration / 2]
+
+
+def _short_layout(
+    files: list[File], known: Known, settings: HighlightsSettings
+) -> list[StripSheet]:
+    for most in range(settings.most_small_stills, 0, -1):
+        strips = []
+        for file in files:
+            assert file.clip and file.video
+            count = _still_count(
+                file.video.duration,
+                2 * settings.gap,
+                settings.fewest_small_stills,
+                most,
+            )
+            times = _small_still_times(file, known, count)
+            strips.append(ClipStrip(file.clip, times))
+        layout = strip_layout(strips, files, settings.small_still)
+        if sum(sheet.tokens for sheet in layout) <= settings.picture_tokens:
+            break
+    return layout
+
+
+def _large_still_count(file: File, settings: HighlightsSettings) -> int:
+    assert file.video
+    if file.kind == "photo":
+        return 1
+    return _still_count(
+        file.video.duration,
+        settings.gap,
+        settings.fewest_stills,
+        settings.most_stills,
     )
-    marked = known.ticked | known.moments.keys()
-    rest = [file for file in ranked if file.id not in marked]
-    rough_clips = folder_settings(folder).highlights.rough_clips
-    order = [file.id for file in ranked if file.id in marked]
-    order += _rough_in_turn(rest, known.rough, rough_clips)
-    order += [file.id for file in rest]
-    best = list(dict.fromkeys(order))[:most]
-    return [file for file in files if file.id in best]
 
 
-def _left_out(file: File, known: Known) -> LeftOut:
-    assert file.clip
-    said = [known.notes.get(file.id)]
-    said += [moment.what for moment in known.moments.get(file.id, [])]
-    said += [seen.what for seen in known.seen.get(file.clip, [])]
-    return LeftOut(
+def _clip_in_short(file: File, known: Known, sheet: int) -> ClipInShort:
+    assert file.clip and file.video
+    seen = known.seen.get(file.clip, [])
+    return ClipInShort(
         clip=file.clip,
+        kind=file.kind,
+        seconds=None if file.kind == "photo" else round(file.video.duration, 2),
+        sheet=sheet,
         must_use=file.id in known.ticked,
         dont_use=known.dont_use.get(file.id, []),
-        what=next(filter(None, said), None),
+        note=known.notes.get(file.id),
+        moments=known.moments.get(file.id, []),
+        what=shorten(seen[0].what, FIRST_WORDS_SEEN_CHARACTERS, placeholder="…")
+        if seen
+        else None,
         rough=_told(known.rough.get(file.id, [])),
     )
 
@@ -289,8 +374,7 @@ def _left_out(file: File, known: Known) -> LeftOut:
 def _clip_highlights(folder: Folder, file: File, known: Known) -> ClipHighlights:
     assert file.clip and file.video
     is_photo = file.kind == "photo"
-    settings = folder_settings(folder).highlights
-    count = 1 if is_photo else _still_count(file.video.duration, settings)
+    count = _large_still_count(file, folder_settings(folder).highlights)
     sheet = frame_sheet(
         folder, file.clip, start=0, end=None, count=count, counts_as_checked=False
     )
@@ -394,20 +478,47 @@ def _song_highlights(folder: Folder) -> SongHighlights | None:
 def highlights(folder: Folder, names: list[str]) -> Highlights:
     files = _chosen_clips(folder, names)
     readable = [file for file in files if names or proxy_path(folder, file).exists()]
-    most = folder_settings(folder).highlights.most_clips
-    if names:
-        _refuse_too_many_names(readable, most)
     saved = brief(folder)
     wishes = saved.model_dump(exclude=FOR_THE_TOOLS_NOT_THE_STORY)
     if saved.director is not Director.movie:
         del wishes["story"]
     known = _known(folder, readable)
-    chosen = _best_clips(folder, readable, known, most)
+    settings = folder_settings(folder).highlights
+    layout = []
+    if not names:
+        tokens = sum(
+            large_sheet_tokens(file, _large_still_count(file, settings))
+            for file in readable
+        )
+        if tokens > settings.picture_tokens:
+            readable = run_at_once(
+                [
+                    partial(_as_long_as_its_small_copy, folder, each)
+                    for each in readable
+                ],
+                CLIPS_READ_AT_ONCE,
+            )
+            layout = _short_layout(readable, known, settings)
+    drawn = strip_sheets(folder, layout)
+    sheet_of = {
+        clip: number for number, sheet in enumerate(drawn, 1) for clip in sheet.clips
+    }
+    large = [] if layout else readable
+    clips = [_clip_highlights(folder, file, known) for file in large]
+    in_short = [
+        _clip_in_short(file, known, sheet_of[file.clip])
+        for file in readable
+        if file.clip in sheet_of
+    ]
+    shown = {row.clip for row in clips} | {row.clip for row in in_short}
     return Highlights(
         length=project_settings(folder).length,
         brief={name: value for name, value in wishes.items() if value},
         song=_song_highlights(folder),
-        clips=[_clip_highlights(folder, file, known) for file in chosen],
-        left_out=[_left_out(file, known) for file in readable if file not in chosen],
-        unreadable=[file.clip for file in files if file.clip and file not in readable],
+        clips=clips,
+        in_short=in_short,
+        unreadable=[
+            file.clip for file in files if file.clip and file.clip not in shown
+        ],
+        sheets=[sheet.file for sheet in drawn],
     )
