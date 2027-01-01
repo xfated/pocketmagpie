@@ -160,7 +160,7 @@ export async function openSave(onSave) {
     closeSheet();
     onSave(cut.inputs);
   };
-  openSheet("save", "Save this one?", [cut, project.song, finished, stale], () => [
+  openSheet("save", "Save this video?", [cut, project.song, finished, stale], () => [
     el(
       "p",
       {},

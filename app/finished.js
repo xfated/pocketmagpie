@@ -1,14 +1,19 @@
 import { $, answerOf, ask, button, change, draw, el, icon, inShownPlace, longDate, madeVideo, picture, posterOf, refreshNow, say, shapeName, whileBusy } from "./common.js";
+import { changesWaiting, readScenes } from "./changes.js";
+import { draftTitle } from "./drafts.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
-import { lastFinalId, wasStopped } from "./watch-head.js";
+import { WITH_BARS, isUnderWay, newestMade } from "./steps.js";
+import { askToSave, isSavingDraft, lastFinalId, wasStopped } from "./watch-head.js";
 
-const UNDER_WAY = ["queued", "running"];
-const RENDERS = ["draft", "final"];
-const WITH_BARS = /_with_bars$/;
 const ratios = new Map();
 let latest = 0;
 let films = [];
 let trouble = "";
+let unsaved = null;
+let newestFinished = null;
+let hasDraftFile = false;
+let isChangedSince = false;
+let featured = null;
 let finalUnderWay = false;
 let renderUnderWay = false;
 let saving = false;
@@ -22,12 +27,17 @@ export async function refresh() {
   const videos = Array.isArray(project.videos) ? project.videos : [];
   const finals = videos.filter(({ final }) => final);
   finals.forEach(measure);
+  const newest = newestMade(videos);
+  const scenes = newest ? await readScenes() : null;
   if (mine !== latest) return true;
   films = titledFilms(finals);
-  const underWay = status.project.jobs.filter(({ state }) => UNDER_WAY.includes(state));
-  finalUnderWay = underWay.some(({ step }) => step === "final");
-  renderUnderWay = underWay.some(({ step }) => RENDERS.includes(step));
-  saveTaken = saving && status.project.stoppable;
+  newestFinished = newest?.final ? newest.name : null;
+  hasDraftFile = videos.some(({ final }) => !final);
+  isChangedSince = Boolean(newestFinished && scenes && changesWaiting(scenes));
+  unsaved = scenes && !newest.final ? { name: newest.name, number: scenes.next_draft - 1, current: newest.current } : null;
+  finalUnderWay = isUnderWay(status.project, "final");
+  renderUnderWay = finalUnderWay || isUnderWay(status.project, "draft");
+  saveTaken = (saving || isSavingDraft()) && status.project.stoppable;
   trouble = project.videos.error ?? "";
   drawShelf();
   const playing = films.find((film) => openedSheet() === `video:${film.name}`);
@@ -36,20 +46,52 @@ export async function refresh() {
 }
 
 function drawShelf() {
-  const making = saving || finalUnderWay;
+  const making = saving || isSavingDraft() || finalUnderWay;
   const canStop = finalUnderWay || saveTaken;
-  draw($("finished"), { films, making, canStop, trouble }, () => [
-    el(
-      "div",
-      {},
-      el("h1", {}, "Every video you’ve finished"),
-      el("p", { className: "soft" }, "A new one never replaces an old one."),
-    ),
+  const top = films.find(({ name }) => name === newestFinished);
+  const older = films.filter((film) => film !== top);
+  const toBeSaved = making ? null : unsaved;
+  const wasOnMakingCard = $("finished-making")?.contains(document.activeElement);
+  draw($("finished"), { films, making, canStop, trouble, unsaved, newestFinished, hasDraftFile, isChangedSince }, () => [
     making && beingMade(canStop),
+    toBeSaved && toSave(toBeSaved),
+    top && featuredCard(top),
     trouble && el("p", { className: "warning" }, trouble),
-    films.length ? el("ul", { className: "shelf" }, ...films.map(shelved)) : !making && !trouble && nothingYet(),
+    (older.length > 0 || (!top && !toBeSaved)) &&
+      el(
+        "div",
+        {},
+        el(
+          top || toBeSaved || making ? "h2" : "h1",
+          {},
+          top ? "Your other finished videos" : "Every video you’ve finished",
+        ),
+        el("p", { className: "soft" }, "A new one never replaces an old one."),
+      ),
+    older.length > 0 && el("ul", { className: "shelf" }, ...older.map(shelved)),
+    !films.length && !unsaved && !making && !trouble && nothingYet(),
   ]);
+  if (top) sizeToRatio($("finished-player"), top.ratio);
+  if (wasOnMakingCard && !making) $("finished-title")?.focus({ preventScroll: true });
   holdWhileBusy();
+}
+
+function featuredCard(film) {
+  if (featured?.name !== film.name) featured = { name: film.name, parts: finishedParts(film, "finished") };
+  return el(
+    "section",
+    { className: "featured" },
+    el("h1", { id: "finished-title", tabIndex: -1 }, "Your video is finished"),
+    el("p", { className: "soft" }, [film.title, film.fits].filter(Boolean).join(". ")),
+    isChangedSince &&
+      el(
+        "p",
+        {},
+        "This is without the changes that are waiting. ",
+        el("a", { className: "link", href: "#watch", id: "finished-see-draft" }, hasDraftFile ? "See your draft" : "Make a draft"),
+      ),
+    ...featured.parts,
+  );
 }
 
 function measure({ name }) {
@@ -97,36 +139,44 @@ const shelved = (film) =>
     ),
   );
 
-function play(film) {
-  openSheet(`video:${film.name}`, film.title, film.name, () => {
-    const video = el("video", {
-      src: madeVideo(film.name),
-      poster: posterOf(film.name),
-      controls: true,
-      autoplay: true,
-      playsInline: true,
-      className: "finished-video",
-    });
-    if (film.ratio) {
-      video.style.aspectRatio = film.ratio;
-      video.style.width = `min(100%, calc(${film.ratio} * var(--tall, 58vh)))`;
-    }
-    const reveal = async () => {
-      if (await ask("/api/reveal", { name: film.name })) say("Shown in Finder.");
-    };
-    const shapes = el("div", { className: "shapes" });
-    offerShapes(shapes, film);
-    return [
-      video,
-      el(
-        "div",
-        { className: "row" },
-        button("go", "Show it in Finder", reveal),
-        button("plain", "Change something", () => (location.hash = "#watch")),
-      ),
-      shapes,
-    ];
+function sizeToRatio(video, ratio) {
+  if (!ratio) return;
+  video.style.aspectRatio = ratio;
+  video.style.width = `min(100%, calc(${ratio} * var(--tall, 58vh)))`;
+}
+
+function finishedParts(film, place, playsAtOnce = false) {
+  const video = el("video", {
+    id: `${place}-player`,
+    src: madeVideo(film.name),
+    poster: posterOf(film.name),
+    controls: true,
+    autoplay: playsAtOnce,
+    preload: playsAtOnce ? "auto" : "none",
+    playsInline: true,
+    className: "finished-video",
   });
+  sizeToRatio(video, film.ratio);
+  const reveal = async () => {
+    if (await ask("/api/reveal", { name: film.name })) say("Shown in Finder.");
+  };
+  const shapes = el("div", { className: "shapes" });
+  offerShapes(shapes, film, place);
+  return [
+    video,
+    el(
+      "div",
+      { className: "row finished-actions" },
+      button("go", "Show it in Finder", reveal, { id: `${place}-reveal` }),
+      button("plain", "Change something", () => (location.hash = "#watch"), { id: `${place}-change` }),
+    ),
+    shapes,
+  ];
+}
+
+function play(film) {
+  $("finished-player")?.pause();
+  openSheet(`video:${film.name}`, film.title, film.name, () => finishedParts(film, "sheet", true));
 }
 
 const SHAPE_WORDS = {
@@ -155,7 +205,7 @@ function onePerSize(shapes) {
   });
 }
 
-async function offerShapes(place, film) {
+async function offerShapes(place, film, idStart) {
   const found = await ask(`/api/black-bars/${encodeURIComponent(film.name)}`);
   const offered = onePerSize(found?.shapes ?? []);
   if (!offered.length) return;
@@ -167,7 +217,7 @@ async function offerShapes(place, film) {
   const upright = offered.filter(isUpright);
   const select = el(
     "select",
-    { ariaLabel: "Shape" },
+    { ariaLabel: "Shape", id: `${idStart}-shape` },
     ...offered.filter((each) => !isUpright(each)).map(option),
     upright.length && el("optgroup", { label: "More shapes" }, ...upright.map(option)),
   );
@@ -180,23 +230,28 @@ async function offerShapes(place, film) {
   };
   select.onchange = tell;
   tell();
-  const save = button("plain", "Save this shape", () => saveWithBars(film.name, select.value), { id: "save-shape" });
+  const save = button("plain save-shape", "Save this shape", () => saveWithBars(film.name, select.value), {
+    id: `${idStart}-save-shape`,
+  });
   place.replaceChildren(
     el("h3", {}, "Save it in another shape"),
     bars,
     el("div", { className: "row" }, select, save),
     size,
-    el("p", { id: "shape-busy", className: "soft small" }, "You can save it once the video being made is ready."),
+    el("p", { className: "shape-busy soft small" }, "You can save it once the video being made is ready."),
   );
   holdWhileBusy();
 }
 
+function showTheSaving() {
+  drawShelf();
+  $("finished-making")?.focus();
+}
+
 function holdWhileBusy() {
-  const save = $("save-shape");
-  if (!save) return;
   const busy = saving || renderUnderWay;
-  save.disabled = busy;
-  $("shape-busy").hidden = !busy;
+  for (const save of document.querySelectorAll(".save-shape")) save.disabled = busy;
+  for (const why of document.querySelectorAll(".shape-busy")) why.hidden = !busy;
 }
 
 async function saveWithBars(name, format) {
@@ -204,10 +259,11 @@ async function saveWithBars(name, format) {
   say("");
   saving = true;
   stopAsked = null;
-  drawShelf();
+  showTheSaving();
   const earlier = await lastFinalId();
   const { result, error } = await answerOf("/api/black-bars", inShownPlace({ name, format }));
   saving = saveTaken = finalUnderWay = renderUnderWay = false;
+  if (result) featured = null;
   drawShelf();
   if (result) say(`Saved in ${ratioWords(format)}, with black bars. It’s here with your finished videos.`);
   else if ((await stopAsked) || (await wasStopped(earlier))) say("Stopped. Nothing was saved.");
@@ -223,7 +279,7 @@ function beingMade(canStop) {
     });
   return el(
     "section",
-    { className: "making" },
+    { id: "finished-making", className: "making", tabIndex: -1 },
     el(
       "div",
       {},
@@ -234,10 +290,21 @@ function beingMade(canStop) {
   );
 }
 
+const toSave = ({ name, number, current }) =>
+  el(
+    "div",
+    { className: "nothing to-save" },
+    picture(posterOf(name)),
+    el("h1", {}, current ? `${draftTitle({ number })} is ready to save.` : "When your draft looks right, save it here."),
+    current
+      ? button("go", "Save this video", () => askToSave(showTheSaving), { id: "finished-save" })
+      : el("a", { className: "link", href: "#watch" }, "Go to your draft"),
+  );
+
 const nothingYet = () =>
   el(
     "div",
     { className: "nothing" },
-    el("p", {}, "Nothing finished yet. When a draft looks right, save it on Watch and it lands here."),
-    el("a", { className: "go", href: "#watch" }, "Go to Watch"),
+    el("p", {}, "Nothing finished yet. Once a draft looks right, save it here."),
+    el("a", { className: "go", href: "#watch" }, "Go to Draft"),
   );

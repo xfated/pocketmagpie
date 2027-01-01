@@ -796,12 +796,24 @@ class InFolder(State):
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
         if self.workflow is not None and self.workflow != folder.workflow:
-            raise UserError("Another workflow was opened. Fix: reload the page.")
+            raise UserError("Another video was opened. Fix: reload the page.")
         return folder
 
 
 def _workflow_list(request: Request) -> Response:
-    return JSONResponse(workflows.listing(active_folder().root))
+    root = active_folder().root
+    listed = workflows.listing(root)
+    for row in listed["workflows"]:
+        row["working"] = _is_claude_working_on(root, row["id"])
+    return JSONResponse(listed)
+
+
+def _is_claude_working_on(root: Path, workflow_id: str) -> bool:
+    try:
+        folder = Folder(root, workflow_id)
+    except UserError:
+        return False
+    return _talk.is_working_on(folder)
 
 
 class OneWorkflow(InFolder):

@@ -102,7 +102,7 @@ There is no fixed style. What the user likes is kept in three places:
 ## Two variants, when a choice is uncertain
 
 When a choice is uncertain and the taste notes don't settle it, make two drafts that differ
-in one thing and let the user pick on the page: on **Watch**, in the menu of the draft's name,
+in one thing and let the user pick on the page: on **Draft**, in the menu of the draft's name,
 **Two versions to choose from** shows both videos side by side.
 
 1. `pmag edit fork b` copies the cut to alternative b. Change the one thing there, such as

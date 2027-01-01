@@ -562,34 +562,6 @@ def test_the_window_shows_the_effect_bigger_and_keeps_save_in_view(
     assert words.evaluate(ABOVE_SAVE)
 
 
-def test_home_shows_one_example_on_the_way_to_effects(page, address, trip, internet):
-    asked = []
-    page.on("request", lambda request: asked.append(request.url))
-    page.route("**/effect-example/**", internet.answer)
-    visit(page, address)
-    still = page.locator("#home .stop[href='#effects'] img")
-
-    expect(still).to_have_attribute("src", re.compile("/effect-example/.*jpg"))
-    page.set_viewport_size({"width": 500, "height": 700})
-    expect(still).to_be_visible()
-    circle = page.locator("#home .stop[href='#effects'] i")
-    assert still.bounding_box()["width"] >= circle.bounding_box()["width"] - 8
-    stills = {url for url in asked if "/effect-example/" in url}
-    assert len(stills) == 1
-
-    page.unroute("**/effect-example/**")
-    page.route("**/effect-example/**", lambda route: route.fulfill(status=503))
-    with page.expect_response("**/effect-example/**"):
-        page.reload()
-
-    mark = page.locator("#home .stop[href='#effects'] .icon")
-    expect(mark).to_be_visible()
-    expect(still).to_be_hidden()
-    assert mark.evaluate("part => getComputedStyle(part).color") == page.evaluate(
-        "getComputedStyle(document.body).color"
-    )
-
-
 def test_few_examples_play_and_none_behind_the_window_or_on_another_page(
     new_page, address, internet
 ):
@@ -634,10 +606,12 @@ def test_effects_fit_a_narrow_window_with_tabs_big_enough_to_tap(
     tops = page.locator("#tabs a").evaluate_all(
         "links => links.map((link) => link.getBoundingClientRect().top)"
     )
-    assert len(tops) == 6 and len(set(tops)) == (2 if width == 320 else 1)
+    assert len(tops) == 7 and len(set(tops[:5])) == len(set(tops[5:])) == 1
+    assert tops[5] > tops[0]
     assert page.evaluate(CUT_TABS) == []
     assert all(
-        tab.bounding_box()["width"] >= 44 for tab in page.locator("#tabs a").all()
+        min(box["width"], box["height"]) >= 44
+        for box in (tab.bounding_box() for tab in page.locator("#tabs a").all())
     )
     assert button(page, "All").bounding_box()["width"] >= 44
     noted, plain = (

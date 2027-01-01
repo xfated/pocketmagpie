@@ -208,7 +208,7 @@ async function openWhatWasMadeByHand({ detail }) {
   const inTheSameShape = made.find(({ format }) => format === state?.shown.format);
   const waitsHere = ["#scenes", "#watch", "#wishes"].includes(location.hash.split("/")[0]) && !notes.writing;
   if (waitsHere && page.hidden && document.activeElement?.closest(TYPED_IN)) {
-    say(`Draft ${detail.number} is ready. You’ll find it on Watch.`);
+    say(`Draft ${detail.number} is ready. You’ll find it under Draft.`);
   } else if (waitsHere) openDraft((inTheSameShape ?? made[0])?.name ?? found.newest, found.newest);
 }
 

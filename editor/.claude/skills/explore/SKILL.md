@@ -43,7 +43,7 @@ opened later, each is a video of its own to refine, not a project to explore aga
 
 Show all the drafts in one message: the name of each workflow, its idea in a sentence, what its draft does
 best, what is still rough, and its planner's question about words, on screen or spoken, if it had one. Say
-that they are rough drafts, that the page's workflow menu opens each one, and which you would pick and why.
+that they are rough drafts, that **Home** on the page opens each one, and which you would pick and why.
 Then stop, also in one pass: the pick is theirs.
 
 - They pick one: `pmag workflow switch <id>`, and go on in section 4. When the `note` of the switch

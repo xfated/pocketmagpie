@@ -229,19 +229,27 @@ def scene_summary(
     folder: Folder, drafts: list[Made], read: Reading, cards: list[dict[str, Any]]
 ) -> dict[str, Any]:
     cut = last_revision(folder)
-    gaps = read(lambda: pick_gaps(folder, used_parts(cut)), None) if cut else None
-    new_song = read(lambda: _has_new_song(folder), False)
-    reported_separately = {"song"} if new_song else set()
     return {
         "waiting": sum(
             scene["changed"] is not None for card in cards for scene in card["scenes"]
         ),
-        "added": len(gaps.missing) if gaps else 0,
-        "taken_out": len(gaps.taken_out + gaps.dont_use) if gaps else 0,
-        "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "next_draft": next_draft(folder, drafts),
         "has_cut": cut is not None,
         "edit": cut and _newest_edit(folder, cut, drafts),
+        **waiting_changes(folder, cut, read),
+    }
+
+
+def waiting_changes(
+    folder: Folder, cut: Revision | None, read: Reading
+) -> dict[str, int]:
+    gaps = read(lambda: pick_gaps(folder, used_parts(cut)), None) if cut else None
+    new_song = read(lambda: _has_new_song(folder), False)
+    reported_separately = {"song"} if new_song else set()
+    return {
+        "added": len(gaps.missing) if gaps else 0,
+        "taken_out": len(gaps.taken_out + gaps.dont_use) if gaps else 0,
+        "open_notes": read(lambda: open_notes(comments(folder)), 0),
         "new_song": new_song,
         "idea_changed": bool(set(waiting_fields(folder)) - reported_separately),
     }

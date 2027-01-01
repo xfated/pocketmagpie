@@ -4,9 +4,16 @@ import { makeDraft, storyLink, storyNotDone } from "./changes.js";
 import { draftTitle, openSave } from "./drafts.js";
 import { JOBS, noClips } from "./notices.js";
 import { storyToPick, storyWaits } from "./questions.js";
+import { ideasToPick } from "./steps.js";
 import { talkIsWorking } from "./talk.js";
 
+const LOOKS_SOFTER = "Parts of it look a little softer than your clips, because they are zoomed in.";
+
 let saving = false;
+
+export const isSavingDraft = () => saving;
+
+export const askToSave = (redraw) => openSave((confirmed) => saveFinal(confirmed, redraw));
 
 export function drawWarnings(told, { error, vetting }, shown) {
   const bad = shown?.current && vetting?.bad;
@@ -25,7 +32,7 @@ export function drawNoDraft(empty, found, ideas) {
   const none = !found.shown && !found.error;
   const working = found.clips?.working || found.jobs?.some(({ state }) => state === "running");
   const noneYet = found.clips?.total === 0 && !working && !found.ours;
-  const toPick = ideas?.pitches?.some(({ state }) => state === "open") && !ideas.pitches.some(({ state }) => state === "chosen");
+  const toPick = ideasToPick(ideas?.pitches ?? []).length > 0;
   const held = storyWaits();
   empty.hidden = !none;
   draw(empty, [none, working, toPick, held, storyToPick(), talkIsWorking(), found.clips, found.ours, found.jobs], () => {
@@ -82,11 +89,11 @@ export function drawTop(topRow, state, onPick) {
   draw(topRow, [shown.name, shown.number, ofNewestCut, Boolean(changed), saving, making], () => {
     const pick = button("pick", draftTitle(shown), onPick, { id: "watch-pick", ariaHasPopup: "dialog" });
     pick.append(el("small", { ariaHidden: "true" }, " ▾"));
-    const save = () => openSave((confirmed) => saveFinal(confirmed, () => drawTop(topRow, state, onPick)));
+    const save = () => askToSave(() => drawTop(topRow, state, onPick));
     return [
       el("h2", {}, pick),
       ofNewestCut
-        ? button(changed ? "plain" : "go", "Save this one", save, { id: "watch-save", disabled: saving || making })
+        ? button(changed ? "plain" : "go", "Save this video", save, { id: "watch-save", disabled: saving || making })
         : button("plain", "Use this draft again", () => goBack(shown), { id: "watch-restore" }),
     ];
   });
@@ -105,9 +112,15 @@ async function saveFinal(confirmed, redraw) {
   const earlier = await lastFinalId();
   const result = await post("/api/render", { confirmed });
   saving = false;
-  if (result) say(["Saved. You’ll find it under Finished.", ...(result.warnings ?? [])].join(" "));
+  if (result) say(savedWords(result));
   else if (await wasStopped(earlier)) say("Stopped. Nothing was saved.");
   refreshNow();
+}
+
+function savedWords({ warnings = [], looks_softer = [] }) {
+  const saved = document.body.dataset.page === "finished" ? "Saved. It’s here." : "Saved. You’ll find it under Export.";
+  const others = warnings.filter((each) => !looks_softer.includes(each));
+  return [saved, ...others, looks_softer.length ? LOOKS_SOFTER : ""].filter(Boolean).join(" ");
 }
 
 async function lastFinal() {

@@ -213,10 +213,19 @@ type SegmentMaker = Callable[
 ]
 
 
+class _Softer(str):
+    pass
+
+
 class Rendered(State):
     files: list[str]
     revision: int
     warnings: list[str]
+    looks_softer: list[str] = Field(
+        default_factory=list,
+        description="The warnings that only say a video is enlarged. The page words them "
+        "itself.",
+    )
     credits: list[str] = Field(default_factory=list)
 
 
@@ -328,6 +337,10 @@ def render_step(folder: Folder, *, final: bool) -> Step:
     name = "final" if final else "draft"
     stamps = folder.artifacts / "stamps"
     return Step(name, stamps, inputs)
+
+
+# WITH_BARS in app/steps.js: change both together.
+WITH_BARS = "_with_bars"
 
 
 class Made(State):
@@ -496,6 +509,7 @@ def _rendered_now(
                 files=[str(path) for path in paths],
                 revision=cut.revision,
                 warnings=warnings + sound_warnings,
+                looks_softer=[each for each in warnings if isinstance(each, _Softer)],
                 credits=credits,
             ),
             paths,
@@ -955,11 +969,13 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     style = found.formats[name]
     planned = _plan(found, name, cut, files, final=final)
     width, height, mode = planned.width, planned.height, planned.mode
-    warnings = []
+    warnings: list[str] = []
     if planned.upscale and planned.upscale > 1:
         warnings.append(
-            f"{name} is {planned.upscale:.1f} times larger than the part of the clips "
-            "that it shows, so it looks softer than they do."
+            _Softer(
+                f"{name} is {planned.upscale:.1f} times larger than the part of the "
+                "clips that it shows, so it looks softer than they do."
+            )
         )
     bitrate = style.bitrate_mbps if final else found.draft.bitrate_mbps
 
