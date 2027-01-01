@@ -1,5 +1,5 @@
 import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, refreshNow, say } from "./common.js";
-import { changesWaiting, readScenes } from "./changes.js";
+import { changesSinceTheDraft, changesWaiting, readScenes } from "./changes.js";
 import { moreMenu } from "./more-menu.js";
 import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
 import { CLAUDE_WRITES, SEEN_BEFORE_MADE, storiesOffered, storyToPick, storyWaits, waiting as questionsWaiting } from "./questions.js";
@@ -20,8 +20,14 @@ let videoRows = [];
 let seen = "";
 let turns = 0;
 let isStale = false;
+let saysWhatWaits = false;
 
-const forget = () => (isStale = true);
+export const homeSaysWhatWaits = () => saysWhatWaits;
+
+const forget = () => {
+  isStale = true;
+  for (const said of document.querySelectorAll("#home .said-failed")) said.remove();
+};
 window.addEventListener("hashchange", forget);
 window.addEventListener("pmag:renamed", forget);
 
@@ -29,6 +35,7 @@ export async function refresh({ folder, recent, workflow }) {
   view ??= build();
   view.after.hidden = !folder;
   if (!folder) {
+    saysWhatWaits = false;
     showNoClipsRoad();
     showCards([
       plainCard("Hello! Let’s make a video of your trip.", "Pick the folder with your clips. Nothing in it is moved or changed.", [["Choose a folder", choose]], recent),
@@ -52,17 +59,17 @@ export async function refresh({ folder, recent, workflow }) {
   if (pitches.unreachable) return false;
   const broken = scenes.error ?? pitches.error ?? pitches.result.error;
   showClips(clipsState(status.result, workflow.count > 1));
-  const open = broken ? [] : pitches.result.pitches.filter((pitch) => pitch.state === "open");
-  const others = videoRows.filter((row) => row.id !== workflow.id).map((row) => otherCard(row, project, workflow.count));
-  showCards([
-    currentCard(cardState(status.result, open, broken), workflow, project, open),
-    ...others.filter((card) => card.full),
-    ...others.filter((card) => !card.full),
-  ]);
+  const all = pitches.result?.pitches ?? [];
+  const open = broken ? [] : all.filter((pitch) => pitch.state === "open");
+  const state = cardState(status.result, open, broken);
+  saysWhatWaits = Boolean(state.saysWhatWaits);
+  const others = videoRows.filter((row) => row.id !== workflow.id).sort((one, two) => isFull(two) - isFull(one));
+  showCards([currentCard(state, workflow, project, all), ...others.map((row) => otherCard(row, project, workflow.count))]);
   return true;
 }
 
 function needsFixing(problem) {
+  saysWhatWaits = false;
   showNoClipsRoad();
   showCards([plainCard("Something needs fixing", problem, [askToFix(problem)])]);
   return true;
@@ -70,11 +77,12 @@ function needsFixing(problem) {
 
 const askToFix = (problem) => ["Ask Claude", () => openTalk(`PocketMagpie says: “${problem}” Can you fix it?`)];
 
+const go = (hash) => () => (location.hash = hash);
+
 const draftNumber = () => scenes.next_draft - 1;
 
 function sinceTheDraft() {
-  const changes = changesWaiting(scenes);
-  if (changes) return `${changes} since then.`;
+  if (changesWaiting(scenes)) return changesSinceTheDraft(scenes);
   if (scenes.waiting) return `Claude changed ${count(scenes.waiting, "scene")}. Have a look in Scenes.`;
   return "Have a look, then tell Claude what to change.";
 }
@@ -86,61 +94,69 @@ const scenesWords = (project, hasDraft) => {
   return [project.scenes.waiting ? "The best moments" : "Found"];
 };
 
-function usualWords(project, { hasDraft, isNewestFinal, hasFinal }) {
-  const ready = hasDraft ? "Save it" : hasFinal ? "Ready" : "Not yet";
-  return {
-    scenes: scenesWords(project, hasDraft),
-    idea: ["Done"],
-    draft: [hasDraft ? "Watch it" : "Not yet"],
-    export: [isNewestFinal ? "Ready" : ready],
-  };
-}
+const usualWords = (project, { hasDraft, hasCut, isNewestFinal }) => ({
+  scenes: scenesWords(project, hasDraft),
+  idea: ["Done"],
+  draft: [hasDraft ? "Watch it" : hasCut ? "Make it" : "Not yet"],
+  export: [isNewestFinal ? "Ready" : hasDraft ? "Save it" : "Not yet"],
+});
+
+const videoStops = (ready, usual, said, link) =>
+  VIDEO_STEPS.map(([step, words, hash]) => {
+    const [status, look] = said?.[step] ?? (ready[step] ? usual[step] : ["Not yet"]);
+    return { step, words, status, look, ...(ready[step] && link(step, hash)) };
+  });
 
 function cardState({ project, claude }, pitches, broken) {
-  const ready = readySteps(project);
   const videos = [...project.videos].sort((one, two) => two.at.localeCompare(one.at));
-  const hasDraft = videos.some((video) => !video.final);
-  const facts = { hasDraft, isNewestFinal: Boolean(videos[0]?.final), hasFinal: videos.some((video) => video.final) };
-  const usual = usualWords(project, facts);
-  const row = rowOfCard({ project, claude, pitches, broken, ...facts });
-  const stops = VIDEO_STEPS.map(([step, words, hash]) => {
-    const [status, look] = row.said?.[step] ?? (ready[step] ? usual[step] : ["Not yet"]);
-    const isIdeas = step === "idea" && pitches.length && !hasDraft;
-    return { step, words, status, look, hash: ready[step] ? (isIdeas ? "#ideas" : hash) : null };
-  });
+  const made = {
+    hasDraft: videos.some((video) => !video.final),
+    hasCut: Boolean(project.cut),
+    isNewestFinal: Boolean(videos[0]?.final),
+  };
+  const row = rowOfCard({ project, claude, pitches, broken, ...made });
+  const stops = videoStops(readySteps(project), usualWords(project, made), row.said, (step, hash) => ({
+    hash: step === "idea" && pitches.length && !made.hasDraft ? "#ideas" : hash,
+  }));
   return { ...row, stops };
 }
 
-function rowOfCard({ project, claude, pitches, broken, hasDraft, isNewestFinal }) {
+const CHANGES_WAIT = {
+  at: "draft",
+  flight: "hovers",
+  said: { draft: ["Changes waiting", "turn"], export: ["Saved"] },
+  title: "You have changes waiting",
+};
+
+function rowOfCard({ project, claude, pitches, broken, hasDraft, hasCut, isNewestFinal }) {
   const here = hasDraft ? "draft" : "idea";
-  const toWishes = (label, kind) => [label, () => (location.hash = "#wishes"), kind];
-  const goTo = (label, hash, kind) => [label, () => (location.hash = hash), kind];
   const words = talkIsWorking() ? lastWords() : null;
   const said = words ? shortened(words) : CARRY_ON_LOOKING;
   const claudeAt = (step, status, title, text, buttons) => ({ at: step, flight: "circles", said: { [step]: [status, "working"] }, title, text, buttons });
   if (broken) return { at: here, flight: "hovers", title: "Something needs fixing", text: broken, buttons: [askToFix(broken)] };
   if (questionsWaiting() > 0) {
-    return { at: here, flight: "hovers", title: "Claude has a question", text: "Claude needs your answer to carry on.", buttons: [goTo("Answer it", "#ask")] };
+    return { at: here, flight: "hovers", title: "Claude has a question", text: "Claude needs your answer to carry on.", buttons: [["Answer it", go("#ask")]], saysWhatWaits: true };
   }
   if (storyToPick()) return { at: "idea", flight: "hovers", said: { idea: ["Your turn", "turn"] }, ...storyStep("pick") };
   if (isUnderWay(project, "final")) {
-    return claudeAt("export", "Making it", "Your video is being made", "It can take a few minutes. You can keep looking around.", [goTo("See how far it is", "#finished", "plain")]);
+    return claudeAt("export", "Making it", "Your video is being made", `It can take a few minutes. ${CARRY_ON_LOOKING}`, [["See how far it is", go("#finished"), "plain"]]);
   }
   if (isUnderWay(project, "draft")) {
-    return claudeAt("draft", "Making it", "Your draft is being made", said, [goTo("See how far it is", "#watch", "plain")]);
+    return claudeAt("draft", "Making it", "Your draft is being made", said, [["See how far it is", go("#watch"), "plain"]]);
   }
   if (talkIsWorking()) return claudeAt("draft", "Working", "Claude is working", said, [["See what Claude says", () => openTalk(), "plain"]]);
   const waits = storyWaits();
   if (waits === "claude") {
-    const story = storyStep(waits);
-    return { ...claudeAt("idea", "Claude’s turn", story.title, story.text), buttons: [toWishes("See your story", "plain")] };
+    const { title, text } = storyStep(waits);
+    return { ...claudeAt("idea", "Claude’s turn", title, text, [["See your story", go("#wishes"), "plain"]]), saysWhatWaits: true };
   }
   if (waits) return { at: "idea", flight: "hovers", said: { idea: ["Your turn", "turn"] }, ...storyStep(waits) };
-  if (isNewestFinal && !changesWaiting(scenes)) {
-    return { at: "export", flight: "hovers", said: { export: ["Ready"] }, title: "Your video is finished", text: "Watch it, or show it in Finder.", buttons: [goTo("Get your video", "#finished")] };
+  if (isNewestFinal) {
+    if (changesWaiting(scenes)) return { ...CHANGES_WAIT, text: changesSinceTheDraft(scenes), buttons: [["See your draft", go("#watch")]] };
+    return { at: "export", flight: "hovers", said: { export: ["Ready"] }, title: "Your video is finished", text: "Watch it, or show it in Finder.", buttons: [["Get your video", go("#finished")]] };
   }
   if (hasDraft) {
-    return { at: "draft", flight: "hovers", said: { draft: ["Ready"] }, title: `Draft ${draftNumber()} is ready`, text: sinceTheDraft(), buttons: [goTo("Watch the draft", "#watch")] };
+    return { at: "draft", flight: "hovers", said: { draft: ["Ready"] }, title: `Draft ${draftNumber()} is ready`, text: sinceTheDraft(), buttons: [["Watch the draft", go("#watch")]] };
   }
   if (pitches.length) {
     return {
@@ -149,19 +165,24 @@ function rowOfCard({ project, claude, pitches, broken, hasDraft, isNewestFinal }
       said: { idea: ["Your turn", "turn"] },
       title: `Claude has ${count(pitches.length, "idea")} for you`,
       text: "Pick the one you like, or say what would make it better.",
-      buttons: [goTo("See the ideas", "#ideas")],
+      buttons: [["See the ideas", go("#ideas")]],
     };
   }
   if (!project.clips.ready) return { text: "First your clips. Then you say what kind of video you want." };
+  if (hasCut) {
+    return { at: "draft", flight: "hovers", said: { draft: ["Make it", "turn"] }, title: "Your first draft can be made", text: "Your scenes are in order.", buttons: [["Make the first draft", go("#watch")]] };
+  }
+  const someStillComing = project.clips.ready < project.clips.total;
+  const ask = claude
+    ? "Say what the video should feel like here, or tell Claude in Terminal."
+    : "Say what the video should feel like, and Claude makes a first draft.";
   return {
     at: "idea",
     flight: "hovers",
     said: { idea: ["Start here", "turn"] },
-    title: "Your clips are ready",
-    text: claude
-      ? "Say what the video should feel like here, or tell Claude in Terminal."
-      : "Say what the video should feel like, and Claude makes a first draft.",
-    buttons: [toWishes("Describe your video")],
+    title: someStillComing ? "Say what kind of video you want" : "Your clips are ready",
+    text: someStillComing ? `You can start now. ${ask}` : ask,
+    buttons: [["Describe your video", go("#wishes")]],
   };
 }
 
@@ -178,7 +199,7 @@ function storyStep(waits) {
     retry: ["Claude hasn’t read your words yet", `They are saved. Tell Claude again, or ${instead}.`],
     chat: ["Claude answered in the chat", `Read what Claude said, or ${instead}.`],
   }[waits];
-  return { title, text, buttons: [[label, () => (location.hash = "#wishes")]] };
+  return { title, text, buttons: [[label, go("#wishes")]], saysWhatWaits: true };
 }
 
 function clipsState({ project, steps }, several) {
@@ -223,7 +244,7 @@ const labelsOf = (buttons = []) => buttons.map(([label, , kind]) => [label, kind
 function showClips({ status, look, flight, title, text, progress, aside, buttons = [] }) {
   view.clipsRoad.hidden = false;
   draw(view.clipsRoad, [status, look, flight], () => [
-    roadStop({ step: "clips", words: "Clips", status, look, hash: "#clips" }, { magpie: flight, id: "step-clips" }),
+    roadStop({ step: "clips", words: "Clips", status, look, hash: "#clips" }, { flight, id: "step-clips" }),
   ]);
   view.clipsNote.hidden = !title && !aside;
   view.clipsNote.className = `clips-note ${title ? "idea-road road-note" : "road-news"}`;
@@ -264,7 +285,7 @@ function plainCard(title, text, buttons, recent = []) {
     ...noteButtons(buttons, "home"),
     recent.length && el("div", { className: "row" }, ...recent.map(tripButton)),
   ]);
-  return card;
+  return card.node;
 }
 
 const pencil = (workflow, title) =>
@@ -289,7 +310,7 @@ function drawRoad(card, workflow, stops, flight, at) {
   card.steps.ariaLabel = `Steps of ${title}`;
   draw(card.steps, [workflow.name, stops, flight, at], () =>
     stops.map((stop) =>
-      roadStop(stop, { about: title, magpie: stop.step === at ? flight : null, id: `step-${workflow.id}-${stop.step}` }),
+      roadStop(stop, { about: title, flight: stop.step === at ? flight : null, id: `step-${workflow.id}-${stop.step}` }),
     ),
   );
 }
@@ -306,46 +327,68 @@ function currentCard(state, workflow, project, pitches) {
   const card = fullCard(`full:${workflow.id}`, workflow.id);
   const row = videoRows.find(({ id }) => id === workflow.id);
   const menuRows = [
-    readySteps(project).idea && ["Change your idea", () => (location.hash = "#wishes")],
+    readySteps(project).idea && ["Change your idea", go("#wishes")],
     scenes.has_cut && ["Make another like this", () => openWorkflows({ copy: true })],
-    pitches.length && ["Ideas from Claude", () => (location.hash = "#ideas")],
+    pitches.length && ["Ideas from Claude", go("#ideas")],
   ].filter(Boolean);
   drawTop(card, workflow, row?.about, menuRows);
   drawRoad(card, workflow, state.stops, state.flight, state.at);
   drawNote(card, workflow, state);
-  return { ...card, full: true };
+  return card.node;
 }
+
+const hasChangesSinceSaved = (row) => row.latest === "final" && row.changes > 0;
+const isFull = (row) => Boolean(row.working) || row.latest === "draft" || hasChangesSinceSaved(row);
 
 function otherCard(row, project, videos) {
   const workflow = { id: row.id, name: row.name, count: videos };
-  const full = Boolean(row.working) || row.latest === "draft";
-  return full ? otherFullCard(row, workflow, project) : oneLine(row, workflow);
+  return isFull(row) ? otherFullCard(row, workflow, project) : oneLine(row, workflow);
 }
 
-const draftName = ({ draft }) => (draft ? `Draft ${draft}` : "Your draft");
+const draftName = ({ draft_number }) => (draft_number ? `Draft ${draft_number}` : "Your draft");
+
+async function openOther(workflow, hash, { currentTarget: pressed }) {
+  const card = pressed.closest(".idea-road");
+  const place = card.querySelector(".road-note") ?? card.querySelector("div");
+  place.querySelector(".said-failed")?.remove();
+  const problem = await openVideo(workflow, hash);
+  if (!problem) return;
+  const said = el("p", { className: "said-failed", role: "alert" }, problem);
+  place.append(said);
+  $(pressed.id)?.focus({ preventScroll: true });
+  said.scrollIntoView({ block: "nearest" });
+}
+
+const opening = (workflow, hash) => (event) => openOther(workflow, hash, event);
+
+function otherState(row, workflow) {
+  if (row.working) {
+    return { at: "draft", flight: "circles", said: { draft: ["Working", "working"] }, title: "Claude is working", text: CARRY_ON_LOOKING, buttons: [["Open", opening(workflow, "#home"), "plain"]] };
+  }
+  if (hasChangesSinceSaved(row)) {
+    const waiting = `${count(row.changes, "change")} ${row.changes === 1 ? "is" : "are"} waiting since you saved it.`;
+    return { ...CHANGES_WAIT, text: waiting, buttons: [["See your draft", opening(workflow, "#watch")]] };
+  }
+  return { at: "draft", flight: "hovers", said: { draft: ["Ready"] }, title: `${draftName(row)} is ready`, text: "Have a look, then tell Claude what to change.", buttons: [["Watch the draft", opening(workflow, "#watch")]] };
+}
 
 function otherFullCard(row, workflow, project) {
   const card = fullCard(`full:${row.id}`, row.id);
-  const hasDraft = row.latest === "draft" || row.drafts > 0;
+  const made = { hasDraft: row.drafts > 0, hasCut: Boolean(row.clips), isNewestFinal: row.latest === "final" };
   const ready = {
     scenes: project.clips.ready > 0,
     idea: project.clips.ready > 0 || Boolean(row.latest),
-    draft: hasDraft,
+    draft: made.hasDraft || made.hasCut,
     export: Boolean(row.latest),
   };
-  const usual = usualWords(project, { hasDraft, isNewestFinal: row.latest === "final", hasFinal: row.latest === "final" });
-  usual.scenes = project.scenes.working ? ["Finding them", "working"] : [hasDraft ? "Chosen" : "Found"];
-  const said = row.working ? { draft: ["Working", "working"] } : { draft: ["Ready"] };
-  const stops = VIDEO_STEPS.map(([step, words, hash]) => {
-    const [status, look] = said[step] ?? (ready[step] ? usual[step] : ["Not yet"]);
-    return { step, words, status, look, onclick: ready[step] ? () => openVideo(workflow, hash) : null };
-  });
+  const found = project.scenes.working ? ["Finding them", "working"] : [made.hasDraft ? "Chosen" : "Found"];
+  const state = otherState(row, workflow);
+  const usual = { ...usualWords(project, made), scenes: found };
+  const stops = videoStops(ready, usual, state.said, (step, hash) => ({ onclick: opening(workflow, hash) }));
   drawTop(card, workflow, row.about);
-  drawRoad(card, workflow, stops, row.working ? "circles" : "hovers", "draft");
-  drawNote(card, workflow, row.working
-    ? { title: "Claude is working", text: CARRY_ON_LOOKING, buttons: [["Open", () => openVideo(workflow, "#home"), "plain"]] }
-    : { title: `${draftName(row)} is ready`, text: "Have a look, then tell Claude what to change.", buttons: [["Watch the draft", () => openVideo(workflow, "#watch")]] });
-  return { ...card, full: true };
+  drawRoad(card, workflow, stops, state.flight, state.at);
+  drawNote(card, workflow, state);
+  return card.node;
 }
 
 function oneLine(row, workflow) {
@@ -360,13 +403,12 @@ function oneLine(row, workflow) {
   draw(card.node, [row.name, title, isFinished], () => [
     icon(`stop-${step}`),
     el("div", {}, el("h2", {}, title), el("p", {}, words)),
-    button("plain", label, () => openVideo(workflow, hash), { id: `card-go-${row.id}`, ariaLabel: `${label}: ${title}` }),
+    button("plain", label, opening(workflow, hash), { id: `card-go-${row.id}`, ariaLabel: `${label}: ${title}` }),
   ]);
-  return { ...card, full: false };
+  return card.node;
 }
 
-function showCards(cards) {
-  const nodes = cards.map((card) => card.node);
+function showCards(nodes) {
   const shown = [...view.cards.children];
   if (nodes.length !== shown.length || nodes.some((node, n) => node !== shown[n])) view.cards.replaceChildren(...nodes);
 }

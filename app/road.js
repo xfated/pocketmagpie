@@ -10,7 +10,7 @@ const SCENERY = [
   ["hill", 345, 0.8],
 ];
 
-export function magpie(flight) {
+function magpie(flight) {
   const path = (d, fill, className) => svg("path", { d, fill, ...(className && { class: className }) });
   return svg(
     "svg",
@@ -31,7 +31,7 @@ export function magpie(flight) {
   );
 }
 
-export function roadStop({ step, words, status, look, hash, onclick }, { about, magpie: flight, id }) {
+export function roadStop({ step, words, status, look, hash, onclick }, { about, flight, id }) {
   const inside = [
     icon(`stop-${step}`),
     el("b", {}, words, about && el("span", { className: "unseen" }, ` of ${about}`)),

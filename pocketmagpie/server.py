@@ -796,7 +796,7 @@ class InFolder(State):
         if folder.root != self.folder:
             raise UserError("Another folder was opened. Fix: reload the page.")
         if self.workflow is not None and self.workflow != folder.workflow:
-            raise UserError("Another workflow was opened. Fix: reload the page.")
+            raise UserError("Another video was opened. Fix: reload the page.")
         return folder
 
 

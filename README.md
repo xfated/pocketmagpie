@@ -220,8 +220,9 @@ The app is a page in Chrome, on your Mac. `pmag chat` opens it, or run `pmag app
 you need while making a video is on it. When you use `pmag chat`, what you ask Claude on the page
 goes to that chat.
 
-**Home** is where you start: your clips, then a card for each video with four steps, **Scenes**,
-**Idea**, **Draft** and **Export**, and what to do next. A step with a dashed line isn't ready yet.
+**Home** is where you start: your clips, then your videos. A video you are working on has a card
+with four steps, **Scenes**, **Idea**, **Draft** and **Export**, and what to do next. A step with a
+dashed line isn't ready yet.
 The magpie sits at the step that comes next. It hovers when it is your turn, and circles while
 Claude or your Mac is working. Press the name of your trip on any page to come back here.
 **Your trips** opens another folder.

@@ -5,8 +5,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pocketmagpie.assemble import HISTORY, last_revision
-from pocketmagpie.cards import next_draft
+from pocketmagpie.assemble import HISTORY, Revision, last_revision
+from pocketmagpie.cards import next_draft, waiting_changes
 from pocketmagpie.hard_moves import HARD_MOVES
 from pocketmagpie.notes import brief, checked_text
 from pocketmagpie.project import slug
@@ -17,6 +17,7 @@ from pocketmagpie.state import (
     FIRST_WORKFLOW_NAME,
     SCRATCH_PREFIXES,
     Folder,
+    Forgiving,
     UserError,
     Workflow,
     Workflows,
@@ -53,7 +54,8 @@ FACTS = (
     "revision",
     "about",
     "latest",
-    "draft",
+    "draft_number",
+    "changes",
 )
 
 
@@ -85,8 +87,17 @@ def _facts(root: Path, workflow_id: str) -> dict[str, Any]:
         "revision": cut and cut.revision,
         "about": wishes and (wishes.mood or wishes.occasion or None),
         "latest": _newest_kind(videos) if videos else None,
-        "draft": _read(lambda: next_draft(folder, drafts) - 1) if drafts else None,
+        "draft_number": _read(lambda: next_draft(folder, drafts) - 1)
+        if drafts
+        else None,
+        "changes": _read(lambda: _changes_waiting(folder, cut))
+        if videos and videos[0].final
+        else None,
     }
+
+
+def _changes_waiting(folder: Folder, cut: Revision | None) -> int:
+    return sum(waiting_changes(folder, cut, Forgiving()).values())
 
 
 def _newest_kind(videos: list[Made]) -> str:
@@ -163,12 +174,12 @@ def _found(candidates: Iterable[Workflow], asked: str) -> Workflow:
             "More than one workflow had that name. Fix: give its id, from pmag workflow"
         )
     if not named:
-        raise UserError("There is no such workflow. Fix: pmag workflow")
+        raise UserError("There is no such video. Fix: pmag workflow")
     return named[0]
 
 
 def checked_workflow_name(name: str) -> str:
-    return checked_text(name, NAME_LENGTH, "A workflow name", minimum=1)
+    return checked_text(name, NAME_LENGTH, "A video name", minimum=1)
 
 
 def _words_taken(others: list[Workflow]) -> set[str]:
@@ -179,9 +190,7 @@ def _checked_name(kept: Workflows, name: str, renamed: str | None = None) -> str
     name = checked_workflow_name(name)
     others = [workflow for workflow in kept.open() if workflow.id != renamed]
     if name.casefold() in _words_taken(others):
-        raise UserError(
-            "Another workflow has that name already. Fix: choose another name"
-        )
+        raise UserError("Another video has that name already. Fix: choose another name")
     return name
 
 

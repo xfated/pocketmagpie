@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from pocketmagpie import chat, workflows
 from pocketmagpie.analyse import analyse_step
 from pocketmagpie.assemble import Head, Revision, add_revision, load_revision
+from pocketmagpie.comments import Comment, Comments
 from pocketmagpie.moments import _named_in_any_brief
 from pocketmagpie.notes import brief, set_brief
 from pocketmagpie.project import (
@@ -274,15 +276,30 @@ def test_videos_are_listed_by_the_workflow_that_made_them(one_workflow_project):
     set_brief(Folder(root, "first"), {"mood": "calm", "occasion": "a week away"})
     set_brief(Folder(root, "grand-scenic"), {"occasion": "a birthday"})
     workflows.new_workflow(root, "Empty", copy=False, chat_running=False)
+    note = Comment(
+        id=1,
+        at=datetime.now().astimezone(),
+        actor="you-ui",
+        alternative="a",
+        revision=1,
+        start=0.5,
+        text="Slower",
+    )
+    for workflow in ("first", "grand-scenic"):
+        artifacts = Folder(root, workflow).artifacts
+        Comments(next_id=2, comments=[note]).save(artifacts / "comments.json")
     facts = {
-        each["id"]: (each["latest"], each["draft"], each["drafts"], each["about"])
+        each["id"]: tuple(
+            each[fact]
+            for fact in ("latest", "draft_number", "drafts", "about", "changes")
+        )
         for each in workflows.listing(root)["workflows"]
     }
     assert facts == {
-        "first": ("draft", 2, 3, "calm"),
-        "grand": ("draft", 1, 1, None),
-        "grand-scenic": ("final", 1, 1, "a birthday"),
-        "empty": (None, None, 0, None),
+        "first": ("draft", 2, 3, "calm", None),
+        "grand": ("draft", 1, 1, None, None),
+        "grand-scenic": ("final", 1, 1, "a birthday", 1),
+        "empty": (None, None, 0, None, None),
     }
     workflows.remove_workflow(one_workflow_project.root, "Grand", chat_running=False)
     assert workflow_of_video(one_workflow_project, made["grand"]) == "grand"

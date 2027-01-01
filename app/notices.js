@@ -155,7 +155,9 @@ const closedKey = (job) => `closed:${JSON.stringify(job)}`;
 const hasFailed = (job) => job.state === "failed" && !job.stopped && !sessionStorage.getItem(closedKey(job));
 
 export async function refresh() {
-  const found = await ask("/api/status");
+  const { result: found, error, unreachable } = await answerOf("/api/status");
+  const isSaidOnHome = document.body.dataset.page === "home" && !unreachable;
+  if (error && !isSaidOnHome) say(error, true);
   if (!found) return false;
   lastRead = found;
   prepareWhenNeeded(found);

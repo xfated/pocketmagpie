@@ -17,7 +17,7 @@ export function readySteps(project) {
     clips: true,
     scenes: hasReadyClip,
     idea: hasReadyClip || hasVideo,
-    draft: project.videos.some(({ final }) => !final) || isUnderWay(project, "draft"),
+    draft: project.videos.some(({ final }) => !final) || Boolean(project.cut) || isUnderWay(project, "draft"),
     export: hasVideo || isUnderWay(project, "final"),
   };
 }
