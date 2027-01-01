@@ -16,6 +16,9 @@ const BYTES_PER_GB = 1e9;
 let preparedFor = null;
 let preparing = 0;
 let warnings = [];
+let lastRead = null;
+
+export const latestProject = () => lastRead?.project;
 
 // pocketmagpie/colour.py words a colour warning for Claude: clip numbers, then a command. The page shows neither. Change both together.
 const NO_COLOUR = "the file doesn't say how its colour was recorded, so it is treated as normal.";
@@ -154,6 +157,7 @@ const hasFailed = (job) => job.state === "failed" && !job.stopped && !sessionSto
 export async function refresh() {
   const found = await ask("/api/status");
   if (!found) return false;
+  lastRead = found;
   prepareWhenNeeded(found);
   findScenesWhenNeeded(found);
   const failed = found.project.jobs.filter(hasFailed);

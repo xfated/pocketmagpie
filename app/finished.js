@@ -1,14 +1,16 @@
 import { $, answerOf, ask, button, change, draw, el, icon, inShownPlace, longDate, madeVideo, picture, posterOf, refreshNow, say, shapeName, whileBusy } from "./common.js";
+import { readScenes } from "./changes.js";
+import { draftTitle } from "./drafts.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
-import { lastFinalId, wasStopped } from "./watch-head.js";
+import { isUnderWay } from "./steps.js";
+import { askToSave, isSavingDraft, lastFinalId, wasStopped } from "./watch-head.js";
 
-const UNDER_WAY = ["queued", "running"];
-const RENDERS = ["draft", "final"];
 const WITH_BARS = /_with_bars$/;
 const ratios = new Map();
 let latest = 0;
 let films = [];
 let trouble = "";
+let unsaved = null;
 let finalUnderWay = false;
 let renderUnderWay = false;
 let saving = false;
@@ -22,12 +24,14 @@ export async function refresh() {
   const videos = Array.isArray(project.videos) ? project.videos : [];
   const finals = videos.filter(({ final }) => final);
   finals.forEach(measure);
+  const [newest] = videos;
+  const scenes = newest && !newest.final ? await readScenes() : null;
   if (mine !== latest) return true;
   films = titledFilms(finals);
-  const underWay = status.project.jobs.filter(({ state }) => UNDER_WAY.includes(state));
-  finalUnderWay = underWay.some(({ step }) => step === "final");
-  renderUnderWay = underWay.some(({ step }) => RENDERS.includes(step));
-  saveTaken = saving && status.project.stoppable;
+  unsaved = scenes && { number: scenes.next_draft - 1, current: newest.current };
+  finalUnderWay = isUnderWay(status.project, "final");
+  renderUnderWay = finalUnderWay || isUnderWay(status.project, "draft");
+  saveTaken = (saving || isSavingDraft()) && status.project.stoppable;
   trouble = project.videos.error ?? "";
   drawShelf();
   const playing = films.find((film) => openedSheet() === `video:${film.name}`);
@@ -36,9 +40,9 @@ export async function refresh() {
 }
 
 function drawShelf() {
-  const making = saving || finalUnderWay;
+  const making = saving || isSavingDraft() || finalUnderWay;
   const canStop = finalUnderWay || saveTaken;
-  draw($("finished"), { films, making, canStop, trouble }, () => [
+  draw($("finished"), { films, making, canStop, trouble, unsaved }, () => [
     el(
       "div",
       {},
@@ -46,8 +50,10 @@ function drawShelf() {
       el("p", { className: "soft" }, "A new one never replaces an old one."),
     ),
     making && beingMade(canStop),
+    !making && unsaved && toSave(unsaved),
     trouble && el("p", { className: "warning" }, trouble),
-    films.length ? el("ul", { className: "shelf" }, ...films.map(shelved)) : !making && !trouble && nothingYet(),
+    films.length > 0 && el("ul", { className: "shelf" }, ...films.map(shelved)),
+    !films.length && !unsaved && !making && !trouble && nothingYet(),
   ]);
   holdWhileBusy();
 }
@@ -234,10 +240,20 @@ function beingMade(canStop) {
   );
 }
 
+const toSave = ({ number, current }) =>
+  el(
+    "div",
+    { className: "nothing" },
+    el("p", {}, current ? `${draftTitle({ number })} is ready to save.` : "When your draft looks right, save it here."),
+    current
+      ? button("go", "Save this one", () => askToSave(drawShelf), { id: "finished-save" })
+      : el("a", { className: "link", href: "#watch" }, "Go to your draft"),
+  );
+
 const nothingYet = () =>
   el(
     "div",
     { className: "nothing" },
-    el("p", {}, "Nothing finished yet. When a draft looks right, save it on Watch and it lands here."),
-    el("a", { className: "go", href: "#watch" }, "Go to Watch"),
+    el("p", {}, "Nothing finished yet. Once a draft looks right, save it here."),
+    el("a", { className: "go", href: "#watch" }, "Go to Draft"),
   );

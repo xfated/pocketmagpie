@@ -1,5 +1,5 @@
 import * as clips from "./clips.js";
-import { $, ask, folderName, say, showPlace, shownFolder, shownWorkflow, write } from "./common.js";
+import { $, ask, el, folderName, icon, say, showPlace, shownFolder, shownWorkflow, write } from "./common.js";
 import * as effects from "./effects.js";
 import * as finished from "./finished.js";
 import * as home from "./home.js";
@@ -7,6 +7,7 @@ import * as ideas from "./ideas.js";
 import * as notices from "./notices.js";
 import * as questions from "./questions.js";
 import * as scenes from "./scenes.js";
+import { STEPS, readySteps } from "./steps.js";
 import * as style from "./mystyle.js";
 import * as talk from "./talk.js";
 import { sayWorkflowNote, showWorkflow } from "./workflows.js";
@@ -15,6 +16,9 @@ import * as wishes from "./wishes.js";
 
 const PAGES = { home, clips, scenes, watch, wishes, ideas, finished, effects, style, ask: questions };
 const NEEDS_NO_FOLDER = ["home", "effects", "style"];
+const STEP_OF_PAGE = { clips: "clips", scenes: "scenes", wishes: "idea", ideas: "idea", watch: "draft", finished: "export" };
+const stepTabs = [...document.querySelectorAll("#tabs a[data-step]")];
+for (const link of stepTabs) link.prepend(icon(`stop-${link.dataset.step}`));
 let turn = 0;
 let lost = false;
 
@@ -59,8 +63,25 @@ async function refreshPage(folders) {
   const around = path ? [talk.refresh(), notices.refresh()] : [];
   const told = path && shown !== questions ? await questions.refresh() : true;
   const found = await Promise.all([shown.refresh(folders), ...around]);
+  showReadySteps();
   pointToWhatWaits(path);
   return told && found.every(Boolean);
+}
+
+function showReadySteps() {
+  const project = notices.latestProject();
+  if (!project) return;
+  const ready = readySteps(project);
+  for (const link of stepTabs) {
+    const { step } = link.dataset;
+    const isOpen = ready[step] || step === STEP_OF_PAGE[current()];
+    const [, , hash] = STEPS.find(([name]) => name === step);
+    if (isOpen) link.setAttribute("href", hash);
+    else link.removeAttribute("href");
+    const notYet = link.querySelector(".unseen");
+    if (isOpen) notYet?.remove();
+    else if (!notYet) link.append(el("span", { className: "unseen" }, ", not yet"));
+  }
 }
 
 const pageShowsStoryLink = () =>
@@ -68,13 +89,13 @@ const pageShowsStoryLink = () =>
 
 function pointToWhatWaits(path) {
   const question = current() !== "ask" && questions.waiting() > 0;
-  const saidOnPage = ["home", "wishes"].includes(current()) || pageShowsStoryLink();
+  const saidOnPage = current() === "wishes" || pageShowsStoryLink();
   const story = !question && questions.storyToPick() && !saidOnPage;
   const link = $("asked").firstElementChild;
   const toStory = questions.storyToPick() === 1 ? "See your story" : "Pick your story";
   write(link, story ? toStory : "Claude has a question");
   link.hash = story ? "#wishes" : "#ask";
-  $("asked").hidden = !path || !(question || story);
+  $("asked").hidden = !path || current() === "home" || !(question || story);
 }
 
 function open() {
@@ -85,9 +106,11 @@ function open() {
   }
   document.body.dataset.page = name;
   for (const link of document.querySelectorAll("#tabs a")) {
-    if (link.hash === `#${name === "ideas" ? "watch" : name}`) link.setAttribute("aria-current", "page");
+    const { step } = link.dataset;
+    if (step ? step === STEP_OF_PAGE[name] : link.hash === `#${name}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  showReadySteps();
   say("");
   $("asked").hidden = true;
   scrollTo(0, 0);

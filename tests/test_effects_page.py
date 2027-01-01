@@ -634,10 +634,12 @@ def test_effects_fit_a_narrow_window_with_tabs_big_enough_to_tap(
     tops = page.locator("#tabs a").evaluate_all(
         "links => links.map((link) => link.getBoundingClientRect().top)"
     )
-    assert len(tops) == 6 and len(set(tops)) == (2 if width == 320 else 1)
+    assert len(tops) == 7 and len(set(tops[:5])) == len(set(tops[5:])) == 1
+    assert tops[5] > tops[0]
     assert page.evaluate(CUT_TABS) == []
     assert all(
-        tab.bounding_box()["width"] >= 44 for tab in page.locator("#tabs a").all()
+        min(box["width"], box["height"]) >= 44
+        for box in (tab.bounding_box() for tab in page.locator("#tabs a").all())
     )
     assert button(page, "All").bounding_box()["width"] >= 44
     noted, plain = (

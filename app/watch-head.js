@@ -8,6 +8,10 @@ import { talkIsWorking } from "./talk.js";
 
 let saving = false;
 
+export const isSavingDraft = () => saving;
+
+export const askToSave = (redraw) => openSave((confirmed) => saveFinal(confirmed, redraw));
+
 export function drawWarnings(told, { error, vetting }, shown) {
   const bad = shown?.current && vetting?.bad;
   draw(told, [error, bad], () => [
@@ -82,7 +86,7 @@ export function drawTop(topRow, state, onPick) {
   draw(topRow, [shown.name, shown.number, ofNewestCut, Boolean(changed), saving, making], () => {
     const pick = button("pick", draftTitle(shown), onPick, { id: "watch-pick", ariaHasPopup: "dialog" });
     pick.append(el("small", { ariaHidden: "true" }, " ▾"));
-    const save = () => openSave((confirmed) => saveFinal(confirmed, () => drawTop(topRow, state, onPick)));
+    const save = () => askToSave(() => drawTop(topRow, state, onPick));
     return [
       el("h2", {}, pick),
       ofNewestCut
@@ -105,7 +109,7 @@ async function saveFinal(confirmed, redraw) {
   const earlier = await lastFinalId();
   const result = await post("/api/render", { confirmed });
   saving = false;
-  if (result) say(["Saved. You’ll find it under Finished.", ...(result.warnings ?? [])].join(" "));
+  if (result) say(["Saved. You’ll find it under Export.", ...(result.warnings ?? [])].join(" "));
   else if (await wasStopped(earlier)) say("Stopped. Nothing was saved.");
   refreshNow();
 }
