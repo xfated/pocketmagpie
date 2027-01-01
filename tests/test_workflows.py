@@ -269,6 +269,7 @@ def test_videos_are_listed_by_the_workflow_that_made_them(one_workflow_project):
             exports / "trip--grand-scenic-reel-r2b-0123abcd.mp4",
             Folder(root, "first").output / made["first"],
             Folder(root, "first").output / "trip-reel-r2-draft-0123abcd.mp4",
+            exports / "trip-reel_with_bars-r1-0123abcd.mp4",
         ]
     ):
         path.touch()

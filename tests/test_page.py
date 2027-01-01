@@ -1525,6 +1525,12 @@ def test_a_draft_is_saved_from_export(page, address, trip):
 
     answer_with(page, "**/api/project", drawn_from_the_cut)
     expect(finished).to_contain_text("Draft 2 is ready to save.")
+    saved_final(trip, "trip-landscape_3x2-r1-2222bbbb.mp4", "180x120", -60)
+    copy = "trip-square_with_bars-r1-3333cccc.mp4"
+    saved_final(trip, copy, "120x120", time.time() + 3600)
+    expect(finished.locator("li")).to_have_count(2)
+    expect(finished).to_contain_text("Draft 2 is ready to save.")
+    expect(finished.locator(".go")).to_have_count(1)
     button(finished, "Save this video").click()
     saving = Held(page, "**/api/render", answered=False)
     saving.holding = True
@@ -1539,14 +1545,26 @@ def test_a_draft_is_saved_from_export(page, address, trip):
     expect(button(finished, "Save this video")).to_have_count(0)
     expect(finished).not_to_contain_text("save it here")
     expect(finished).not_to_contain_text("without the changes")
+    expect(finished.locator("li")).to_have_count(2)
+    expect(page.locator("#finished-player")).not_to_have_attribute(
+        "src", re.compile("with_bars")
+    )
     page.goto(f"http://{address}/#home")
     expect(page.locator("#home")).to_contain_text("Your video is finished")
     expect(page.locator("#brand")).not_to_have_attribute("aria-label", re.compile("."))
     button(page, "Get your video").click()
     expect(page).to_have_url(re.compile("#finished$"))
     answer_with(page, "**/api/scenes", lambda found: found | {"added": 1})
-    expect(finished).to_contain_text("without the changes you made after it")
-    finished.get_by_role("link", name="See your draft").click()
+    expect(finished).to_contain_text("without the changes that are waiting")
+    expect(finished.get_by_role("link", name="See your draft")).to_be_visible()
+
+    def without_draft_files(found):
+        videos = [video for video in found["videos"] if video["final"]]
+        return found | {"videos": videos}
+
+    page.unroute("**/api/project")
+    answer_with(page, "**/api/project", without_draft_files)
+    finished.get_by_role("link", name="Make a draft").click()
     expect(page).to_have_url(re.compile("#watch$"))
 
 
@@ -2564,17 +2582,17 @@ def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
     button(top, "Save this shape").click()
 
     expect(page.locator("#message")).to_contain_text("Saved in 9:16, with black bars.")
-    expect(top).to_contain_text("9:16, black bars")
-    expect(top).to_contain_text("For TikTok, Reels and Shorts")
-    films.filter(has_text="Landscape 3:2").get_by_role("button").click()
-    shape = sheet(page).get_by_role("combobox", name="Shape")
+    expect(films).to_contain_text("9:16, black bars")
+    expect(films).to_contain_text("For TikTok, Reels and Shorts")
+    expect(top).to_contain_text("Landscape 3:2")
     expect(shape).to_be_visible()
     expect(shape.locator("option[value=reels_vertical]")).to_have_count(0)
-    button(sheet(page), "Close").click()
+    films.get_by_role("button").click()
+    expect(sheet(page).locator("video")).to_be_visible()
     with page.expect_response("**/api/black-bars/*"):
         page.reload()
     expect(top.locator("video")).to_be_visible()
-    expect(top.get_by_role("combobox")).to_have_count(0)
+    expect(sheet(page).get_by_role("combobox")).to_have_count(0)
 
 
 def test_finished_lists_only_finished_videos_and_an_upright_one_fits(
@@ -2638,6 +2656,7 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
         expect(save).to_be_disabled()
         options = top.locator("option")
         expect(options.filter(has_text="3840 × 2160")).to_have_count(1)
+        top.locator("video").evaluate("video => (video.kept = true)")
         cancel_render(trip.artifacts / "stamps")
         with pytest.raises(UserError, match="was cancelled"):
             running.result(10)
@@ -2662,6 +2681,7 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
     assert padding.wait(10)
     expect(save).to_be_disabled()
     expect(top).to_contain_text("once the video being made is ready")
+    expect(top.locator("video")).to_have_js_property("kept", True)
     cancel_render(trip.artifacts / "stamps")
     expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
 
@@ -3059,13 +3079,18 @@ def test_home_names_shows_and_opens_every_video(page, address, trip):
     }
     done = {"latest": "final", "draft_number": 1, "drafts": 1}
     answer_with(
-        page, "**/api/workflows", with_rows(quiet_one={"working": True}, done_one=done)
+        page,
+        "**/api/workflows",
+        with_rows(quiet_one={"working": True}, done_one=done | {"changes": 2}),
     )
     visit(page, address)
     other = home.get_by_role("region", name="Quiet one")
     expect(other).to_contain_text("Claude is working")
     expect(other.locator(".go")).to_have_count(0)
     expect(home.get_by_role("region", name="New one")).to_contain_text("No draft yet")
+    changed = home.get_by_role("region", name="Done one")
+    expect(changed).to_contain_text("2 changes are waiting.")
+    expect(changed.locator(".go")).to_have_text("See your draft")
     expect(home.get_by_role("link", name="Effects")).to_be_visible()
     expect(home.get_by_role("link", name="My style")).to_be_visible()
 
@@ -3087,7 +3112,8 @@ def test_home_names_shows_and_opens_every_video(page, address, trip):
         lambda route: route.fulfill(status=400, json={"error": "It is busy."}),
     )
     step.click()
-    expect(page.get_by_text("It is busy.")).to_be_visible()
+    expect(other.get_by_role("alert")).to_have_text("It is busy.")
+    expect(step).to_be_focused()
     expect(page).to_have_url(re.compile("#home$"))
     page.unroute("**/api/workflows/switch")
     step.click()
@@ -3195,6 +3221,13 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
         page.unroute_all(behavior="wait")
     add_comment(trip, "Shorter", 0.5, revision=2, alternative="a")
     expect(card).to_contain_text("You added 1 note after this draft.")
+    more = {"added": 1, "taken_out": 2, "new_song": True}
+    answer_with(page, "**/api/scenes", lambda found: found | more)
+    expect(card).to_contain_text(
+        "You added 1 scene and 1 note, took out 2 scenes and picked a new song"
+        " after this draft."
+    )
+    page.unroute_all(behavior="wait")
 
     def saved_last(found):
         videos = [video | {"final": True} for video in found["project"]["videos"][:1]]
@@ -3203,11 +3236,19 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
 
     answer_with(page, "**/api/status", saved_last)
     expect(card).to_contain_text("You have changes waiting")
-    expect(at).to_contain_text("Changes waiting")
+    expect(at).to_contain_text("Changed")
     expect(card.get_by_role("link", name=re.compile("^Export"))).to_contain_text(
         "Saved"
     )
     expect(card.locator(".go")).to_have_text("See your draft")
+
+    def only_saved(found):
+        videos = [video | {"final": True} for video in found["project"]["videos"]]
+        return found | {"project": found["project"] | {"videos": videos}}
+
+    page.unroute_all(behavior="wait")
+    answer_with(page, "**/api/status", only_saved)
+    expect(card.locator(".go")).to_have_text("Make a draft")
     page.unroute_all(behavior="wait")
     keep_pitches(trip, 1)
     shutil.rmtree(trip.output)
@@ -3218,13 +3259,17 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     button(home, "See the ideas").click()
     expect(page.get_by_role("button", name=re.compile("^Pitch 1"))).to_be_visible()
 
-    def all_answered(found):
-        pitches = [pitch | {"state": "chosen"} for pitch in found["pitches"]]
-        return found | {"pitches": pitches}
+    def one_chosen(found):
+        open_one = found["pitches"][0]
+        return found | {"pitches": [open_one | {"state": "chosen"}, open_one]}
 
-    answer_with(page, "**/api/pitches", all_answered)
+    answer_with(page, "**/api/pitches", one_chosen)
     visit(page, address)
+    expect(card).to_contain_text("Your first draft can be made")
     expect(card).not_to_contain_text("idea for you")
+    expect(card.get_by_role("link", name=re.compile("^Idea"))).to_have_attribute(
+        "href", "#wishes"
+    )
     button(card, "More for Your video").click()
     expect(button(card, "Ideas from Claude: Your video")).to_be_visible()
     page.unroute_all(behavior="wait")
@@ -3302,8 +3347,11 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     )
     page.goto(f"http://{address}/#home")
     expect(home).to_contain_text(BROKEN)
+    expect(line).to_be_visible()
     page.wait_for_timeout(300)
     expect(page.get_by_text(BROKEN)).to_have_count(1)
+    page.goto(f"http://{address}/#style")
+    expect(page.locator("#message")).to_have_text(BROKEN)
 
 
 def long_words(trip):
@@ -3813,6 +3861,15 @@ def test_a_first_video_is_described_and_made_with_the_words_still_in_the_box(
         "Claude doesn’t have this yet. Press Make my video to bring it in."
     )
 
+    def one_still_coming(found):
+        clips = found["project"]["clips"]
+        clips = clips | {"total": clips["ready"] + 1}
+        return found | {"project": found["project"] | {"clips": clips}}
+
+    answer_with(page, "**/api/status", one_still_coming)
+    visit(page, address)
+    expect(page.locator("#home")).to_contain_text("You can start now.")
+
 
 def test_a_story_is_picked_wished_for_and_changed_on_your_idea(
     page, address, trip, monkeypatch
@@ -4288,6 +4345,29 @@ CRAMPED_IN_A_CARD = """() => {
 }"""
 
 
+STEPS_THAT_BREAK = """() => {
+    const broken = [];
+    for (const road of document.querySelectorAll('#home .idea-road .road')) {
+        const stops = [...road.querySelectorAll('.stop')];
+        const tops = new Set(stops.map((stop) => Math.round(stop.getBoundingClientRect().top)));
+        if (tops.size > 1) broken.push('two rows');
+        for (const status of ['Your turn', 'Making it', 'Changed', 'Finding', 'Working']) {
+            const label = stops[3].querySelector('small');
+            const before = [label.className, label.textContent];
+            label.className = 'is-turn';
+            label.textContent = status;
+            const box = label.getBoundingClientRect();
+            const edge = stops[3].getBoundingClientRect();
+            if (box.height > 2 * parseFloat(getComputedStyle(label).fontSize)) broken.push(`${status} wraps`);
+            const free = Math.min(box.left - edge.left, edge.right - box.right);
+            if (free - stops[3].clientLeft < 3) broken.push(`${status} at the edge`);
+            [label.className, label.textContent] = before;
+        }
+    }
+    return broken;
+}"""
+
+
 def keep_off_the_internet(page):
     page.route("**/effect-example/**", lambda route: route.fulfill(status=502))
 
@@ -4338,6 +4418,9 @@ def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
         expect(page.locator("#home .idea-road .road")).to_have_count(2)
         assert page.evaluate(OFF_THE_SIDE) == [], width
         assert page.evaluate(CRAMPED_IN_A_CARD) == [], width
+    for width in (352, 360, 390, 760, 820, 1280):
+        page.set_viewport_size({"width": width, "height": 740})
+        assert page.evaluate(STEPS_THAT_BREAK) == [], width
 
 
 CONTROLS = "a[href], button, input, textarea, select, summary, [role=slider]"

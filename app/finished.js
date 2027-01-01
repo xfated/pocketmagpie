@@ -2,16 +2,16 @@ import { $, answerOf, ask, button, change, draw, el, icon, inShownPlace, longDat
 import { changesWaiting, readScenes } from "./changes.js";
 import { draftTitle } from "./drafts.js";
 import { closeSheet, openSheet, openedSheet } from "./sheet.js";
-import { isUnderWay } from "./steps.js";
+import { WITH_BARS, isUnderWay, newestMade } from "./steps.js";
 import { askToSave, isSavingDraft, lastFinalId, wasStopped } from "./watch-head.js";
 
-const WITH_BARS = /_with_bars$/;
 const ratios = new Map();
 let latest = 0;
 let films = [];
 let trouble = "";
 let unsaved = null;
-let isNewestFinished = false;
+let newestFinished = null;
+let hasDraftFile = false;
 let isChangedSince = false;
 let featured = null;
 let finalUnderWay = false;
@@ -27,12 +27,13 @@ export async function refresh() {
   const videos = Array.isArray(project.videos) ? project.videos : [];
   const finals = videos.filter(({ final }) => final);
   finals.forEach(measure);
-  const [newest] = videos;
+  const newest = newestMade(videos);
   const scenes = newest ? await readScenes() : null;
   if (mine !== latest) return true;
   films = titledFilms(finals);
-  isNewestFinished = Boolean(newest?.final);
-  isChangedSince = isNewestFinished && Boolean(scenes && changesWaiting(scenes));
+  newestFinished = newest?.final ? newest.name : null;
+  hasDraftFile = videos.some(({ final }) => !final);
+  isChangedSince = Boolean(newestFinished && scenes && changesWaiting(scenes));
   unsaved = scenes && !newest.final ? { name: newest.name, number: scenes.next_draft - 1, current: newest.current } : null;
   finalUnderWay = isUnderWay(status.project, "final");
   renderUnderWay = finalUnderWay || isUnderWay(status.project, "draft");
@@ -47,10 +48,10 @@ export async function refresh() {
 function drawShelf() {
   const making = saving || isSavingDraft() || finalUnderWay;
   const canStop = finalUnderWay || saveTaken;
-  const top = isNewestFinished ? films[0] : null;
-  const older = top ? films.slice(1) : films;
+  const top = films.find(({ name }) => name === newestFinished);
+  const older = films.filter((film) => film !== top);
   const toBeSaved = making ? null : unsaved;
-  draw($("finished"), { films, making, canStop, trouble, unsaved, isNewestFinished, isChangedSince }, () => [
+  draw($("finished"), { films, making, canStop, trouble, unsaved, newestFinished, hasDraftFile, isChangedSince }, () => [
     making && beingMade(canStop),
     toBeSaved && toSave(toBeSaved),
     top && featuredCard(top),
@@ -84,8 +85,8 @@ function featuredCard(film) {
       el(
         "p",
         {},
-        "This is without the changes you made after it. ",
-        el("a", { className: "link", href: "#watch", id: "finished-see-draft" }, "See your draft"),
+        "This is without the changes that are waiting. ",
+        el("a", { className: "link", href: "#watch", id: "finished-see-draft" }, hasDraftFile ? "See your draft" : "Make a draft"),
       ),
     ...featured.parts,
   );
@@ -255,6 +256,7 @@ async function saveWithBars(name, format) {
   const earlier = await lastFinalId();
   const { result, error } = await answerOf("/api/black-bars", inShownPlace({ name, format }));
   saving = saveTaken = finalUnderWay = renderUnderWay = false;
+  if (result) featured = null;
   drawShelf();
   if (result) say(`Saved in ${ratioWords(format)}, with black bars. It’s here with your finished videos.`);
   else if ((await stopAsked) || (await wasStopped(earlier))) say("Stopped. Nothing was saved.");

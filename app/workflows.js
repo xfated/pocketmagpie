@@ -1,13 +1,14 @@
-import { $, answerOf, ask, count, draw, el, icon, inShownPlace, named, post, refreshNow, say, whileBusy } from "./common.js";
+import { $, answerAndWait, ask, count, draw, el, icon, inShownPlace, named, post, refreshNow, say, whileBusy } from "./common.js";
 import { closeSheet, openedSheet, openSheet } from "./sheet.js";
 
 // FIRST_WORKFLOW_NAME in pocketmagpie/state.py: change both together.
 const FIRST_NAME = "First workflow";
 const NAME_LENGTH = 40;
+const FIRST_TITLE = "Video 1";
 
 export function videoTitle({ name, count: videos }) {
   if (name !== FIRST_NAME) return name;
-  return videos === 1 ? "Your video" : "Video 1";
+  return videos === 1 ? "Your video" : FIRST_TITLE;
 }
 
 export function showWorkflow(workflow) {
@@ -47,14 +48,9 @@ const NOTE = "workflow-note";
 
 async function changeWorkflow(path, change) {
   if (document.body.inert) return {};
-  document.body.inert = true;
-  try {
-    const answer = await answerOf(path, inShownPlace(change));
-    if (answer.result?.note) sessionStorage.setItem(NOTE, answer.result.note.replace(FIRST_NAME, "Video 1"));
-    return answer;
-  } finally {
-    document.body.inert = false;
-  }
+  const answer = await answerAndWait(path, inShownPlace(change));
+  if (answer.result?.note) sessionStorage.setItem(NOTE, answer.result.note.replace(FIRST_NAME, FIRST_TITLE));
+  return answer;
 }
 
 export function sayWorkflowNote() {

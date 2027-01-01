@@ -330,6 +330,10 @@ def render_step(folder: Folder, *, final: bool) -> Step:
     return Step(name, stamps, inputs)
 
 
+# WITH_BARS in app/steps.js: change both together.
+WITH_BARS = "_with_bars"
+
+
 class Made(State):
     name: str
     format: str

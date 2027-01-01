@@ -4,6 +4,7 @@ import { makeDraft, storyLink, storyNotDone } from "./changes.js";
 import { draftTitle, openSave } from "./drafts.js";
 import { JOBS, noClips } from "./notices.js";
 import { storyToPick, storyWaits } from "./questions.js";
+import { ideasToPick } from "./steps.js";
 import { talkIsWorking } from "./talk.js";
 
 let saving = false;
@@ -29,7 +30,7 @@ export function drawNoDraft(empty, found, ideas) {
   const none = !found.shown && !found.error;
   const working = found.clips?.working || found.jobs?.some(({ state }) => state === "running");
   const noneYet = found.clips?.total === 0 && !working && !found.ours;
-  const toPick = ideas?.pitches?.some(({ state }) => state === "open") && !ideas.pitches.some(({ state }) => state === "chosen");
+  const toPick = ideasToPick(ideas?.pitches ?? []).length > 0;
   const held = storyWaits();
   empty.hidden = !none;
   draw(empty, [none, working, toPick, held, storyToPick(), talkIsWorking(), found.clips, found.ours, found.jobs], () => {

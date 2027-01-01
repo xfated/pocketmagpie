@@ -37,6 +37,7 @@ body[data-page="home"] { background: linear-gradient(var(--bg) calc(100% - 200px
 #home .idea-road:has(.hovering-magpie) .road { margin-top: 34px; }
 #home .idea-road .road { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: clamp(6px, 1vw, 14px); width: 100%; max-width: 560px; }
 #home .idea-road .stop { padding-inline: 0; }
+#home .idea-road .stop small:is(.is-turn, .is-working) { max-width: calc(100% - 6px); padding-inline: 2px; white-space: nowrap; }
 #home .road-note { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: start; gap: 4px; overflow-wrap: anywhere; }
 #home .road-note h3 { font: inherit; font-weight: 700; }
 #home .road-note p { max-width: 60ch; }
@@ -81,25 +82,25 @@ body[data-page="home"] { background: linear-gradient(var(--bg) calc(100% - 200px
 #home .menu-rows button:hover { background: var(--bg); }
 #home .menu-rows :focus-visible { outline-offset: -3px; }
 
-@media (min-width: 1000px) {
+@media (min-width: 760px) {
   #home .idea-roads:has(> .idea-road:not(.idea-in-one-line) ~ .idea-road:not(.idea-in-one-line)) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
   #home .idea-roads > .idea-road[data-workflow]:not(.idea-in-one-line) { grid-row: span 3; grid-template-rows: subgrid; }
   #home .idea-road .road { align-self: start; column-gap: 8px; }
-  #home .idea-road .stop small:is(.is-turn, .is-working) { padding-inline: 2px; }
   #home .idea-in-one-line { grid-column: 1 / -1; }
 }
 @media (max-width: 700px) {
   #home:not([hidden]) { min-height: calc(100vh - 80px); }
   #home .land { padding-top: 80px; }
-  #home .idea-road { padding: 14px 14px 16px; }
+  #home .idea-road { margin-inline: -8px; padding: 14px 14px 16px; }
   #home .road-note > :is(.go, .plain) { width: 100%; }
   #home .idea-in-one-line .plain { grid-column: 2 / 4; justify-self: start; }
 }
-@media (max-width: 639px) {
-  #home .idea-road .road { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 42px; }
-}
-@media (max-width: 22em) {
+@media (max-width: 24em) {
+  #home .idea-road .road { column-gap: 4px; }
   #home .idea-road .stop small { font-size: 14px; }
+}
+@media (max-width: 21.99em) {
+  #home .idea-road .road { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 42px; }
 }
 @media (forced-colors: active) {
   #home .idea-road, #home .menu-under-button { border: 2px solid CanvasText; }

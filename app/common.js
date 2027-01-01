@@ -82,13 +82,19 @@ export async function ask(path, change) {
   return result;
 }
 
-export async function askAndWait(path, change) {
+export async function answerAndWait(path, change) {
   document.body.inert = true;
   try {
-    return await ask(path, change);
+    return await answerOf(path, change);
   } finally {
     document.body.inert = false;
   }
+}
+
+export async function askAndWait(path, change) {
+  const { result, error } = await answerAndWait(path, change);
+  if (error) say(error, true);
+  return result;
 }
 
 let folder = "";

@@ -6,7 +6,7 @@ from pocketmagpie import health
 from pocketmagpie.machines import cancellable, job
 from pocketmagpie.presets import Format, h264, presets
 from pocketmagpie.recipes import VIDEO_NAME
-from pocketmagpie.render import frame_size, render_step, rendered
+from pocketmagpie.render import WITH_BARS, frame_size, render_step, rendered
 from pocketmagpie.scan import File, Video, read_video
 from pocketmagpie.scopes import WHOLE
 from pocketmagpie.state import (
@@ -19,7 +19,6 @@ from pocketmagpie.state import (
 )
 from pocketmagpie.tools import run_tool
 
-WITH_BARS = "_with_bars"
 SAME_SHAPE_SLACK = 0.01
 CINEMA_RATIO = 7 / 3
 

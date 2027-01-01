@@ -10,7 +10,7 @@ from pocketmagpie.cards import next_draft, waiting_changes
 from pocketmagpie.hard_moves import HARD_MOVES
 from pocketmagpie.notes import brief, checked_text
 from pocketmagpie.project import slug
-from pocketmagpie.render import Made, rendered
+from pocketmagpie.render import WITH_BARS, Made, rendered
 from pocketmagpie.song import load_source, song_path
 from pocketmagpie.state import (
     FIRST_WORKFLOW,
@@ -79,6 +79,7 @@ def _facts(root: Path, workflow_id: str) -> dict[str, Any]:
     wishes = _read(lambda: brief(folder))
     videos = _read(lambda: list(rendered(folder, None).values()))
     drafts = None if videos is None else [each for each in videos if not each.final]
+    own = [each for each in videos or [] if not each.format.endswith(WITH_BARS)]
     return {
         "clips": cut and len(cut.clips),
         "drafts": None if drafts is None else len(drafts),
@@ -86,12 +87,12 @@ def _facts(root: Path, workflow_id: str) -> dict[str, Any]:
         "reference": wishes and (wishes.reference or None),
         "revision": cut and cut.revision,
         "about": wishes and (wishes.mood or wishes.occasion or None),
-        "latest": _newest_kind(videos) if videos else None,
+        "latest": _newest_kind(own) if own else None,
         "draft_number": _read(lambda: next_draft(folder, drafts) - 1)
         if drafts
         else None,
         "changes": _read(lambda: _changes_waiting(folder, cut))
-        if videos and videos[0].final
+        if own and own[0].final
         else None,
     }
 
