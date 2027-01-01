@@ -1100,13 +1100,14 @@ def test_a_thing_at_a_point_is_recorded_as_cut_out_from_the_points(
 ):
     sam_cuts(monkeypatch, empty={0, 1, 2, 3, 4})
     disc_clip(pmag_in_folder)
-    pmag("cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 0.5)
+    span = ["--start", 0.2, "--end", 0.7]
+    pmag("cutouts", "c001", "--of", "things", "--at", "0.4,0.5", *span)
     assert made_cut_outs() == [
         {
             "of": "things",
             "found_by": "points",
             "model": "small",
-            "start": 0,
+            "start": 0.2,
             "frames": 5,
         }
     ]
