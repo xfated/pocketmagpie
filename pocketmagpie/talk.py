@@ -257,7 +257,7 @@ class Talk:
                 for each in inbox.unread()
                 if each.is_in(folder)
             ]
-            working = self._worker is not None and self._artifacts == folder.artifacts
+            working = self._is_working_in(folder)
         said = [each.model_dump(mode="json") for each in conversation(folder).lines]
         waiting = [each.model_dump(mode="json") | {"waiting": True} for each in queued]
         return {
@@ -266,6 +266,13 @@ class Talk:
             "in_terminal": chat.is_running_in_a_terminal(),
             "terminal_listens": inbox.terminal_listens(),
         }
+
+    def is_working_on(self, folder: Folder) -> bool:
+        with self._lock:
+            return self._is_working_in(folder)
+
+    def _is_working_in(self, folder: Folder) -> bool:
+        return self._worker is not None and self._artifacts == folder.artifacts
 
     def bring_from_terminal(self, folder: Folder) -> None:
         where = Folder(folder.root, saved_workflows(folder.root).claude_is_on())

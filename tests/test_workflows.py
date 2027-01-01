@@ -258,6 +258,32 @@ def test_videos_are_listed_by_the_workflow_that_made_them(one_workflow_project):
     for workflow in ("grand", "grand-scenic"):
         listed = rendered(Folder(one_workflow_project.root, workflow), None)
         assert [path.name for path in listed] == [made[workflow]]
+    root = one_workflow_project.root
+    exports = root / "Exports"
+    exports.mkdir(exist_ok=True)
+    for minute, path in enumerate(
+        [
+            Folder(root, "grand-scenic").output / made["grand-scenic"],
+            exports / "trip--grand-scenic-reel-r2b-0123abcd.mp4",
+            Folder(root, "first").output / made["first"],
+            Folder(root, "first").output / "trip-reel-r2-draft-0123abcd.mp4",
+        ]
+    ):
+        path.touch()
+        os.utime(path, (minute * 60, minute * 60))
+    set_brief(Folder(root, "first"), {"mood": "calm", "occasion": "a week away"})
+    set_brief(Folder(root, "grand-scenic"), {"occasion": "a birthday"})
+    workflows.new_workflow(root, "Empty", copy=False, chat_running=False)
+    facts = {
+        each["id"]: (each["latest"], each["draft"], each["drafts"], each["about"])
+        for each in workflows.listing(root)["workflows"]
+    }
+    assert facts == {
+        "first": ("draft", 2, 3, "calm"),
+        "grand": ("draft", 1, 1, None),
+        "grand-scenic": ("final", 1, 1, "a birthday"),
+        "empty": (None, None, 0, None),
+    }
     workflows.remove_workflow(one_workflow_project.root, "Grand", chat_running=False)
     assert workflow_of_video(one_workflow_project, made["grand"]) == "grand"
 

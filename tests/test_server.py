@@ -10,6 +10,7 @@ from unittest.mock import ANY
 
 import pytest
 from helpers import ffmpeg
+from test_talk import claude  # noqa: F401
 from typer.testing import CliRunner
 
 from pocketmagpie import (
@@ -47,6 +48,7 @@ from pocketmagpie.song import Bar, Song, Waveform
 from pocketmagpie.state import (
     Brief,
     ColourChoice,
+    Folder,
     Moment,
     Moments,
     UserError,
@@ -1035,7 +1037,12 @@ def test_the_timeline_wave_and_beats_start_after_the_silence(folder):
     assert silent["bands"] == [{"band": "silence", "start": 0, "end": 2}]
 
 
-def test_the_page_makes_and_switches_workflows_and_refuses_a_stale_one(address, folder):
+def test_the_page_makes_and_switches_workflows_and_refuses_a_stale_one(
+    address,
+    folder,
+    claude,  # noqa: F811
+    tmp_path,
+):
     here = str(folder.root)
     assert status(address)["workflow"] == {
         "id": "first",
@@ -1069,6 +1076,21 @@ def test_the_page_makes_and_switches_workflows_and_refuses_a_stale_one(address, 
         "workflow new <text>",
         "workflow switch <text>",
     ]
+
+    def working() -> dict[str, bool]:
+        listed = json.loads(ask(address, "/api/workflows")[2])
+        return {each["id"]: each["working"] for each in listed["workflows"]}
+
+    current = active_folder().workflow
+    post(address, "talk", folder=here, workflow=current, text="slow")
+    others = [each["id"] for each in listed["workflows"] if each["id"] != current]
+    post(address, "workflows/switch", folder=here, name=others[0])
+    linked = Folder(folder.root, others[1]).output
+    linked.parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(tmp_path, linked)
+    assert working() == {current: True, others[0]: False, others[1]: False}
+    claude.go()
+    wait_for(lambda: not any(working().values()))
 
 
 def test_a_long_running_app_follows_every_switch(folder):

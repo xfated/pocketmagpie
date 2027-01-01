@@ -6,10 +6,11 @@ from pathlib import Path
 from typing import Any
 
 from pocketmagpie.assemble import HISTORY, last_revision
+from pocketmagpie.cards import next_draft
 from pocketmagpie.hard_moves import HARD_MOVES
 from pocketmagpie.notes import brief, checked_text
 from pocketmagpie.project import slug
-from pocketmagpie.render import rendered
+from pocketmagpie.render import Made, rendered
 from pocketmagpie.song import load_source, song_path
 from pocketmagpie.state import (
     FIRST_WORKFLOW,
@@ -44,6 +45,16 @@ COPIED_FILES = (
     "stamps/assemble.json",
 )
 COPIED_FOLDERS = ("audio", "plans", "pitches", "edits")
+FACTS = (
+    "clips",
+    "drafts",
+    "song",
+    "reference",
+    "revision",
+    "about",
+    "latest",
+    "draft",
+)
 
 
 def _short(workflow: Workflow) -> dict[str, str]:
@@ -60,18 +71,26 @@ def _read[T](fact: Callable[[], T]) -> T | None:
 def _facts(root: Path, workflow_id: str) -> dict[str, Any]:
     folder = _read(lambda: Folder(root, workflow_id))
     if folder is None:
-        return dict.fromkeys(("clips", "drafts", "song", "reference", "revision"))
+        return dict.fromkeys(FACTS)
     cut = _read(lambda: last_revision(folder))
     source = _read(lambda: load_source(folder) if song_path(folder).exists() else None)
+    wishes = _read(lambda: brief(folder))
+    videos = _read(lambda: list(rendered(folder, None).values()))
+    drafts = None if videos is None else [each for each in videos if not each.final]
     return {
         "clips": cut and len(cut.clips),
-        "drafts": _read(
-            lambda: sum(not video.final for video in rendered(folder, None).values())
-        ),
+        "drafts": None if drafts is None else len(drafts),
         "song": source and source.kept,
-        "reference": _read(lambda: brief(folder).reference or None),
+        "reference": wishes and (wishes.reference or None),
         "revision": cut and cut.revision,
+        "about": wishes and (wishes.mood or wishes.occasion or None),
+        "latest": _newest_kind(videos) if videos else None,
+        "draft": _read(lambda: next_draft(folder, drafts) - 1) if drafts else None,
     }
+
+
+def _newest_kind(videos: list[Made]) -> str:
+    return "final" if videos[0].final else "draft"
 
 
 def listing(root: Path) -> dict[str, Any]:
