@@ -2987,9 +2987,73 @@ def test_an_idea_is_sent_back_and_another_picked(page, address, trip):
     assert [each.state for each in pitches(trip)] == ["sent_back", "chosen"]
 
 
+def with_a_job(step):
+    job = {"step": step, "state": "running", "reason": "", "stopped": False}
+    return lambda found: found | {"project": found["project"] | {"jobs": [job]}}
+
+
+def with_drafts(**more):
+    def change(found):
+        drafted = {"latest": "draft", "draft": 2, "drafts": 2, "working": False}
+        rows = [row | drafted | more for row in found["workflows"]]
+        return found | {"workflows": rows}
+
+    return change
+
+
+def test_home_shows_every_video_and_opens_a_step_of_another(page, address, trip):
+    workflows.new_workflow(trip.root, "Quiet one", copy=True, chat_running=False)
+    workflows.switch_workflow(trip.root, "first", chat_running=False)
+    answer_with(page, "**/api/workflows", with_drafts(about="Slow and quiet"))
+    visit(page, address)
+    home = page.locator("#home")
+    other = home.get_by_role("region", name="Quiet one")
+    expect(other).to_contain_text("Slow and quiet")
+    expect(other.locator(".go")).to_have_text("Watch the draft")
+    expect(home.get_by_role("region")).to_have_count(2)
+    expect(home.locator(".idea-road .go")).to_have_count(2)
+
+    page.route(
+        "**/api/workflows/switch",
+        lambda route: route.fulfill(status=400, json={"error": "It is busy."}),
+    )
+    other.get_by_role("button", name=re.compile("^Draft of Quiet one")).click()
+    expect(page.get_by_text("It is busy.")).to_be_visible()
+    expect(page).to_have_url(re.compile("#home$"))
+
+    page.unroute("**/api/workflows/switch")
+    other.get_by_role("button", name=re.compile("^Draft of Quiet one")).click()
+    expect(page).to_have_url(re.compile("#watch$"))
+    expect(page.get_by_role("banner")).to_contain_text("Quiet one")
+
+
+def test_a_video_gets_a_name_on_home(page, address, trip):
+    visit(page, address)
+    home = page.locator("#home")
+    button(home, "Rename: Your video").click()
+    name = sheet(page).get_by_role("textbox")
+    expect(name).to_have_value("")
+    name.fill("By the sea")
+    button(sheet(page), "Save").click()
+    expect(sheet(page)).to_be_hidden()
+    expect(home.get_by_role("region", name="By the sea")).to_be_visible()
+
+    page.goto("about:blank")
+    workflows.new_workflow(trip.root, "Quiet one", copy=False, chat_running=False)
+    workflows.switch_workflow(trip.root, "first", chat_running=False)
+    visit(page, address)
+    button(home, "Rename: By the sea").click()
+    name.fill("Quiet one")
+    button(sheet(page), "Save").click()
+    expect(sheet(page)).to_contain_text("has that name already")
+    expect(name).to_have_value("Quiet one")
+
+
 def test_home_asks_for_a_folder(page, address, trip, monkeypatch, tmp_path):
     (tmp_path / "home/.pocketmagpie/config.json").unlink()
     monkeypatch.setattr(server, "choose_folder", lambda: trip.root)
+    recent = {"recent": ["/trips/Sunny Coast", "/trips/Tokyo"]}
+    answer_with(page, "**/api/folder", lambda found: found if found["folder"] else found | recent)
     visit(page, address)
     expect(page.locator("#home")).to_contain_text("make a video of your trip")
     button(page, "Choose a folder").click()
@@ -3037,10 +3101,10 @@ def test_home_says_the_clips_are_being_prepared(page, address, tmp_path, monkeyp
     button(home, "Stop").click()
     expect(home).to_contain_text("Some clips aren’t ready")
     button(home, "Get the rest ready").press("Enter")
-    expect(home.locator(".hello")).to_be_focused()
+    expect(home.locator(".clips-note")).to_be_focused()
     expect(home).to_contain_text("Getting your clips ready")
     button(home, "Stop").click()
-    button(home, "See your clips").click()
+    home.get_by_role("link", name=re.compile("^Clips ")).click()
     expect(
         page.get_by_role("button", name=re.compile("^Play landscape.mp4, "))
     ).to_be_visible()
@@ -3049,12 +3113,32 @@ def test_home_says_the_clips_are_being_prepared(page, address, tmp_path, monkeyp
 def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, trip):
     visit(page, address)
     home = page.locator("#home")
+    card = home.get_by_role("region", name="Your video")
+    at = card.locator("[aria-current=step]")
     expect(home).to_contain_text("Draft 2 is ready")
+    expect(at).to_contain_text("Draft")
+    expect(card.locator(".go")).to_have_text("Watch the draft")
+    expect(card.get_by_role("link", name=re.compile("^Export"))).to_have_count(1)
     with chat.chat_lock():
-        expect(home).to_contain_text("Claude is working")
+        page.wait_for_timeout(300)
+        expect(home).to_contain_text("Draft 2 is ready")
+    answer_with(page, "**/api/talk", lambda found: found | {"working": True})
+    expect(card).to_contain_text("Claude is working")
+    expect(at.locator(".is-circling")).to_have_count(1)
+    expect(card.locator(".go")).to_have_count(0)
+    page.unroute_all(behavior="wait")
+    for step, title in (("draft", "draft is"), ("final", "video is")):
+        answer_with(page, "**/api/status", with_a_job(step))
+        expect(card).to_contain_text(f"Your {title} being made")
+        expect(at.locator(".is-circling")).to_have_count(1)
+        expect(at).to_contain_text("Making it")
+        page.unroute_all(behavior="wait")
     keep_pitches(trip, 1)
     shutil.rmtree(trip.output)
     expect(home).to_contain_text("Claude has 1 idea for you")
+    expect(card.get_by_role("link", name=re.compile("^Export"))).to_have_count(0)
+    expect(at).to_contain_text("Idea")
+    expect(card.locator(".go")).to_have_count(1)
     button(home, "See the ideas").click()
     expect(page.get_by_role("button", name=re.compile("^Pitch 1"))).to_be_visible()
 
@@ -3119,6 +3203,9 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     expect(page.locator("#story-title")).to_be_focused()
     visit(page, address, "scenes")
     expect(bar).to_contain_text("Your story isn’t ready yet")
+    add_question_of(trip, {"ask": "Which colours?"})
+    visit(page, address)
+    expect(card.locator(".go")).to_have_text("Answer it")
 
 
 def long_words(trip):
@@ -3167,7 +3254,7 @@ def test_clips_shows_the_folder_by_day_under_the_files_own_names(
 
 def test_a_clip_opened_from_clips_plays_without_choosing(page, address, trip):
     visit(page, address)
-    page.locator("#home").get_by_role("link", name="Clips", exact=True).click()
+    page.locator("#home").get_by_role("link", name=re.compile("^Clips ")).click()
     tile = button(page, "Play a.mp4, 0:03")
     button(page, "Play b.mp4, 0:03").dblclick(delay=150)
     wait_for_in(
@@ -3512,7 +3599,7 @@ def test_a_change_after_a_draft_is_marked_and_sent_to_claude(
     link.click()
     expect(sheet(page)).to_be_hidden()
     page.goto(f"http://{address}/#home")
-    button(page, "Your idea").click()
+    page.locator("#home").get_by_role("link", name=re.compile("^Idea ")).click()
     expect(page.get_by_role("link", name="Watch your draft")).to_be_visible()
     expect(page.locator("#wish-make")).to_be_hidden()
     expect(page.get_by_role("link", name="Or see a few ideas first")).to_be_hidden()
@@ -3588,7 +3675,7 @@ def test_a_first_video_is_described_and_made_with_the_words_still_in_the_box(
     shutil.rmtree(trip.artifacts / "edits")
     visit(page, address)
     expect(button(page, "Describe your video")).to_be_visible()
-    expect(page.locator("#home-idea")).to_be_hidden()
+    expect(page.locator("#home").get_by_role("link", name=re.compile("^(Draft|Export)"))).to_have_count(0)
     button(page, "Describe your video").click()
     expect(checkbox(page, "Light that guides the eye")).to_be_checked()
     expect(page.get_by_role("link", name="Or see a few ideas first")).to_be_visible()
@@ -4074,13 +4161,29 @@ LENGTH_WITH_DOUBLED_TEXT = """() => {
 }"""
 
 
-STOPS_THAT_TOUCH = """() => {
-    const parts = [...document.querySelectorAll('#home .stop')]
-        .map((stop) => [...stop.children].map((part) => part.getBoundingClientRect()));
-    const touch = (one, two) => one.right > two.left && two.right > one.left &&
-        one.bottom > two.top && two.bottom > one.top;
-    return parts.flatMap((mine, n) => parts.slice(n + 1)
-        .filter((others) => mine.some((one) => others.some((two) => touch(one, two)))));
+CRAMPED_IN_A_CARD = """() => {
+    const cramped = [];
+    for (const card of document.querySelectorAll('#home .idea-road')) {
+        const edge = card.getBoundingClientRect();
+        const words = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+        while (words.nextNode()) {
+            const part = words.currentNode.parentElement;
+            if (!part.checkVisibility() || part.closest('.unseen, [popover]')) continue;
+            const range = document.createRange();
+            range.selectNodeContents(words.currentNode);
+            const clipped = part.closest('h2, .idea-road-about')?.getBoundingClientRect();
+            const stop = part.closest('.stop')?.getBoundingClientRect();
+            for (let box of range.getClientRects()) {
+                if (clipped && box.bottom > clipped.bottom + 1) continue;
+                const left = clipped ? Math.max(box.left, clipped.left) : box.left;
+                const right = clipped ? Math.min(box.right, clipped.right) : box.right;
+                const near = left - edge.left < 8 || edge.right - right < 8;
+                const wide = stop && (left < stop.left - 0.5 || right > stop.right + 0.5);
+                if (near || wide) cramped.push(words.currentNode.textContent);
+            }
+        }
+    }
+    return cramped;
 }"""
 
 
@@ -4127,9 +4230,13 @@ def test_nothing_runs_off_a_narrow_window(new_page, address, trip):
     page.set_viewport_size({"width": 240, "height": 740})
     assert page.evaluate(OFF_THE_SIDE) == []
     page.goto(f"http://{address}/#home")
-    expect(page.locator("#home .stop")).to_have_count(6)
-    wait_for_in(page, lambda: page.evaluate(STOPS_THAT_TOUCH) == [])
-    assert page.evaluate(OFF_THE_SIDE) == []
+    answer_with(page, "**/api/workflows", with_drafts(about="w" * 90))
+    page.reload()
+    for width in (320, 390, 820, 1280):
+        page.set_viewport_size({"width": width, "height": 740})
+        expect(page.locator("#home .idea-road .road")).to_have_count(2)
+        assert page.evaluate(OFF_THE_SIDE) == [], width
+        assert page.evaluate(CRAMPED_IN_A_CARD) == [], width
 
 
 CONTROLS = "a[href], button, input, textarea, select, summary, [role=slider]"
@@ -4928,7 +5035,7 @@ def test_a_second_video_is_started_and_workflows_are_switched(page, address, tri
         page.keyboard.press("Enter")
     expect(workflows_button(page, "Grand & scenic")).to_be_visible()
     expect(page.locator("#home")).to_contain_text("Your clips are ready")
-    expect(button(page, "Make another video")).to_be_hidden()
+    expect(button(page, "Make another video")).to_be_visible()
     page.goto(f"http://{address}/#watch")
     workflows_button(page, "Grand & scenic").click()
     expect(sheet(page).locator("[aria-current]")).to_contain_text("Grand & scenic")

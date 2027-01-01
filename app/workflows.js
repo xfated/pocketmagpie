@@ -1,5 +1,11 @@
-import { $, ask, askAndWait, count, draw, el, icon, inShownPlace, named, refreshNow, say } from "./common.js";
+import { $, ask, askAndWait, count, draw, el, icon, inShownPlace, named, post, refreshNow, say, whileBusy } from "./common.js";
 import { closeSheet, openedSheet, openSheet } from "./sheet.js";
+
+// FIRST_WORKFLOW_NAME in pocketmagpie/state.py: change both together.
+const FIRST_NAME = "First workflow";
+const NAME_LENGTH = 40;
+
+export const videoTitle = ({ name, count: videos }) => (videos === 1 && name === FIRST_NAME ? "Your video" : name);
 
 export function showWorkflow(workflow) {
   const name = workflow?.count > 1 ? workflow.name : "";
@@ -9,7 +15,7 @@ export function showWorkflow(workflow) {
 const workflowButton = (name) =>
   el(
     "button",
-    { id: "open-workflows", type: "button", className: "plain", onclick: openWorkflows, ariaLabel: `Workflow: ${name}`, title: name },
+    { id: "open-workflows", type: "button", className: "plain", onclick: () => openWorkflows(), ariaLabel: `Workflow: ${name}`, title: name },
     el("span", {}, name),
     icon("fold"),
   );
@@ -48,9 +54,31 @@ export function sayWorkflowNote() {
   sessionStorage.removeItem(NOTE);
 }
 
+export async function openVideo(workflow, hash) {
+  if (!(await changeWorkflow("/api/workflows/switch", { name: workflow.name }))) return false;
+  location.hash = hash;
+  refreshNow();
+  return true;
+}
+
 async function switchTo(workflow) {
-  if (await changeWorkflow("/api/workflows/switch", { name: workflow.name })) refreshNow();
-  else if (openedSheet() === "workflows") openWorkflows();
+  if (!(await openVideo(workflow, location.hash)) && openedSheet() === "workflows") openWorkflows();
+}
+
+export function renameVideo(workflow) {
+  const typed = videoTitle(workflow) === workflow.name ? workflow.name : "";
+  const name = el("input", { id: "video-name", value: typed, maxLength: NAME_LENGTH, placeholder: "Like “By the sea”", ariaLabel: "Name of the video", autocomplete: "off", autofocus: true, required: true });
+  const save = el("button", { className: "go" }, "Save");
+  const onsubmit = (event) => {
+    event.preventDefault();
+    whileBusy([save], async () => {
+      if (!(await post("/api/workflows/rename", { name: workflow.name, to: name.value }))) return;
+      closeSheet();
+      window.dispatchEvent(new Event("pmag:renamed"));
+      refreshNow();
+    });
+  };
+  openSheet("rename", "What should we call it?", workflow.name, () => [el("form", { className: "say", onsubmit }, name, save)]);
 }
 
 async function start(nameBox, copy) {
@@ -60,11 +88,11 @@ async function start(nameBox, copy) {
   refreshNow();
 }
 
-export async function openWorkflows() {
+export async function openWorkflows({ copy: copied = false } = {}) {
   const found = await ask("/api/workflows");
   if (!found) return;
   const name = el("input", { id: "new-workflow", placeholder: "Like “Grand and scenic”", ariaLabel: "Name of the new workflow", autocomplete: "off", required: true });
-  const copy = el("input", { type: "checkbox" });
+  const copy = el("input", { type: "checkbox", checked: copied });
   const onsubmit = (event) => {
     event.preventDefault();
     start(name, copy.checked);
@@ -79,6 +107,6 @@ export async function openWorkflows() {
       el("div", { className: "say" }, name, el("button", { className: "go" }, "Start")),
       el("label", { className: "check-row" }, copy, "Begin with a copy of the one you’re on"),
     ),
-    el("p", { className: "soft small" }, "To rename or remove a workflow, ask Claude."),
+    el("p", { className: "soft small" }, "To remove a workflow, ask Claude."),
   ]);
 }
