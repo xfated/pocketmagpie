@@ -1339,8 +1339,16 @@ def status(as_json: Json = False) -> None:
     memory = health.now(folder).line
     if as_json:
         workflow = workflows.shown_workflows(folder)["workflow"]
+        gaps = watching.watch_gaps(folder)
+        not_watched = gaps.not_watched
+        counted = {
+            "clips_not_watched": None if not_watched is None else len(not_watched)
+        }
+        if gaps.failed:
+            counted["clips_failed_to_watch"] = len(gaps.failed)
         _print_json(
             result.model_dump(mode="json")
+            | counted
             | {"watching": watched, "health": memory, "workflow": workflow}
         )
         return
@@ -1466,7 +1474,7 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
         return _print_steps_to_run(["proxies"], as_json)
     folder = announced_folder()
     result = make_proxies(folder)
-    unwatched = watching.unwatched_clips(folder)
+    unwatched = watching.watch_gaps(folder).not_watched or []
     if as_json:
         _print_json(
             {
@@ -1481,7 +1489,7 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
     for warning in result.warnings:
         say(f"  {warning}")
     if unwatched:
-        say(f"{len(unwatched)} clips aren't watched yet. Fix: {watching.START_COMMAND}")
+        say(_not_watched_line(len(unwatched)))
 
 
 Place = StrEnum("Place", CLEANABLE)  # type: ignore[misc]
@@ -8382,7 +8390,8 @@ def list_notes(
     """Show each clip of the project with its length and note.
 
     With --json, a clip without a note has no note and no by field. by is "you" for a
-    note the owner wrote and "claude" for one that Claude wrote.
+    note the owner wrote and "claude" for one that Claude wrote. These are written notes
+    only: what the video model saw is in pmag watch --results.
     """
     folder = announced_folder()
     rows = clip_notes(folder, missing=missing)
@@ -8631,8 +8640,8 @@ def _group_line(group: TagGroup) -> str:
 
 
 def _not_watched_line(count: int) -> str:
-    have = "clip has" if count == 1 else "clips have"
-    return f"{count} {have} no saved notes yet. Fix: pmag watch --all --background"
+    are = "clip isn't" if count == 1 else "clips aren't"
+    return f"{count} {are} watched yet. Fix: {watching.START_COMMAND}"
 
 
 def _show_tag_rows[Row: State](

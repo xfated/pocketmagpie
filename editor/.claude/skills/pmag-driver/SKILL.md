@@ -14,15 +14,17 @@ Every command is in [commands.md](commands.md). Read only the part you need.
    clip-reader subagents, only when there are many clips, or when the user brings it up.
    The answer is for this session only: don't save it.
    If `pmag watch` can't run (no model, or neither an Apple-silicon Mac nor Linux), ask about
-   the cheaper first pass for any folder with clips without notes.
+   the cheaper first pass when `clips_without_a_written_note` is above 0.
 2. The app opens beside the chat. `pmag active` shows the folder and the settings in use. Most plain
    commands start with a `Folder:` line (not with `--json`, nor those that need no folder, such as
    `taste`, `sounds` or `docs`, nor `build` when it only reads): check the folder each time.
    If `pmag active` says no folder is open, ask the user to open one: in the app, or with
    `/open <path>` in the `pmag` pane beside the chat (or `pmag open <path>` in their own
    terminal). You can't.
-3. `pmag status --json` gives each step, `next`, approvals that wait and
-   `clips_without_notes`. `pmag brief --json` gives the saved brief. An empty one means:
+3. `pmag status --json` gives each step, `next`, approvals that wait,
+   `clips_not_watched`, `clips_failed_to_watch` and `clips_without_a_written_note` (no reason
+   to start the video model). Answer "are all clips analysed?" from `steps`, `project` and
+   the two watch counts. `pmag brief --json` gives the saved brief. An empty one means:
    start the brief skill's questions right away. `pmag pitch --json` shows the kept pitches
    and which one is chosen. `questions.answers_to_read` in the status means the user answered
    in the app while you were away: read them with `pmag questions --json` first.
@@ -91,8 +93,6 @@ Worked examples: `examples/good-session-brief.md`, `examples/good-session-pitch.
   missing: narrow with more filters.
 - An answer with `pages` is not whole: read `--page 2` and so on to the end before you
   plan from it.
-- `pmag tags groups --json` is a cheap overview of what the clips show, and
-  `pmag tags find <words> --json` shortlists clips before you read each. Fix a wrong tag with `pmag tags add` or `pmag tags remove` (study-clips).
 - `pmag shots --clip c014 --json` lists one clip's shots, also a left-out one (`excluded`).
 - `pmag watch <clip>` gives a small video model's notes: look at frames only to check them. For
   every clip, follow study-clips step 2.

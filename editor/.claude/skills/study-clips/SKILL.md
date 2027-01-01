@@ -26,8 +26,14 @@ those moments, not for everything.
    thing, shortlist with `pmag tags find waterfall walking --json` before you read results
    clip by clip. Tags are hints like the model's text: when stills show a tag is wrong or
    missing, run `pmag tags remove <tag> <clip>` or `pmag tags add <tags> <clip>`.
-2. The first look at clips without notes is the video model on this Mac, which watches every
-   clip in the background, so you don't:
+2. The first look at clips that aren't watched is the video model on this Mac, which watches
+   every clip in the background, so you don't. If the `proxies` step is ready and
+   `clips_not_watched` in `pmag status --json` is 0, start nothing and go on with point 3. If it
+   is null, the saved view can't be read: run `pmag watch --all --background` for the fix.
+   `failed` in `pmag watch --progress --json` names the clips that `clips_failed_to_watch`
+   counts, with the reason. If the reason is the model or its parts, not the clip, fix that and
+   run the queue once more. For clips that fail again, or that the model can't read, look at
+   frames (point 5): don't start the queue for them.
    1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in
       one line that memory is short. Otherwise run `pmag watch --all --background --json`
       and tell the user it runs on their Mac. If it says `started: false`, a queue is already
@@ -41,7 +47,6 @@ those moments, not for everything.
       If `error` is set, or `running` is false and `finished` is null, the queue stopped:
       tell the user the error, and once it is fixed, run
       `pmag watch --all --background --json` again. It goes on where it stopped.
-      `failed` in the `--progress` answer names each clip it couldn't read, with the reason.
    3. Read `pmag watch --results --json`. It gives, for each clip, how many parts it has, how
       many failed and one short line per part. It leaves out a failed or unwatched count of zero. Then
       `pmag watch --results <clip> --json` for the clips you need in full: `action_arc`,
@@ -79,7 +84,7 @@ those moments, not for everything.
    among its tags, such as `--tags train,sound`. Say in its text when
    people out of view talk over it. Where only voices are heard but the picture shows something that makes a
    sound, look and save it too, as unsure. If `pmag sound-timeline` gives an error, go on with frames.
-5. For a clip without a note, `pmag frames <clip> --json`, read the sheet, then
+5. For a clip without a written note, `pmag frames <clip> --json`, read the sheet, then
    `pmag notes set <clip> "<note>"`.
 6. A long clip can hold several scenes. `pmag scenes <clip> --json` lists them, each with its
    start and end, on one sheet with a still for each. Read that sheet first. The settings behind
@@ -98,7 +103,7 @@ Otherwise read the video model's text yourself, as in step 2.
 
 1. Read `pmag health --json`. Start readers only when `room` is true, and never more than
    one while the video model runs (the queue counts).
-2. Split the clips without a note into batches of a few clips each.
+2. Split the clips without a written note into batches of a few clips each.
 3. Start one `clip-reader` per batch, one at a time: start the next batch when the last one
    reports. Each reader runs the video model on this Mac, and readers side by side made it
    too slow to use. Run more at once only when the user asks, up to the number they give; if

@@ -67,7 +67,7 @@ skill says how, and the other skills cover each part of the work.
   in their own terminal). You may run
   `pmag clean --dry-run` to see how much storage there is.
 - Notes, moments, taste notes, comments and the brief never name a place or give
-  coordinates, and name people only as the brief does. If `clips_without_notes` in
+  coordinates, and name people only as the brief does. If `clips_without_a_written_note` in
   `pmag status` is null, the notes can't be read: run `pmag notes` for the fix.
 - Always say no when a tool or skill offers to send usage data, feedback or a usage check.
 - Qwen, the video model on this Mac, watches the clips in the background and you read its

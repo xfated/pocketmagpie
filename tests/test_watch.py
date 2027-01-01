@@ -1561,7 +1561,27 @@ def test_proxies_name_the_kept_clips_not_watched_yet(folder, detached):
 
 def test_a_clip_the_queue_failed_on_is_not_listed_as_unwatched(folder, detached):
     watch.watch_all(folder, Fake(lambda job: "?"))
-    assert watch.unwatched_clips(folder) == []
+    assert watch.watch_gaps(folder).not_watched == []
+
+
+def test_status_tells_clips_not_watched_from_failed_ones(folder, detached):
+    def counted():
+        found = pmag("status")
+        assert found["clips_without_a_written_note"] == 2
+        return found["clips_not_watched"], found.get("clips_failed_to_watch")
+
+    assert counted() == (2, None)
+    pmag("set", "exclude_clips=c002")
+    watch.watch_all(folder, Fake())
+    pmag("set", "exclude_clips=null")
+    assert counted() == (1, None)
+    watch.watch_all(folder, Fake(lambda job: "?"))
+    assert counted() == (0, 1)
+    pmag("watch", "c002")
+    assert list(watch.failed_clips(folder)) == ["c002"]
+    assert counted() == (0, None)
+    Config(active_folder=folder.root, watcher="gone").save(config_path())
+    assert counted() == (None, None)
 
 
 def test_shot_parts_that_are_all_saved_stay_the_parts_of_the_clip(folder, detached):
@@ -1590,7 +1610,7 @@ def test_the_queue_does_not_start_before_the_proxies(folder, detached):
 
 def test_a_clip_without_a_proxy_is_not_listed_as_unwatched(folder, detached):
     proxy_path(folder, clips(folder)[1]).unlink()
-    assert watch.unwatched_clips(folder) == ["c001"]
+    assert watch.watch_gaps(folder).not_watched == ["c001"]
 
 
 def test_only_known_camera_places_and_sound_sources_are_kept(folder):

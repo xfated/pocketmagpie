@@ -1179,7 +1179,7 @@ What was seen in each clip.
 
 ### pmag notes list
 
-Show each clip of the project with its length and note. With --json, a clip without a note has no note and no by field. by is "you" for a note the owner wrote and "claude" for one that Claude wrote.
+Show each clip of the project with its length and note. With --json, a clip without a note has no note and no by field. by is "you" for a note the owner wrote and "claude" for one that Claude wrote. These are written notes only: what the video model saw is in pmag watch --results.
 
 - `--missing` (bool): Only the clips without a note.
 - `--page` (int range, default 1): With --json, a long answer comes in pages. When it has pages, ask for each of the others, with the same filters.
