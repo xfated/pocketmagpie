@@ -190,6 +190,7 @@ def _words_taken(others: list[Workflow]) -> set[str]:
 def _checked_name(kept: Workflows, name: str, renamed: str | None = None) -> str:
     name = checked_workflow_name(name)
     others = [workflow for workflow in kept.open() if workflow.id != renamed]
+    # inPageWords in app/workflows.js: change both together.
     if name.casefold() in _words_taken(others):
         raise UserError("Another video has that name already. Fix: choose another name")
     return name

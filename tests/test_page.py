@@ -2681,6 +2681,7 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
     sent.holding = True
     save.click()
     expect(page.locator("#finished")).to_contain_text("Your video is being made")
+    expect(page.locator("#finished-making")).to_be_focused()
     wait_for_in(page, lambda: sent.routes)
     for _ in range(4):
         with page.expect_response("**/api/status"):
@@ -2694,6 +2695,7 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
     expect(top.locator("video")).to_have_js_property("kept", True)
     cancel_render(trip.artifacts / "stamps")
     expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
+    expect(top.get_by_role("heading", name="Your video is finished")).to_be_focused()
 
     with monkeypatch.context() as short_of_memory:
         short_of_memory.setattr(health, "light", lambda: health.Light("critical", 0.0))
@@ -2705,8 +2707,14 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
         raise UserError("The disk is full.")
 
     monkeypatch.setattr(server, "save_with_bars", full)
+    sent.holding = True
     save.click()
+    reveal = button(top, "Show it in Finder")
+    reveal.focus()
+    wait_for_in(page, lambda: sent.routes)
+    sent.release()
     expect(page.locator("#message")).to_have_text("The disk is full.")
+    expect(reveal).to_be_focused()
 
 
 def test_my_style_needs_no_folder_to_add_edit_and_forget_a_note(page, address):
@@ -3077,6 +3085,30 @@ def test_home_names_shows_and_opens_every_video(page, address, trip):
     expect(sheet(page)).to_be_hidden()
     expect(home.get_by_role("region", name="By the sea")).to_be_visible()
 
+    size = page.viewport_size
+    page.set_viewport_size({"width": 390, "height": 800})
+    button(home, "Rename: By the sea").click()
+    name.fill("Sea sea sea sea sea sea sea sea sea sea")
+    button(sheet(page), "Save").click()
+    title = home.get_by_role("heading", name=re.compile("^Sea sea"))
+    lines, beside = title.evaluate(
+        """title => {
+            const words = document.createRange();
+            words.selectNodeContents(title);
+            const lines = [...words.getClientRects()];
+            const right = Math.max(...lines.map((line) => line.right));
+            const pencil = title.nextElementSibling.getBoundingClientRect();
+            return [lines.length, pencil.left - right];
+        }"""
+    )
+    assert lines == 2
+    assert beside < 44
+    home.get_by_role("button", name=re.compile("^Rename: Sea sea")).click()
+    name.fill("By the sea")
+    button(sheet(page), "Save").click()
+    expect(sheet(page)).to_be_hidden()
+    page.set_viewport_size(size)
+
     page.goto("about:blank")
     for other in ("Quiet one", "Done one", "New one"):
         workflows.new_workflow(trip.root, other, copy=False, chat_running=False)
@@ -3296,6 +3328,16 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     )
     button(card, "More for Your video").click()
     expect(button(card, "Ideas from Claude: Your video")).to_be_visible()
+
+    def without_a_cut(found):
+        return found | {"project": found["project"] | {"cut": None}}
+
+    answer_with(page, "**/api/status", without_a_cut)
+    expect(card).to_contain_text("Your first draft can be made")
+    expect(card).to_contain_text("You picked an idea.")
+    expect(at).to_contain_text("Make it")
+    expect(at.get_by_role("link")).to_have_attribute("href", "#watch")
+    expect(card.locator(".go")).to_have_text("Make the first draft")
     page.unroute_all(behavior="wait")
 
     set_brief(trip, {"director": Director.movie})
@@ -5235,6 +5277,9 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
     expect(words).to_have_value("greener")
 
 
+TAKEN = "Another video has that name already. Choose another name."
+
+
 def workflows_button(page, name):
     return button(page.get_by_role("banner"), f"Video: {name}")
 
@@ -5247,7 +5292,7 @@ def test_a_second_video_is_started_and_workflows_are_switched(page, address, tri
     expect(name).to_be_focused()
     page.keyboard.type("Video 1")
     button(sheet(page), "Start").click()
-    expect(sheet(page)).to_contain_text("Another video has that name already")
+    expect(sheet(page)).to_contain_text(TAKEN)
     assert len(workflows.listing(trip.root)["workflows"]) == 1
     name.fill("Grand & scenic")
     with page.expect_navigation():
@@ -5258,8 +5303,9 @@ def test_a_second_video_is_started_and_workflows_are_switched(page, address, tri
     button(page, "Rename: Grand & scenic").click()
     sheet(page).get_by_role("textbox").fill("your video ")
     button(sheet(page), "Save").click()
-    expect(sheet(page)).to_contain_text("Another video has that name already")
+    expect(sheet(page)).to_contain_text(TAKEN)
     page.keyboard.press("Escape")
+    expect(page.locator("#message")).to_be_empty()
     page.goto(f"http://{address}/#watch")
     workflows_button(page, "Grand & scenic").click()
     expect(sheet(page).locator("[aria-current]")).to_contain_text("Grand & scenic")
@@ -5286,7 +5332,7 @@ def test_a_taken_name_is_said_and_a_copy_begins_under_another(page, address, tri
     expect(name).to_have_value("Video 2")
     name.fill("first workflow")
     button(sheet(page), "Start").click()
-    expect(sheet(page)).to_contain_text("Another video has that name already")
+    expect(sheet(page)).to_contain_text(TAKEN)
     assert len(workflows.listing(trip.root)["workflows"]) == 1
     name.fill("Slower")
     with page.expect_navigation():
@@ -5318,8 +5364,11 @@ def test_starting_a_workflow_ends_at_home_even_when_its_answer_is_late(
 ):
     visit(page, address, "watch")
     make_another_workflow(trip)
-    workflows_button(page, "Grand").click()
-    sheet(page).get_by_label("Name of the new video").fill("Third")
+    workflows.rename_workflow(trip.root, "grand", "Video 3")
+    workflows_button(page, "Video 3").click()
+    name = sheet(page).get_by_label("Name of the new video")
+    expect(name).to_have_value("Video 4")
+    name.fill("Third")
     starting = Held(page, "**/api/workflows/new")
     starting.holding = True
     page.keyboard.press("Enter")

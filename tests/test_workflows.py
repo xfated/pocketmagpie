@@ -250,7 +250,8 @@ def test_videos_are_listed_by_the_workflow_that_made_them(one_workflow_project):
     }
     renders = one_workflow_project.output
     renders.mkdir()
-    (renders / "trip--gone-reel-r1-draft-0123abcd.mp4").write_bytes(b"video")
+    of_a_gone_workflow = renders / "trip--gone-reel-r1-draft-0123abcd.mp4"
+    of_a_gone_workflow.write_bytes(b"video")
     for workflow, name in made.items():
         folder = Folder(one_workflow_project.root, workflow)
         folder.output.mkdir(parents=True, exist_ok=True)
@@ -265,6 +266,7 @@ def test_videos_are_listed_by_the_workflow_that_made_them(one_workflow_project):
     exports.mkdir(exist_ok=True)
     for minute, path in enumerate(
         [
+            of_a_gone_workflow,
             Folder(root, "grand-scenic").output / made["grand-scenic"],
             exports / "trip--grand-scenic-reel-r2b-0123abcd.mp4",
             Folder(root, "first").output / made["first"],

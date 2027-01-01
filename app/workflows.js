@@ -1,16 +1,17 @@
-import { $, answerAndWait, ask, count, draw, el, icon, inShownPlace, named, post, refreshNow, say, whileBusy } from "./common.js";
+import { $, answerAndWait, answerOf, ask, count, draw, el, icon, inShownPlace, named, refreshNow, say, whileBusy } from "./common.js";
 import { closeSheet, openedSheet, openSheet } from "./sheet.js";
 
 // FIRST_WORKFLOW_NAME in pocketmagpie/state.py: change both together.
 const FIRST_NAME = "First workflow";
 const NAME_LENGTH = 40;
 const FIRST_TITLE = "Video 1";
-const TITLES_OF_THE_UNNAMED = ["your video", FIRST_TITLE.toLowerCase()];
+const ONLY_TITLE = "Your video";
+const TITLES_OF_THE_UNNAMED = [ONLY_TITLE.toLowerCase(), FIRST_TITLE.toLowerCase()];
 const TAKEN = "Another video has that name already. Choose another name.";
 
 export function videoTitle({ name, count: videos }) {
   if (name !== FIRST_NAME) return name;
-  return videos === 1 ? "Your video" : FIRST_TITLE;
+  return videos === 1 ? ONLY_TITLE : FIRST_TITLE;
 }
 
 export function showWorkflow(workflow) {
@@ -57,6 +58,9 @@ function freeName(videos) {
   return `Video ${number}`;
 }
 
+// _checked_name in pocketmagpie/workflows.py: change both together.
+const inPageWords = (error) => error.replace("Fix: choose another name", "Choose another name.");
+
 const NOTE = "workflow-note";
 
 async function changeWorkflow(path, change) {
@@ -87,6 +91,18 @@ async function switchTo(workflow) {
   if (openedSheet() === "workflows") openWorkflows();
 }
 
+let refusedRename = "";
+
+function refuseRename(words) {
+  refusedRename = words;
+  say(words, true);
+}
+
+$("sheet").addEventListener("close", () => {
+  if (refusedRename && $("message").textContent === refusedRename) say("");
+  refusedRename = "";
+});
+
 export function renameVideo(workflow) {
   const typed = videoTitle(workflow) === workflow.name ? workflow.name : "";
   const name = el("input", { id: "video-name", value: typed, maxLength: NAME_LENGTH, placeholder: "Like “By the sea”", ariaLabel: "Name of the video", autocomplete: "off", autofocus: true, required: true });
@@ -96,8 +112,10 @@ export function renameVideo(workflow) {
     whileBusy([save], async () => {
       const found = await ask("/api/workflows");
       if (!found) return;
-      if (isTitleOfTheUnnamed(name.value, found.workflows, workflow.id)) return say(TAKEN, true);
-      if (!(await post("/api/workflows/rename", { name: workflow.name, to: name.value }))) return;
+      if (isTitleOfTheUnnamed(name.value, found.workflows, workflow.id)) return refuseRename(TAKEN);
+      const renaming = inShownPlace({ name: workflow.name, to: name.value });
+      const { error } = await answerOf("/api/workflows/rename", renaming);
+      if (error) return refuseRename(inPageWords(error));
       closeSheet();
       say("");
       window.dispatchEvent(new Event("pmag:renamed"));
@@ -114,7 +132,7 @@ async function start(nameBox, videos, copy) {
   }
   say("Starting the new video.");
   const { result, error } = await changeWorkflow("/api/workflows/new", { name: nameBox.value, copy });
-  if (error) say(error, true);
+  if (error) say(inPageWords(error), true);
   if (!result) return nameBox.focus();
   location.hash = "#home";
   refreshNow();
@@ -139,7 +157,7 @@ function newVideoForm(videos, name, isCopy, heading, tickBox) {
 function openAnother(videos) {
   const { name: saved } = videos.find((each) => each.current);
   const isOnlyAndUnnamed = videos.length === 1 && saved === FIRST_NAME;
-  const title = isOnlyAndUnnamed ? "your video" : videoTitle({ name: saved, count: videos.length });
+  const title = isOnlyAndUnnamed ? ONLY_TITLE.toLowerCase() : videoTitle({ name: saved, count: videos.length });
   const name = suggestedNameBox(videos);
   openSheet("another", `Another like ${title}`, videos, () => [newVideoForm(videos, name, () => true)]);
   name.focus();

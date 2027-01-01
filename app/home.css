@@ -32,7 +32,7 @@ body[data-page="home"] { background: linear-gradient(var(--bg) calc(100% - 200px
 #home .idea-road { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 18px; padding: 20px; border-radius: 28px; background: var(--field); }
 #home .idea-road h2 { font: 700 20px/1.25 Figtree, system-ui, sans-serif; overflow-wrap: anywhere; }
 #home .idea-road-top { display: grid; grid-template-columns: minmax(0, max-content) 44px 1fr auto; align-content: start; align-items: center; column-gap: 4px; }
-#home .idea-road-top h2 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+#home .idea-road-top h2 { display: -webkit-box; overflow: hidden; text-wrap: wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 #home .idea-road-about { display: -webkit-box; grid-column: 1 / -1; overflow: hidden; color: var(--quiet-on-field); -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 #home .idea-road:has(.hovering-magpie) .road { margin-top: 34px; }
 #home .idea-road .road { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: clamp(6px, 1vw, 14px); width: 100%; max-width: 560px; }

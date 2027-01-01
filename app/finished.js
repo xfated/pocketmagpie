@@ -51,6 +51,7 @@ function drawShelf() {
   const top = films.find(({ name }) => name === newestFinished);
   const older = films.filter((film) => film !== top);
   const toBeSaved = making ? null : unsaved;
+  const wasOnMakingCard = $("finished-making")?.contains(document.activeElement);
   draw($("finished"), { films, making, canStop, trouble, unsaved, newestFinished, hasDraftFile, isChangedSince }, () => [
     making && beingMade(canStop),
     toBeSaved && toSave(toBeSaved),
@@ -71,6 +72,7 @@ function drawShelf() {
     !films.length && !unsaved && !making && !trouble && nothingYet(),
   ]);
   if (top) sizeToRatio($("finished-player"), top.ratio);
+  if (wasOnMakingCard && !making) $("finished-title")?.focus();
   holdWhileBusy();
 }
 
@@ -79,7 +81,7 @@ function featuredCard(film) {
   return el(
     "section",
     { className: "featured" },
-    el("h1", {}, "Your video is finished"),
+    el("h1", { id: "finished-title", tabIndex: -1 }, "Your video is finished"),
     el("p", { className: "soft" }, [film.title, film.fits].filter(Boolean).join(". ")),
     isChangedSince &&
       el(
