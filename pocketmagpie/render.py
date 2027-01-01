@@ -969,7 +969,7 @@ def _reel_plan(folder: Folder, cut: Revision, name: str, *, final: bool) -> _Ree
     style = found.formats[name]
     planned = _plan(found, name, cut, files, final=final)
     width, height, mode = planned.width, planned.height, planned.mode
-    warnings = []
+    warnings: list[str] = []
     if planned.upscale and planned.upscale > 1:
         warnings.append(
             _Softer(

@@ -91,16 +91,16 @@ async function switchTo(workflow) {
   if (openedSheet() === "workflows") openWorkflows();
 }
 
-let refusedRename = "";
+let refusedName = "";
 
-function refuseRename(words) {
-  refusedRename = words;
+function refuseName(words) {
+  refusedName = words;
   say(words, true);
 }
 
 $("sheet").addEventListener("close", () => {
-  if (refusedRename && $("message").textContent === refusedRename) say("");
-  refusedRename = "";
+  if (refusedName && $("message").textContent === refusedName) say("");
+  refusedName = "";
 });
 
 export function renameVideo(workflow) {
@@ -112,10 +112,10 @@ export function renameVideo(workflow) {
     whileBusy([save], async () => {
       const found = await ask("/api/workflows");
       if (!found) return;
-      if (isTitleOfTheUnnamed(name.value, found.workflows, workflow.id)) return refuseRename(TAKEN);
+      if (isTitleOfTheUnnamed(name.value, found.workflows, workflow.id)) return refuseName(TAKEN);
       const renaming = inShownPlace({ name: workflow.name, to: name.value });
       const { error } = await answerOf("/api/workflows/rename", renaming);
-      if (error) return refuseRename(inPageWords(error));
+      if (error) return refuseName(inPageWords(error));
       closeSheet();
       say("");
       window.dispatchEvent(new Event("pmag:renamed"));
@@ -127,12 +127,12 @@ export function renameVideo(workflow) {
 
 async function start(nameBox, videos, copy) {
   if (isTitleOfTheUnnamed(nameBox.value, videos)) {
-    say(TAKEN, true);
+    refuseName(TAKEN);
     return nameBox.focus();
   }
   say("Starting the new video.");
   const { result, error } = await changeWorkflow("/api/workflows/new", { name: nameBox.value, copy });
-  if (error) say(inPageWords(error), true);
+  if (error) refuseName(inPageWords(error));
   if (!result) return nameBox.focus();
   location.hash = "#home";
   refreshNow();

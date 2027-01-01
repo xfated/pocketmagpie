@@ -3144,7 +3144,7 @@ def test_home_names_shows_and_opens_every_video(page, address, trip):
     button(home, "Rename: By the sea").click()
     name.fill("Quiet one")
     button(sheet(page), "Save").click()
-    expect(sheet(page)).to_contain_text("has that name already")
+    expect(sheet(page)).to_contain_text(TAKEN)
     expect(name).to_have_value("Quiet one")
     page.keyboard.press("Escape")
 
@@ -5294,6 +5294,9 @@ def test_a_second_video_is_started_and_workflows_are_switched(page, address, tri
     button(sheet(page), "Start").click()
     expect(sheet(page)).to_contain_text(TAKEN)
     assert len(workflows.listing(trip.root)["workflows"]) == 1
+    page.keyboard.press("Escape")
+    expect(page.locator("#message")).to_be_empty()
+    button(page, "Make another video").click()
     name.fill("Grand & scenic")
     with page.expect_navigation():
         page.keyboard.press("Enter")

@@ -72,7 +72,7 @@ function drawShelf() {
     !films.length && !unsaved && !making && !trouble && nothingYet(),
   ]);
   if (top) sizeToRatio($("finished-player"), top.ratio);
-  if (wasOnMakingCard && !making) $("finished-title")?.focus();
+  if (wasOnMakingCard && !making) $("finished-title")?.focus({ preventScroll: true });
   holdWhileBusy();
 }
 
