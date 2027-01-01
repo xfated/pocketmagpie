@@ -1876,10 +1876,11 @@ def test_a_story_that_waits_holds_claude_but_not_the_changes_by_hand(
     if on == "wishes":
         visit(page, address, "wishes")
         expect(page.locator("#wishes .make")).to_contain_text(held)
-        answer_with(page, "**/api/talk", lambda found: found | {"working": True})
+        said = {"working": True}
+        answer_with(page, "**/api/talk", lambda found: found | said)
         expect(page.locator("#wish-make")).to_be_disabled()
         expect(page.locator("#wishes .make")).not_to_contain_text(held)
-        page.unroute("**/api/talk")
+        said.clear()
         expect(page.locator("#wish-make")).to_be_enabled()
     button(page, "Make draft 3").click()
 
