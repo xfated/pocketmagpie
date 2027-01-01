@@ -1446,11 +1446,11 @@ def watch_gaps(folder: Folder) -> WatchGaps:
         return WatchGaps(None, [])
     failed = failed_clips(folder)
     not_watched: list[str] = []
-    gaps = WatchGaps(not_watched, [])
+    gave_up: list[str] = []
     for file in _with_proxy(folder):
         if file.clip and _unwatched(folder, file, *view):
-            (gaps.failed if file.clip in failed else not_watched).append(file.clip)
-    return gaps
+            (gave_up if file.clip in failed else not_watched).append(file.clip)
+    return WatchGaps(not_watched, gave_up)
 
 
 def saved_results(folder: Folder, clip: str) -> KeptResults:
