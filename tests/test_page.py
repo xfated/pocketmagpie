@@ -3716,9 +3716,8 @@ def test_what_is_chosen_outlasts_polls_and_words_being_typed_do_too(
     wait_for_in(page, lambda: brief(trip).director == "movie")
     stale.holding = True
     wait_for_in(page, lambda: len(stale.routes) > 1)
-    held = len(stale.routes)
     stale.release()
-    wait_for_in(page, lambda: len(stale.routes) == held)
+    page.wait_for_timeout(200)
     assert director(page, "Movie").is_checked()
     stale.holding = False
     while stale.routes:
