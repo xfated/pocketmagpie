@@ -1883,6 +1883,7 @@ def test_changes_by_hand_are_made_from_your_idea_and_without_a_clip_that_is_gone
     window.locator("summary").click()
     button(window, "Noodles").click()
     button(window, "Use this").click()
+    expect(page.locator("#watch .changes")).to_contain_text("1 changed by you")
     pick(page, 0.7, "Clip")
     button(section, "Swap this clip").click()
     window.get_by_role("slider").press("End")
@@ -2063,14 +2064,14 @@ def test_changes_by_hand_wait_for_the_shot_they_are_about(
     draft = watch(page, address)
     section, window = comment_section(page), sheet(page)
     bar = page.locator("#watch .changes")
-    for share in (0.2, 0.7):
+    for count, share in enumerate((0.2, 0.7), 1):
         pick(page, share, "Clip")
         button(section, "Swap this clip").click()
         window.get_by_role("slider").press("End")
         assert page.evaluate(OFF_THE_SIDE) == []
         assert page.evaluate(TOO_SMALL_TO_PRESS) == []
         button(window, "Use this").click()
-    expect(bar).to_contain_text("2 changed by you")
+        expect(bar).to_contain_text(f"{count} changed by you")
     assert page.evaluate(OFF_THE_SIDE) == []
 
     save_cut(trip, 3, lengths=(0.5, 0.5, 1.2, 0.8))
