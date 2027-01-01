@@ -1479,7 +1479,7 @@ def current_is(monkeypatch, revision):
 def test_save_sends_the_cut_that_the_last_look_showed(page, address, trip, monkeypatch):
     current_is(monkeypatch, lambda: load_revision(trip).revision)
     watch(page, address)
-    button(page, "Save this one").click()
+    button(page, "Save this video").click()
     expect(sheet(page)).to_contain_text("2 shots, 0:04")
     save_cut(trip, 3, lengths=(1, 1, 1))
     expect(page.get_by_role("button", name="Use this draft again")).to_be_visible()
@@ -1515,7 +1515,9 @@ def test_a_draft_is_saved_from_export(page, address, trip):
     )
     expect(finished).to_contain_text("When your draft looks right, save it here.")
     expect(finished.get_by_role("link", name="Go to your draft")).to_be_visible()
-    expect(button(finished, "Save this one")).to_have_count(0)
+    expect(button(finished, "Save this video")).to_have_count(0)
+    back = page.get_by_role("link", name="Back to Trip")
+    expect(back).to_have_attribute("href", "#home")
 
     def drawn_from_the_cut(found):
         videos = [video | {"current": True} for video in found["videos"]]
@@ -1523,16 +1525,29 @@ def test_a_draft_is_saved_from_export(page, address, trip):
 
     answer_with(page, "**/api/project", drawn_from_the_cut)
     expect(finished).to_contain_text("Draft 2 is ready to save.")
-    button(finished, "Save this one").click()
+    button(finished, "Save this video").click()
+    saving = Held(page, "**/api/render", answered=False)
+    saving.holding = True
     button(sheet(page), "Save it").click()
+    wait_for_in(page, lambda: saving.routes)
+    expect(button(finished, "Save this video")).to_have_count(0)
+    saving.release()
 
-    expect(finished.locator("li")).to_have_count(1, timeout=60_000)
-    expect(button(finished, "Save this one")).to_have_count(0)
+    done = finished.get_by_role("heading", name="Your video is finished")
+    expect(done).to_be_visible(timeout=60_000)
+    expect(button(finished, "Show it in Finder")).to_be_visible()
+    expect(button(finished, "Save this video")).to_have_count(0)
     expect(finished).not_to_contain_text("save it here")
+    expect(finished).not_to_contain_text("without the changes")
     page.goto(f"http://{address}/#home")
     expect(page.locator("#home")).to_contain_text("Your video is finished")
+    expect(page.locator("#brand")).not_to_have_attribute("aria-label", re.compile("."))
     button(page, "Get your video").click()
     expect(page).to_have_url(re.compile("#finished$"))
+    answer_with(page, "**/api/scenes", lambda found: found | {"added": 1})
+    expect(finished).to_contain_text("without the changes you made after it")
+    finished.get_by_role("link", name="See your draft").click()
+    expect(page).to_have_url(re.compile("#watch$"))
 
 
 def test_an_older_draft_can_be_gone_back_to(page, address, trip):
@@ -1746,7 +1761,7 @@ def test_words_change_by_hand_first_and_claude_does_the_notes_after(
     expect(bar).to_contain_text("Making draft 3 with your changes")
     expect(bar.locator("#make-draft")).to_be_focused()
     expect(waits_by_hand(page)).to_have_count(1)
-    expect(button(page, "Save this one")).to_be_disabled()
+    expect(button(page, "Save this video")).to_be_disabled()
     expect(button(section, "Change again")).to_be_disabled()
     expect(waits_by_hand(page).locator(".x")).to_be_disabled()
     note_box(page).fill("Warmer")
@@ -2525,40 +2540,41 @@ def saved_final(folder, name, size, at):
 
 def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
     saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "180x120", 5)
-    visit(page, address, "finished")
-    films = page.locator("#finished li")
-    expect(films).to_contain_text("Landscape 3:2")
     asked = Held(page, "**/api/black-bars/*")
     asked.holding = True
-    films.get_by_role("button").click()
-    player = sheet(page).locator("video")
+    visit(page, address, "finished")
+    top = page.locator("#finished .featured")
+    films = page.locator("#finished li")
+    expect(top).to_contain_text("Landscape 3:2")
+    player = top.locator("video")
     player.evaluate("video => (video.kept = true)")
     wait_for_in(page, lambda: asked.routes)
     asked.release()
     asked.holding = False
-    shape = sheet(page).get_by_role("combobox", name="Shape")
+    shape = top.get_by_role("combobox", name="Shape")
     expect(shape.locator("option")).to_have_count(7)
     expect(shape.locator("optgroup[label='More shapes'] option")).to_have_count(4)
-    expect(sheet(page)).to_contain_text("black at the sides")
+    expect(top).to_contain_text("black at the sides")
     expect(player).to_have_js_property("kept", True)
 
     shape.focus()
     page.keyboard.type("9:16")
     expect(shape).to_have_value("reels_vertical")
-    expect(sheet(page)).to_contain_text("black above and below")
-    button(sheet(page), "Save this shape").click()
+    expect(top).to_contain_text("black above and below")
+    button(top, "Save this shape").click()
 
-    expect(sheet(page)).to_be_hidden()
     expect(page.locator("#message")).to_contain_text("Saved in 9:16, with black bars.")
-    copy = films.filter(has_text="9:16, black bars")
-    expect(copy).to_contain_text("For TikTok, Reels and Shorts")
+    expect(top).to_contain_text("9:16, black bars")
+    expect(top).to_contain_text("For TikTok, Reels and Shorts")
     films.filter(has_text="Landscape 3:2").get_by_role("button").click()
+    shape = sheet(page).get_by_role("combobox", name="Shape")
     expect(shape).to_be_visible()
     expect(shape.locator("option[value=reels_vertical]")).to_have_count(0)
     button(sheet(page), "Close").click()
     with page.expect_response("**/api/black-bars/*"):
-        copy.get_by_role("button").click()
-    expect(sheet(page).get_by_role("combobox")).to_have_count(0)
+        page.reload()
+    expect(top.locator("video")).to_be_visible()
+    expect(top.get_by_role("combobox")).to_have_count(0)
 
 
 def test_finished_lists_only_finished_videos_and_an_upright_one_fits(
@@ -2568,6 +2584,7 @@ def test_finished_lists_only_finished_videos_and_an_upright_one_fits(
     monkeypatch.setattr(server, "show_in_finder", revealed.append)
     final = saved_final(trip, "trip-reels_vertical-r2-2222bbbb.mp4", "90x160", 5)
     (trip.root / "Exports/my own.mp4").write_bytes(b"not ours")
+    newest = saved_final(trip, "trip-landscape_3x2-r3-3333cccc.mp4", "180x120", 9)
     page = new_page(viewport={"width": 1000, "height": 520})
     visit(page, address, "finished")
     films = page.locator("#finished li")
@@ -2583,7 +2600,13 @@ def test_finished_lists_only_finished_videos_and_an_upright_one_fits(
     assert box["width"] / box["height"] == pytest.approx(90 / 160, abs=0.02)
     button(sheet(page), "Show it in Finder").click()
     wait_for_in(page, lambda: revealed)
-    assert revealed == [final]
+    button(sheet(page), "Close").click()
+    top = page.locator("#finished .featured")
+    button(top, "Show it in Finder").click()
+    wait_for_in(page, lambda: len(revealed) > 1)
+    assert revealed == [final, newest]
+    button(top, "Change something").click()
+    expect(page).to_have_url(re.compile("#watch$"))
 
 
 def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
@@ -2603,18 +2626,18 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
         with pytest.raises(UserError, match="was cancelled"):
             running.result(10)
 
+    page.goto("about:blank")
     saved_final(trip, "trip-landscape_3x2-r2-2222bbbb.mp4", "3240x2160", 5)
-    film = page.locator("#finished li").get_by_role("button")
-    save = button(sheet(page), "Save this shape")
+    visit(page, address, "finished")
+    top = page.locator("#finished .featured")
+    save = button(top, "Save this shape")
     started.clear()
     with ThreadPoolExecutor() as pool:
         running = pool.submit(render, trip, final=False)
         assert started.wait(10)
-        film.click()
         expect(save).to_be_disabled()
-        options = sheet(page).locator("option")
+        options = top.locator("option")
         expect(options.filter(has_text="3840 × 2160")).to_have_count(1)
-        button(sheet(page), "Close").click()
         cancel_render(trip.artifacts / "stamps")
         with pytest.raises(UserError, match="was cancelled"):
             running.result(10)
@@ -2627,7 +2650,6 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
     monkeypatch.setattr("pocketmagpie.black_bars._pad", pad)
     sent = Held(page, "**/api/black-bars", answered=False)
     sent.holding = True
-    film.click()
     save.click()
     expect(page.locator("#finished")).to_contain_text("Your video is being made")
     wait_for_in(page, lambda: sent.routes)
@@ -2638,16 +2660,13 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
     sent.release()
     sent.holding = False
     assert padding.wait(10)
-    film.click()
     expect(save).to_be_disabled()
-    expect(sheet(page)).to_contain_text("once the video being made is ready")
-    button(sheet(page), "Close").click()
+    expect(top).to_contain_text("once the video being made is ready")
     cancel_render(trip.artifacts / "stamps")
     expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
 
     with monkeypatch.context() as short_of_memory:
         short_of_memory.setattr(health, "light", lambda: health.Light("critical", 0.0))
-        film.click()
         save.click()
         button(page.locator("#finished"), "Stop").click()
         expect(page.locator("#message")).to_have_text("Stopped. Nothing was saved.")
@@ -2656,7 +2675,6 @@ def test_a_video_being_saved_can_be_stopped(page, address, trip, monkeypatch):
         raise UserError("The disk is full.")
 
     monkeypatch.setattr(server, "save_with_bars", full)
-    film.click()
     save.click()
     expect(page.locator("#message")).to_have_text("The disk is full.")
 
@@ -4203,7 +4221,7 @@ SHOWN_BY_EACH = {
     "watch": "#watch li",
     "wishes": "#wishes .director",
     "ideas": "#ideas button",
-    "finished": "#finished li",
+    "finished": "#finished .featured, #finished li",
     "effects": "#effects .grid li",
     "style": "#style li",
 }
@@ -4611,7 +4629,7 @@ def test_finished_does_not_wait_for_posters(page, address, trip):
     held = Held(page, "**/poster/**", answered=False)
     held.holding = True
     visit(page, address, "finished")
-    expect(page.locator("#finished li")).to_contain_text("Upright")
+    expect(page.locator("#finished .featured")).to_contain_text("Upright")
     for route, _ in held.routes:
         route.abort()
 
@@ -4628,7 +4646,7 @@ def test_a_failed_video_is_said_until_it_is_closed_and_a_stopped_one_never(
     answer_with(page, "**/api/status", lambda found: with_job(found, **job))
     with page.expect_response("**/api/status"):
         visit(page, address, "finished")
-    expect(page.get_by_text("Every video you’ve finished")).to_be_visible()
+    expect(page.get_by_text("save it here")).to_be_visible()
     with page.expect_response("**/api/status"):
         pass
     with page.expect_response("**/api/status"):
@@ -4640,7 +4658,7 @@ def test_a_failed_video_is_said_until_it_is_closed_and_a_stopped_one_never(
     button(page, "Close this notice").click()
     expect(said).to_have_count(0)
     page.reload()
-    expect(page.get_by_text("Every video you’ve finished")).to_be_visible()
+    expect(page.get_by_text("save it here")).to_be_visible()
     expect(said).to_have_count(0)
 
 

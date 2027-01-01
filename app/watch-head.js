@@ -90,7 +90,7 @@ export function drawTop(topRow, state, onPick) {
     return [
       el("h2", {}, pick),
       ofNewestCut
-        ? button(changed ? "plain" : "go", "Save this one", save, { id: "watch-save", disabled: saving || making })
+        ? button(changed ? "plain" : "go", "Save this video", save, { id: "watch-save", disabled: saving || making })
         : button("plain", "Use this draft again", () => goBack(shown), { id: "watch-restore" }),
     ];
   });

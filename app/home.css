@@ -46,7 +46,6 @@ body[data-page="home"] { background: linear-gradient(var(--bg) calc(100% - 200px
 #home .road-note .chip { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #home .said-failed { margin-top: 8px; color: var(--ink); font-weight: 650; }
 #home .road-news { font-weight: 650; }
-#home .land .plain { border: 2px solid var(--ink); }
 #home .idea-in-one-line { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
 #home .idea-in-one-line > .icon { width: 36px; height: 36px; }
 #home .after-ideas { position: relative; gap: 12px; }

@@ -308,13 +308,14 @@ moment beside it.
 | Esc | Leave the note box, then what you picked, then frame by frame. Also leaves full screen |
 | ? | Show this list |
 
-**Save this one** makes the finished video in full quality.
+**Save this video** makes the finished video in full quality.
 
 ### Export: your videos
 
-When your newest draft is ready to save, **Save this one** is here too. Under it is every video
-you finished, to play or to show in Finder. A new one never replaces an old one.
-Open a horizontal one to save a copy in another shape, with the whole picture and black bars.
+When your newest draft is ready to save, **Save this video** is here too. A video you just
+finished plays at the top, with **Show it in Finder** and **Change something**. Under it are your
+other finished videos. A new one never replaces an old one. A horizontal one can be saved as a
+copy in another shape, with the whole picture and black bars.
 
 ### Effects: what to use and what never to
 
@@ -525,7 +526,7 @@ To stop a render, press **Stop** in the app or run `pmag render --cancel`. It st
 of the open workflow, wherever it was started, and returns once it has ended. Finished videos
 stay.
 
-**4. Save it.** Press **Save this one** under Draft or Export, or run
+**4. Save it.** Press **Save this video** under Draft or Export, or run
 `pmag render --final`. The finished videos go in an `Exports` folder inside your project
 folder, ready to post. For another shape with nothing cut off, `pmag black-bars <video>` lists
 the shapes, and `--formats` saves them with black bars.
