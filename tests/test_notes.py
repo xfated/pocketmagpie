@@ -49,12 +49,12 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         {"clip": "c002", "length": 7.5},
         {"clip": "c003", "length": 7.5},
     ]
-    assert '"clips_without_notes": 3' in pmag("status", "--json").stdout
+    assert '"clips_without_a_written_note": 3' in pmag("status", "--json").stdout
     assert pmag("notes", "set", "c002", " Waves.  ").exit_code == 0
     assert pmag("notes", "set", "c002", " Waves at dusk.  ").exit_code == 0
     assert [c.get("note") for c in listed()] == [None, "Waves at dusk.", None]
     assert [c["clip"] for c in listed("--missing")] == ["c001", "c003"]
-    assert '"clips_without_notes": 2' in pmag("status", "--json").stdout
+    assert '"clips_without_a_written_note": 2' in pmag("status", "--json").stdout
     assert any(a.command == "notes set c002 <text>" for a in activities(folder))
     assert any(a.command == "status --json" for a in activities(folder))
 
@@ -84,7 +84,7 @@ def test_notes_are_kept_per_clip_until_the_file_changes(folder):
         assert "Cliffs" not in a.command + a.result
         assert "Waves" not in a.command + a.result
     (folder.state / "notes.json").write_text("{")
-    assert '"clips_without_notes": null' in pmag("status", "--json").stdout
+    assert '"clips_without_a_written_note": null' in pmag("status", "--json").stdout
 
 
 @pytest.mark.parametrize(

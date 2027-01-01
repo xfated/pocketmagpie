@@ -8,7 +8,13 @@ from pocketmagpie.notes import clip_file, saved_notes
 from pocketmagpie.proxies import kept_clips, left_out_problem
 from pocketmagpie.scan import File
 from pocketmagpie.state import Folder, Seconds, State, UserError, locked
-from pocketmagpie.watch import ClipNotes, ClipResult, merged_spans, saved_parts
+from pocketmagpie.watch import (
+    ClipNotes,
+    ClipResult,
+    failed_clips,
+    merged_spans,
+    saved_parts,
+)
 
 ANYONE = r"people|persons?|man|men|woman|women|someone|somebody|everyone|everybody"
 PERSON = (
@@ -418,7 +424,10 @@ def tag_groups(folder: Folder) -> list[TagGroup]:
 def clips_not_watched(folder: Folder) -> int:
     videos = [file for file in kept_clips(folder) if file.kind == "video"]
     parts = saved_parts(folder, videos)
-    return sum(not parts.get(file.clip or "") for file in videos)
+    failed = failed_clips(folder)
+    return sum(
+        not parts.get(file.clip or "") and file.clip not in failed for file in videos
+    )
 
 
 def _match(footage: Footage, file: File, word: str, tags: list[Tag]) -> Tag | None:

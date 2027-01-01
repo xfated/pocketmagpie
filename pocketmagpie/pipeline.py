@@ -103,7 +103,7 @@ class Status(State):
     jobs: list[Job]
     pieces: Pieces | None = Field(default=None, exclude_if=lambda found: found is None)
     next: str | None
-    clips_without_notes: int | None
+    clips_without_a_written_note: int | None
     sounds: list[str]
     questions: Waiting | None = Field(
         default=None, exclude_if=lambda found: found is None
@@ -387,7 +387,7 @@ def _mix_lines(found: Mix) -> list[str]:
     return lines
 
 
-def _clips_without_notes(folder: Folder) -> int | None:
+def _clips_without_a_written_note(folder: Folder) -> int | None:
     try:
         return len(clip_notes(folder, missing=True))
     except UserError:
@@ -426,7 +426,7 @@ def status(folder: Folder) -> Status:
         jobs=jobs,
         pieces=pieces,
         next=next(waiting, None),
-        clips_without_notes=_clips_without_notes(folder),
+        clips_without_a_written_note=_clips_without_a_written_note(folder),
         sounds=_sound_lines(folder),
         questions=waiting_questions(questions(folder)),
         vetting=is_vetting(_steps(folder)["draft"].stamps),

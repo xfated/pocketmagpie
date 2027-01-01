@@ -8,7 +8,7 @@ from pocketmagpie import presets, tags
 from pocketmagpie.moments import add_moment
 from pocketmagpie.notes import set_note
 from pocketmagpie.state import UserError, activities
-from pocketmagpie.watch import ClipNotes, ClipResult, Event, StillShape
+from pocketmagpie.watch import ClipNotes, ClipResult, Event, Queue, StillShape
 
 
 @pytest.fixture
@@ -279,11 +279,11 @@ def test_a_clip_whose_file_is_missing_is_refused(folder, watched):
 def test_commands_print_lines_and_say_how_many_are_not_watched(folder, watched):
     empty = pmag("tags").stdout
     assert "Fix: pmag watch --all --background" in empty
-    assert "3 clips have no saved notes yet" in empty
+    assert "3 clips aren't watched yet" in empty
     watched["c001"] = [part("A car.", 0, 2)]
     add("c002", 1, 2, "cake", "Candles.")
     assert "c001  car 0-2 s" in pmag("tags", "list").stdout
-    assert "2 clips have no saved notes yet" in pmag("tags", "groups").stdout
+    assert "2 clips aren't watched yet" in pmag("tags", "groups").stdout
     assert "cake  1 clip: c002" in pmag("tags", "groups").stdout
     assert "c001  car 0-2 s" in pmag("tags", "find", "cars").stdout
     add("c003", 1, 2, "cake", "Cake.")
@@ -303,7 +303,9 @@ def test_commands_print_lines_and_say_how_many_are_not_watched(folder, watched):
     ]
     assert every_page("tags", "list")[0]["not_watched"] == 2
     watched["c002"] = [part("A car.")]
-    assert "1 clip has no saved notes yet" in pmag("tags", "groups").stdout
+    assert "1 clip isn't watched yet" in pmag("tags", "groups").stdout
+    Queue(failed={"c003": "?"}).save(folder.state / "watch-queue.json")
+    assert "watched yet" not in pmag("tags", "groups").stdout
     assert "Secretword" not in pmag("tags", "remove", "Secretword", "c003").stderr
     assert not any("ecretword" in (a.result or "") for a in activities(folder))
     logged = [a.command for a in activities(folder) if a.command.startswith("tags")]
@@ -328,7 +330,7 @@ def test_a_long_list_of_tags_comes_in_pages(folder, watched):
 def test_nothing_is_said_about_watching_once_every_clip_is_watched(folder, watched):
     for clip in ("c001", "c002", "c003"):
         watched[clip] = [part("A car.")]
-    assert "no saved notes" not in pmag("tags", "groups").stdout
+    assert "watched yet" not in pmag("tags", "groups").stdout
     assert "not_watched" not in json.loads(pmag("tags", "groups", "--json").stdout)
 
 

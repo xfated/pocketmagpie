@@ -1564,6 +1564,21 @@ def test_a_clip_the_queue_failed_on_is_not_listed_as_unwatched(folder, detached)
     assert watch.unwatched_clips(folder) == []
 
 
+def test_status_tells_clips_not_watched_from_failed_ones(folder, detached):
+    def counted():
+        found = pmag("status")
+        assert found["clips_without_a_written_note"] == 2
+        return found["clips_not_watched"], found.get("clips_failed_to_watch")
+
+    assert counted() == (2, None)
+    pmag("set", "exclude_clips=c002")
+    watch.watch_all(folder, Fake())
+    pmag("set", "exclude_clips=null")
+    assert counted() == (1, None)
+    watch.watch_all(folder, Fake(lambda job: "?"))
+    assert counted() == (0, 1)
+
+
 def test_shot_parts_that_are_all_saved_stay_the_parts_of_the_clip(folder, detached):
     pmag("set-folder", "watch.margin=0")
     watch.watch_all(folder, Fake())

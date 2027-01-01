@@ -68,7 +68,7 @@ pmag set length=45 formats=reels_vertical
 **Claude** writes its list of what to look for: faces turned to one person with open mouths,
 the cake and candles, hands and table details in warm light, Mia's face close. It runs
 `pmag song song.m4a --json`, `pmag notes list --json` and `pmag contact-sheet --top 20`.
-Twelve clips have no note, so it runs `pmag watch --all --background --json` and tells Mia's
+Twelve clips aren't watched yet, so it runs `pmag watch --all --background --json` and tells Mia's
 friend that the video model on their Mac watches the best part of every clip first. It asks the
 brief's questions, then waits with `pmag watch --progress --wait 100 --json`, reads
 `pmag watch --results --json` as text, and saves a note and timed moments for `c001` to

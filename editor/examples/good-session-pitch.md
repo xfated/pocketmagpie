@@ -10,7 +10,7 @@ A short session that looks little and decides fast. The clips and numbers are ma
 **User:** Easy and warm. Just one draft, no video.
 
 **Claude** runs `pmag active`, then `pmag status --json`. The folder is open, `next` is
-`pmag song <file>`, and `clips_without_notes` is 4.
+`pmag song <file>`, and `clips_without_a_written_note` is 4.
 
 **Claude** runs `pmag song song.m4a --json`, then `pmag notes list --missing --json`, then
 `pmag contact-sheet --top 20`, and reads the one sheet. For each of the four clips it may use,
