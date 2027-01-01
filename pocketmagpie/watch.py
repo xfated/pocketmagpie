@@ -1435,25 +1435,22 @@ def _saved_view(folder: Folder) -> SavedView:
 
 
 class WatchGaps(NamedTuple):
-    not_watched: list[str]
+    not_watched: list[str] | None
     failed: list[str]
 
 
 def watch_gaps(folder: Folder) -> WatchGaps:
-    gaps = WatchGaps([], [])
     try:
         view = _saved_view(folder)
     except UserError:
-        return gaps
+        return WatchGaps(None, [])
     failed = failed_clips(folder)
+    not_watched: list[str] = []
+    gaps = WatchGaps(not_watched, [])
     for file in _with_proxy(folder):
         if file.clip and _unwatched(folder, file, *view):
-            (gaps.failed if file.clip in failed else gaps.not_watched).append(file.clip)
+            (gaps.failed if file.clip in failed else not_watched).append(file.clip)
     return gaps
-
-
-def unwatched_clips(folder: Folder) -> list[str]:
-    return watch_gaps(folder).not_watched
 
 
 def saved_results(folder: Folder, clip: str) -> KeptResults:

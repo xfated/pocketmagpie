@@ -306,6 +306,7 @@ def test_commands_print_lines_and_say_how_many_are_not_watched(folder, watched):
     assert "1 clip isn't watched yet" in pmag("tags", "groups").stdout
     Queue(failed={"c003": "?"}).save(folder.state / "watch-queue.json")
     assert "watched yet" not in pmag("tags", "groups").stdout
+    assert "not_watched" not in json.loads(pmag("tags", "groups", "--json").stdout)
     assert "Secretword" not in pmag("tags", "remove", "Secretword", "c003").stderr
     assert not any("ecretword" in (a.result or "") for a in activities(folder))
     logged = [a.command for a in activities(folder) if a.command.startswith("tags")]
@@ -325,13 +326,6 @@ def test_a_long_list_of_tags_comes_in_pages(folder, watched):
         "c002",
         "c003",
     ]
-
-
-def test_nothing_is_said_about_watching_once_every_clip_is_watched(folder, watched):
-    for clip in ("c001", "c002", "c003"):
-        watched[clip] = [part("A car.")]
-    assert "watched yet" not in pmag("tags", "groups").stdout
-    assert "not_watched" not in json.loads(pmag("tags", "groups", "--json").stdout)
 
 
 def test_a_mistyped_command_shows_its_use_and_an_empty_search_is_refused(folder):

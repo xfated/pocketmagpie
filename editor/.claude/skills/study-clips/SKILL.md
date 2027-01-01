@@ -27,8 +27,12 @@ those moments, not for everything.
    clip by clip. Tags are hints like the model's text: when stills show a tag is wrong or
    missing, run `pmag tags remove <tag> <clip>` or `pmag tags add <tags> <clip>`.
 2. The first look at clips that aren't watched is the video model on this Mac, which watches
-   every clip in the background, so you don't. If `clips_not_watched` in `pmag status --json`
-   is 0, start nothing and go on with point 3. For clips in `clips_failed_to_watch`, look at
+   every clip in the background, so you don't. If the `proxies` step is ready and
+   `clips_not_watched` in `pmag status --json` is 0, start nothing and go on with point 3. If it
+   is null, the saved view can't be read: run `pmag watch --all --background` for the fix.
+   `failed` in `pmag watch --progress --json` names the clips that `clips_failed_to_watch`
+   counts, with the reason. If the reason is the model or its parts, not the clip, fix that and
+   run the queue once more. For clips that fail again, or that the model can't read, look at
    frames (point 5): don't start the queue for them.
    1. Read `pmag health --json`. If `room` is false, don't start the queue: tell the user in
       one line that memory is short. Otherwise run `pmag watch --all --background --json`
@@ -43,7 +47,6 @@ those moments, not for everything.
       If `error` is set, or `running` is false and `finished` is null, the queue stopped:
       tell the user the error, and once it is fixed, run
       `pmag watch --all --background --json` again. It goes on where it stopped.
-      `failed` in the `--progress` answer names each clip it couldn't read, with the reason.
    3. Read `pmag watch --results --json`. It gives, for each clip, how many parts it has, how
       many failed and one short line per part. It leaves out a failed or unwatched count of zero. Then
       `pmag watch --results <clip> --json` for the clips you need in full: `action_arc`,

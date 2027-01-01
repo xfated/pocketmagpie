@@ -1340,7 +1340,10 @@ def status(as_json: Json = False) -> None:
     if as_json:
         workflow = workflows.shown_workflows(folder)["workflow"]
         gaps = watching.watch_gaps(folder)
-        counted = {"clips_not_watched": len(gaps.not_watched)}
+        not_watched = gaps.not_watched
+        counted = {
+            "clips_not_watched": None if not_watched is None else len(not_watched)
+        }
         if gaps.failed:
             counted["clips_failed_to_watch"] = len(gaps.failed)
         _print_json(
@@ -1471,7 +1474,7 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
         return _print_steps_to_run(["proxies"], as_json)
     folder = announced_folder()
     result = make_proxies(folder)
-    unwatched = watching.unwatched_clips(folder)
+    unwatched = watching.watch_gaps(folder).not_watched or []
     if as_json:
         _print_json(
             {
@@ -1486,7 +1489,7 @@ def proxies(dry_run: DryRun = False, as_json: Json = False) -> None:
     for warning in result.warnings:
         say(f"  {warning}")
     if unwatched:
-        say(f"{len(unwatched)} clips aren't watched yet. Fix: {watching.START_COMMAND}")
+        say(_not_watched_line(len(unwatched)))
 
 
 Place = StrEnum("Place", CLEANABLE)  # type: ignore[misc]
