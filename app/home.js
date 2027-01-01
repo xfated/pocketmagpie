@@ -1,35 +1,38 @@
-import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, posterOf, refreshNow, say, shownFolder, svg } from "./common.js";
+import { $, answerOf, ask, askAndWait, button, change, count, draw, el, facts, folderName, icon, named, refreshNow, say } from "./common.js";
 import { changesWaiting, readScenes } from "./changes.js";
+import { moreMenu } from "./more-menu.js";
 import { NO_CLIPS, getReady, notReady, progressWords } from "./notices.js";
-import { CLAUDE_WRITES, SEEN_BEFORE_MADE, storiesOffered, storyToPick, storyWaits } from "./questions.js";
-import { wantExample } from "./effect-examples.js";
-import { listedEffects } from "./effect-sheet.js";
+import { CLAUDE_WRITES, SEEN_BEFORE_MADE, storiesOffered, storyToPick, storyWaits, waiting as questionsWaiting } from "./questions.js";
+import { landscape, road, roadStop } from "./road.js";
 import { openSheet } from "./sheet.js";
-import { stillAddress, stillOf } from "./still.js";
+import { STEPS, isUnderWay, readySteps } from "./steps.js";
 import { lastWords, openTalk, talkIsWorking } from "./talk.js";
-import { openWorkflows } from "./workflows.js";
+import { openVideo, openWorkflows, renameVideo, videoTitle } from "./workflows.js";
 
 const SCENES_EVERY = 5;
-const NARROW_PIXELS = 700;
 const WORDS_SHOWN = 160;
-const HALF_A_STOP_PIXELS = 34;
+const CARRY_ON_LOOKING = "You can keep looking around.";
+const VIDEO_STEPS = STEPS.slice(1);
 
 let view = null;
 let scenes = null;
+let videoRows = [];
 let seen = "";
 let turns = 0;
-let stops = [];
+let isStale = false;
+
+const forget = () => (isStale = true);
+window.addEventListener("hashchange", forget);
+window.addEventListener("pmag:renamed", forget);
 
 export async function refresh({ folder, recent, workflow }) {
   view ??= build();
-  view.trips.hidden = !folder;
-  view.another.hidden = workflow?.count !== 1;
+  view.after.hidden = !folder;
   if (!folder) {
-    view.idea.hidden = true;
-    announce("Hello! Let’s make a video of your trip.", "Pick the folder with your clips. Nothing in it is moved or changed.", [
-      ["Choose a folder", choose],
-    ], { recent });
-    placeStops([]);
+    showNoClipsRoad();
+    showCards([
+      plainCard("Hello! Let’s make a video of your trip.", "Pick the folder with your clips. Nothing in it is moved or changed.", [["Choose a folder", choose]], recent),
+    ]);
     return true;
   }
   const status = await answerOf("/api/status");
@@ -37,33 +40,35 @@ export async function refresh({ folder, recent, workflow }) {
   if (status.error) return needsFixing(status.error);
   const { project, steps } = status.result;
   const stamp = JSON.stringify([project.videos, project.clips, steps]);
-  if (!scenes || scenes.error || stamp !== seen || turns++ % SCENES_EVERY === 0) {
-    const found = await readScenes();
-    if (!found) return false;
+  if (!scenes || scenes.error || isStale || stamp !== seen || turns++ % SCENES_EVERY === 0) {
+    isStale = false;
+    const [found, listed] = await Promise.all([readScenes(), answerOf("/api/workflows")]);
+    if (!found || listed.unreachable) return false;
     scenes = found;
+    videoRows = listed.result?.workflows ?? [];
     seen = stamp;
   }
   const pitches = await answerOf("/api/pitches");
   if (pitches.unreachable) return false;
   const broken = scenes.error ?? pitches.error ?? pitches.result.error;
-  if (broken) return needsFixing(broken);
-  const videos = [...project.videos].sort((one, two) => two.at.localeCompare(one.at));
-  const drafts = videos.filter((video) => !video.final);
-  const finals = videos.filter((video) => video.final);
-  const now = happening(status.result, pitches.result.pitches, videos);
-  view.idea.hidden = !project.clips.ready || now.buttons.some(([, go]) => go === toYourIdea);
-  announce(now.title, now.text, now.buttons, now);
-  listedEffects().then(showAnExample);
-  placeStops(stopsFor(drafts[0], finals[0]));
+  showClips(clipsState(status.result, workflow.count > 1));
+  const open = broken ? [] : pitches.result.pitches.filter((pitch) => pitch.state === "open");
+  const others = videoRows.filter((row) => row.id !== workflow.id).map((row) => otherCard(row, project, workflow.count));
+  showCards([
+    currentCard(cardState(status.result, open, broken), workflow, project, open),
+    ...others.filter((card) => card.full),
+    ...others.filter((card) => !card.full),
+  ]);
   return true;
 }
 
 function needsFixing(problem) {
-  const fix = () => openTalk(`PocketMagpie says: “${problem}” Can you fix it?`);
-  announce("Something needs fixing", problem, [["Ask Claude", fix]]);
-  placeStops(stopsFor());
+  showNoClipsRoad();
+  showCards([plainCard("Something needs fixing", problem, [askToFix(problem)])]);
   return true;
 }
+
+const askToFix = (problem) => ["Ask Claude", () => openTalk(`PocketMagpie says: “${problem}” Can you fix it?`)];
 
 const draftNumber = () => scenes.next_draft - 1;
 
@@ -74,51 +79,90 @@ function sinceTheDraft() {
   return "Have a look, then tell Claude what to change.";
 }
 
-function happening(status, pitches, videos) {
-  const { clips, ours } = status.project;
-  const toScenes = ["See your scenes", () => (location.hash = "#scenes")];
-  const toClips = ["See your clips", () => (location.hash = "#clips")];
-  if (status.steps.scan.status === "missing" || clips.working || (ours && clips.ready < clips.total)) {
+const scenesWords = (project, hasDraft) => {
+  if (project.scenes.working) return ["Finding them", "working"];
+  if (scenes.waiting) return ["Changed", "turn"];
+  if (hasDraft) return ["Chosen"];
+  return [project.scenes.waiting ? "The best moments" : "Found"];
+};
+
+function usualWords(project, { hasDraft, isNewestFinal, hasFinal }) {
+  const ready = hasDraft ? "Save it" : hasFinal ? "Ready" : "Not yet";
+  return {
+    scenes: scenesWords(project, hasDraft),
+    idea: ["Done"],
+    draft: [hasDraft ? "Watch it" : "Not yet"],
+    export: [isNewestFinal ? "Ready" : ready],
+  };
+}
+
+function cardState({ project, claude }, pitches, broken) {
+  const ready = readySteps(project);
+  const videos = [...project.videos].sort((one, two) => two.at.localeCompare(one.at));
+  const hasDraft = videos.some((video) => !video.final);
+  const facts = { hasDraft, isNewestFinal: Boolean(videos[0]?.final), hasFinal: videos.some((video) => video.final) };
+  const usual = usualWords(project, facts);
+  const row = rowOfCard({ project, claude, pitches, broken, ...facts });
+  const stops = VIDEO_STEPS.map(([step, words, hash]) => {
+    const [status, look] = row.said?.[step] ?? (ready[step] ? usual[step] : ["Not yet"]);
+    const isIdeas = step === "idea" && pitches.length && !hasDraft;
+    return { step, words, status, look, hash: ready[step] ? (isIdeas ? "#ideas" : hash) : null };
+  });
+  return { ...row, stops };
+}
+
+function rowOfCard({ project, claude, pitches, broken, hasDraft, isNewestFinal }) {
+  const here = hasDraft ? "draft" : "idea";
+  const toWishes = (label, kind) => [label, () => (location.hash = "#wishes"), kind];
+  const goTo = (label, hash, kind) => [label, () => (location.hash = hash), kind];
+  const words = talkIsWorking() ? lastWords() : null;
+  const said = words ? shortened(words) : CARRY_ON_LOOKING;
+  const claudeAt = (step, status, title, text, buttons) => ({ at: step, flight: "circles", said: { [step]: [status, "working"] }, title, text, buttons });
+  if (broken) return { at: here, flight: "hovers", title: "Something needs fixing", text: broken, buttons: [askToFix(broken)] };
+  if (questionsWaiting() > 0) {
+    return { at: here, flight: "hovers", title: "Claude has a question", text: "Claude needs your answer to carry on.", buttons: [goTo("Answer it", "#ask")] };
+  }
+  if (storyToPick()) return { at: "idea", flight: "hovers", said: { idea: ["Your turn", "turn"] }, ...storyStep("pick") };
+  if (isUnderWay(project, "final")) {
+    return claudeAt("export", "Making it", "Your video is being made", "It can take a few minutes. You can keep looking around.", [goTo("See how far it is", "#finished", "plain")]);
+  }
+  if (isUnderWay(project, "draft")) {
+    return claudeAt("draft", "Making it", "Your draft is being made", said, [goTo("See how far it is", "#watch", "plain")]);
+  }
+  if (talkIsWorking()) return claudeAt("draft", "Working", "Claude is working", said, [["See what Claude says", () => openTalk(), "plain"]]);
+  const waits = storyWaits();
+  if (waits === "claude") {
+    const story = storyStep(waits);
+    return { ...claudeAt("idea", "Claude’s turn", story.title, story.text), buttons: [toWishes("See your story", "plain")] };
+  }
+  if (waits) return { at: "idea", flight: "hovers", said: { idea: ["Your turn", "turn"] }, ...storyStep(waits) };
+  if (isNewestFinal && !changesWaiting(scenes)) {
+    return { at: "export", flight: "hovers", said: { export: ["Ready"] }, title: "Your video is finished", text: "Watch it, or show it in Finder.", buttons: [goTo("Get your video", "#finished")] };
+  }
+  if (hasDraft) {
+    return { at: "draft", flight: "hovers", said: { draft: ["Ready"] }, title: `Draft ${draftNumber()} is ready`, text: sinceTheDraft(), buttons: [goTo("Watch the draft", "#watch")] };
+  }
+  if (pitches.length) {
     return {
-      title: "Getting your clips ready",
-      text: clips.total ? progressWords(clips) : "Looking through your folder.",
-      progress: clips.total ? [clips.ready, clips.total] : null,
-      buttons: clips.total ? [toClips, ...(ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [])] : [],
+      at: "idea",
+      flight: "hovers",
+      said: { idea: ["Your turn", "turn"] },
+      title: `Claude has ${count(pitches.length, "idea")} for you`,
+      text: "Pick the one you like, or say what would make it better.",
+      buttons: [goTo("See the ideas", "#ideas")],
     };
   }
-  if ((talkIsWorking() || status.claude) && !storyToPick()) {
-    const words = talkIsWorking() ? lastWords() : null;
-    return {
-      title: "Claude is working",
-      text: words ? shortened(words) : "You can keep looking around.",
-      buttons: talkIsWorking() ? [["See what Claude says", () => openTalk()]] : [toScenes],
-    };
-  }
-  if (!clips.total) return NO_CLIPS;
-  const next = nextStep(pitches, videos);
-  const unready = clips.total - clips.ready;
-  const getTheRest = [
-    "Get the rest ready",
-    (event) => {
-      view.hello.focus({ preventScroll: true });
-      getReady(event);
-    },
-  ];
-  if (unready && !next) {
-    return {
-      title: "Some clips aren’t ready",
-      text: `${clips.ready} of ${clips.total} are ready.`,
-      buttons: [getTheRest, [...toClips, "plain"]],
-    };
-  }
-  if (unready) return { ...next, aside: [notReady(unready), ...getTheRest] };
-  return (
-    next ?? {
-      title: "Your clips are ready",
-      text: "Say what the video should feel like, and Claude makes a first draft.",
-      buttons: [["Describe your video", toYourIdea], [...toScenes, "plain"]],
-    }
-  );
+  if (!project.clips.ready) return { text: "First your clips. Then you say what kind of video you want." };
+  return {
+    at: "idea",
+    flight: "hovers",
+    said: { idea: ["Start here", "turn"] },
+    title: "Your clips are ready",
+    text: claude
+      ? "Say what the video should feel like here, or tell Claude in Terminal."
+      : "Say what the video should feel like, and Claude makes a first draft.",
+    buttons: [toWishes("Describe your video")],
+  };
 }
 
 function storyStep(waits) {
@@ -134,66 +178,215 @@ function storyStep(waits) {
     retry: ["Claude hasn’t read your words yet", `They are saved. Tell Claude again, or ${instead}.`],
     chat: ["Claude answered in the chat", `Read what Claude said, or ${instead}.`],
   }[waits];
-  return { title, text, buttons: [[label, toYourIdea]] };
+  return { title, text, buttons: [[label, () => (location.hash = "#wishes")]] };
 }
 
-function nextStep(pitches, videos) {
-  const waits = storyWaits();
-  if (waits) return storyStep(waits);
-  const newest = videos[0];
-  if (newest?.final && !changesWaiting(scenes)) {
+function clipsState({ project, steps }, several) {
+  const { clips, ours } = project;
+  const ready = `${clips.ready} of ${clips.total} ready`;
+  if (steps.scan.status === "missing" || clips.working || (ours && clips.ready < clips.total)) {
     return {
-      title: "Your video is saved",
-      text: "It’s on the shelf with your finished videos.",
-      buttons: [["Watch it", () => (location.hash = "#finished")]],
+      status: clips.total ? ready : "Looking",
+      look: "working",
+      flight: clips.ready ? null : "circles",
+      title: "Getting your clips ready",
+      text: clips.total ? progressWords(clips) : "Looking through your folder.",
+      progress: clips.total ? [clips.ready, clips.total] : null,
+      buttons: ours ? [["Stop", () => change("/api/stop", { clips: true }), "plain"]] : [],
     };
   }
-  if (videos.some((video) => !video.final)) {
-    return {
-      title: `Draft ${draftNumber()} is ready`,
-      text: sinceTheDraft(),
-      buttons: [["Watch it", () => (location.hash = "#watch")]],
-    };
-  }
-  const open = pitches.filter((pitch) => pitch.state === "open");
-  if (!open.length) return null;
-  return {
-    title: `Claude has ${count(open.length, "idea")} for you`,
-    text: "Pick the one you like, or say what would make it better.",
-    buttons: [["See the ideas", () => (location.hash = "#ideas")]],
+  if (!clips.total) return { status: "Start here", look: "turn", flight: "hovers", ...NO_CLIPS };
+  const unready = clips.total - clips.ready;
+  const getTheRest = (event) => {
+    view.clipsNote.focus({ preventScroll: true });
+    getReady(event);
   };
+  if (unready && !clips.ready) {
+    return {
+      status: ready,
+      look: "turn",
+      flight: "hovers",
+      title: "Some clips aren’t ready",
+      text: `${ready.replace(" ready", "")} are ready.`,
+      buttons: [["Get the rest ready", getTheRest]],
+    };
+  }
+  if (unready) return { status: ready, aside: [notReady(unready), getTheRest] };
+  return { status: `${count(clips.total, "clip")}${several ? ", for all your videos" : ""}` };
 }
 
-const toYourIdea = () => (location.hash = "#wishes");
+const noteButtons = (buttons, prefix) =>
+  buttons.map(([label, onclick, kind = "go"]) => button(kind, label, onclick, { id: `${prefix}-${label}` }));
+
+const labelsOf = (buttons = []) => buttons.map(([label, , kind]) => [label, kind]);
+
+function showClips({ status, look, flight, title, text, progress, aside, buttons = [] }) {
+  view.clipsRoad.hidden = false;
+  draw(view.clipsRoad, [status, look, flight], () => [
+    roadStop({ step: "clips", words: "Clips", status, look, hash: "#clips" }, { magpie: flight, id: "step-clips" }),
+  ]);
+  view.clipsNote.hidden = !title && !aside;
+  view.clipsNote.className = `clips-note ${title ? "idea-road road-note" : "road-news"}`;
+  draw(view.clipsNote, [title, text, progress, aside?.[0], labelsOf(buttons)], () => [
+    title && el("h2", {}, title),
+    progress && el("progress", { value: progress[0], max: progress[1], ariaLabel: "Clips ready" }),
+    title && el("p", {}, text),
+    ...noteButtons(buttons, "clips"),
+    aside && el("p", {}, `${aside[0]} `, button("link", "Get the rest ready", aside[1], { id: "clips-aside" })),
+  ]);
+}
+
+function showNoClipsRoad() {
+  view.clipsRoad.hidden = true;
+  view.clipsNote.hidden = true;
+}
+
+function cardNode(key, make) {
+  if (!view.nodes.has(key)) view.nodes.set(key, make());
+  return view.nodes.get(key);
+}
+
+function fullCard(key, id) {
+  return cardNode(key, () => {
+    const parts = { top: el("div", { className: "idea-road-top" }), steps: road([], ""), note: el("div", { className: "road-note" }) };
+    const node = el("section", { className: "idea-road" }, parts.top, parts.steps, parts.note);
+    node.setAttribute("aria-labelledby", `video-${id}`);
+    node.dataset.workflow = id;
+    return { node, ...parts };
+  });
+}
+
+function plainCard(title, text, buttons, recent = []) {
+  const card = cardNode("plain", () => ({ node: el("section", { className: "idea-road road-note" }) }));
+  draw(card.node, [title, text, labelsOf(buttons), recent], () => [
+    el("h2", {}, title),
+    el("p", {}, text),
+    ...noteButtons(buttons, "home"),
+    recent.length && el("div", { className: "row" }, ...recent.map(tripButton)),
+  ]);
+  return card;
+}
+
+const pencil = (workflow, title) =>
+  el(
+    "button",
+    { id: `rename-${workflow.id}`, type: "button", className: "rename-pencil", ariaLabel: `Rename: ${title}`, onclick: () => renameVideo(workflow) },
+    icon("pencil"),
+  );
+
+function drawTop(card, workflow, about, menuRows = []) {
+  const title = videoTitle(workflow);
+  draw(card.top, [workflow.name, title, about, menuRows.map(([words]) => words)], () => [
+    el("h2", { id: `video-${workflow.id}` }, title),
+    pencil(workflow, title),
+    ...(menuRows.length ? moreMenu(title, menuRows, `more-${workflow.id}`) : []),
+    about && el("p", { className: "idea-road-about" }, about),
+  ]);
+}
+
+function drawRoad(card, workflow, stops, flight, at) {
+  const title = videoTitle(workflow);
+  card.steps.ariaLabel = `Steps of ${title}`;
+  draw(card.steps, [workflow.name, stops, flight, at], () =>
+    stops.map((stop) =>
+      roadStop(stop, { about: title, magpie: stop.step === at ? flight : null, id: `step-${workflow.id}-${stop.step}` }),
+    ),
+  );
+}
+
+function drawNote(card, workflow, { title, text, buttons = [] }) {
+  draw(card.note, [workflow.name, title, text, labelsOf(buttons)], () => [
+    title && el("h3", {}, title),
+    el("p", {}, text),
+    ...noteButtons(buttons, `card-go-${workflow.id}`),
+  ]);
+}
+
+function currentCard(state, workflow, project, pitches) {
+  const card = fullCard(`full:${workflow.id}`, workflow.id);
+  const row = videoRows.find(({ id }) => id === workflow.id);
+  const menuRows = [
+    readySteps(project).idea && ["Change your idea", () => (location.hash = "#wishes")],
+    scenes.has_cut && ["Make another like this", () => openWorkflows({ copy: true })],
+    pitches.length && ["Ideas from Claude", () => (location.hash = "#ideas")],
+  ].filter(Boolean);
+  drawTop(card, workflow, row?.about, menuRows);
+  drawRoad(card, workflow, state.stops, state.flight, state.at);
+  drawNote(card, workflow, state);
+  return { ...card, full: true };
+}
+
+function otherCard(row, project, videos) {
+  const workflow = { id: row.id, name: row.name, count: videos };
+  const full = Boolean(row.working) || row.latest === "draft";
+  return full ? otherFullCard(row, workflow, project) : oneLine(row, workflow);
+}
+
+const draftName = ({ draft }) => (draft ? `Draft ${draft}` : "Your draft");
+
+function otherFullCard(row, workflow, project) {
+  const card = fullCard(`full:${row.id}`, row.id);
+  const hasDraft = row.latest === "draft" || row.drafts > 0;
+  const ready = {
+    scenes: project.clips.ready > 0,
+    idea: project.clips.ready > 0 || Boolean(row.latest),
+    draft: hasDraft,
+    export: Boolean(row.latest),
+  };
+  const usual = usualWords(project, { hasDraft, isNewestFinal: row.latest === "final", hasFinal: row.latest === "final" });
+  usual.scenes = project.scenes.working ? ["Finding them", "working"] : [hasDraft ? "Chosen" : "Found"];
+  const said = row.working ? { draft: ["Working", "working"] } : { draft: ["Ready"] };
+  const stops = VIDEO_STEPS.map(([step, words, hash]) => {
+    const [status, look] = said[step] ?? (ready[step] ? usual[step] : ["Not yet"]);
+    return { step, words, status, look, onclick: ready[step] ? () => openVideo(workflow, hash) : null };
+  });
+  drawTop(card, workflow, row.about);
+  drawRoad(card, workflow, stops, row.working ? "circles" : "hovers", "draft");
+  drawNote(card, workflow, row.working
+    ? { title: "Claude is working", text: CARRY_ON_LOOKING, buttons: [["Open", () => openVideo(workflow, "#home"), "plain"]] }
+    : { title: `${draftName(row)} is ready`, text: "Have a look, then tell Claude what to change.", buttons: [["Watch the draft", () => openVideo(workflow, "#watch")]] });
+  return { ...card, full: true };
+}
+
+function oneLine(row, workflow) {
+  const isFinished = row.latest === "final";
+  const [step, words, label, hash] = isFinished
+    ? ["export", "Finished", "Get your video", "#finished"]
+    : ["idea", "No draft yet", "Open", "#home"];
+  const title = videoTitle(workflow);
+  const card = cardNode(`line:${row.id}`, () => ({ node: el("section", { className: "idea-road idea-in-one-line" }) }));
+  card.node.ariaLabel = title;
+  card.node.dataset.workflow = row.id;
+  draw(card.node, [row.name, title, isFinished], () => [
+    icon(`stop-${step}`),
+    el("div", {}, el("h2", {}, title), el("p", {}, words)),
+    button("plain", label, () => openVideo(workflow, hash), { id: `card-go-${row.id}`, ariaLabel: `${label}: ${title}` }),
+  ]);
+  return { ...card, full: false };
+}
+
+function showCards(cards) {
+  const nodes = cards.map((card) => card.node);
+  const shown = [...view.cards.children];
+  if (nodes.length !== shown.length || nodes.some((node, n) => node !== shown[n])) view.cards.replaceChildren(...nodes);
+}
 
 const shortened = (text) => (text.length > WORDS_SHOWN ? `${text.slice(0, WORDS_SHOWN).trim()}…` : text);
 
 function build() {
-  const hello = el("div", { className: "hello", tabIndex: -1 });
-  const planet = el("div", { className: "planet" });
-  const idea = button("plain", "Your idea", toYourIdea, { id: "home-idea", hidden: true });
-  const trips = button("plain", "Your trips", showTrips, { id: "home-trips" });
-  const another = button("plain", "Make another video", openWorkflows, { id: "home-another" });
-  $("home").replaceChildren(hello, planet, el("div", { className: "row below" }, idea, trips, another));
-  new ResizeObserver(drawPlanet).observe(planet);
-  const example = el("i", {}, el("img", { alt: "" }), icon("mark"));
-  return { hello, planet, idea, trips, another, example };
-}
-
-function announce(title, text, buttons, { progress, aside, recent = [] } = {}) {
-  const key = [title, text, buttons.map(([label]) => label), progress, aside?.[0], recent];
-  draw(view.hello, key, () => [
-    el("h1", {}, title),
-    el("p", {}, text),
-    progress && el("progress", { value: progress[0], max: progress[1], ariaLabel: "Clips ready" }),
-    el(
-      "div",
-      { className: "row" },
-      ...buttons.map(([label, onclick, kind = "go"]) => button(kind, label, onclick, { id: `home-${label}` })),
-    ),
-    aside && el("p", { className: "soft small" }, `${aside[0]} `, button("link", aside[1], aside[2], { id: "home-aside" })),
-    recent.length && el("div", { className: "row" }, ...recent.map(tripButton)),
-  ]);
+  const clipsRoad = road([], "Your clips", "road shared-road");
+  const clipsNote = el("div", { tabIndex: -1, hidden: true });
+  const cards = el("div", { className: "idea-roads" });
+  const after = el(
+    "div",
+    { className: "row after-ideas" },
+    button("plain", "Make another video", () => openWorkflows(), { id: "home-another" }),
+    button("plain", "Your trips", showTrips, { id: "home-trips" }),
+    el("a", { className: "plain", href: "#effects" }, "Effects"),
+    el("a", { className: "plain", href: "#style" }, "My style"),
+  );
+  $("home").replaceChildren(el("div", { className: "land" }, landscape(), clipsRoad, clipsNote, cards, after));
+  return { clipsRoad, clipsNote, cards, after, nodes: new Map() };
 }
 
 const tripButton = (path) =>
@@ -209,104 +402,6 @@ async function choose() {
     say("");
     refreshNow();
   }
-}
-
-const goodScenes = () =>
-  (scenes?.scenes ?? []).filter((scene) => scene.proxy).sort((one, two) => two.good - one.good || two.ticked - one.ticked);
-
-function stopsFor(draft, final) {
-  const [first, second = first] = goodScenes();
-  const poster = (video) => video && posterOf(video.name);
-  const watch = draft ? `Draft ${draftNumber()}` : "Watch";
-  const withPicture = (scenes?.scenes ?? []).filter((scene) => scene.kind === "video" || scene.proxy);
-  const unlike = (...others) => withPicture.find((scene) => others.every((other) => scene.id !== other?.id));
-  const clip = unlike(first, second) ?? unlike(first) ?? withPicture[0];
-  return [
-    ["#clips", "Clips", clip && stillOf(clip)],
-    ["#scenes", "Scenes", first && stillAddress(first)],
-    ["#watch", watch, poster(draft)],
-    ["#finished", "Finished", poster(final)],
-    ["#effects", "Effects"],
-    ["#style", "My style", second && stillAddress(second)],
-  ];
-}
-
-function showAnExample(effects) {
-  const effect = effects && [...effects.values()].find((each) => each.example);
-  if (effect) wantExample(view.example, { still: effect.example.still });
-}
-
-function placeStops(wanted) {
-  const key = JSON.stringify(wanted);
-  if (view.planet.drawn === key) return;
-  view.planet.drawn = key;
-  stops = wanted;
-  drawPlanet();
-}
-
-const degreesTo = (across, radius) => (Math.asin(Math.min(1, across / radius)) * 180) / Math.PI;
-
-function runIntoEachOther(links) {
-  const drawn = links.map((link) => [...link.children].map((part) => part.getBoundingClientRect()));
-  const touch = (one, two) => one.right > two.left && two.right > one.left && one.bottom > two.top && two.bottom > one.top;
-  return drawn.some((parts, which) =>
-    parts.some(
-      (one) => one.left < 0 || one.right > document.documentElement.clientWidth || drawn[which + 1]?.some((two) => touch(one, two)),
-    ),
-  );
-}
-
-function drawPlanet() {
-  const box = view.planet;
-  const width = box.clientWidth;
-  const height = box.clientHeight;
-  if (!width) return;
-  const small = width < NARROW_PIXELS;
-  const radius = Math.max(width * 0.8, 420);
-  const middle = width / 2;
-  const centre = Math.max(small ? 96 : 120, height * (small ? 0.32 : 0.2)) + radius;
-  const at = (degrees, up = 0) => {
-    const angle = (degrees * Math.PI) / 180;
-    return [middle + Math.sin(angle) * (radius + up), centre - Math.cos(angle) * (radius + up)];
-  };
-  const put = (degrees, thing, size = 1) => {
-    const [x, y] = at(degrees);
-    const transform = `translate(${x} ${y}) rotate(${degrees}) scale(${size * (small ? 0.72 : 1)})`;
-    return svg("use", { href: `#land-${thing}`, transform });
-  };
-  const lane = Array.from({ length: 41 }, (_, step) => at(-34 + step * 1.7, small ? -64 : -84).join(" ")).join(" L");
-  const road = (stroke, thick, dashes) =>
-    svg("path", { d: `M${lane}`, fill: "none", stroke, "stroke-width": thick, "stroke-linecap": "round", ...dashes });
-  const land = svg("svg", { class: "land", "aria-hidden": "true" });
-  land.append(
-    svg("circle", { cx: middle, cy: centre, r: radius + 7, fill: "#c3d99c" }),
-    svg("circle", { cx: middle, cy: centre, r: radius - 6, fill: "#a9c77f" }),
-    put(small ? -25 : -31, "hill"),
-    put(small ? -17 : -20, "tree"),
-    put(small ? -9 : -12, "tent"),
-    put(small ? 3 : 2, "van"),
-    put(small ? 14 : 13, "tree", 0.85),
-    put(small ? 21 : 19, "tree"),
-    put(small ? 28 : 30, "hill", 0.9),
-    road("#f4d9a0", small ? 26 : 36),
-    road("#fffaf0", 4, { "stroke-dasharray": "2 16" }),
-  );
-  const widest = small ? Math.min(26, degreesTo(middle - HALF_A_STOP_PIXELS, radius - 40)) : 26;
-  const spots = stops.map((_, which) => widest * ((2 * which) / (stops.length - 1) - 1));
-  const focused = box.contains(document.activeElement) && document.activeElement.hash;
-  const links = stops.map(([hash, text, picture], which) => {
-    const circle = hash === "#effects" ? view.example : el("i", {}, picture ? el("img", { src: picture, alt: "" }) : icon("mark"));
-    const link = el("a", { className: "stop", href: hash }, circle, el("span", {}, text));
-    if (hash === "#watch") link.ariaCurrent = "step";
-    const [x, y] = at(spots[which], small ? -40 : -54);
-    link.style.left = `${x}px`;
-    link.style.top = `${y}px`;
-    return link;
-  });
-  box.classList.remove("crowded");
-  box.replaceChildren(land, ...links);
-  box.classList.toggle("crowded", runIntoEachOther(links));
-  if (focused) links.find((link) => link.hash === focused)?.focus({ preventScroll: true });
 }
 
 async function showTrips() {

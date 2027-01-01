@@ -562,34 +562,6 @@ def test_the_window_shows_the_effect_bigger_and_keeps_save_in_view(
     assert words.evaluate(ABOVE_SAVE)
 
 
-def test_home_shows_one_example_on_the_way_to_effects(page, address, trip, internet):
-    asked = []
-    page.on("request", lambda request: asked.append(request.url))
-    page.route("**/effect-example/**", internet.answer)
-    visit(page, address)
-    still = page.locator("#home .stop[href='#effects'] img")
-
-    expect(still).to_have_attribute("src", re.compile("/effect-example/.*jpg"))
-    page.set_viewport_size({"width": 500, "height": 700})
-    expect(still).to_be_visible()
-    circle = page.locator("#home .stop[href='#effects'] i")
-    assert still.bounding_box()["width"] >= circle.bounding_box()["width"] - 8
-    stills = {url for url in asked if "/effect-example/" in url}
-    assert len(stills) == 1
-
-    page.unroute("**/effect-example/**")
-    page.route("**/effect-example/**", lambda route: route.fulfill(status=503))
-    with page.expect_response("**/effect-example/**"):
-        page.reload()
-
-    mark = page.locator("#home .stop[href='#effects'] .icon")
-    expect(mark).to_be_visible()
-    expect(still).to_be_hidden()
-    assert mark.evaluate("part => getComputedStyle(part).color") == page.evaluate(
-        "getComputedStyle(document.body).color"
-    )
-
-
 def test_few_examples_play_and_none_behind_the_window_or_on_another_page(
     new_page, address, internet
 ):
