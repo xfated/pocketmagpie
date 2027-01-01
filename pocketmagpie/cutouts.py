@@ -1375,7 +1375,7 @@ def _why_every_frame(target: Target) -> EveryFrameReason:
 
 
 @contextmanager
-def _recorded_as_made(target: Target, frames: int) -> Iterator[_Way]:
+def _recorded_as_made(target: Target, start: Seconds, frames: int) -> Iterator[_Way]:
     way = _Way(_why_every_frame(target))
     began = time.monotonic()
     try:
@@ -1388,6 +1388,7 @@ def _recorded_as_made(target: Target, frames: int) -> Iterator[_Way]:
                 found_by=way.found_by,
                 why=way.why,
                 model=way.model,
+                start=start,
                 frames=frames,
                 seconds=seconds,
             )
@@ -1419,7 +1420,7 @@ def clip_cutouts(
         sam.check_ready(model=settings.model)
     elif finder:
         subjects.check_ready()
-    with _recorded_as_made(target, total) as way:
+    with _recorded_as_made(target, found.start, total) as way:
         kept: list[Packed | None] | None = None
         if point is not None:
             way.took("points", settings.model)

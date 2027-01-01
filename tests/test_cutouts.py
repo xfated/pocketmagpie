@@ -983,11 +983,24 @@ def made_cut_outs():
 
 
 ON_THE_DISC = ["--at", "0.23,0.5", "--end", 0.5]
-FOLLOWED = {"of": "people", "found_by": "first_frame", "model": "small", "frames": 5}
+FOLLOWED = {
+    "of": "people",
+    "found_by": "first_frame",
+    "model": "small",
+    "start": 0,
+    "frames": 5,
+}
 
 
 def searched_every_frame(why, of="people"):
-    return {"of": of, "found_by": "every_frame", "why": why, "model": None, "frames": 5}
+    return {
+        "of": of,
+        "found_by": "every_frame",
+        "why": why,
+        "model": None,
+        "start": 0,
+        "frames": 5,
+    }
 
 
 def test_off_a_mac_people_at_a_point_are_found_on_the_first_frame_and_followed(
@@ -1089,7 +1102,13 @@ def test_a_thing_at_a_point_is_recorded_as_cut_out_from_the_points(
     disc_clip(pmag_in_folder)
     pmag("cutouts", "c001", "--of", "things", "--at", "0.4,0.5", "--end", 0.5)
     assert made_cut_outs() == [
-        {"of": "things", "found_by": "points", "model": "small", "frames": 5}
+        {
+            "of": "things",
+            "found_by": "points",
+            "model": "small",
+            "start": 0,
+            "frames": 5,
+        }
     ]
     log = (pmag_in_folder / ".pocketmagpie/activity.jsonl").read_text().splitlines()
     assert ['"cutouts"' in line for line in log].count(True) == 1

@@ -103,7 +103,13 @@ def test_a_thing_with_no_point_is_what_stands_out_followed_by_sam(trip, monkeypa
     assert not saved.matte(4).any()
     assert report["filled"] == 0
     assert made_cut_outs() == [
-        {"of": "things", "found_by": "stand_out", "model": "small", "frames": 5}
+        {
+            "of": "things",
+            "found_by": "stand_out",
+            "model": "small",
+            "start": 0,
+            "frames": 5,
+        }
     ]
 
 

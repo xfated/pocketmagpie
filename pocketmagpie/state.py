@@ -954,6 +954,7 @@ class CutoutMade(State):
     found_by: FoundBy
     why: EveryFrameReason | None = Field(default=None, exclude_if=lambda why: not why)
     model: CutoutModel | None
+    start: Seconds | None = None
     frames: int
     seconds: Seconds
 
