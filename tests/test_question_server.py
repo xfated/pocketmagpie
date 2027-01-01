@@ -268,7 +268,7 @@ def test_another_story_is_asked_for_and_the_old_one_kept_until_claude_has_it(
         named = {"folder": str(folder.root), "words": "more\nfood"} | more
         return post(address, "story/change", **named)
 
-    assert "workflow" in change(workflow="other")[1]["error"]
+    assert "Another video was opened" in change(workflow="other")[1]["error"]
 
     def busy(folder, text):
         raise UserError(talk.BUSY_IN_A_TERMINAL)
