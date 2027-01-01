@@ -9761,7 +9761,7 @@ def add_a_variant(
     """Offer two rendered drafts of one pitch that differ in one thing, to be picked from.
 
     Both drafts need a draft video from pmag render --draft. The owner picks one on the
-    page: Watch, the draft's name, Two versions to choose from.
+    page: Draft, the draft's name, Two versions to choose from.
     """
     made = add_variant(
         announced_folder(), differs, first, first_does, second, second_does

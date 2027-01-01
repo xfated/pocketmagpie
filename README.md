@@ -109,7 +109,7 @@ If you'd rather decide along the way, leave out the last sentence. Claude then a
 questions and shows you some ideas to choose from before it edits.
 
 The app opens in your browser beside the chat, so you can watch the draft there. To change
-something, say it in the chat. Or open **Watch** in the app, click on the picture to leave
+something, say it in the chat. Or open **Draft** in the app, click on the picture to leave
 notes, and tell Claude you have. For example:
 
 > The start is too slow. Drop the car park shot, and hold the lake a bit longer.
@@ -220,8 +220,11 @@ The app is a page in Chrome, on your Mac. `pmag chat` opens it, or run `pmag app
 you need while making a video is on it. When you use `pmag chat`, what you ask Claude on the page
 goes to that chat.
 
-**The little planet** is where you start. It says what is happening now and what to do next.
-Press the name of your trip on any page to come back here. **Your trips** opens another folder.
+**Home** is where you start: your clips, then a card for each video with four steps, **Scenes**,
+**Idea**, **Draft** and **Export**, and what to do next. A step with a dashed line isn't ready yet.
+The magpie sits at the step that comes next. It hovers when it is your turn, and circles while
+Claude or your Mac is working. Press the name of your trip on any page to come back here.
+**Your trips** opens another folder.
 
 **Ask Claude** is on every page. Write what you want, such as "add more animals", and Claude does
 it while you watch. The **+** adds a song, a video you love, that video's song, or more clips. **A song you've used**
@@ -235,7 +238,7 @@ then stops in Terminal.
 Once your clips are ready, **Describe your video** opens one page for it: what it should feel like,
 your director, the song and inspo, the length, the colours and light that guides the eye. All of it
 is optional and saved as you choose it, and **Make my video** asks Claude for a first draft. After
-a draft, **Your idea** on the little planet opens the same page: what you change there, the song and
+a draft, the **Idea** step opens the same page: what you change there, the song and
 inspo too, says that it isn't in your draft yet, and **Make draft** brings it in.
 
 With the Movie director, Claude suggests up to three stories from your clips on the same page. Pick
@@ -263,7 +266,7 @@ Claude thinks it shows.
 
 What you changed waits in the bar at the top. **Make draft** asks Claude for a new draft with it.
 
-### Watch: see the draft and say what to change
+### Draft: see it and say what to change
 
 Drag along the timeline to move through the draft. Whenever it stands still, the page lists what is
 in the picture and the sound at that moment. Press what you mean, or just write. **Look** also shows
@@ -306,9 +309,10 @@ moment beside it.
 
 **Save this one** makes the finished video in full quality.
 
-### Finished: your videos
+### Export: your videos
 
-Every video you finished, to play or to show in Finder. A new one never replaces an old one.
+When your newest draft is ready to save, **Save this one** is here too. Under it is every video
+you finished, to play or to show in Finder. A new one never replaces an old one.
 Open a horizontal one to save a copy in another shape, with the whole picture and black bars.
 
 ### Effects: what to use and what never to
@@ -493,7 +497,7 @@ their best moments, studies the song, cuts the reel and renders a draft of each 
 pmag app
 ```
 
-The app opens in Chrome on your project. Go to **Watch** to play the draft, step through it shot by
+The app opens in Chrome on your project. Go to **Draft** to play it, step through it shot by
 shot, and see why each shot was chosen. **Clips** shows everything in your folder.
 
 **3. Change what you don't like.** For example:
@@ -520,7 +524,7 @@ To stop a render, press **Stop** in the app or run `pmag render --cancel`. It st
 of the open workflow, wherever it was started, and returns once it has ended. Finished videos
 stay.
 
-**4. Save it.** Press **Save this one** on Watch, or run
+**4. Save it.** Press **Save this one** under Draft or Export, or run
 `pmag render --final`. The finished videos go in an `Exports` folder inside your project
 folder, ready to post. For another shape with nothing cut off, `pmag black-bars <video>` lists
 the shapes, and `--formats` saves them with black bars.

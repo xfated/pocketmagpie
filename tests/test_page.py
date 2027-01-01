@@ -1492,6 +1492,45 @@ def test_save_sends_the_cut_that_the_last_look_showed(page, address, trip, monke
     )
 
 
+def test_a_draft_is_saved_from_export(page, address, trip):
+    song = trip.artifacts / "audio/song.flac"
+    song.parent.mkdir(exist_ok=True)
+    ffmpeg("-f", "lavfi", "-i", f"sine=d={DRAFT_SECONDS}", song)
+    drafts = sorted(trip.output.glob("*-draft-*.mp4"))
+    for draft in drafts:
+        draft.rename(draft.with_suffix(".aside"))
+    visit(page, address, "clips")
+    tabs = page.locator("#tabs")
+    expect(tabs).to_contain_text("Draft, not yet")
+    expect(tabs).to_contain_text("Export, not yet")
+    expect(tabs.get_by_role("link")).to_have_count(5)
+    for draft in drafts:
+        draft.with_suffix(".aside").rename(draft)
+    expect(tabs.get_by_role("link")).to_have_count(7)
+
+    page.goto(f"http://{address}/#finished")
+    finished = page.locator("#finished")
+    expect(tabs.get_by_role("link", name="Export")).to_have_attribute(
+        "aria-current", "page"
+    )
+    expect(finished).to_contain_text("When your draft looks right, save it here.")
+    expect(finished.get_by_role("link", name="Go to your draft")).to_be_visible()
+    expect(button(finished, "Save this one")).to_have_count(0)
+
+    def drawn_from_the_cut(found):
+        videos = [video | {"current": True} for video in found["videos"]]
+        return found | {"videos": videos}
+
+    answer_with(page, "**/api/project", drawn_from_the_cut)
+    expect(finished).to_contain_text("Draft 2 is ready to save.")
+    button(finished, "Save this one").click()
+    button(sheet(page), "Save it").click()
+
+    expect(finished.locator("li")).to_have_count(1, timeout=60_000)
+    expect(button(finished, "Save this one")).to_have_count(0)
+    expect(finished).not_to_contain_text("save it here")
+
+
 def test_an_older_draft_can_be_gone_back_to(page, address, trip):
     visit(page, address, f"watch/{DRAFT.format(1)}")
     button(page, "Use this draft again").click()
@@ -2028,7 +2067,7 @@ def test_changes_by_hand_wait_for_the_shot_they_are_about(
     button(page, "Make draft 5").click()
     wish_words(page).press_sequentially("xk")
     expect(page.locator("#message")).to_have_text(
-        "Draft 5 is ready. You’ll find it on Watch."
+        "Draft 5 is ready. You’ll find it under Draft."
     )
     expect(wish_words(page)).to_be_focused()
     expect(wish_words(page)).to_have_value("xk")
@@ -4735,8 +4774,7 @@ def test_the_page_sends_a_pick_and_words_alone_and_keeps_what_is_typed(
 
     monkeypatch.setattr(server.talk.Talk, "send", slow_to_tell)
     add_question_of(trip, TWO_COLOURS)
-    visit(page, address)
-    page.get_by_role("link", name="Claude has a question").click()
+    visit(page, address, "ask")
     box = page.get_by_placeholder("Type your own answer")
     box.fill("green")
     expect(box).to_have_value("green")
@@ -4828,8 +4866,7 @@ def test_the_page_says_what_became_of_each_answer_and_keeps_a_closed_one(
     monkeypatch.setattr(server.talk.Talk, "send", send)
     for several in (False, False, False, True):
         add_question_of(trip, TWO_COLOURS | {"several": several})
-    visit(page, address)
-    page.get_by_role("link", name="Claude has a question").click()
+    visit(page, address, "ask")
     cards = page.locator(".ask-question")
 
     def pick_on(card):
