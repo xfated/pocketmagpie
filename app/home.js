@@ -82,21 +82,18 @@ const go = (hash) => () => (location.hash = hash);
 
 const draftNumber = () => scenes.next_draft - 1;
 
-function sinceTheDraft() {
-  if (changesWaiting(scenes)) return changesSinceTheDraft(scenes);
-  if (scenes.waiting) return `Claude changed ${count(scenes.waiting, "scene")}. Have a look in Scenes.`;
-  return "Have a look, then tell Claude what to change.";
-}
+const sinceTheDraft = () =>
+  changesWaiting(scenes) ? changesSinceTheDraft(scenes) : "Have a look, then tell Claude what to change.";
 
-const scenesWords = (project, hasDraft) => {
+const scenesWords = (project, isMade) => {
   if (project.scenes.working) return FINDING;
+  if (isMade) return ["Chosen"];
   if (scenes.waiting) return ["Changed", "turn"];
-  if (hasDraft) return ["Chosen"];
   return [project.scenes.waiting ? "To find" : "Found"];
 };
 
 const usualWords = (project, { hasDraft, hasCut, isNewestFinal }) => ({
-  scenes: scenesWords(project, hasDraft),
+  scenes: scenesWords(project, hasDraft || isNewestFinal),
   idea: ["Done"],
   draft: [hasDraft ? "Watch it" : hasCut ? "Make it" : "Not yet"],
   export: [isNewestFinal ? "Ready" : hasDraft ? "Save it" : "Not yet"],
@@ -126,7 +123,7 @@ const changesWait = (text, hasDraft, onclick) => ({
   flight: "hovers",
   said: { draft: ["Changed", "turn"], export: ["Saved"] },
   title: "You have changes waiting",
-  text,
+  text: `${text} Make a new draft when you’re ready.`,
   buttons: [[hasDraft ? "See your draft" : "Make a draft", onclick]],
 });
 
@@ -154,7 +151,7 @@ function rowOfCard({ project, claude, pitches, broken, hasDraft, hasCut, isNewes
   }
   if (waits) return { at: "idea", flight: "hovers", said: { idea: ["Your turn", "turn"] }, ...storyStep(waits) };
   if (isNewestFinal) {
-    if (changesWaiting(scenes)) return changesWait(changesSinceTheDraft(scenes), hasDraft, go("#watch"));
+    if (changesWaiting(scenes)) return changesWait(changesSinceTheDraft(scenes, hasDraft), hasDraft, go("#watch"));
     return { at: "export", flight: "hovers", said: { export: ["Ready"] }, title: "Your video is finished", text: "Watch it, or show it in Finder.", buttons: [["Get your video", go("#finished")]] };
   }
   if (hasDraft) {
@@ -376,7 +373,7 @@ function otherFullCard(row, workflow, project) {
   const card = fullCard(`full:${row.id}`, row.id);
   const made = { hasDraft: row.drafts > 0, hasCut: Boolean(row.clips), isNewestFinal: row.latest === "final" };
   const ready = readyWhen({ ...made, hasReadyClip: project.clips.ready > 0, hasVideo: Boolean(row.latest) });
-  const found = project.scenes.working ? FINDING : [made.hasDraft ? "Chosen" : "Found"];
+  const found = project.scenes.working ? FINDING : [made.hasDraft || made.isNewestFinal ? "Chosen" : "Found"];
   const state = otherState(row, workflow);
   const usual = { ...usualWords(project, made), scenes: found };
   const stops = videoStops(ready, usual, state.said, (step, hash) => ({ onclick: openOther(workflow, hash) }));
@@ -417,7 +414,7 @@ function build() {
   const after = el(
     "div",
     { className: "row after-ideas" },
-    button("plain", "Make another video", () => openWorkflows(), { id: "home-another" }),
+    button("plain", "Make another video", () => openWorkflows({ naming: true }), { id: "home-another" }),
     button("plain", "Your trips", showTrips, { id: "home-trips" }),
     el("a", { className: "plain", href: "#effects" }, "Effects"),
     el("a", { className: "plain", href: "#style" }, "My style"),

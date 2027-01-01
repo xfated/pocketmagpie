@@ -2,8 +2,8 @@ body[data-page="home"] { background: linear-gradient(var(--bg) calc(100% - 200px
 #home { --field: #cfe3ab; --quiet-on-field: #3f4c33; }
 #home:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); min-height: calc(100vh - 90px); }
 #home :focus-visible { outline-color: var(--ink); }
-#home .land { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 28px; padding: 88px max(16px, 50% - 480px) 30px; overflow-x: clip; background: linear-gradient(transparent 60px, #c3d99c 60px 66px, #a9c77f 66px); }
-#home .landscape { position: absolute; top: -26px; left: 50%; width: 780px; transform: translateX(-50%); }
+#home .land { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 28px; padding: 100px max(16px, 50% - 480px) 30px; overflow-x: clip; background: linear-gradient(transparent 72px, #c3d99c 72px 78px, #a9c77f 78px); }
+#home .landscape { position: absolute; top: -14px; left: 50%; width: 780px; transform: translateX(-50%); }
 
 #home .road { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.2em), 1fr)); gap: 14px clamp(6px, 2vw, 14px); }
 #home .road::before { content: ""; position: absolute; inset: 26px 8px auto; height: 22px; background: #f4d9a0; }
@@ -90,7 +90,7 @@ body[data-page="home"] { background: linear-gradient(var(--bg) calc(100% - 200px
 }
 @media (max-width: 700px) {
   #home:not([hidden]) { min-height: calc(100vh - 80px); }
-  #home .land { padding-top: 80px; }
+  #home .land { padding-top: 92px; }
   #home .idea-road { margin-inline: -8px; padding: 14px 14px 16px; }
   #home .road-note > :is(.go, .plain) { width: 100%; }
   #home .idea-in-one-line .plain { grid-column: 2 / 4; justify-self: start; }

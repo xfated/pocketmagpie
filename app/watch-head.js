@@ -7,6 +7,8 @@ import { storyToPick, storyWaits } from "./questions.js";
 import { ideasToPick } from "./steps.js";
 import { talkIsWorking } from "./talk.js";
 
+const LOOKS_SOFTER = "Parts of it look a little softer than your clips, because they are zoomed in.";
+
 let saving = false;
 
 export const isSavingDraft = () => saving;
@@ -110,9 +112,15 @@ async function saveFinal(confirmed, redraw) {
   const earlier = await lastFinalId();
   const result = await post("/api/render", { confirmed });
   saving = false;
-  if (result) say(["Saved. You’ll find it under Export.", ...(result.warnings ?? [])].join(" "));
+  if (result) say(savedWords(result));
   else if (await wasStopped(earlier)) say("Stopped. Nothing was saved.");
   refreshNow();
+}
+
+function savedWords({ warnings = [], looks_softer = [] }) {
+  const saved = document.body.dataset.page === "finished" ? "Saved. It’s here." : "Saved. You’ll find it under Export.";
+  const others = warnings.filter((each) => !looks_softer.includes(each));
+  return [saved, ...others, looks_softer.length ? LOOKS_SOFTER : ""].filter(Boolean).join(" ");
 }
 
 async function lastFinal() {

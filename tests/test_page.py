@@ -1537,10 +1537,15 @@ def test_a_draft_is_saved_from_export(page, address, trip):
     button(sheet(page), "Save it").click()
     wait_for_in(page, lambda: saving.routes)
     expect(button(finished, "Save this video")).to_have_count(0)
+    expect(finished.locator(".making")).to_be_focused()
     saving.release()
 
     done = finished.get_by_role("heading", name="Your video is finished")
     expect(done).to_be_visible(timeout=60_000)
+    said = page.locator("#message")
+    expect(said).to_contain_text("Saved. It’s here.")
+    expect(said).to_contain_text("a little softer than your clips, because")
+    expect(said).not_to_contain_text("times larger")
     expect(button(finished, "Show it in Finder")).to_be_visible()
     expect(button(finished, "Save this video")).to_have_count(0)
     expect(finished).not_to_contain_text("save it here")
@@ -2579,7 +2584,12 @@ def test_a_wide_video_is_saved_upright_with_black_bars(page, address, trip):
     page.keyboard.type("9:16")
     expect(shape).to_have_value("reels_vertical")
     expect(top).to_contain_text("black above and below")
+    saving = Held(page, "**/api/black-bars", answered=False)
+    saving.holding = True
     button(top, "Save this shape").click()
+    wait_for_in(page, lambda: saving.routes)
+    expect(page.locator("#finished .making")).to_be_focused()
+    saving.release()
 
     expect(page.locator("#message")).to_contain_text("Saved in 9:16, with black bars.")
     expect(films).to_contain_text("9:16, black bars")
@@ -3219,6 +3229,15 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
         expect(at).to_contain_text(stop)
         expect(at).to_contain_text("Making it")
         page.unroute_all(behavior="wait")
+    scenes_step = card.get_by_role("link", name=re.compile("^Scenes"))
+    answer_with(page, "**/api/scenes", lambda found: found | {"waiting": 1})
+    with page.expect_response("**/api/scenes"):
+        pass
+    with page.expect_response("**/api/scenes"):
+        pass
+    expect(scenes_step).to_contain_text("Chosen")
+    expect(card).to_contain_text("Have a look, then tell Claude what to change.")
+    page.unroute_all(behavior="wait")
     add_comment(trip, "Shorter", 0.5, revision=2, alternative="a")
     expect(card).to_contain_text("You added 1 note after this draft.")
     more = {"added": 1, "taken_out": 2, "new_song": True}
@@ -3236,6 +3255,7 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
 
     answer_with(page, "**/api/status", saved_last)
     expect(card).to_contain_text("You have changes waiting")
+    expect(card).to_contain_text("after this draft. Make a new draft when you’re")
     expect(at).to_contain_text("Changed")
     expect(card.get_by_role("link", name=re.compile("^Export"))).to_contain_text(
         "Saved"
@@ -3249,6 +3269,7 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     page.unroute_all(behavior="wait")
     answer_with(page, "**/api/status", only_saved)
     expect(card.locator(".go")).to_have_text("Make a draft")
+    expect(card).to_contain_text("You added 1 note. Make a new draft when")
     page.unroute_all(behavior="wait")
     keep_pitches(trip, 1)
     shutil.rmtree(trip.output)
@@ -3256,6 +3277,9 @@ def test_home_says_the_next_step_for_a_draft_claude_and_ideas(page, address, tri
     expect(card.get_by_role("link", name=re.compile("^Export"))).to_have_count(0)
     expect(at.get_by_role("link")).to_have_attribute("href", "#ideas")
     expect(card.locator(".go")).to_have_count(1)
+    answer_with(page, "**/api/scenes", lambda found: found | {"waiting": 1})
+    expect(scenes_step).to_contain_text("Changed")
+    page.unroute_all(behavior="wait")
     button(home, "See the ideas").click()
     expect(page.get_by_role("button", name=re.compile("^Pitch 1"))).to_be_visible()
 
@@ -5218,12 +5242,24 @@ def workflows_button(page, name):
 def test_a_second_video_is_started_and_workflows_are_switched(page, address, trip):
     visit(page, address)
     button(page, "Make another video").click()
-    sheet(page).get_by_label("Name of the new video").fill("Grand & scenic")
+    name = sheet(page).get_by_label("Name of the new video")
+    expect(name).to_have_value("Video 2")
+    expect(name).to_be_focused()
+    page.keyboard.type("Video 1")
+    button(sheet(page), "Start").click()
+    expect(sheet(page)).to_contain_text("Another video has that name already")
+    assert len(workflows.listing(trip.root)["workflows"]) == 1
+    name.fill("Grand & scenic")
     with page.expect_navigation():
         page.keyboard.press("Enter")
     expect(workflows_button(page, "Grand & scenic")).to_be_visible()
     expect(page.locator("#home")).to_contain_text("Your clips are ready")
     expect(button(page, "Make another video")).to_be_visible()
+    button(page, "Rename: Grand & scenic").click()
+    sheet(page).get_by_role("textbox").fill("your video ")
+    button(sheet(page), "Save").click()
+    expect(sheet(page)).to_contain_text("Another video has that name already")
+    page.keyboard.press("Escape")
     page.goto(f"http://{address}/#watch")
     workflows_button(page, "Grand & scenic").click()
     expect(sheet(page).locator("[aria-current]")).to_contain_text("Grand & scenic")
@@ -5243,13 +5279,16 @@ def test_a_taken_name_is_said_and_a_copy_begins_under_another(page, address, tri
     with page.expect_response("**/api/scenes"):
         pass
     another.click()
+    expect(sheet(page).get_by_role("heading")).to_have_text("Another like your video")
+    expect(sheet(page).locator("li, input[type=checkbox]")).to_have_count(0)
     name = sheet(page).get_by_label("Name of the new video")
+    expect(name).to_be_focused()
+    expect(name).to_have_value("Video 2")
     name.fill("first workflow")
     button(sheet(page), "Start").click()
     expect(sheet(page)).to_contain_text("Another video has that name already")
     assert len(workflows.listing(trip.root)["workflows"]) == 1
     name.fill("Slower")
-    expect(sheet(page).get_by_label("Begin with a copy")).to_be_checked()
     with page.expect_navigation():
         button(sheet(page), "Start").click()
     expect(workflows_button(page, "Slower")).to_be_visible()

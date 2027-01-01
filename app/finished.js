@@ -164,7 +164,7 @@ function finishedParts(film, place, playsAtOnce = false) {
     video,
     el(
       "div",
-      { className: "row" },
+      { className: "row finished-actions" },
       button("go", "Show it in Finder", reveal, { id: `${place}-reveal` }),
       button("plain", "Change something", () => (location.hash = "#watch"), { id: `${place}-change` }),
     ),
@@ -241,6 +241,11 @@ async function offerShapes(place, film, idStart) {
   holdWhileBusy();
 }
 
+function showTheSaving() {
+  drawShelf();
+  $("finished-making")?.focus();
+}
+
 function holdWhileBusy() {
   const busy = saving || renderUnderWay;
   for (const save of document.querySelectorAll(".save-shape")) save.disabled = busy;
@@ -252,7 +257,7 @@ async function saveWithBars(name, format) {
   say("");
   saving = true;
   stopAsked = null;
-  drawShelf();
+  showTheSaving();
   const earlier = await lastFinalId();
   const { result, error } = await answerOf("/api/black-bars", inShownPlace({ name, format }));
   saving = saveTaken = finalUnderWay = renderUnderWay = false;
@@ -272,7 +277,7 @@ function beingMade(canStop) {
     });
   return el(
     "section",
-    { className: "making" },
+    { id: "finished-making", className: "making", tabIndex: -1 },
     el(
       "div",
       {},
@@ -290,7 +295,7 @@ const toSave = ({ name, number, current }) =>
     picture(posterOf(name)),
     el("h1", {}, current ? `${draftTitle({ number })} is ready to save.` : "When your draft looks right, save it here."),
     current
-      ? button("go", "Save this video", () => askToSave(drawShelf), { id: "finished-save" })
+      ? button("go", "Save this video", () => askToSave(showTheSaving), { id: "finished-save" })
       : el("a", { className: "link", href: "#watch" }, "Go to your draft"),
   );
 

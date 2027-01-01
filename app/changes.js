@@ -121,7 +121,7 @@ export function changesWaiting(found, ticked = 0) {
 
 const inWords = (parts) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]);
 
-export function changesSinceTheDraft({ added, taken_out, open_notes, new_song, idea_changed }) {
+export function changesSinceTheDraft({ added, taken_out, open_notes, new_song, idea_changed }, hasDraft = true) {
   const put = inWords([added && count(added, "scene"), open_notes && count(open_notes, "note")].filter(Boolean));
   const done = [
     put && `added ${put}`,
@@ -130,7 +130,7 @@ export function changesSinceTheDraft({ added, taken_out, open_notes, new_song, i
     new_song && "picked a new song",
     idea_changed && "changed your idea",
   ].filter(Boolean);
-  return `You ${inWords(done)} after this draft.`;
+  return `You ${inWords(done)}${hasDraft ? " after this draft" : ""}.`;
 }
 
 export const isOnlyByHand = (held) => Boolean(held) && countByHand() > 0;

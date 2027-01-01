@@ -5,6 +5,8 @@ import { closeSheet, openedSheet, openSheet } from "./sheet.js";
 const FIRST_NAME = "First workflow";
 const NAME_LENGTH = 40;
 const FIRST_TITLE = "Video 1";
+const TITLES_OF_THE_UNNAMED = ["your video", FIRST_TITLE.toLowerCase()];
+const TAKEN = "Another video has that name already. Choose another name.";
 
 export function videoTitle({ name, count: videos }) {
   if (name !== FIRST_NAME) return name;
@@ -44,6 +46,17 @@ const row = (workflow, videos) =>
     ),
   );
 
+const isTitleOfTheUnnamed = (name, videos, renamed) =>
+  TITLES_OF_THE_UNNAMED.includes(name.trim().toLowerCase()) &&
+  videos.some((each) => each.name === FIRST_NAME && each.id !== renamed);
+
+function freeName(videos) {
+  const taken = new Set(videos.flatMap(({ name, id }) => [name.toLowerCase(), id]));
+  let number = videos.length + 1;
+  while (taken.has(`video ${number}`)) number++;
+  return `Video ${number}`;
+}
+
 const NOTE = "workflow-note";
 
 async function changeWorkflow(path, change) {
@@ -81,6 +94,9 @@ export function renameVideo(workflow) {
   const onsubmit = (event) => {
     event.preventDefault();
     whileBusy([save], async () => {
+      const found = await ask("/api/workflows");
+      if (!found) return;
+      if (isTitleOfTheUnnamed(name.value, found.workflows, workflow.id)) return say(TAKEN, true);
       if (!(await post("/api/workflows/rename", { name: workflow.name, to: name.value }))) return;
       closeSheet();
       say("");
@@ -91,7 +107,11 @@ export function renameVideo(workflow) {
   openSheet("rename", "What should we call it?", workflow.name, () => [el("form", { className: "say", onsubmit }, name, save)]);
 }
 
-async function start(nameBox, copy) {
+async function start(nameBox, videos, copy) {
+  if (isTitleOfTheUnnamed(nameBox.value, videos)) {
+    say(TAKEN, true);
+    return nameBox.focus();
+  }
   say("Starting the new video.");
   const { result, error } = await changeWorkflow("/api/workflows/new", { name: nameBox.value, copy });
   if (error) say(error, true);
@@ -100,25 +120,49 @@ async function start(nameBox, copy) {
   refreshNow();
 }
 
-export async function openWorkflows({ copy: copied = false } = {}) {
-  const found = await ask("/api/workflows");
-  if (!found) return;
-  const name = el("input", { id: "new-workflow", placeholder: "Like “Grand and scenic”", ariaLabel: "Name of the new video", autocomplete: "off", required: true });
-  const copy = el("input", { type: "checkbox", checked: copied });
+function suggestedNameBox(videos) {
+  const suggested = freeName(videos);
+  const box = el("input", { id: "new-workflow", value: suggested, ariaLabel: "Name of the new video", autocomplete: "off", required: true });
+  box.onfocus = box.onclick = () => box.value === suggested && box.select();
+  return box;
+}
+
+function newVideoForm(videos, name, isCopy, heading, tickBox) {
   const onsubmit = (event) => {
     event.preventDefault();
-    start(name, copy.checked);
+    start(name, videos, isCopy());
   };
-  openSheet("workflows", "Your videos", found.workflows, () => [
+  const startRow = el("div", { className: "say" }, name, el("button", { className: "go" }, "Start"));
+  return el("form", { className: "more", onsubmit }, heading, startRow, tickBox);
+}
+
+function openAnother(videos) {
+  const { name: saved } = videos.find((each) => each.current);
+  const isOnlyAndUnnamed = videos.length === 1 && saved === FIRST_NAME;
+  const title = isOnlyAndUnnamed ? "your video" : videoTitle({ name: saved, count: videos.length });
+  const name = suggestedNameBox(videos);
+  openSheet("another", `Another like ${title}`, videos, () => [newVideoForm(videos, name, () => true)]);
+  name.focus();
+}
+
+export async function openWorkflows({ copy = false, naming = false } = {}) {
+  const found = await ask("/api/workflows");
+  if (!found) return;
+  const videos = found.workflows;
+  if (copy) return openAnother(videos);
+  const name = suggestedNameBox(videos);
+  const withCopy = el("input", { type: "checkbox" });
+  openSheet("workflows", "Your videos", videos, () => [
     el("p", {}, "Each video has its own example, song, ideas and drafts, from the same clips."),
-    el("ul", { className: "list workflows" }, ...found.workflows.map((each) => row(each, found.workflows.length))),
-    el(
-      "form",
-      { className: "more", onsubmit },
+    el("ul", { className: "list workflows" }, ...videos.map((each) => row(each, videos.length))),
+    newVideoForm(
+      videos,
+      name,
+      () => withCopy.checked,
       el("h3", {}, "Make another video"),
-      el("div", { className: "say" }, name, el("button", { className: "go" }, "Start")),
-      el("label", { className: "check-row" }, copy, "Begin with a copy of the one you’re on"),
+      el("label", { className: "check-row" }, withCopy, "Begin with a copy of the one you’re on"),
     ),
     el("p", { className: "soft small" }, "To remove a video, ask Claude."),
   ]);
+  if (naming) name.focus();
 }
