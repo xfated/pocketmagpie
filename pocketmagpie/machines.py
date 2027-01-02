@@ -353,6 +353,21 @@ def last_job(step: Step) -> Job | None:
     return last.move(JOB, "failed", "interrupted") if ended else last
 
 
+def failed_before_a_newer_draft(step: Step, job: Job) -> bool:
+    path, _ = _files(step)
+    lines = Job.load_lines(path)
+    failures = [
+        line.at for line in lines if line.id == job.id and line.state == "failed"
+    ]
+    started = {line.id: line.at for line in reversed(lines)}
+    return bool(failures) and any(
+        line.step == "draft"
+        and line.state == "done"
+        and started[line.id] > failures[-1]
+        for line in lines
+    )
+
+
 def _vet_lock(stamps: Path) -> Path:
     return stamps / "vet.lock"
 

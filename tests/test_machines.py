@@ -244,6 +244,27 @@ def test_the_state_of_a_render(folder, monkeypatch):
     assert states()[1] == ("final", "failed")
     assert "interrupted" in pmag("status").stdout
 
+    def append(id, step, state, seconds):
+        at = NOW + timedelta(hours=1, seconds=seconds)
+        Job(id=id, state=state, step=step, at=at).append(log)
+
+    def final_states():
+        return [state for step, state in states() if step == "final"]
+
+    append("newer", "draft", "queued", -2)
+    append("newer", "draft", "done", -1)
+    assert final_states() == ["failed"]
+    append("overlapping", "draft", "queued", -1)
+    append("save", "final", "failed", 0)
+    append("overlapping", "draft", "done", 1)
+    assert final_states() == ["failed"]
+    append("later", "draft", "queued", 1)
+    assert final_states() == ["failed"]
+    append("later", "draft", "done", 2)
+    append("last", "draft", "failed", 3)
+    assert states() == [("draft", "failed")]
+    assert "Last final" not in pmag("status").stdout
+
 
 def sleeping(seconds):
     tools._run("sleep", ["/bin/sleep", str(seconds)], 120)
