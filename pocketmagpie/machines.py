@@ -361,9 +361,7 @@ def failed_before_a_newer_draft(step: Step, job: Job) -> bool:
     failure = lines.index(job)
     started_before = {line.id for line in lines[:failure]}
     return any(
-        line.step == "draft"
-        and line.state == "done"
-        and line.id not in started_before
+        line.step == "draft" and line.state == "done" and line.id not in started_before
         for line in lines[failure:]
     )
 
