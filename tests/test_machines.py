@@ -264,6 +264,9 @@ def test_the_state_of_a_render(folder, monkeypatch):
     append("last", "draft", "failed", 3)
     assert states() == [("draft", "failed")]
     assert "Last final" not in pmag("status").stdout
+    append("saved", "final", "queued", 4)
+    append("saved", "final", "done", 5)
+    assert states()[0] == ("draft", "failed")
 
 
 def sleeping(seconds):

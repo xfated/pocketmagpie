@@ -356,15 +356,15 @@ def last_job(step: Step) -> Job | None:
 def failed_before_a_newer_draft(step: Step, job: Job) -> bool:
     path, _ = _files(step)
     lines = Job.load_lines(path)
-    failures = [
-        line.at for line in lines if line.id == job.id and line.state == "failed"
-    ]
-    started = {line.id: line.at for line in reversed(lines)}
-    return bool(failures) and any(
+    if job.state != "failed" or job not in lines:
+        return False
+    failure = lines.index(job)
+    started_before = {line.id for line in lines[:failure]}
+    return any(
         line.step == "draft"
         and line.state == "done"
-        and started[line.id] > failures[-1]
-        for line in lines
+        and line.id not in started_before
+        for line in lines[failure:]
     )
 
 
