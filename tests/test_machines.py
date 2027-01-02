@@ -244,29 +244,31 @@ def test_the_state_of_a_render(folder, monkeypatch):
     assert states()[1] == ("final", "failed")
     assert "interrupted" in pmag("status").stdout
 
-    def append(id, step, state, seconds):
-        at = NOW + timedelta(hours=1, seconds=seconds)
-        Job(id=id, state=state, step=step, at=at).append(log)
+    def append(id, step, state):
+        Job(id=id, state=state, step=step).append(log)
 
     def final_states():
         return [state for step, state in states() if step == "final"]
 
-    append("newer", "draft", "queued", -2)
-    append("newer", "draft", "done", -1)
+    append("newer", "draft", "queued")
+    append("newer", "draft", "done")
     assert final_states() == ["failed"]
-    append("overlapping", "draft", "queued", -1)
-    append("save", "final", "failed", 0)
-    append("overlapping", "draft", "done", 1)
+    append("overlapping", "draft", "queued")
+    append("save", "final", "failed")
+    append("overlapping", "draft", "done")
     assert final_states() == ["failed"]
-    append("later", "draft", "queued", 1)
+    append("later", "draft", "queued")
     assert final_states() == ["failed"]
-    append("later", "draft", "done", 2)
-    append("last", "draft", "failed", 3)
+    append("later", "draft", "done")
+    append("last", "draft", "failed")
     assert states() == [("draft", "failed")]
     assert "Last final" not in pmag("status").stdout
-    append("saved", "final", "queued", 4)
-    append("saved", "final", "done", 5)
+    append("saved", "final", "queued")
+    append("saved", "final", "done")
     assert states()[0] == ("draft", "failed")
+    append("stopped", "final", "cancelled")
+    append("latest", "draft", "done")
+    assert final_states() == ["cancelled"]
 
 
 def sleeping(seconds):
