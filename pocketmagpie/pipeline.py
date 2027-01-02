@@ -37,6 +37,7 @@ from pocketmagpie.machines import (
     Pieces,
     approvals,
     cancellable,
+    failed_before_a_newer_draft,
     is_vetting,
     last_job,
     pieces_made,
@@ -403,7 +404,7 @@ def status(folder: Folder) -> Status:
     pieces = None
     for name, step in _steps(folder).items():
         found[name] = step.status({need: found[need] for need in NEEDS[name]})
-        if job := last_job(step):
+        if (job := last_job(step)) and not failed_before_a_newer_draft(step, job):
             if job.state == "done" and _changed(step):
                 job = job.move(JOB, "stale")
             jobs.append(job)
